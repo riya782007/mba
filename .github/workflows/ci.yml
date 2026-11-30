@@ -1,0 +1,65 @@
+name: CI
+on:
+  pull_request:
+  workflow_call:
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm openapi && git diff --exit-code -- apps/api/openapi.json
+      - run: pnpm --filter @mba/infra synth
+      - run: pnpm --filter @mba/web exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - run: cp .env.example .env && docker compose up --wait -d && pnpm db:migrate
+      - if: always()
+        run: docker compose down --volumes
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        app: [web, api, worker]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify non-root runtime
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          docker build -f "apps/$APP/Dockerfile" -t "mba-$APP:ci" .
+          docker run --rm --entrypoint node "mba-$APP:ci" -e 'if (process.getuid() === 0) process.exit(1)'
+          if [[ "$APP" == web ]]; then
+            container=$(docker run -d -p 127.0.0.1::3000 "mba-$APP:ci")
+            trap 'docker rm -f "$container" >/dev/null' EXIT
+            port=$(docker port "$container" 3000/tcp | cut -d: -f2)
+            curl -fsS --retry 15 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/health" | jq -e '.status == "ok"'
+          else
+            docker run --rm --entrypoint node "mba-$APP:ci" -e '
+              const fs = require("node:fs");
+              const path = require("node:path");
+              for (const name of ["config", "contracts", "db"]) require("@mba/" + name);
+              const db = path.dirname(require.resolve("@mba/db"));
+              fs.accessSync(path.join(db, "migrate.js"));
+              if (!fs.readdirSync(path.join(db, "../migrations")).some(file => file.endsWith(".sql"))) process.exit(1);
+              fs.accessSync("infra/runtime/rds-ca.pem");
+            '
+          fi

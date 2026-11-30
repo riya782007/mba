@@ -1,0 +1,47 @@
+name: mba
+services:
+  postgres:
+    build:
+      context: ./scripts/local
+      dockerfile: postgres.Dockerfile
+    environment:
+      POSTGRES_DB: mba
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: ['postgres', '-c', 'hba_file=/etc/postgresql/mba_hba.conf']
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U postgres -d mba && psql -U postgres -d mba -Atqc "SELECT ''mba_app''::regrole" | grep -qx mba_app',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  localstack:
+    image: localstack/localstack:4.12.0
+    environment:
+      SERVICES: s3,sqs,ses
+      AWS_DEFAULT_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      NO_PROXY: localhost,127.0.0.1,localhost.localstack.cloud,.localhost.localstack.cloud
+      SQS_ENDPOINT_STRATEGY: path
+    ports:
+      - '127.0.0.1:4566:4566'
+    volumes:
+      - ./scripts/local/aws-init.sh:/etc/localstack/init/ready.d/01-mba.sh:ro
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'awslocal sqs get-queue-url --region ap-south-1 --queue-name ping >/dev/null',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+volumes:
+  pgdata:

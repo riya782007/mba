@@ -1,0 +1,24 @@
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #101713;
+  --foreground: #f4f2e7;
+  --muted: #b2bcb2;
+  --line: #364139;
+  --accent: #d6e9ac;
+  --accent-ink: #20291b;
+  --surface: #202b23;
+  --image-ground: #26342b;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --background: #f6f5ed;
+  --foreground: #1c2a21;
+  --muted: #4e5e50;
+  --line: #c7d1c4;
+  --accent: #425a30;
+  --accent-ink: #fff;
+  --surface: #e4e9da;
+  --image-ground: #26342b;
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@mba/infra",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "synth": "cdk synth --quiet --all",
+    "cdk": "cdk"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.232.2",
+    "cdk-nag": "2.37.55",
+    "constructs": "10.4.3",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "aws-cdk": "2.1100.1"
+  }
+}

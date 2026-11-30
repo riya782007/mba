@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+.turbo
+cdk.out
+pnpm-lock.yaml
+docs/ai
+playwright-report
+test-results
+apps/api/openapi.json

@@ -1,0 +1,29 @@
+{
+  "site": {
+    "brand": "MBA",
+    "title": "MBA · Venture workspace",
+    "description": "A workspace for founders to organize their businesses, from the first idea to a portfolio of ventures.",
+    "navLabel": "Main navigation",
+    "overview": "Overview",
+    "language": "Read in Hindi",
+    "languageShort": "हि",
+    "lightTheme": "Switch to light theme",
+    "darkTheme": "Switch to dark theme",
+    "skip": "Skip to content",
+    "eyebrow": "The venture workspace",
+    "heading": "Your businesses,",
+    "accentHeading": "under one roof.",
+    "intro": "A shared home for your organizations, ventures and the ideas that come next.",
+    "explore": "Explore the workspace",
+    "overviewTitle": "How the workspace fits together",
+    "organization": "Organization",
+    "organizationDetail": "The group that brings your ventures and team together.",
+    "venture": "Venture",
+    "ventureDetail": "An individual business or an idea you’re exploring.",
+    "blueprint": "Blueprint",
+    "blueprintDetail": "The business model that shapes each venture’s workspace.",
+    "loading": "Loading workspace",
+    "error": "The workspace couldn’t load.",
+    "retry": "Try again"
+  }
+}
