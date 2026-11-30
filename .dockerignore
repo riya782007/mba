@@ -1,0 +1,15 @@
+.git
+.github
+.env*
+**/.env*
+**/node_modules
+**/.turbo
+**/dist
+**/build
+**/.next
+**/cdk.out
+**/coverage
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+docs
