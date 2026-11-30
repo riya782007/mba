@@ -13,10 +13,9 @@ flowchart LR
 
 ## Local development
 
-Install Node.js 22, pnpm 10.32.1 and Docker with Compose. Run these commands from the repository root. Use a new local environment file on first setup.
+Install Node.js 22, pnpm 10.32.1 and Docker with Compose. Run these commands from the repository root. The first migration or dev run copies the local defaults from `.env.example` into `.env` if needed. Edit `.env` to override them.
 
 ```sh
-cp -n .env.example .env
 pnpm install --frozen-lockfile
 docker compose up -d --wait
 pnpm db:migrate

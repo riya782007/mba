@@ -7,15 +7,15 @@
     "node": ">=22 <23"
   },
   "scripts": {
-    "dev": "turbo run dev --filter=@mba/web --filter=@mba/api --filter=@mba/worker",
+    "dev": "node scripts/local/init-env.mjs && turbo run dev --filter=@mba/web --filter=@mba/api --filter=@mba/worker",
     "build": "turbo run build",
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "turbo run build --filter=@mba/web && pnpm --filter @mba/web test:e2e",
-    "db:migrate": "pnpm --filter @mba/db build && pnpm --filter @mba/db db:migrate",
-    "db:seed": "pnpm --filter @mba/db build && pnpm --filter @mba/db db:seed",
+    "db:migrate": "node scripts/local/init-env.mjs && pnpm --filter @mba/db build && pnpm --filter @mba/db db:migrate",
+    "db:seed": "node scripts/local/init-env.mjs && pnpm --filter @mba/db build && pnpm --filter @mba/db db:seed",
     "openapi": "turbo run openapi --filter=@mba/api"
   },
   "devDependencies": {
