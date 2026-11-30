@@ -168,6 +168,9 @@ importers:
       constructs:
         specifier: 10.4.3
         version: 10.4.3
+      zod:
+        specifier: ^4.1.0
+        version: 4.6.7
     devDependencies:
       aws-cdk:
         specifier: 2.1100.1
