@@ -1,0 +1,7 @@
+{
+  "app": "pnpm exec tsx src/app.ts",
+  "context": {
+    "@aws-cdk/core:stackRelativeExports": true,
+    "@aws-cdk/aws-rds:databaseProxyUniqueResourceName": true
+  }
+}

@@ -1,0 +1,69 @@
+# MBA on AWS
+
+The F01 CDK app synthesizes twelve stacks per stage. Network, Security, Registry, Storage, Data, Messaging, Migration, Compute, Rotation, Edge and Observability deploy to Mumbai (`ap-south-1`). Waf deploys to `us-east-1`, the control-plane region required for a CloudFront web ACL. CloudFront serves the AWS-assigned HTTPS viewer hostname. The custom regional origin requires a certificate and DNS zone. WAF request sampling and CloudFront application-response caching are disabled.
+
+## Check locally
+
+From the repository root with Node 22 and a frozen pnpm install, run:
+
+```sh
+pnpm --filter @mba/infra typecheck
+pnpm --filter @mba/infra synth
+```
+
+Synthesis uses non-routable example inputs with a synthetic account number when no deployment inputs are set. The assembly and per-stack AwsSolutions reports are under `infra/cdk.out/`. The CDK CLI fails on unsuppressed errors. CI performs this check without AWS credentials.
+
+## Prepare an account
+
+Use an AWS Organizations account per stage and a short-lived SSO operator role. Bootstrap each account in Mumbai and N. Virginia. Replace shell placeholders with your account and stage.
+
+```sh
+pnpm --filter @mba/infra exec cdk bootstrap aws://ACCOUNT/ap-south-1 aws://ACCOUNT/us-east-1
+```
+
+1. Activate cost-allocation tag `env`. Enable ECR **enhanced scanning** in Mumbai for `mba/*` and configure continuous scanning. Enable AWS Config recording and a delivery channel in Mumbai before installing the managed rules. An organization that already provides CloudTrail, GuardDuty and AWS Config rules can set `MBA_CENTRAL_SECURITY=true` to use those controls. Check their coverage in each account.
+2. Create and DNS-validate a public ACM certificate **in Mumbai** for the origin name, e.g. `origin.dev.<your-domain>`. Supply the ID and name of the public Route 53 hosted zone that contains it. Compute owns the origin alias record. Obtain the ID of the `com.amazonaws.global.cloudfront.origin-facing` AWS-managed prefix list in Mumbai. Allow enough security group quota for its weight.
+3. Configure GitHub environments `dev`, `staging` and `prod` in their matching accounts. Restrict deployment branches to `main` and require reviewers for staging and production. OIDC trusts the repository/environment subject and STS audience. When an account already has a GitHub OIDC provider, set `MBA_OIDC_PROVIDER_ARN` in the bootstrap shell and corresponding GitHub environment. The operator must deploy the Security stack once before GitHub can assume the release role:
+
+   ```sh
+   pnpm --filter @mba/infra exec cdk deploy mba-dev-Security -c stage=dev -c account=ACCOUNT
+   ```
+
+4. Set the following GitHub **environment variables** in each environment:
+
+   | Variable                                        | Value                                                                                                                                                             |
+   | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `MBA_DEPLOY_ROLE_ARN`                           | Security stack output `ReleaseRoleArn`                                                                                                                            |
+   | `MBA_ORIGIN_DOMAIN`                             | Origin certificate hostname                                                                                                                                       |
+   | `MBA_CERTIFICATE_ARN`                           | Regional ACM certificate ARN                                                                                                                                      |
+   | `MBA_ORIGIN_PREFIX_LIST`                        | Mumbai CloudFront origin-facing managed prefix list ID                                                                                                            |
+   | `MBA_HOSTED_ZONE_ID`, `MBA_HOSTED_ZONE_NAME`    | Route 53 zone ID and DNS name                                                                                                                                     |
+   | `MBA_WEB_ORIGIN`                                | Exact browser origin allowed for signed upload PUT requests. For an AWS-assigned hostname, use the distribution origin after first deployment and update Storage. |
+   | `MBA_CENTRAL_SECURITY`, `MBA_OIDC_PROVIDER_ARN` | Optional settings described above                                                                                                                                 |
+
+5. Protect main with the CI jobs and one approving review. The release workflow builds immutable SHA-tagged images, waits for all scans, runs the migration task in private subnets and checks both container exits. Only then does it update services and probe CloudFront health. The staging and prod promotion path uses GitHub environment approval. Deploying Compute manually bypasses the release sequence.
+
+## Operations
+
+- **Database access.** A one-off privileged bootstrap container creates the database roles and installs pgvector. The migrator owns schema changes. API and worker receive only the app login. F01 grants the application role SELECT and INSERT on the ping receipt table. The system login has no special privileges in F01. Its narrowly scoped cross-tenant uses arrive in F02. All PostgreSQL connections from ECS verify the RDS certificate and hostname. The rotation stack installs a hosted single-user rotation every 30 days after the roles exist. On app secret rotation, refresh the API and worker tasks with ECS force-new-deployment and check readiness and a ping receipt. ECS injects new credentials when a task starts.
+- **Ingress.** The ALB accepts HTTPS only from CloudFront origin-facing addresses. A Secrets Manager header restricts access to the distribution. For origin-header rotation, create a second generated secret and temporarily allow both values in the listener, update the distribution, wait for deployment and verify health, then remove the old listener value and retire the old secret. Incoming TLS terminates inside each task via an API-image sidecar that proxies to the app on loopback. ALB uses task security groups for target identity and supports self-signed target certificates. Never log the origin header.
+- **Alerts.** Subscribe the on-call notification destination to Observability's `AlertTopicArn` and confirm delivery. Validate 5xx, latency, Aurora, SES and budget alarms. Inspect Messaging DLQ queue-depth alarms and route them into on-call monitoring.
+- **Staging restore drill.** Select a UTC time inside Aurora's restorable window. Restore `mba-staging` to a uniquely named cluster using point-in-time restore in Mumbai, the same KMS key, isolated subnet group and database security group. Provision a private Serverless v2 writer. Use a disposable private task and the restored database credentials in effect at the selected time. Check schema version and a known ping receipt without writing to the original cluster. Record target time, elapsed time and recovery results. Remove the drill task and restored cluster after review. Run a drill before production onboarding.
+- **Later integrations.** Verify SES domain/DKIM and MAIL FROM DNS, request production access, set up Google federation credentials for Cognito, and verify Mumbai Bedrock model eligibility when F03/F08/F15 introduce these services. Store integration credentials in Secrets Manager.
+- **Account ownership.** In a shared account there can only be one GitHub OIDC provider, regional GuardDuty detector and Config recorder. Use the import and central-security settings and check isolation before deployment.
+
+## Cost planning
+
+These are planning ranges in USD/month, excluding taxes and support. Enter the selected Mumbai prices and measured traffic into the [AWS Pricing Calculator](https://calculator.aws/) before enabling a stage. These estimates are not quotes from a saved calculator project.
+
+| Stage   | Starting workload and monthly planning range                                                                                                                     |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dev     | One NAT, seven interface endpoints across three AZs, three 0.25 vCPU / 0.5 GiB tasks, one 0.5–1 ACU writer, light storage/logs and one ALB. Roughly $300–600.    |
+| Staging | One NAT, same endpoints, six floor tasks, one 0.5–2 ACU writer, production-like monitoring. Roughly $350–900.                                                    |
+| Prod    | Three NATs, same endpoints, six floor tasks, writer and reader at 2+ ACUs, larger logging/backup allowance. Roughly $850–2,500 before traffic-dependent charges. |
+
+Use 730 hours/month for baseline compute, NAT and endpoint-hours. Add WAF requests, CloudFront transfer, load balancer LCUs, KMS calls, AWS Config evaluations, GuardDuty, Aurora I/O/storage/backups, S3 and Internet egress with your own volumes. Budgets send an alert at 80% of each configured monthly amount and do not cap spend.
+
+## Removing a dev installation
+
+Confirm the account ID, CDK stage, backups and data-retention owner before destructive operations. Pause release automation. Review the dependency order with `pnpm --filter @mba/infra exec cdk list -c stage=dev -c account=ACCOUNT`. Destroy only the dev stacks in reverse dependency order. State buckets, keys and images can be retained, and Aurora takes a final snapshot. Inventory retained resources, Route 53 records and secrets before separately authorizing deletion. Preserve shared bootstrap resources, certificates, OIDC trust and organization-level security controls used by other workloads.
