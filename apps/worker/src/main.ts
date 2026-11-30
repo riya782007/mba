@@ -1,13 +1,14 @@
 import { rm, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { ReceiveMessageCommand } from '@aws-sdk/client-sqs';
 import { loadWorkerConfig } from '@mba/config';
 import { createDatabase } from '@mba/db';
 import pino from 'pino';
 
 import { consumeMessage } from './consume';
 import { heartbeatFile } from './heartbeat';
+import { createQueueClient } from './queue-client';
 import { deferDelivery } from './retry';
 
 const log = pino({ name: 'worker' });
@@ -15,10 +16,7 @@ const log = pino({ name: 'worker' });
 async function main(): Promise<void> {
   const config = loadWorkerConfig();
   const db = createDatabase(config.databaseUrl);
-  const sqs = new SQSClient({
-    region: config.region,
-    ...(config.sqsEndpoint && { endpoint: config.sqsEndpoint }),
-  });
+  const sqs = createQueueClient(config);
   const stop = new AbortController();
   const shutdown = () => stop.abort();
   process.once('SIGINT', shutdown);

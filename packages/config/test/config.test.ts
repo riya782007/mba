@@ -22,6 +22,25 @@ describe('runtime configuration', () => {
   it('names all missing worker settings', () => {
     expect(() => loadWorkerConfig({})).toThrow(/DATABASE_URL, QUEUE_URL/);
   });
+  it('rejects a loopback queue without explicit emulator configuration', () => {
+    expect(() =>
+      loadWorkerConfig({
+        DATABASE_URL: databaseUrl,
+        QUEUE_URL: 'http://localhost:4566/q',
+      }),
+    ).toThrow(/SQS_ENDPOINT/);
+  });
+
+  it('rejects mismatched emulator and queue origins', () => {
+    expect(() =>
+      loadWorkerConfig({
+        DATABASE_URL: databaseUrl,
+        QUEUE_URL: 'https://sqs.ap-south-1.amazonaws.com/q',
+        SQS_ENDPOINT: 'http://localhost:4566',
+      }),
+    ).toThrow(/loopback origin/);
+  });
+
   it('accepts the local SQS endpoint and defaults to Mumbai', () => {
     const endpoint = 'http://localhost:4566';
     const queueUrl = endpoint + '/000000000000/ingestion';

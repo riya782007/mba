@@ -41,6 +41,22 @@ export function loadApiConfig(env = process.env) {
 
 export function loadWorkerConfig(env = process.env) {
   const config = readEnvironment(workerEnvironment, env);
+  const queue = new URL(config.QUEUE_URL);
+  if (config.SQS_ENDPOINT) {
+    const endpoint = new URL(config.SQS_ENDPOINT);
+    if (
+      !['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname) ||
+      endpoint.origin !== queue.origin
+    ) {
+      throw new Error(
+        'SQS_ENDPOINT and QUEUE_URL must share a loopback origin for LocalStack',
+      );
+    }
+  } else if (queue.protocol !== 'https:') {
+    throw new Error(
+      'QUEUE_URL requires HTTPS for AWS, or SQS_ENDPOINT for LocalStack',
+    );
+  }
   return {
     databaseUrl: config.DATABASE_URL,
     queueUrl: config.QUEUE_URL,
