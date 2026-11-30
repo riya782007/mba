@@ -1,0 +1,26 @@
+{
+  "name": "@mba/worker",
+  "version": "0.0.0",
+  "private": true,
+  "main": "dist/main.js",
+  "types": "dist/main.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "dev": "node --env-file-if-exists=../../.env --import tsx --watch src/main.ts",
+    "start": "node dist/main.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-sqs": "^3.922.0",
+    "@mba/contracts": "workspace:*",
+    "@mba/config": "workspace:*",
+    "@mba/db": "workspace:*",
+    "pino": "^9.9.4"
+  },
+  "devDependencies": {
+    "@mba/testing": "workspace:*",
+    "tsx": "^4.20.6"
+  }
+}

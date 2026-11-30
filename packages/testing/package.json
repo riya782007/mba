@@ -1,0 +1,19 @@
+{
+  "name": "@mba/testing",
+  "version": "0.0.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@aws-sdk/client-sqs": "^3.922.0",
+    "@testcontainers/postgresql": "^11.8.1",
+    "aws-sdk-client-mock": "^4.1.0",
+    "msw": "^2.12.0"
+  },
+  "devDependencies": {}
+}
