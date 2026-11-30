@@ -13,7 +13,7 @@
     "format:check": "prettier --check .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "test:e2e": "pnpm --filter @mba/web test:e2e",
+    "test:e2e": "turbo run build --filter=@mba/web && pnpm --filter @mba/web test:e2e",
     "db:migrate": "pnpm --filter @mba/db build && pnpm --filter @mba/db db:migrate",
     "db:seed": "pnpm --filter @mba/db build && pnpm --filter @mba/db db:seed",
     "openapi": "turbo run openapi --filter=@mba/api"

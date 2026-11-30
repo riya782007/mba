@@ -49,6 +49,27 @@ describe('ping redelivery with PostgreSQL', () => {
     ).toEqual(handles);
   });
 
+  it('acknowledges a duplicate after losing the first delete response', async () => {
+    stub.reset();
+    stub
+      .on(DeleteMessageCommand)
+      .rejectsOnce(new Error('acknowledgement failed'))
+      .resolves({});
+    const Body = JSON.stringify(makePingMessage());
+    await expect(
+      consumeMessage(sqs, queueUrl, database.recordPing, {
+        Body,
+        ReceiptHandle: 'old',
+      }),
+    ).rejects.toThrow('acknowledgement failed');
+    await expect(
+      consumeMessage(sqs, queueUrl, database.recordPing, {
+        Body,
+        ReceiptHandle: 'new',
+      }),
+    ).resolves.toBe('duplicate');
+  });
+
   it('allows different organizations to reuse the same idempotency key', async () => {
     const first = makePingMessage();
     const second = makePingMessage();

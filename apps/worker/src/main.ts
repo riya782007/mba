@@ -8,6 +8,7 @@ import pino from 'pino';
 
 import { consumeMessage } from './consume';
 import { heartbeatFile } from './heartbeat';
+import { deferDelivery } from './retry';
 
 const log = pino({ name: 'worker' });
 
@@ -33,6 +34,7 @@ async function main(): Promise<void> {
             QueueUrl: config.queueUrl,
             WaitTimeSeconds: 20,
             MaxNumberOfMessages: 1,
+            MessageSystemAttributeNames: ['ApproximateReceiveCount'],
           }),
           { abortSignal: stop.signal },
         );
@@ -50,6 +52,9 @@ async function main(): Promise<void> {
             // SQS retries after the visibility timeout and redrives after maxReceiveCount.
             // Neither payloads nor SDK errors are safe to include in logs.
             log.warn('Ping processing failed; delivery left on queue');
+            await deferDelivery(sqs, config.queueUrl, message).catch(() => {
+              log.warn('Using queue visibility timeout for retry');
+            });
           }
         }
       } catch {
