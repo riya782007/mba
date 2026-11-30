@@ -12,12 +12,22 @@
       "persistent": true,
       "passThroughEnv": ["*"]
     },
-    "typecheck": { "dependsOn": ["^build"] },
+    "typecheck": {
+      "dependsOn": ["^build"]
+    },
     "test": {
       "dependsOn": ["^build"],
       "cache": false,
       "passThroughEnv": ["DOCKER_*", "TESTCONTAINERS_*", "XDG_RUNTIME_DIR"]
     },
-    "openapi": { "dependsOn": ["^build"], "cache": false }
+    "openapi": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    "@mba/testing#build": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "outputs": ["dist/**"]
+    }
   }
 }
