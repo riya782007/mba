@@ -9,19 +9,36 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "db:migrate": "node --env-file-if-exists=../../.env dist/migrate.js",
-    "db:seed": "node --env-file-if-exists=../../.env dist/seed.js"
+    "db:seed": "node --env-file-if-exists=../../.env dist/seed.js",
+    "test": "vitest run"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.1",
     "pg": "^8.16.3",
-    "zod": "^4.1.12"
+    "zod": "^4.1.12",
+    "uuid": "^11.1.0"
   },
   "devDependencies": {
     "@types/pg": "^8.15.5",
-    "drizzle-kit": "^0.31.7"
+    "drizzle-kit": "^0.31.7",
+    "@mba/testing": "workspace:*"
   },
   "files": [
     "dist",
     "migrations"
-  ]
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./system": {
+      "types": "./dist/system.d.ts",
+      "default": "./dist/system.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "default": "./dist/schema.js"
+    }
+  }
 }

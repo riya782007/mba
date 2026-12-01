@@ -303,6 +303,24 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
     });
   });
 
+  it('reports a rollback when a caller catches a database error inside its transaction', async () => {
+    await expect(
+      db.withTenant(a, async (tx) => {
+        await tx.execute(
+          sql`UPDATE organization SET name='Uncommitted' WHERE id=${a.orgId}`,
+        );
+        await expect(tx.execute(sql`SELECT 1 / 0`)).rejects.toThrow();
+      }),
+    ).rejects.toThrow('TRANSACTION_ROLLED_BACK');
+    expect(
+      (
+        await admin.query('SELECT name FROM organization WHERE id=$1', [
+          a.orgId,
+        ])
+      ).rows,
+    ).toEqual([{ name: 'Test organization' }]);
+  });
+
   it('uses the bypass role only for reasoned system transactions and rejects swapped role credentials', async () => {
     const writes = vi.spyOn(process.stdout, 'write');
     try {
