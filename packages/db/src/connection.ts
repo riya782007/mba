@@ -1,40 +1,68 @@
 import { createHash } from 'node:crypto';
 
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
 
 import { jobExecution } from './schema';
+import { createScopeRunner, type Work } from './scopes';
+
+const userContext = z.strictObject({ userId: z.uuid() });
+const tenantContext = userContext.extend({ orgId: z.uuid() });
+type Tenant = z.infer<typeof tenantContext>;
+type User = z.infer<typeof userContext>;
 
 export function createDatabase(connectionString: string) {
-  const pool = new Pool({
-    connectionString,
-    connectionTimeoutMillis: 2500,
-    query_timeout: 4000,
-  });
-  // pg removes broken idle connections. Its default error event otherwise terminates the process.
-  pool.on('error', () =>
-    process.stderr.write('Idle PostgreSQL connection lost\n'),
-  );
-  const db = drizzle(pool);
+  const runner = createScopeRunner(connectionString, 'mba_app');
+  const withTenant = <T>(context: Tenant, work: Work<T>) =>
+    runner.run(tenantContext.parse(context), work);
+  const withUser = <T>(context: User, work: Work<T>) =>
+    runner.run(userContext.parse(context), work);
+
   return {
-    async ping(): Promise<void> {
-      await pool.query('SELECT 1');
-    },
-    async recordPing(orgId: string, idempotencyKey: string): Promise<boolean> {
+    withTenant,
+    withUser,
+    execute: runner.execute,
+    ping: runner.ping,
+    close: runner.close,
+    async recordPing(
+      orgId: string,
+      idempotencyKey: string,
+      requestedBy: string,
+    ): Promise<boolean> {
       const key = createHash('sha256')
         .update(JSON.stringify([orgId.toLowerCase(), idempotencyKey]))
         .digest('hex');
-      // The ping's entire durable effect is this receipt. One autocommitted INSERT
-      // arbitrates concurrent redeliveries, including a crash before SQS acknowledgement.
-      const inserted = await db
-        .insert(jobExecution)
-        .values({ idempotencyKey: key })
-        .onConflictDoNothing()
-        .returning({ key: jobExecution.idempotencyKey });
-      return inserted.length === 1;
-    },
-    close(): Promise<void> {
-      return pool.end();
+      return withTenant({ orgId, userId: requestedBy }, async (tx) => {
+        // Keep the F01 digest so messages replayed after the migration still deduplicate.
+        const inserted = await tx
+          .insert(jobExecution)
+          .values({
+            idempotencyKey: key,
+            orgId,
+            jobType: 'ping',
+            status: 'completed',
+            completedAt: sql`now()`,
+          })
+          .onConflictDoNothing({ target: jobExecution.idempotencyKey })
+          .returning({ key: jobExecution.idempotencyKey });
+        return inserted.length === 1;
+      });
     },
   };
 }
+
+let shared: ReturnType<typeof createDatabase> | undefined;
+
+function configuredDatabase() {
+  if (!shared) {
+    const url = process.env.DATABASE_URL;
+    if (!url) throw new Error('Missing DATABASE_URL');
+    shared = createDatabase(url);
+  }
+  return shared;
+}
+
+export const withTenant = <T>(context: Tenant, work: Work<T>) =>
+  configuredDatabase().withTenant(context, work);
+export const withUser = <T>(context: User, work: Work<T>) =>
+  configuredDatabase().withUser(context, work);

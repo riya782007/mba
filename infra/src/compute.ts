@@ -237,7 +237,19 @@ export function compute(
       logging: logDriver(stack, c, k, name),
       ...(name !== 'web' && {
         command: ['node', '/app/infra/runtime/run.cjs', '/app/dist/main.js'],
-        secrets: dbFields(db.app),
+        secrets: {
+          ...dbFields(db.app),
+          ...(name === 'worker' && {
+            MBA_SYSTEM_USER: ecs.Secret.fromSecretsManager(
+              db.system,
+              'username',
+            ),
+            MBA_SYSTEM_PASSWORD: ecs.Secret.fromSecretsManager(
+              db.system,
+              'password',
+            ),
+          }),
+        },
       }),
       environment: {
         NODE_ENV: 'production',

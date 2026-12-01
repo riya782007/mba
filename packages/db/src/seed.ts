@@ -1,2 +1,2 @@
-// F01 has no reference or business data to seed.
-process.stdout.write('No F01 seed data required\n');
+// Authentication and organization creation supply the first rows in F03–F04.
+process.stdout.write('No bootstrap seed data required\n');

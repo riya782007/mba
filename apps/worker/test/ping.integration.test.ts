@@ -14,10 +14,10 @@ describe('ping redelivery with PostgreSQL', () => {
 
   beforeAll(async () => {
     postgres = await startPostgres();
-    await migrateDatabase(postgres.connectionString);
+    await migrateDatabase(postgres.migratorUrl);
     // A repeated deployment must preserve the receipt table.
-    await migrateDatabase(postgres.connectionString);
-    database = createDatabase(postgres.connectionString);
+    await migrateDatabase(postgres.migratorUrl);
+    database = createDatabase(postgres.appUrl);
   }, 180_000);
 
   afterAll(async () => {
@@ -27,10 +27,15 @@ describe('ping redelivery with PostgreSQL', () => {
     if (postgres) await postgres.stop();
   });
 
+  async function tenantPing() {
+    const { orgId, userId } = await postgres.seedOrganization();
+    return { ...makePingMessage(), orgId, requestedBy: userId };
+  }
+
   it('commits one ping for concurrent deliveries and acknowledges both', async () => {
     stub.reset();
     stub.on(DeleteMessageCommand).resolves({});
-    const Body = JSON.stringify(makePingMessage());
+    const Body = JSON.stringify(await tenantPing());
     const handles = ['first', 'second'];
     const outcomes = await Promise.all(
       handles.map((ReceiptHandle) =>
@@ -55,7 +60,7 @@ describe('ping redelivery with PostgreSQL', () => {
       .on(DeleteMessageCommand)
       .rejectsOnce(new Error('acknowledgement failed'))
       .resolves({});
-    const Body = JSON.stringify(makePingMessage());
+    const Body = JSON.stringify(await tenantPing());
     await expect(
       consumeMessage(sqs, queueUrl, database.recordPing, {
         Body,
@@ -71,13 +76,21 @@ describe('ping redelivery with PostgreSQL', () => {
   });
 
   it('allows different organizations to reuse the same idempotency key', async () => {
-    const first = makePingMessage();
-    const second = makePingMessage();
-    expect(await database.recordPing(first.orgId, first.idempotencyKey)).toBe(
-      true,
-    );
-    expect(await database.recordPing(second.orgId, first.idempotencyKey)).toBe(
-      true,
-    );
+    const first = await tenantPing();
+    const second = await tenantPing();
+    expect(
+      await database.recordPing(
+        first.orgId,
+        first.idempotencyKey,
+        first.requestedBy,
+      ),
+    ).toBe(true);
+    expect(
+      await database.recordPing(
+        second.orgId,
+        first.idempotencyKey,
+        second.requestedBy,
+      ),
+    ).toBe(true);
   });
 });

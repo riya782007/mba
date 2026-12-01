@@ -12,11 +12,14 @@ services:
       - '127.0.0.1:5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
+    post_start:
+      - command: /usr/local/bin/mba-sync-roles
+        user: postgres
     healthcheck:
       test:
         [
           'CMD-SHELL',
-          'pg_isready -U postgres -d mba && psql -U postgres -d mba -Atqc "SELECT ''mba_app''::regrole" | grep -qx mba_app',
+          'pg_isready -U postgres -d mba && psql -U postgres -d mba -Atqc "SELECT rolbypassrls FROM pg_roles WHERE rolname=''mba_system''" | grep -qx t',
         ]
       interval: 3s
       timeout: 3s

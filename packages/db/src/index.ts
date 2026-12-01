@@ -1,8 +1,4 @@
-export { createDatabase } from './connection';
+export { writeAudit, type AuditEntry } from './audit';
+export { createDatabase, withTenant, withUser } from './connection';
 export { migrateDatabase } from './migrations';
-export {
-  withTenant,
-  withUser,
-  withSystem,
-  type ScopedTransaction,
-} from './scopes';
+export type { ScopedTransaction } from './scopes';
