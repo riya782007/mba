@@ -1,0 +1,499 @@
+import { createHash } from 'node:crypto';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+
+import {
+  expectNoCrossTenantAccess,
+  inRolledBackScope,
+  makeOrganization,
+  makeUser,
+  startPostgres,
+} from '@mba/testing';
+import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { Client, Pool, type QueryConfig } from 'pg';
+import { v7 } from 'uuid';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import journal from '../migrations/meta/_journal.json';
+import { createDatabase, migrateDatabase, writeAudit } from '../src';
+import { createSystemDatabase } from '../src/system';
+
+type Actor = { orgId: string; userId: string };
+const auditInsert = (actor: Actor): QueryConfig => ({
+  text: `INSERT INTO audit_log (id,org_id,actor_user_id,actor_type,action,target_type,target_id,summary,request_id)
+    VALUES ($1,$2,$3,'user','fixture.create','organization',$2,'{}',$4)`,
+  values: [v7(), actor.orgId, actor.userId, v7()],
+});
+const recordInsert = (actor: Actor): QueryConfig => ({
+  text: `INSERT INTO idempotency_record (org_id,user_id,key,request_hash,response_status,response_body)
+    VALUES ($1,$2,$3,$4,201,'{}')`,
+  values: [actor.orgId, actor.userId, v7(), '0'.repeat(64)],
+});
+const jobInsert = (actor: Actor): QueryConfig => ({
+  text: `INSERT INTO job_execution (idempotency_key,org_id,job_type,status) VALUES ($1,$2,'ping','completed')`,
+  values: [v7(), actor.orgId],
+});
+const userInsert = (id: string): QueryConfig => {
+  const { cognitoSub, email } = makeUser();
+  return {
+    text: 'INSERT INTO app_user (id,cognito_sub,email) VALUES ($1,$2,$3)',
+    values: [id, cognitoSub, email],
+  };
+};
+const orgInsert = (id: string, userId: string): QueryConfig => {
+  const { slug, name } = makeOrganization();
+  return {
+    text: 'INSERT INTO organization (id,slug,name,created_by,updated_by) VALUES ($1,$2,$3,$4,$4)',
+    values: [id, slug, name, userId],
+  };
+};
+const memberInsert = (
+  orgId: string,
+  userId: string,
+  role: string,
+): QueryConfig => ({
+  text: 'INSERT INTO org_member (org_id,user_id,role,created_by,updated_by) VALUES ($1,$2,$3,$2,$2)',
+  values: [orgId, userId, role],
+});
+
+describe('database foundation with provisioned PostgreSQL roles', () => {
+  let postgres: Awaited<ReturnType<typeof startPostgres>>;
+  let db: ReturnType<typeof createDatabase>;
+  let system: ReturnType<typeof createSystemDatabase>;
+  let admin: Pool, app: Pool;
+  let a: Actor, b: Actor;
+  const oldOrg = v7(),
+    legacyKey = v7();
+  const digest = createHash('sha256')
+    .update(JSON.stringify([oldOrg, legacyKey]))
+    .digest('hex');
+
+  beforeAll(async () => {
+    postgres = await startPostgres();
+    admin = new Pool({ connectionString: postgres.connectionString });
+    app = new Pool({ connectionString: postgres.appUrl });
+    // Install exactly the first migration and seed a historical receipt before
+    // applying the current journal as the same non-superuser migrator.
+    const folder = await mkdtemp(resolve(tmpdir(), 'mba-f01-journal-'));
+    const migrator = new Client({ connectionString: postgres.migratorUrl });
+    await migrator.connect();
+    try {
+      const first = journal.entries[0];
+      if (!first || first.tag !== '0000_operational_bootstrap')
+        throw new Error('Missing F01 migration');
+      await mkdir(resolve(folder, 'meta'));
+      await writeFile(
+        resolve(folder, 'meta/_journal.json'),
+        JSON.stringify({ ...journal, entries: [first] }),
+      );
+      const filename = first.tag + '.sql';
+      await cp(
+        resolve(__dirname, '../migrations', filename),
+        resolve(folder, filename),
+      );
+      await migrate(drizzle(migrator), { migrationsFolder: folder });
+      await migrator.query(
+        "INSERT INTO job_execution (idempotency_key,executed_at) VALUES ($1,'2026-01-02T00:00:00Z')",
+        [digest],
+      );
+    } finally {
+      await migrator.end();
+      await rm(folder, { recursive: true, force: true });
+    }
+    await migrateDatabase(postgres.migratorUrl);
+    await migrateDatabase(postgres.migratorUrl);
+    db = createDatabase(postgres.appUrl);
+    system = createSystemDatabase(postgres.systemUrl);
+    a = await postgres.seedOrganization();
+    b = await postgres.seedOrganization();
+    for (const actor of [a, b]) {
+      await admin.query(auditInsert(actor));
+      await admin.query(recordInsert(actor));
+      await admin.query(jobInsert(actor));
+    }
+  }, 180_000);
+
+  afterAll(async () => {
+    await Promise.all([db?.close(), system?.close(), admin?.end(), app?.end()]);
+    await postgres?.stop();
+  });
+
+  const tableCases = [
+    {
+      name: 'app_user',
+      keyColumn: 'id',
+      key: (actor: Actor) => actor.userId,
+      updateColumn: 'full_name',
+      insert: () => userInsert(v7()),
+    },
+    {
+      name: 'organization',
+      keyColumn: 'id',
+      key: (actor: Actor) => actor.orgId,
+      updateColumn: 'name',
+      insert: () => orgInsert(v7(), a.userId),
+    },
+    {
+      name: 'org_member',
+      keyColumn: 'org_id',
+      key: (actor: Actor) => actor.orgId,
+      updateColumn: 'role',
+      insert: () => memberInsert(b.orgId, a.userId, 'viewer'),
+    },
+    {
+      name: 'audit_log',
+      keyColumn: 'org_id',
+      key: (actor: Actor) => actor.orgId,
+      updateColumn: 'action',
+      insert: () => auditInsert(b),
+      insertOnly: true,
+    },
+    {
+      name: 'job_execution',
+      keyColumn: 'org_id',
+      key: (actor: Actor) => actor.orgId,
+      updateColumn: 'status',
+      insert: () => jobInsert(b),
+    },
+    {
+      name: 'idempotency_record',
+      keyColumn: 'org_id',
+      key: (actor: Actor) => actor.orgId,
+      updateColumn: 'response_status',
+      insert: () => recordInsert(b),
+    },
+  ];
+  it.each(tableCases)('isolates reads and mutations of $name', async (c) => {
+    await expectNoCrossTenantAccess(c.name, () => ({
+      pool: app,
+      a,
+      b,
+      keyColumn: c.keyColumn,
+      keyA: c.key(a),
+      keyB: c.key(b),
+      updateColumn: c.updateColumn,
+      insertForB: c.insert(),
+      insertOnly: c.insertOnly,
+    }));
+    const metadata = await app.query(
+      'SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid=$1::regclass',
+      [c.name],
+    );
+    expect(metadata.rows).toEqual([
+      { relrowsecurity: true, relforcerowsecurity: true },
+    ]);
+  });
+
+  it('preserves a legacy ping as an invisible deduplication receipt on replay', async () => {
+    expect(await db.recordPing(oldOrg, legacyKey, a.userId)).toBe(false);
+    await db.withTenant(a, async (tx) => {
+      expect(
+        (
+          await tx.execute(
+            sql`SELECT 1 FROM job_execution WHERE idempotency_key=${digest}`,
+          )
+        ).rowCount,
+      ).toBe(0);
+    });
+    const legacy = await admin.query(
+      'SELECT org_id,created_at FROM job_execution WHERE idempotency_key=$1',
+      [digest],
+    );
+    expect(legacy.rows).toEqual([
+      { org_id: null, created_at: new Date('2026-01-02T00:00:00Z') },
+    ]);
+  });
+
+  it('lists a user’s organizations without granting membership-only writes or leaking profiles', async () => {
+    const peer = await postgres.seedOrganization();
+    await admin.query(memberInsert(peer.orgId, a.userId, 'viewer'));
+    try {
+      const read = await db.withUser({ userId: a.userId }, (tx) =>
+        tx.execute(sql`SELECT id FROM organization`),
+      );
+      expect(read.rows.map((row) => row.id).sort()).toEqual(
+        [a.orgId, peer.orgId].sort(),
+      );
+      await db.withTenant(a, async (tx) => {
+        const writes = await tx.execute(
+          sql`UPDATE organization SET name='Edited' WHERE id=${peer.orgId}`,
+        );
+        expect(writes.rowCount).toBe(0);
+        const users = await tx.execute(sql`SELECT id FROM app_user`);
+        expect(users.rows).toEqual([{ id: a.userId }]);
+        const profiles = await tx.execute(
+          sql`SELECT * FROM app_org_member_profiles(${a.orgId})`,
+        );
+        expect(profiles.rows).toHaveLength(1);
+        expect(Object.keys(profiles.rows[0] ?? {}).sort()).toEqual([
+          'email',
+          'full_name',
+          'id',
+        ]);
+        expect(
+          (
+            await tx.execute(
+              sql`SELECT * FROM app_org_member_profiles(${b.orgId})`,
+            )
+          ).rowCount,
+        ).toBe(0);
+      });
+      await db.withTenant(
+        { orgId: peer.orgId, userId: a.userId },
+        async (tx) => {
+          const direct = await tx.execute(sql`SELECT id FROM app_user`);
+          expect(direct.rows).toEqual([{ id: a.userId }]);
+          const joined = await tx.execute(
+            sql`SELECT id FROM app_org_member_profiles(${peer.orgId})`,
+          );
+          expect(joined.rows.map((row) => row.id).sort()).toEqual(
+            [a.userId, peer.userId].sort(),
+          );
+        },
+      );
+      // A current org with an unrelated user must not expose restricted profile columns.
+      await db.withTenant({ orgId: b.orgId, userId: a.userId }, async (tx) => {
+        expect(
+          (
+            await tx.execute(
+              sql`SELECT * FROM app_org_member_profiles(${b.orgId})`,
+            )
+          ).rowCount,
+        ).toBe(0);
+      });
+    } finally {
+      await admin.query(
+        'DELETE FROM org_member WHERE org_id=$1 AND user_id=$2',
+        [peer.orgId, a.userId],
+      );
+    }
+  });
+
+  it('rejects unscoped queries and releases transaction-local settings on rollback and commit', async () => {
+    await expect(db.execute(sql`SELECT 1`)).rejects.toMatchObject({
+      code: 'TENANT_CONTEXT_REQUIRED',
+    });
+    await expect(
+      db.withTenant(a, async (tx) => {
+        expect(
+          (await tx.execute(sql`SELECT current_setting('app.org_id') AS org`))
+            .rows[0]?.org,
+        ).toBe(a.orgId);
+        throw new Error('intentional rollback');
+      }),
+    ).rejects.toThrow('intentional rollback');
+    const saved = await db.withTenant(b, async (tx) => {
+      expect(
+        (await db.execute(sql`SELECT current_setting('app.org_id') AS org`))
+          .rows[0]?.org,
+      ).toBe(b.orgId);
+      return tx;
+    });
+    await expect(async () => saved.execute(sql`SELECT 1`)).rejects.toThrow(
+      'TENANT_CONTEXT_REQUIRED',
+    );
+    await db.withUser({ userId: a.userId }, async (tx) => {
+      const result = await tx.execute(
+        sql`SELECT NULLIF(current_setting('app.org_id',true),'') AS org`,
+      );
+      expect(result.rows).toEqual([{ org: null }]);
+    });
+  });
+
+  it('uses the bypass role only for reasoned system transactions and rejects swapped role credentials', async () => {
+    const writes = vi.spyOn(process.stdout, 'write');
+    try {
+      const rows = await system.withSystem(
+        { reason: 'scheduler.fan_out' },
+        (tx) =>
+          tx.execute(sql`SELECT current_user AS role,id FROM organization`),
+      );
+      expect(rows.rows).toEqual(
+        expect.arrayContaining([
+          { role: 'mba_system', id: a.orgId },
+          { role: 'mba_system', id: b.orgId },
+        ]),
+      );
+      expect(writes).toHaveBeenCalledWith(
+        expect.stringContaining('scheduler.fan_out'),
+      );
+    } finally {
+      writes.mockRestore();
+    }
+    const reversed = createSystemDatabase(postgres.appUrl);
+    try {
+      await expect(
+        reversed.withSystem({ reason: 'usage.roll_up' }, (tx) =>
+          tx.execute(sql`SELECT 1`),
+        ),
+      ).rejects.toThrow('UNSAFE_DATABASE_ROLE');
+    } finally {
+      await reversed.close();
+    }
+    const unsafe = createDatabase(postgres.systemUrl);
+    try {
+      await expect(
+        unsafe.withTenant(a, (tx) => tx.execute(sql`SELECT 1`)),
+      ).rejects.toThrow('UNSAFE_DATABASE_ROLE');
+    } finally {
+      await unsafe.close();
+    }
+  });
+
+  it('commits and rolls back an audit entry with its business transaction', async () => {
+    const entry = {
+      orgId: a.orgId,
+      actorType: 'user' as const,
+      actorUserId: a.userId,
+      action: 'organization.update',
+      targetType: 'organization',
+      targetId: a.orgId,
+      summary: { fields: ['name'] },
+      requestId: v7(),
+    };
+    await expect(
+      db.withTenant(a, async (tx) => {
+        await tx.execute(
+          sql`UPDATE organization SET name='Rollback' WHERE id=${a.orgId}`,
+        );
+        await writeAudit(tx, entry);
+        throw new Error('cancel');
+      }),
+    ).rejects.toThrow('cancel');
+    expect(
+      (
+        await admin.query('SELECT 1 FROM audit_log WHERE request_id=$1', [
+          entry.requestId,
+        ])
+      ).rowCount,
+    ).toBe(0);
+    expect(
+      (
+        await admin.query('SELECT name FROM organization WHERE id=$1', [
+          a.orgId,
+        ])
+      ).rows,
+    ).toEqual([{ name: 'Test organization' }]);
+    const auditId = await db.withTenant(a, (tx) => writeAudit(tx, entry));
+    expect(auditId[14]).toBe('7');
+    expect(
+      (
+        await admin.query('SELECT id FROM audit_log WHERE request_id=$1', [
+          entry.requestId,
+        ])
+      ).rows,
+    ).toEqual([{ id: auditId }]);
+  });
+
+  it('checks the owner invariant at commit for first insertion, removal, and transfer', async () => {
+    const actor = await postgres.seedOrganization();
+    const id = v7();
+    await expect(
+      admin.query(orgInsert(id, actor.userId)),
+    ).rejects.toMatchObject({ message: 'ORG_LAST_OWNER' });
+    for (const statement of [
+      "UPDATE org_member SET role='viewer'",
+      'DELETE FROM org_member',
+    ]) {
+      const client = await app.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          "SELECT set_config('app.org_id',$1,true), set_config('app.user_id',$2,true)",
+          [actor.orgId, actor.userId],
+        );
+        expect(
+          (await client.query(statement + ' WHERE org_id=$1', [actor.orgId]))
+            .rowCount,
+        ).toBe(1);
+        await expect(client.query('COMMIT')).rejects.toMatchObject({
+          message: 'ORG_LAST_OWNER',
+        });
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    }
+    const next = makeUser();
+    await admin.query(userInsert(next.id));
+    await db.withTenant(actor, async (tx) => {
+      await tx.execute(
+        sql`UPDATE org_member SET role='viewer' WHERE org_id=${actor.orgId}`,
+      );
+      await tx.execute(
+        sql`INSERT INTO org_member (org_id,user_id,role,created_by,updated_by) VALUES (${actor.orgId},${next.id},'owner',${actor.userId},${actor.userId})`,
+      );
+    });
+    expect(
+      (
+        await admin.query(
+          "SELECT user_id FROM org_member WHERE org_id=$1 AND role='owner'",
+          [actor.orgId],
+        )
+      ).rows,
+    ).toEqual([{ user_id: next.id }]);
+  });
+
+  it('prevents concurrent transactions from removing both remaining owners', async () => {
+    const actor = await postgres.seedOrganization();
+    const second = makeUser();
+    await admin.query(userInsert(second.id));
+    await admin.query(memberInsert(actor.orgId, second.id, 'owner'));
+    const clients = await Promise.all([app.connect(), app.connect()]);
+    try {
+      await Promise.all(
+        clients.map(async (client) => {
+          await client.query('BEGIN');
+          await client.query(
+            "SELECT set_config('app.org_id',$1,true),set_config('app.user_id',$2,true)",
+            [actor.orgId, actor.userId],
+          );
+        }),
+      );
+      const ids = [actor.userId, second.id];
+      const results = await Promise.allSettled(
+        clients.map(async (client, i) => {
+          const changed = await client.query(
+            "UPDATE org_member SET role='viewer' WHERE org_id=$1 AND user_id=$2",
+            [actor.orgId, ids[i]],
+          );
+          expect(changed.rowCount).toBe(1);
+          await client.query('COMMIT');
+        }),
+      );
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(
+        (
+          await admin.query(
+            "SELECT 1 FROM org_member WHERE org_id=$1 AND role='owner'",
+            [actor.orgId],
+          )
+        ).rowCount,
+      ).toBe(1);
+    } finally {
+      await Promise.all(
+        clients.map(async (client) => {
+          try {
+            await client.query('ROLLBACK');
+          } finally {
+            client.release();
+          }
+        }),
+      );
+    }
+  });
+
+  it('blocks moving an existing member into a different org', async () => {
+    await expect(
+      inRolledBackScope(app, a, (client) =>
+        client.query('UPDATE org_member SET org_id = $1 WHERE org_id = $2', [
+          b.orgId,
+          a.orgId,
+        ]),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+});
