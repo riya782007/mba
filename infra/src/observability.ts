@@ -102,8 +102,34 @@ export function observability(
       enable: true,
       findingPublishingFrequency: 'FIFTEEN_MINUTES',
     });
+    const trailName = `${c.prefix}-audit`;
+    const trailArn = (region: string) =>
+      `arn:aws:cloudtrail:${region}:${c.account}:trail/${trailName}`;
+    const cloudTrail = new iam.ServicePrincipal('cloudtrail.amazonaws.com');
+    // A multi-region trail uses its home ARN as the source and regional ARNs in the encryption context.
+    // https://docs.aws.amazon.com/awscloudtrail/latest/userguide/create-kms-key-policy-for-cloudtrail.html
+    k.data.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [cloudTrail],
+        actions: ['kms:GenerateDataKey*'],
+        resources: ['*'],
+        conditions: {
+          StringEquals: { 'aws:SourceArn': trailArn(stack.region) },
+          StringLike: {
+            'kms:EncryptionContext:aws:cloudtrail:arn': trailArn('*'),
+          },
+        },
+      }),
+    );
+    k.data.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [cloudTrail],
+        actions: ['kms:DescribeKey'],
+        resources: ['*'],
+      }),
+    );
     const trail = new ct.Trail(stack, 'Trail', {
-      trailName: `${c.prefix}-audit`,
+      trailName,
       encryptionKey: k.data,
       sendToCloudWatchLogs: true,
       cloudWatchLogsRetention: 30,
