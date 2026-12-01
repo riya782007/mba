@@ -33,11 +33,20 @@ async function bootstrap() {
         await db.query(statement.rows[0].ddl);
       }
     }
+    // The bootstrap principal must be authorized to set BYPASSRLS on this engine.
+    // An existing operator-provisioned system role also satisfies this check.
+    const system = await db.query(
+      "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'mba_system'",
+    );
+    if (!system.rows[0].rolbypassrls)
+      await db.query('ALTER ROLE mba_system BYPASSRLS');
+    await db.query('CREATE EXTENSION IF NOT EXISTS citext');
+    await db.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
     await db.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
     await db.query('GRANT USAGE, CREATE ON SCHEMA public TO mba_migrator');
     await db.query('GRANT CREATE ON DATABASE mba TO mba_migrator');
     await db.query('GRANT USAGE ON SCHEMA public TO mba_app');
-    // F01 authorizes only its operational table. F02 migrations own all future grants and RLS.
+    // The migrator applies table-specific grants and forced RLS in the same SQL migration.
     await db.query('COMMIT');
   } finally {
     await db.end();

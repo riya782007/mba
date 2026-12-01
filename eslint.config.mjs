@@ -31,4 +31,29 @@ export default tseslint.config(
       'simple-import-sort/imports': 'error',
     },
   },
+  {
+    files: ['apps/**/*.{ts,tsx}', 'packages/**/*.{ts,tsx}'],
+    ignores: ['apps/worker/**', 'packages/db/src/**', 'packages/db/test/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@mba/db/system',
+                '@mba/db/system/*',
+                '@mba/db/src/*',
+                '@mba/db/dist/*',
+                '**/db/src/system',
+                '**/db/dist/system',
+              ],
+              message:
+                'Cross-organization database access belongs in the worker.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

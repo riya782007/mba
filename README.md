@@ -13,16 +13,22 @@ flowchart LR
 
 ## Local development
 
-Install Node.js 22, pnpm 10.32.1 and Docker with Compose. Run these commands from the repository root. The first migration or dev run copies the local defaults from `.env.example` into `.env` if needed. Edit `.env` to override them.
+Install Node.js 22, pnpm 10.32.1 and Docker with Compose 2.30 or later. Run these commands from the repository root. The first migration or dev run copies the local defaults from `.env.example` into `.env` if needed. Edit `.env` to override them.
 
 ```sh
 pnpm install --frozen-lockfile
-docker compose up -d --wait
+docker compose up -d --wait --build
 pnpm db:migrate
 pnpm dev
 ```
 
 Open the landing page on port 3000. The API listens on port 3001. Request `/v1/health` to check the process and `/v1/ready` to check database connectivity. Web liveness is available at `/health`. The worker polls the local ping queue. Compose binds its services to loopback. Each variable and the local-only authentication settings are documented in [.env.example](.env.example).
+
+## Database access
+
+Use `withTenant({ orgId, userId }, work)` for tenant operations and `withUser({ userId }, work)` for account operations. Both run the callback in a transaction and release its context when the callback completes. Append business-change audit records using `writeAudit(tx, entry)` inside that transaction. The worker-only `@mba/db/system` entry point accepts the scheduler fan-out and usage roll-up reasons. Local worker settings live in `apps/worker/.env`.
+
+The Compose startup hook also provisions roles on existing development volumes. Review the [F02 migration](packages/db/migrations/0001_database_foundation.sql) before applying it to shared data. New job receipts require a tenant; legacy receipts continue to suppress duplicate deliveries.
 
 ## Development checks
 

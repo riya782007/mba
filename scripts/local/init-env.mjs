@@ -7,13 +7,15 @@ if (
   !process.env.DATABASE_URL &&
   !process.env.MIGRATION_DATABASE_URL
 ) {
-  try {
-    copyFileSync(
-      new URL('../../.env.example', import.meta.url),
-      new URL('../../.env', import.meta.url),
-      constants.COPYFILE_EXCL,
-    );
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
+  for (const directory of ['../../', '../../apps/worker/']) {
+    try {
+      copyFileSync(
+        new URL(directory + '.env.example', import.meta.url),
+        new URL(directory + '.env', import.meta.url),
+        constants.COPYFILE_EXCL,
+      );
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
   }
 }
