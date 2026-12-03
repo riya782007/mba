@@ -112,6 +112,7 @@ export function security(c: Settings) {
   });
   const allow = (actions: string[], resources: string[]) =>
     role.addToPolicy(new iam.PolicyStatement({ actions, resources }));
+  allow(['ses:GetEmailIdentity'], [c.sesIdentityArn]);
   // CDK bootstrap role ARNs and ECR/ECS release operations: https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping-env.html
   allow(
     ['sts:AssumeRole'],

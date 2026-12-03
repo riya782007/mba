@@ -6,8 +6,6 @@ export default withNextIntl({
   async rewrites() {
     return [
       { source: '/', destination: '/en' },
-      { source: '/account', destination: '/en/account' },
-      { source: '/orgs', destination: '/en/orgs' },
     ];
   },
   // Docker images use the standalone server; Vercel builds its own output.

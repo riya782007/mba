@@ -78,7 +78,20 @@ export function readSettings(app: App) {
       'Use an HTTPS web origin under the Cognito custom hostname in the configured hosted zone, a us-east-1 viewer certificate and a Mumbai SES identity in this account',
     );
   }
-  z.email().parse(settings.sesFrom);
+  const identityName = settings.sesIdentityArn.split(':identity/')[1];
+  const sender = z.email().parse(settings.sesFrom);
+  if (sender !== identityName && sender.split('@')[1] !== identityName)
+    throw new Error(
+      'SES identity must match the configured sender email or its domain',
+    );
+  if (
+    !settings.googleSecretArn.startsWith(
+      `arn:aws:secretsmanager:ap-south-1:${account}:secret:`,
+    )
+  )
+    throw new Error(
+      'Google credentials must be a Mumbai secret in this account',
+    );
   for (const region of ['ap-south-1', 'us-east-1'])
     app.node.setContext(
       `availability-zones:account=${account}:region=${region}`,

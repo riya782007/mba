@@ -52,6 +52,14 @@ wait_for_scan() {
   return 1
 }
 
+# Cognito validates the custom domain's parent A record when creating its distribution.
+# https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-add-custom-domain.html
+node --input-type=module -e "import { resolve4 } from 'node:dns/promises'; await resolve4(process.env.MBA_COGNITO_DOMAIN_NAME.split('.').slice(1).join('.'))"
+# https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_GetEmailIdentity.html
+aws sesv2 get-email-identity --email-identity "${MBA_SES_IDENTITY_ARN##*:identity/}" --query VerifiedForSendingStatus --output json | jq -e '. == true' >/dev/null || {
+  echo "SES sender identity must be verified in $AWS_REGION" >&2; exit 1;
+}
+
 pnpm --filter @mba/infra build
 deploy "$prefix-Registry"
 scan_mode=$(aws ecr get-registry-scanning-configuration --query scanningConfiguration.scanType --output text)

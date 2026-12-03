@@ -6,7 +6,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "synth": "cdk synth --quiet --all",
-    "cdk": "cdk"
+    "cdk": "cdk",
+    "test": "cdk synth --quiet --all && node --test test/*.test.cjs"
   },
   "dependencies": {
     "aws-cdk-lib": "2.232.2",
