@@ -1,0 +1,377 @@
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+
+import {
+  CognitoIdentityProviderClient,
+  CompleteWebAuthnRegistrationCommand,
+  DeleteUserCommand,
+  DeleteWebAuthnCredentialCommand,
+  GetUserCommand,
+  GlobalSignOutCommand,
+  ListWebAuthnCredentialsCommand,
+  StartWebAuthnRegistrationCommand,
+} from '@aws-sdk/client-cognito-identity-provider';
+import { accountViewSchema } from '@mba/contracts';
+import { createDatabase, migrateDatabase } from '@mba/db';
+import { makeUser, startPostgres } from '@mba/testing';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { createAccessVerifier, requireRecentAuth } from '../src/access-token';
+import { createApplication } from '../src/application';
+import { createCognitoProvider } from '../src/cognito-account';
+import { createLogger } from '../src/logging';
+
+const pool = 'ap-south-1_TestPool';
+const clientId = 'testapplication';
+const issuer = 'https://cognito-idp.ap-south-1.amazonaws.com/' + pool;
+const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const other = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const key = pair.publicKey.export({ format: 'jwk' });
+if (!key.n || !key.e) throw new Error('Test signer requires an RSA public key');
+const verifier = createAccessVerifier(pool, clientId);
+verifier.cacheJwks({
+  keys: [
+    { kty: 'RSA', alg: 'RS256', kid: 'test', use: 'sig', e: key.e, n: key.n },
+  ],
+});
+const now = () => Math.floor(Date.now() / 1000);
+function bearer(
+  sub: string,
+  extra: Record<string, unknown> = {},
+  privateKey = pair.privateKey,
+) {
+  const header = Buffer.from(
+    JSON.stringify({ alg: 'RS256', kid: 'test' }),
+  ).toString('base64url');
+  const claims = {
+    iss: issuer,
+    sub,
+    username: sub,
+    token_use: 'access',
+    client_id: clientId,
+    auth_time: now(),
+    scope: 'aws.cognito.signin.user.admin',
+    iat: now(),
+    exp: now() + 900,
+    ...extra,
+  };
+  const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
+  const message = header + '.' + body;
+  return {
+    authorization:
+      'Bearer ' +
+      message +
+      '.' +
+      sign('RSA-SHA256', Buffer.from(message), privateKey).toString(
+        'base64url',
+      ),
+  };
+}
+type Identity = { sub: string; email: string; verified: boolean };
+describe('authenticated account API', () => {
+  let postgres: Awaited<ReturnType<typeof startPostgres>>;
+  let db: ReturnType<typeof createDatabase>;
+  let app: Awaited<ReturnType<typeof createApplication>>;
+  let identity: Identity;
+  let revoked = false;
+  let rejectDeletion = false;
+  const calls: string[] = [];
+  const provider = createCognitoProvider('ap-south-1');
+  beforeAll(async () => {
+    vi.spyOn(
+      CognitoIdentityProviderClient.prototype,
+      'send',
+    ).mockImplementation(async (command: unknown) => {
+      if (command instanceof GetUserCommand) {
+        calls.push('get');
+        if (revoked)
+          throw Object.assign(new Error('upstream private detail'), {
+            name: 'NotAuthorizedException',
+          });
+        return {
+          Username: identity.sub,
+          UserAttributes: [
+            { Name: 'sub', Value: identity.sub },
+            { Name: 'email', Value: identity.email },
+            { Name: 'email_verified', Value: String(identity.verified) },
+            { Name: 'name', Value: 'Account fixture' },
+          ],
+        };
+      }
+      if (command instanceof DeleteUserCommand) {
+        calls.push('delete');
+        if (rejectDeletion) throw new Error('unavailable');
+        return {};
+      }
+      if (command instanceof GlobalSignOutCommand) {
+        calls.push('logout');
+        revoked = true;
+        return {};
+      }
+      if (command instanceof ListWebAuthnCredentialsCommand)
+        return {
+          Credentials: [
+            {
+              CredentialId: 'fixture',
+              FriendlyCredentialName: 'Test passkey',
+              CreatedAt: new Date(0),
+            },
+          ],
+        };
+      if (command instanceof StartWebAuthnRegistrationCommand)
+        return {
+          CredentialCreationOptions: {
+            challenge: 'fixture',
+            rp: { id: 'example.invalid' },
+            user: { id: 'fixture' },
+          },
+        };
+      if (command instanceof CompleteWebAuthnRegistrationCommand) {
+        calls.push('register');
+        return {};
+      }
+      if (command instanceof DeleteWebAuthnCredentialCommand) {
+        calls.push('unregister');
+        return {};
+      }
+      throw new Error('Unexpected Cognito operation');
+    });
+    postgres = await startPostgres();
+    await migrateDatabase(postgres.migratorUrl);
+    db = createDatabase(postgres.appUrl);
+    app = await createApplication(db, createLogger('silent'), [], {
+      accounts: db.accounts,
+      provider,
+      verifier,
+    });
+    await app.init();
+  }, 180000);
+  beforeEach(() => {
+    const sub = randomUUID();
+    identity = { sub, email: sub + '@example.invalid', verified: true };
+    revoked = false;
+    rejectDeletion = false;
+    calls.length = 0;
+  });
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    await app?.close();
+    await db?.close();
+    provider.close();
+    await postgres?.stop();
+  });
+  function bootstrap(headers = bearer(identity.sub), payload = {}) {
+    return app.inject({
+      method: 'POST',
+      url: '/v1/me/bootstrap',
+      headers,
+      payload,
+    });
+  }
+  it('bootstraps a provider-verified identity once and persists account preferences', async () => {
+    const headers = bearer(identity.sub);
+    expect(
+      (await bootstrap(headers, { email: 'untrusted@example.invalid' }))
+        .statusCode,
+    ).toBe(400);
+    const first = await bootstrap(headers);
+    expect(first.statusCode).toBe(200);
+    const row = accountViewSchema.parse(first.json());
+    expect(row.email).toBe(identity.email);
+    const second = accountViewSchema.parse((await bootstrap(headers)).json());
+    expect(second.id).toBe(row.id);
+    const update = await app.inject({
+      method: 'PATCH',
+      url: '/v1/me',
+      headers,
+      payload: { locale: 'hi-IN', theme: 'light', timezone: 'Asia/Kolkata' },
+    });
+    expect(update.statusCode).toBe(200);
+    const account = await app.inject({ method: 'GET', url: '/v1/me', headers });
+    expect(accountViewSchema.parse(account.json())).toMatchObject({
+      id: row.id,
+      locale: 'hi-IN',
+      theme: 'light',
+      memberships: [],
+    });
+  });
+  it.each([
+    [
+      'wrong pool',
+      { iss: 'https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Other' },
+    ],
+    ['wrong app', { client_id: 'differentclient' }],
+    ['ID token', { token_use: 'id' }],
+    ['expired', { exp: now() - 15 }],
+    ['missing expiry', { exp: undefined }],
+    ['old authentication', { auth_time: now() - 30 * 24 * 3600 - 1 }],
+    ['future authentication', { auth_time: now() + 120 }],
+    ['missing scope', { scope: 'openid email' }],
+  ] as const)('rejects %s before contacting Cognito', async (_name, claims) => {
+    const res = await bootstrap(bearer(identity.sub, claims));
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toMatchObject({ code: 'UNAUTHENTICATED' });
+    expect(calls).toEqual([]);
+  });
+  it('rejects a signature made with a different RSA key', async () => {
+    expect(
+      (await bootstrap(bearer(identity.sub, {}, other.privateKey))).statusCode,
+    ).toBe(401);
+    expect(calls).toEqual([]);
+  });
+  it('rejects unverified email and subject mismatch', async () => {
+    identity.verified = false;
+    expect((await bootstrap()).statusCode).toBe(403);
+    identity.verified = true;
+    expect((await bootstrap(bearer(randomUUID()))).statusCode).toBe(403);
+  });
+  it('enforces recent sign-in on sensitive actions and records a confirmed step-up', async () => {
+    const old = bearer(identity.sub, { auth_time: now() - 400 });
+    expect((await bootstrap(old)).statusCode).toBe(200);
+    const refused = await app.inject({
+      method: 'DELETE',
+      url: '/v1/me',
+      headers: old,
+    });
+    expect(refused.statusCode).toBe(401);
+    expect(refused.json()).toMatchObject({
+      code: 'STEP_UP_REQUIRED',
+      returnTo: '/account',
+    });
+    expect(calls).not.toContain('delete');
+    expect((await bootstrap(old, { stepUp: true })).statusCode).toBe(401);
+    const fresh = await bootstrap(bearer(identity.sub), { stepUp: true });
+    expect(
+      accountViewSchema.parse(fresh.json()).securityEvents.map((e) => e.type),
+    ).toContain('step_up');
+  });
+  it('lists blocking organizations and preserves the sole owner and Cognito user', async () => {
+    const owner = await postgres.seedOrganization();
+    const registered = makeUser(owner.userId);
+    identity = {
+      sub: registered.cognitoSub,
+      email: registered.email,
+      verified: true,
+    };
+    const response = await app.inject({
+      method: 'DELETE',
+      url: '/v1/me',
+      headers: bearer(identity.sub),
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({
+      code: 'ACCOUNT_SOLE_OWNER',
+      organizations: [{ slug: 'org-' + owner.orgId }],
+    });
+    expect(calls).not.toContain('delete');
+  });
+  it.each([false, true])(
+    'anonymizes locally before deleting upstream (upstream failure %s)',
+    async (failed) => {
+      const headers = bearer(identity.sub);
+      expect((await bootstrap(headers)).statusCode).toBe(200);
+      rejectDeletion = failed;
+      const response = await app.inject({
+        method: 'DELETE',
+        url: '/v1/me',
+        headers,
+      });
+      expect(response.statusCode).toBe(failed ? 202 : 204);
+      expect(calls).toContain('delete');
+      expect(
+        (await app.inject({ method: 'GET', url: '/v1/me', headers }))
+          .statusCode,
+      ).toBe(410);
+      expect((await bootstrap(headers)).statusCode).toBe(410);
+    },
+  );
+  it('manages passkeys, logs security events, and rejects a globally revoked login', async () => {
+    const headers = bearer(identity.sub);
+    expect((await bootstrap(headers)).statusCode).toBe(200);
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/me/passkeys',
+      headers,
+    });
+    expect(list.json()).toEqual({
+      passkeys: [
+        {
+          credentialId: 'fixture',
+          friendlyName: 'Test passkey',
+          createdAt: new Date(0).toISOString(),
+        },
+      ],
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/me/passkeys/start',
+          headers,
+        })
+      ).json(),
+    ).toMatchObject({ challenge: 'fixture' });
+    const credential = {
+      id: 'abcd',
+      rawId: 'abcd',
+      type: 'public-key',
+      response: { attestationObject: 'abcd', clientDataJSON: 'abcd' },
+      clientExtensionResults: {},
+    };
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/me/passkeys/complete',
+          payload: { credential },
+          headers,
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect(
+      (
+        await app.inject({
+          method: 'DELETE',
+          url: '/v1/me/passkeys/abcd',
+          headers,
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect(
+      (await app.inject({ method: 'POST', url: '/v1/me/sign-out', headers }))
+        .statusCode,
+    ).toBe(204);
+    const view = accountViewSchema.parse(
+      (await app.inject({ method: 'GET', url: '/v1/me', headers })).json(),
+    );
+    expect(view.securityEvents.map((e) => e.type)).toEqual(
+      expect.arrayContaining(['passkey_added', 'passkey_removed', 'sign_out']),
+    );
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/me/global-sign-out',
+          headers,
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect(
+      (await app.inject({ method: 'GET', url: '/v1/me', headers })).statusCode,
+    ).toBe(401);
+  });
+});
+
+it('accepts the exact 300-second step-up boundary', () => {
+  expect(() => requireRecentAuth({ auth_time: 100 }, 300, 400)).not.toThrow();
+  expect(() => requireRecentAuth({ auth_time: 100 }, 300, 401)).toThrow(
+    'STEP_UP_REQUIRED',
+  );
+});
