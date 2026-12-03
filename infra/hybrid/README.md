@@ -21,4 +21,4 @@ Vercel env (set): `AWS_REGION`, `AWS_ROLE_ARN`, `AI_PROVIDER` (`fake` until Bedr
 ## Vercel projects
 
 - `mba-web` (apps/web): branch `f03-hybrid` env sets `WEB_ORIGIN` and `API_ORIGIN` to the branch aliases. `COGNITO_*` and `SESSION_ENCRYPTION_KEY` are set for preview and production.
-- `mba-api` (apps/api, `vercel.json` → `api/index.js` → `src/serverless.ts`): `DATABASE_URL` (`mba_app`) and `SYSTEM_DATABASE_URL` (`mba_system`) through the Supabase transaction pooler (port 6543, `sslmode=require&uselibpqcompat=true`; pin the Supabase CA before production), plus `COGNITO_*`.
+- `mba-api` (apps/api, `vercel.json` → `api/index.js` → `src/serverless.ts`): `DATABASE_URL` (`mba_app`) and `SYSTEM_DATABASE_URL` (`mba_system`) through the Supabase transaction pooler (port 6543, `sslmode=require&uselibpqcompat=true`; pin the Supabase CA before production), plus `COGNITO_*` and `NODE_OPTIONS=--experimental-require-module` (Vercel's Node 22 runtime needs it to load the ESM-only `path-to-regexp` 9 that `@fastify/middie` 9.3.9 requires).
