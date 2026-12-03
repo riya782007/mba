@@ -1,4 +1,4 @@
-import { type SQL,sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
 import {
   char,
   check,
@@ -51,19 +51,44 @@ export const appUser = pgTable(
     timezone: text('timezone').notNull().default('Asia/Kolkata'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
-    theme: text('theme', { enum: ['dark', 'light'] }).notNull().default('dark'),
+    theme: text('theme', { enum: ['dark', 'light'] })
+      .notNull()
+      .default('dark'),
     deletionUsername: text('deletion_username'),
     deletionRetryAt: time('deletion_retry_at'),
     deletedAt: time('deleted_at'),
   },
   (table) => [
     check('user_theme_valid', sql`${table.theme} IN ('dark','light')`),
-    check('user_deletion_queue',sql`(${table.deletionUsername} IS NULL AND ${table.deletionRetryAt} IS NULL) OR (${table.deletedAt} IS NOT NULL AND ${table.deletionUsername} IS NOT NULL AND ${table.deletionRetryAt} IS NOT NULL)`),
-    index('user_deletion_due').on(table.deletionRetryAt).where(sql`${table.deletionRetryAt} IS NOT NULL`),
-    pgPolicy('user_self', {for:'select',to:'mba_app',using:sql`${table.id} = ${currentUser}`}),
-    pgPolicy('user_self_update', {for:'update',to:'mba_app',using:sql`${table.id} = ${currentUser} AND ${table.deletedAt} IS NULL`,withCheck:sql`${table.id} = ${currentUser} AND ${table.deletedAt} IS NULL`}),
-    pgPolicy('user_definer_insert', {for:'insert',to:'mba_migrator',withCheck:sql`true`}),
-    pgPolicy('user_definer_update', {for:'update',to:'mba_migrator',using:sql`true`,withCheck:sql`true`}),
+    check(
+      'user_deletion_queue',
+      sql`(${table.deletionUsername} IS NULL AND ${table.deletionRetryAt} IS NULL) OR (${table.deletedAt} IS NOT NULL AND ${table.deletionUsername} IS NOT NULL AND ${table.deletionRetryAt} IS NOT NULL)`,
+    ),
+    index('user_deletion_due')
+      .on(table.deletionRetryAt)
+      .where(sql`${table.deletionRetryAt} IS NOT NULL`),
+    pgPolicy('user_self', {
+      for: 'select',
+      to: 'mba_app',
+      using: sql`${table.id} = ${currentUser}`,
+    }),
+    pgPolicy('user_self_update', {
+      for: 'update',
+      to: 'mba_app',
+      using: sql`${table.id} = ${currentUser} AND ${table.deletedAt} IS NULL`,
+      withCheck: sql`${table.id} = ${currentUser} AND ${table.deletedAt} IS NULL`,
+    }),
+    pgPolicy('user_definer_insert', {
+      for: 'insert',
+      to: 'mba_migrator',
+      withCheck: sql`true`,
+    }),
+    pgPolicy('user_definer_update', {
+      for: 'update',
+      to: 'mba_migrator',
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
     definerRead('user_definer_read'),
   ],
 ).enableRLS();
@@ -155,8 +180,16 @@ export const orgMember = pgTable(
     check('org_member_version_positive', sql`${table.version} > 0`),
     scopedPolicy('member_tenant', sql`${table.orgId} = ${currentOrg}`),
     definerRead('member_definer_read'),
-    pgPolicy('member_definer_delete',{for:'delete',to:'mba_migrator',using:sql`${table.userId} = ${currentUser}`}),
-    pgPolicy('member_own_memberships',{for:'select',to:'mba_app',using:sql`${currentOrg} IS NULL AND ${table.userId} = ${currentUser}`}),
+    pgPolicy('member_definer_delete', {
+      for: 'delete',
+      to: 'mba_migrator',
+      using: sql`${table.userId} = ${currentUser}`,
+    }),
+    pgPolicy('member_own_memberships', {
+      for: 'select',
+      to: 'mba_app',
+      using: sql`${currentOrg} IS NULL AND ${table.userId} = ${currentUser}`,
+    }),
   ],
 ).enableRLS();
 
@@ -188,7 +221,11 @@ export const auditLog = pgTable(
       'audit_log_actor_type',
       sql`${table.actorType} IN ('user','system','ai')`,
     ),
-    pgPolicy('audit_definer_insert',{for:'insert',to:'mba_migrator',withCheck:sql`${table.actorUserId} = ${currentUser} AND ${table.action} = 'account.delete'`}),
+    pgPolicy('audit_definer_insert', {
+      for: 'insert',
+      to: 'mba_migrator',
+      withCheck: sql`${table.actorUserId} = ${currentUser} AND ${table.action} = 'account.delete'`,
+    }),
     scopedPolicy('audit_tenant', sql`${table.orgId} = ${currentOrg}`),
   ],
 ).enableRLS();
@@ -237,17 +274,34 @@ export const idempotencyRecord = pgTable(
   ],
 ).enableRLS();
 
-export const eventTypes = ['sign_in','sign_out','global_sign_out','passkey_added','passkey_removed','step_up','account_deleted'] as const;
-export const userSecurityEvent = pgTable('user_security_event', {
-  id:uuid('id').primaryKey(),
-  userId:uuid('user_id').notNull().references(()=>appUser.id),
-  eventType:text('event_type',{enum:eventTypes}).notNull(),
-  requestId:uuid('request_id').notNull(),
-  ip:inet('ip'),
-  userAgent:text('user_agent'),
-  createdAt:createdAt()
-}, table=>[
-  index('security_user_time').on(table.userId,table.createdAt,table.id),
-  check('security_event_type_valid',sql`${table.eventType} IN ('sign_in','sign_out','global_sign_out','passkey_added','passkey_removed','step_up','account_deleted')`),
-  scopedPolicy('security_event_self',sql`${table.userId} = ${currentUser}`),
-]).enableRLS();
+export const eventTypes = [
+  'sign_in',
+  'sign_out',
+  'global_sign_out',
+  'passkey_added',
+  'passkey_removed',
+  'step_up',
+  'account_deleted',
+] as const;
+export const userSecurityEvent = pgTable(
+  'user_security_event',
+  {
+    id: uuid('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => appUser.id),
+    eventType: text('event_type', { enum: eventTypes }).notNull(),
+    requestId: uuid('request_id').notNull(),
+    ip: inet('ip'),
+    userAgent: text('user_agent'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('security_user_time').on(table.userId, table.createdAt, table.id),
+    check(
+      'security_event_type_valid',
+      sql`${table.eventType} IN ('sign_in','sign_out','global_sign_out','passkey_added','passkey_removed','step_up','account_deleted')`,
+    ),
+    scopedPolicy('security_event_self', sql`${table.userId} = ${currentUser}`),
+  ],
+).enableRLS();

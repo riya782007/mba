@@ -90,7 +90,7 @@ BEGIN
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public.app_require_active_member() FROM PUBLIC;
-CREATE TRIGGER membership_requires_active_user BEFORE INSERT OR UPDATE OF user_id ON public.org_member
+CREATE TRIGGER membership_requires_active_user BEFORE INSERT OR UPDATE OF user_id, org_id ON public.org_member
 FOR EACH ROW EXECUTE FUNCTION public.app_require_active_member();
 --> statement-breakpoint
 CREATE FUNCTION public.app_begin_account_deletion(p_username text,p_audit_ids jsonb,p_request uuid,p_ip inet,p_agent text)
@@ -112,13 +112,15 @@ BEGIN
     SELECT 1 FROM public.org_member peer WHERE peer.org_id=m.org_id AND peer.role='owner' AND peer.user_id<>actor.id
  );
  IF blocked IS NOT NULL THEN RETURN jsonb_build_object('state','blocked','organizations',blocked); END IF;
+ WITH removed AS (
+   DELETE FROM public.org_member WHERE user_id=actor.id RETURNING org_id,role
+ )
  INSERT INTO public.audit_log(id,org_id,actor_user_id,actor_type,action,target_type,target_id,summary,ip,user_agent,request_id)
  SELECT (p_audit_ids->>m.org_id::text)::uuid, m.org_id,actor.id,'user','account.delete','app_user',actor.id,
    jsonb_build_object('removedRole',m.role),p_ip,p_agent,p_request
- FROM public.org_member m WHERE m.user_id=actor.id;
- DELETE FROM public.org_member WHERE user_id=actor.id;
+ FROM removed m;
  UPDATE public.app_user SET deleted_at=now(),updated_at=now(),email='deleted+'||actor.id||'@invalid',
-  full_name=NULL,deletion_username=p_username,deletion_retry_at=now()
+  full_name=NULL,deletion_username=p_username,deletion_retry_at=now()+interval '1 minute'
  WHERE id=actor.id;
  RETURN jsonb_build_object('state','pending','username',p_username);
 END $$;

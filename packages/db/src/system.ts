@@ -1,21 +1,86 @@
+import { and, asc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { appUser } from './schema';
 import { createScopeRunner, type Work } from './scopes';
 
 const systemContext = z.strictObject({
-  reason: z.enum(['scheduler.fan_out', 'usage.roll_up']),
+  reason: z.enum([
+    'scheduler.fan_out',
+    'usage.roll_up',
+    'account.delete_reconcile',
+  ]),
 });
 type System = z.infer<typeof systemContext>;
 
 export function createSystemDatabase(connectionString: string) {
   const runner = createScopeRunner(connectionString, 'mba_system');
+  async function withSystem<T>(context: System, work: Work<T>): Promise<T> {
+    const { reason } = systemContext.parse(context);
+    process.stdout.write(
+      JSON.stringify({ event: 'db.withSystem', reason }) + '\n',
+    );
+    return runner.run({ system: true }, work);
+  }
+  const reconcile = <T>(work: Work<T>) =>
+    withSystem({ reason: 'account.delete_reconcile' }, work);
   return {
-    async withSystem<T>(context: System, work: Work<T>): Promise<T> {
-      const { reason } = systemContext.parse(context);
-      process.stdout.write(
-        JSON.stringify({ event: 'db.withSystem', reason }) + '\n',
-      );
-      return runner.run({ system: true }, work);
+    withSystem,
+    pendingAccountDeletions() {
+      return reconcile(async (tx) => {
+        // Lease rows to one worker. A stopped worker releases the lease by expiry.
+        const candidates = await tx
+          .select({
+            sub: appUser.cognitoSub,
+            username: appUser.deletionUsername,
+          })
+          .from(appUser)
+          .where(
+            and(
+              isNotNull(appUser.deletedAt),
+              lte(appUser.deletionRetryAt, new Date()),
+            ),
+          )
+          .orderBy(asc(appUser.deletionRetryAt), appUser.id)
+          .limit(50)
+          .for('update', { skipLocked: true });
+        if (candidates.length > 0)
+          await tx
+            .update(appUser)
+            .set({ deletionRetryAt: sql`now() + interval '5 minutes'` })
+            .where(
+              inArray(
+                appUser.cognitoSub,
+                candidates.map((row) => row.sub),
+              ),
+            );
+        return candidates.flatMap((row) =>
+          row.username ? [{ sub: row.sub, username: row.username }] : [],
+        );
+      });
+    },
+    completeAccountDeletion(sub: string) {
+      return reconcile(async (tx) => {
+        await tx
+          .update(appUser)
+          .set({ deletionUsername: null, deletionRetryAt: null })
+          .where(
+            and(eq(appUser.cognitoSub, sub), isNotNull(appUser.deletedAt)),
+          );
+      });
+    },
+    deferAccountDeletion(sub: string) {
+      return reconcile(async (tx) => {
+        await tx
+          .update(appUser)
+          .set({ deletionRetryAt: sql`now() + interval '5 minutes'` })
+          .where(
+            and(
+              eq(appUser.cognitoSub, sub),
+              isNotNull(appUser.deletionUsername),
+            ),
+          );
+      });
     },
     close: runner.close,
   };

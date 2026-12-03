@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { createAccounts } from './accounts';
 import { jobExecution } from './schema';
 import { createScopeRunner, type Work } from './scopes';
 
@@ -19,6 +20,7 @@ export function createDatabase(connectionString: string) {
     runner.run(userContext.parse(context), work);
 
   return {
+    accounts: createAccounts(runner),
     withTenant,
     withUser,
     execute: runner.execute,
