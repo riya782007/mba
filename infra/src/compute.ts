@@ -17,6 +17,7 @@ import {
 } from 'aws-cdk-lib';
 import { NagSuppressions } from 'cdk-nag';
 
+import { type Authentication } from './auth';
 import { type Database } from './data';
 import { type Keys, type Network } from './foundation';
 import { output, type Settings } from './settings';
@@ -148,9 +149,14 @@ export function compute(
   repos: Repos,
   cluster: ecs.Cluster,
   ping: sqs.Queue,
+  auth: Authentication,
 ) {
   const stack = c.stack('Compute');
   const secretKey = kms.Key.fromKeyArn(stack, 'SecretKey', k.secrets.keyArn);
+  const cookieKey = sm.Secret.fromSecretAttributes(stack, 'WebCookieKey', {
+    secretCompleteArn: auth.sessionKey.secretArn,
+    encryptionKey: secretKey,
+  });
   const taskGroup = ec2.SecurityGroup.fromSecurityGroupId(
     stack,
     'ServiceNetwork',
@@ -251,7 +257,21 @@ export function compute(
           }),
         },
       }),
+      ...(name === 'web' && {
+        secrets: {
+          SESSION_ENCRYPTION_KEY: ecs.Secret.fromSecretsManager(cookieKey),
+        },
+      }),
       environment: {
+        COGNITO_USER_POOL_ID: auth.poolId,
+        ...(name !== 'worker' && {
+          COGNITO_DOMAIN: auth.domain,
+          COGNITO_CLIENT_ID: auth.clientId,
+        }),
+        ...(name === 'web' && {
+          WEB_ORIGIN: c.webOrigin,
+          API_ORIGIN: c.webOrigin,
+        }),
         NODE_ENV: 'production',
         ...(name === 'web'
           ? { HOSTNAME: '127.0.0.1' }
@@ -276,6 +296,13 @@ export function compute(
     executionPolicy(task);
     if (name === 'worker') {
       ping.grantConsumeMessages(task.taskRole);
+      // Only the durable deletion reconciler needs Cognito administrative access.
+      task.taskRole.addToPrincipalPolicy(
+        new iam.PolicyStatement({
+          actions: ['cognito-idp:AdminGetUser', 'cognito-idp:AdminDeleteUser'],
+          resources: [auth.poolArn],
+        }),
+      );
       NagSuppressions.addResourceSuppressions(
         task.taskRole,
         [

@@ -36,9 +36,49 @@ export function readSettings(app: App) {
     webOrigin: ctx(
       'webOrigin',
       'MBA_WEB_ORIGIN',
-      'https://app.example.invalid',
+      'https://app.login.example.invalid',
+    ),
+    loginHost: ctx(
+      'loginDomain',
+      'MBA_COGNITO_DOMAIN_NAME',
+      'login.example.invalid',
+    ),
+    viewerCert: ctx(
+      'viewerCertificateArn',
+      'MBA_VIEWER_CERTIFICATE_ARN',
+      `arn:aws:acm:us-east-1:${account}:certificate/00000000-0000-0000-0000-000000000000`,
+    ),
+    sesFrom: ctx('sesFrom', 'MBA_SES_FROM_EMAIL', 'login@example.invalid'),
+    sesIdentityArn: ctx(
+      'sesIdentityArn',
+      'MBA_SES_IDENTITY_ARN',
+      `arn:aws:ses:ap-south-1:${account}:identity/example.invalid`,
+    ),
+    googleSecretArn: ctx(
+      'googleSecretArn',
+      'MBA_GOOGLE_SECRET_ARN',
+      `arn:aws:secretsmanager:ap-south-1:${account}:secret:mba/google-XXXXXX`,
     ),
   };
+  const site = new URL(settings.webOrigin);
+  if (
+    site.protocol !== 'https:' ||
+    site.origin !== settings.webOrigin ||
+    site.port ||
+    !site.hostname.endsWith('.' + settings.loginHost) ||
+    !settings.loginHost.endsWith('.' + settings.zoneName) ||
+    !settings.viewerCert.startsWith(
+      `arn:aws:acm:us-east-1:${account}:certificate/`,
+    ) ||
+    !settings.sesIdentityArn.startsWith(
+      `arn:aws:ses:ap-south-1:${account}:identity/`,
+    )
+  ) {
+    throw new Error(
+      'Use an HTTPS web origin under the Cognito custom hostname in the configured hosted zone, a us-east-1 viewer certificate and a Mumbai SES identity in this account',
+    );
+  }
+  z.email().parse(settings.sesFrom);
   for (const region of ['ap-south-1', 'us-east-1'])
     app.node.setContext(
       `availability-zones:account=${account}:region=${region}`,

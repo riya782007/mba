@@ -3,6 +3,8 @@ set -euo pipefail
 : "${GITHUB_SHA:?}" "${AWS_REGION:?}" "${RELEASE_STAGE:?}"
 : "${MBA_ORIGIN_DOMAIN:?}" "${MBA_CERTIFICATE_ARN:?}" "${MBA_ORIGIN_PREFIX_LIST:?}"
 : "${MBA_HOSTED_ZONE_ID:?}" "${MBA_HOSTED_ZONE_NAME:?}" "${MBA_WEB_ORIGIN:?}"
+: "${MBA_COGNITO_DOMAIN_NAME:?}" "${MBA_VIEWER_CERTIFICATE_ARN:?}" "${MBA_SES_FROM_EMAIL:?}"
+: "${MBA_SES_IDENTITY_ARN:?}" "${MBA_GOOGLE_SECRET_ARN:?}"
 case "$RELEASE_STAGE" in dev|staging|prod) ;; *) exit 2 ;; esac
 [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
 prefix="mba-$RELEASE_STAGE"
