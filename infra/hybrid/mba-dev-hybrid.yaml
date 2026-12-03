@@ -20,13 +20,6 @@ Parameters:
   MonthlyBudgetUsd:
     Type: Number
     Default: 15
-  WebOrigin:
-    Type: String
-    Description: Stable HTTPS origin of the web app (Vercel branch or production alias).
-    AllowedPattern: ^https://[a-z0-9.-]+$
-  LoginDomainPrefix:
-    Type: String
-    Default: mba-dev-newvora
 
 Resources:
   # Vercel deployments exchange a short-lived OIDC token for AWS credentials,
@@ -220,105 +213,7 @@ Resources:
           Subscribers:
             - { SubscriptionType: EMAIL, Address: !Ref BudgetEmail }
 
-  # Sign-in (F03, DECISIONS-LOG #10). Mirrors infra/src/auth.ts, with two dev
-  # differences: a Cognito-hosted prefix domain instead of a custom domain, and
-  # Cognito's own email until the SES identity is verified (email OTP needs SES).
-  UserPool:
-    Type: AWS::Cognito::UserPool
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      UserPoolName: mba-dev
-      UserPoolTier: ESSENTIALS
-      UsernameAttributes: [email]
-      UsernameConfiguration:
-        CaseSensitive: false
-      AutoVerifiedAttributes: [email]
-      AdminCreateUserConfig:
-        AllowAdminCreateUserOnly: false
-      Schema:
-        - Name: email
-          AttributeDataType: String
-          Mutable: true
-          Required: true
-      UserAttributeUpdateSettings:
-        AttributesRequireVerificationBeforeUpdate: [email]
-      MfaConfiguration: 'OFF'
-      Policies:
-        SignInPolicy:
-          AllowedFirstAuthFactors: [PASSWORD, WEB_AUTHN]
-        PasswordPolicy:
-          MinimumLength: 14
-          RequireLowercase: true
-          RequireUppercase: true
-          RequireNumbers: true
-          RequireSymbols: true
-          TemporaryPasswordValidityDays: 1
-      WebAuthnUserVerification: required
-      EmailConfiguration:
-        EmailSendingAccount: COGNITO_DEFAULT
-      AccountRecoverySetting:
-        RecoveryMechanisms:
-          - Name: verified_email
-            Priority: 1
-      DeletionProtection: INACTIVE
-      UserPoolTags:
-        app: mba
-        env: dev
-
-  LoginDomain:
-    Type: AWS::Cognito::UserPoolDomain
-    Properties:
-      Domain: !Ref LoginDomainPrefix
-      UserPoolId: !Ref UserPool
-      ManagedLoginVersion: 2
-
-  # Public code-flow client: the web BFF uses PKCE, state and nonce.
-  WebClient:
-    Type: AWS::Cognito::UserPoolClient
-    Properties:
-      UserPoolId: !Ref UserPool
-      ClientName: mba-dev-web
-      GenerateSecret: false
-      AllowedOAuthFlowsUserPoolClient: true
-      AllowedOAuthFlows: [code]
-      AllowedOAuthScopes:
-        [openid, email, profile, aws.cognito.signin.user.admin]
-      ExplicitAuthFlows: [ALLOW_USER_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
-      SupportedIdentityProviders: [COGNITO]
-      PreventUserExistenceErrors: ENABLED
-      EnableTokenRevocation: true
-      CallbackURLs:
-        - !Sub ${WebOrigin}/auth/callback
-        - http://localhost:3000/auth/callback
-      LogoutURLs:
-        - !Sub ${WebOrigin}/
-        - http://localhost:3000/
-      AccessTokenValidity: 15
-      IdTokenValidity: 15
-      RefreshTokenValidity: 30
-      TokenValidityUnits:
-        AccessToken: minutes
-        IdToken: minutes
-        RefreshToken: days
-      RefreshTokenRotation:
-        Feature: ENABLED
-        RetryGracePeriodSeconds: 10
-
-  LoginBranding:
-    Type: AWS::Cognito::ManagedLoginBranding
-    Properties:
-      UserPoolId: !Ref UserPool
-      ClientId: !Ref WebClient
-      UseCognitoProvidedValues: true
-
 Outputs:
-  UserPoolId:
-    Value: !Ref UserPool
-  WebClientId:
-    Value: !Ref WebClient
-  LoginDomainUrl:
-    Value: !Sub https://${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
   VercelRoleArn:
     Value: !GetAtt VercelRole.Arn
   FilesBucketName:
