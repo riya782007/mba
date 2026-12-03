@@ -72,16 +72,12 @@
         "app_user_cognito_sub_unique": {
           "name": "app_user_cognito_sub_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "cognito_sub"
-          ]
+          "columns": ["cognito_sub"]
         },
         "app_user_email_unique": {
           "name": "app_user_email_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "email"
-          ]
+          "columns": ["email"]
         }
       },
       "policies": {
@@ -89,9 +85,7 @@
           "name": "user_self",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mba_app"
-          ],
+          "to": ["mba_app"],
           "using": "\"app_user\".\"id\" = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "\"app_user\".\"id\" = NULLIF(current_setting('app.user_id', true), '')::uuid"
         },
@@ -99,9 +93,7 @@
           "name": "user_definer_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "mba_migrator"
-          ],
+          "to": ["mba_migrator"],
           "using": "true"
         }
       },
@@ -221,12 +213,8 @@
           "name": "audit_log_org_id_organization_id_fk",
           "tableFrom": "audit_log",
           "tableTo": "organization",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -234,12 +222,8 @@
           "name": "audit_log_actor_user_id_app_user_id_fk",
           "tableFrom": "audit_log",
           "tableTo": "app_user",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -251,9 +235,7 @@
           "name": "audit_tenant",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mba_app"
-          ],
+          "to": ["mba_app"],
           "using": "\"audit_log\".\"org_id\" = NULLIF(current_setting('app.org_id', true), '')::uuid",
           "withCheck": "\"audit_log\".\"org_id\" = NULLIF(current_setting('app.org_id', true), '')::uuid"
         }
@@ -320,12 +302,8 @@
           "name": "idempotency_record_org_id_organization_id_fk",
           "tableFrom": "idempotency_record",
           "tableTo": "organization",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -333,12 +311,8 @@
           "name": "idempotency_record_user_id_app_user_id_fk",
           "tableFrom": "idempotency_record",
           "tableTo": "app_user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -346,11 +320,7 @@
       "compositePrimaryKeys": {
         "idempotency_record_org_id_user_id_key_pk": {
           "name": "idempotency_record_org_id_user_id_key_pk",
-          "columns": [
-            "org_id",
-            "user_id",
-            "key"
-          ]
+          "columns": ["org_id", "user_id", "key"]
         }
       },
       "uniqueConstraints": {},
@@ -359,9 +329,7 @@
           "name": "idempotency_tenant",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mba_app"
-          ],
+          "to": ["mba_app"],
           "using": "\"idempotency_record\".\"org_id\" = NULLIF(current_setting('app.org_id', true), '')::uuid",
           "withCheck": "\"idempotency_record\".\"org_id\" = NULLIF(current_setting('app.org_id', true), '')::uuid"
         }
@@ -452,12 +420,8 @@
           "name": "job_execution_org_id_organization_id_fk",
           "tableFrom": "job_execution",
           "tableTo": "organization",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -469,9 +433,7 @@
           "name": "job_tenant",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mba_app"
-          ],
+          "to": ["mba_app"],
           "using": "\"job_execution\".\"org_id\" = NULLIF(current_setting('app.org_id', true), '')::uuid",
           "withCheck": "\"job_execution\".\"org_id\" = NULLIF(current_setting('app.org_id', true), '')::uuid"
         }
@@ -568,12 +530,8 @@
           "name": "org_member_org_id_organization_id_fk",
           "tableFrom": "org_member",
           "tableTo": "organization",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["org_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -581,12 +539,8 @@
           "name": "org_member_user_id_app_user_id_fk",
           "tableFrom": "org_member",
           "tableTo": "app_user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -594,12 +548,8 @@
           "name": "org_member_created_by_app_user_id_fk",
           "tableFrom": "org_member",
           "tableTo": "app_user",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -607,12 +557,8 @@
           "name": "org_member_updated_by_app_user_id_fk",
           "tableFrom": "org_member",
           "tableTo": "app_user",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["updated_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -620,10 +566,7 @@
       "compositePrimaryKeys": {
         "org_member_org_id_user_id_pk": {
           "name": "org_member_org_id_user_id_pk",
-          "columns": [
-            "org_id",
-            "user_id"
-          ]
+          "columns": ["org_id", "user_id"]
         }
       },
       "uniqueConstraints": {},
@@ -632,9 +575,7 @@
           "name": "member_tenant",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mba_app"
-          ],
+          "to": ["mba_app"],
           "using": "\"org_member\".\"org_id\" = NULLIF(current_setting('app.org_id', true), '')::uuid",
           "withCheck": "\"org_member\".\"org_id\" = NULLIF(current_setting('app.org_id', true), '')::uuid"
         },
@@ -642,9 +583,7 @@
           "name": "member_definer_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "mba_migrator"
-          ],
+          "to": ["mba_migrator"],
           "using": "true"
         }
       },
@@ -756,12 +695,8 @@
           "name": "organization_created_by_app_user_id_fk",
           "tableFrom": "organization",
           "tableTo": "app_user",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -769,12 +704,8 @@
           "name": "organization_updated_by_app_user_id_fk",
           "tableFrom": "organization",
           "tableTo": "app_user",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["updated_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -784,9 +715,7 @@
         "organization_slug_unique": {
           "name": "organization_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {
@@ -794,9 +723,7 @@
           "name": "organization_current",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mba_app"
-          ],
+          "to": ["mba_app"],
           "using": "\"organization\".\"id\" = NULLIF(current_setting('app.org_id', true), '')::uuid",
           "withCheck": "\"organization\".\"id\" = NULLIF(current_setting('app.org_id', true), '')::uuid"
         },
@@ -804,27 +731,21 @@
           "name": "organization_memberships",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "mba_app"
-          ],
+          "to": ["mba_app"],
           "using": "NULLIF(current_setting('app.org_id', true), '')::uuid IS NULL AND public.app_is_member(\"organization\".\"id\")"
         },
         "organization_definer_read": {
           "name": "organization_definer_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "mba_migrator"
-          ],
+          "to": ["mba_migrator"],
           "using": "true"
         },
         "organization_definer_lock": {
           "name": "organization_definer_lock",
           "as": "PERMISSIVE",
           "for": "UPDATE",
-          "to": [
-            "mba_migrator"
-          ],
+          "to": ["mba_migrator"],
           "using": "true",
           "withCheck": "true"
         }

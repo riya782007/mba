@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    # Skip, rather than fail, until the AWS environment is set up (infra/README.md).
+    if: github.ref == 'refs/heads/main' && vars.MBA_DEPLOY_ROLE_ARN != ''
     runs-on: ubuntu-latest
     timeout-minutes: 150
     environment: ${{ inputs.stage }}
@@ -31,9 +32,9 @@ jobs:
       MBA_HOSTED_ZONE_NAME: ${{ vars.MBA_HOSTED_ZONE_NAME }}
       MBA_WEB_ORIGIN: ${{ vars.MBA_WEB_ORIGIN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: pnpm

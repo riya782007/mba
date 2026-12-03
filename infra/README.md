@@ -56,11 +56,11 @@ pnpm --filter @mba/infra exec cdk bootstrap aws://ACCOUNT/ap-south-1 aws://ACCOU
 
 These are planning ranges in USD/month, excluding taxes and support. Enter the selected Mumbai prices and measured traffic into the [AWS Pricing Calculator](https://calculator.aws/) before enabling a stage. These estimates are not quotes from a saved calculator project.
 
-| Stage   | Starting workload and monthly planning range                                                                                                                     |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dev     | One NAT, seven interface endpoints across three AZs, three 0.25 vCPU / 0.5 GiB tasks, one 0.5–1 ACU writer, light storage/logs and one ALB. Roughly $300–600.    |
-| Staging | One NAT, same endpoints, six floor tasks, one 0.5–2 ACU writer, production-like monitoring. Roughly $350–900.                                                    |
-| Prod    | Three NATs, same endpoints, six floor tasks, writer and reader at 2+ ACUs, larger logging/backup allowance. Roughly $850–2,500 before traffic-dependent charges. |
+| Stage   | Starting workload and monthly planning range                                                                                                                                                                                                                                   |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dev     | Lean profile: two AZs, one NAT, no interface endpoints (AWS API traffic goes through the NAT), three 0.25 vCPU / 0.5 GiB tasks, one writer that auto-pauses at 0 ACU when idle (first query after a pause waits about 15 s), light storage/logs and one ALB. Roughly $110–200. |
+| Staging | One NAT, same endpoints, six floor tasks, one 0.5–2 ACU writer, production-like monitoring. Roughly $350–900.                                                                                                                                                                  |
+| Prod    | Three NATs, same endpoints, six floor tasks, writer and reader at 2+ ACUs, larger logging/backup allowance. Roughly $850–2,500 before traffic-dependent charges.                                                                                                               |
 
 Use 730 hours/month for baseline compute, NAT and endpoint-hours. Add WAF requests, CloudFront transfer, load balancer LCUs, KMS calls, AWS Config evaluations, GuardDuty, Aurora I/O/storage/backups, S3 and Internet egress with your own volumes. Budgets send an alert at 80% of each configured monthly amount and do not cap spend.
 
