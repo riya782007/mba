@@ -35,9 +35,9 @@ async function build(): Promise<Server> {
     const fastify = app.getHttpAdapter().getInstance();
     await fastify.ready();
     return fastify.server as Server;
-  } catch {
+  } catch (error) {
     await database.close();
-    throw new Error('API startup failed');
+    throw error;
   }
 }
 
@@ -46,7 +46,13 @@ export async function handle(
   response: ServerResponse,
 ): Promise<void> {
   ready ??= build().catch((error: unknown) => {
-    // Retry on the next request instead of caching a failed start.
+    // Retry on the next request instead of caching a failed start. Log the
+    // cause with any connection strings removed; config errors name keys only.
+    const detail =
+      error instanceof Error
+        ? `${error.name}: ${error.message}`.replace(/\w+:\/\/\S+/g, '[url]')
+        : 'unknown error';
+    process.stderr.write(`API startup failed: ${detail}\n`);
     ready = undefined;
     throw error;
   });
