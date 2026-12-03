@@ -1,5 +1,7 @@
 # F03 — Authentication & accounts (Amazon Cognito)
 
+> **Hosting override (2026-12-03):** build this with **Supabase Auth** instead of Cognito, following `docs/ai/03b-hosting-vercel-supabase.md` §2 (JWKS verification, `amr` timestamps for step-up, `cognito_sub` → `auth_subject`). Keep the same behaviour, routes, guards, audit and tests described below; map each Cognito step to its Supabase Auth equivalent and log choices in `DECISIONS-LOG.md`.
+
 **Depends on:** F02. **Read first:** `01`, `02` (§9 cookies/CSRF), `03` (Auth stack), `04`.
 
 ## Goal
