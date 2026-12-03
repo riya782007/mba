@@ -29,7 +29,9 @@ test('account preferences persist and the account screens are accessible', async
   await page.getByLabel('Full name').fill('Updated Founder');
   await page.getByLabel('Time zone').fill('UTC');
   await page.getByLabel('Language').selectOption('hi-IN');
-  await page.getByLabel('Theme', { exact: true }).selectOption('light');
+  await page
+    .getByRole('combobox', { name: 'Theme', exact: true })
+    .selectOption('light');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi-IN');
   await page.reload();
@@ -165,4 +167,26 @@ test('a platform passkey can be added and removed with confirmation', async ({
     .click();
   await expect(page.getByText('Passkey removed.')).toBeVisible();
   expect(registered).toBe('');
+});
+
+test('a separate Cognito relying party takes enrollment back to managed sign-in', async ({
+  page,
+}) => {
+  await signIn(page, '/account');
+  await page.route('**/api/me/passkeys/start', (route) =>
+    route.fulfill({
+      json: {
+        rp: { name: 'MBA', id: 'login.example.invalid' },
+        user: { id: 'dXNlcg', name: 'demo', displayName: 'Demo' },
+        challenge: 'dGVzdA',
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+      },
+    }),
+  );
+  await page.getByRole('button', { name: 'Add passkey' }).click();
+  const managed = page.getByRole('link', { name: 'Open sign-in page' });
+  await expect(managed).toHaveAttribute(
+    'href',
+    '/auth/login?returnTo=%2Faccount&prompt=login',
+  );
 });

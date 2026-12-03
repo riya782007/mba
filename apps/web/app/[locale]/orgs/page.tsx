@@ -1,6 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 
-import { AccountWorkspace } from '../../../components/account/workspace';
+import { AccountPanel } from '../../../components/account-panel';
 
 export async function generateMetadata() {
   const t = await getTranslations('account');
@@ -8,5 +8,5 @@ export async function generateMetadata() {
 }
 
 export default function Organizations() {
-  return <AccountWorkspace page="orgs" />;
+  return <AccountPanel page="orgs" />;
 }

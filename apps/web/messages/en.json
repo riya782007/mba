@@ -106,6 +106,8 @@
       "passkey_added": "Passkey added",
       "passkey_removed": "Passkey removed",
       "account_deleted": "Account deleted"
-    }
+    },
+    "hostedPasskey": "This preview uses a separate sign-in domain. Open the sign-in page to use the passkey options available for your account.",
+    "managedSignIn": "Open sign-in page"
   }
 }

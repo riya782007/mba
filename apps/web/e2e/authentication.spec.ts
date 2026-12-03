@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 import { signIn } from './sign-in';
 
-const fixtureOrigin = 'http://localhost:3101';
+const fixtureOrigin = 'http://127.0.0.1:3101';
 const controlSchema = z.object({
   rotations: z.number(),
   revocations: z.number(),
@@ -41,7 +41,7 @@ test('managed sign-in bootstraps once per subject and keeps credentials outside 
     next.securityEvents.filter((event) => event.type === 'sign_in'),
   ).toHaveLength(2);
 
-  const cookies = await page.context().cookies('http://127.0.0.1:3100');
+  const cookies = await page.context().cookies('http://localhost:3100');
   const session = cookies.filter((cookie) =>
     cookie.name.startsWith('__Host-mba-session'),
   );
@@ -135,6 +135,8 @@ test('expired access refreshes on the server and a revoked session returns to ma
   expect((await control(page)).rotations).toBeGreaterThan(initial.rotations);
   await control(page, 'revoke');
   await page.goto('/orgs');
-  await expect(page).toHaveURL(/^http:\/\/localhost:3101\/oauth2\/authorize\?/);
+  await expect(page).toHaveURL(
+    /^http:\/\/127\.0\.0\.1:3101\/oauth2\/authorize\?/,
+  );
   await expect(page.getByLabel('Email code')).toBeVisible();
 });

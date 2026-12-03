@@ -158,6 +158,10 @@ beforeAll(async () => {
       if (req.url?.startsWith('/v1/me')) {
         apiCalls++;
         auditForwardedHeader = req.headers['x-forwarded-for']?.toString();
+        if (req.url === '/v1/me' && req.method === 'DELETE') {
+          res.statusCode = 202;
+          return res.end();
+        }
         if (req.url === '/v1/me/sign-out' && signoutFailure)
           res.statusCode = 503;
         return res.end(JSON.stringify(profile));
@@ -288,6 +292,20 @@ describe('Cognito managed login and BFF', () => {
     const rejected = await account(request('/api/me', session), me);
     expect(rejected.status).toBe(401);
     expect(rejected.cookies.get(sessionName)?.maxAge).toBe(0);
+  });
+  it('clears the browser session after an accepted directory deletion with an empty body', async () => {
+    const session = await signIn();
+    const res = await account(
+      request('/api/me', session, 'DELETE', {
+        origin: web,
+        'x-csrf-token': cookieToken(session),
+      }),
+      me,
+    );
+    expect(res.status).toBe(202);
+    expect(await res.text()).toBe('');
+    expect(res.cookies.get(sessionName)?.maxAge).toBe(0);
+    expect(res.headers.get('x-mba-logout-url')).toContain('/logout?');
   });
   it('revokes refresh on sign-out even if the audit API is unavailable', async () => {
     accessTTL = 5;

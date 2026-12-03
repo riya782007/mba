@@ -4,8 +4,8 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
-const issuer = 'http://localhost:3101';
-const web = 'http://127.0.0.1:3100';
+const issuer = 'http://127.0.0.1:3101';
+const web = 'http://localhost:3100';
 const client = 'mba-browser-test';
 const { privateKey, publicKey } = await generateKeyPair('RS256');
 const kid = randomUUID();

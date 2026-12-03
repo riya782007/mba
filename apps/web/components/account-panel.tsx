@@ -1,116 +1,157 @@
 'use client';
 
-import { Button } from '@mba/ui/button';
+import { type AccountView, accountViewSchema } from '@mba/contracts';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
-type Profile = {
-  email: string;
-  fullName: string | null;
-  memberships: { slug: string; name: string; role: string }[];
-  securityEvents: { id: string; type: string; createdAt: string }[];
-};
-type State =
-  | { status: 'loading' }
-  | { status: 'signedOut' }
-  | { status: 'error' }
-  | { status: 'ready'; profile: Profile };
+import { accountRequest } from './account/client';
+import { Profile } from './account/profile';
+import { Security } from './account/security';
+import { Icon } from './icon';
 
-// Double-submit CSRF token set by the BFF with the session (lib/auth/cookies.ts).
-function csrfToken() {
-  return document.cookie
-    .split('; ')
-    .find((c) => c.startsWith('__Host-mba-csrf='))
-    ?.slice('__Host-mba-csrf='.length);
-}
-
-export function AccountPanel({ locale }: { locale: string }) {
+export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
   const t = useTranslations('account');
-  const [state, setState] = useState<State>({ status: 'loading' });
-  const [leaving, setLeaving] = useState(false);
-  const accountPath = locale === 'hi' ? '/hi/account' : '/account';
-
-  useEffect(() => {
-    let active = true;
-    fetch('/api/me', { cache: 'no-store' })
-      .then(async (res) => {
-        if (!active) return;
-        if (res.status === 401) return setState({ status: 'signedOut' });
-        if (!res.ok) return setState({ status: 'error' });
-        setState({ status: 'ready', profile: (await res.json()) as Profile });
-      })
-      .catch(() => active && setState({ status: 'error' }));
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  async function signOut() {
-    setLeaving(true);
+  const site = useTranslations('site');
+  const [account, setAccount] = useState<AccountView>();
+  const [error, setError] = useState(false);
+  const load = useCallback(async () => {
+    setError(false);
     try {
-      const res = await fetch('/auth/logout', {
-        method: 'POST',
-        headers: { 'x-csrf-token': csrfToken() ?? '' },
-      });
-      const body = res.ok
-        ? ((await res.json()) as { logoutUrl?: string })
-        : null;
-      window.location.assign(body?.logoutUrl ?? '/');
+      setAccount(accountViewSchema.parse(await accountRequest('/api/me')));
     } catch {
-      window.location.assign('/');
+      setError(true);
     }
-  }
-
-  if (state.status === 'loading') return <p role="status">{t('loading')}</p>;
-  if (state.status === 'error') return <p role="alert">{t('unavailable')}</p>;
-  if (state.status === 'signedOut')
-    return (
-      <div className="account-card">
-        <p>{t('signedOut')}</p>
-        <Button asChild>
-          <a href={`/auth/login?returnTo=${encodeURIComponent(accountPath)}`}>
-            {t('signIn')}
-          </a>
-        </Button>
-      </div>
-    );
-
-  const { profile } = state;
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
   return (
-    <div className="account-card">
-      <dl>
-        <dt>{t('email')}</dt>
-        <dd>{profile.email}</dd>
-        <dt>{t('name')}</dt>
-        <dd>{profile.fullName ?? t('notSet')}</dd>
-      </dl>
-      <h2>{t('organizations')}</h2>
-      {profile.memberships.length === 0 ? (
-        <p>{t('noOrganizations')}</p>
-      ) : (
-        <ul>
-          {profile.memberships.map((m) => (
-            <li key={m.slug}>
-              {m.name} · {m.role}
-            </li>
-          ))}
-        </ul>
-      )}
-      <h2>{t('recentActivity')}</h2>
-      <ul>
-        {profile.securityEvents.slice(0, 5).map((e) => (
-          <li key={e.id}>
-            {e.type.replaceAll('_', ' ')} ·{' '}
-            {new Date(e.createdAt).toLocaleString(
-              locale === 'hi' ? 'hi-IN' : 'en-IN',
-              { timeZone: 'Asia/Kolkata' },
+    <>
+      <a className="skip" href="#main">
+        {site('skip')}
+      </a>
+      <header className="masthead">
+        <nav
+          className="container-shell flex items-center justify-between"
+          aria-label={site('navLabel')}
+        >
+          <a className="brand" href="/orgs">
+            <span className="mark" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            {site('brand')}
+          </a>
+          <div className="account-nav">
+            <a href="/orgs" aria-current={page === 'orgs' ? 'page' : undefined}>
+              {t('orgs')}
+            </a>
+            <a
+              href="/account"
+              aria-current={page === 'account' ? 'page' : undefined}
+            >
+              {t('account')}
+            </a>
+          </div>
+        </nav>
+      </header>
+      <main id="main" className="account-shell container-shell">
+        <h1>{page === 'account' ? t('account') : t('orgs')}</h1>
+        {!account ? (
+          error ? (
+            <div role="alert">
+              <p>{t('loadFailed')}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  void load();
+                }}
+                className="action-secondary"
+              >
+                {site('retry')}
+              </button>
+            </div>
+          ) : (
+            <p role="status">{site('loading')}</p>
+          )
+        ) : page === 'account' ? (
+          <div className="account-grid">
+            <nav className="account-index" aria-label={t('sections')}>
+              <a href="#profile">{t('profile')}</a>
+              <a href="#security">{t('security')}</a>
+              <a href="#activity">{t('activity')}</a>
+              <a href="#account-actions">{t('actions')}</a>
+            </nav>
+            <div className="account-settings">
+              <Profile account={account} onSave={setAccount} />
+              <section
+                className="setting-section"
+                aria-labelledby="memberships"
+              >
+                <h2 id="memberships">{t('orgs')}</h2>
+                {account.memberships.length ? (
+                  <ul className="record-list">
+                    {account.memberships.map((org) => (
+                      <li key={org.slug}>
+                        <a
+                          className="text-action"
+                          href={'/orgs#org-' + encodeURIComponent(org.slug)}
+                        >
+                          {org.name}
+                        </a>
+                        <span>
+                          {t('role.' + org.role)} · {org.plan}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>{t('noOrgs')}</p>
+                )}
+              </section>
+              <Security account={account} onReload={load} />
+            </div>
+          </div>
+        ) : (
+          <div className="org-overview">
+            {account.memberships.length === 0 ? (
+              <section className="org-empty">
+                <div className="concept-icon">
+                  <Icon name="organization" />
+                </div>
+                <h2>{t('noOrgs')}</h2>
+                <p>{t('noOrgsDetail')}</p>
+                <a href="/account" className="action-secondary">
+                  {t('manageAccount')}
+                </a>
+              </section>
+            ) : (
+              <ul className="org-list">
+                {account.memberships.map((org) => (
+                  <li id={'org-' + org.slug} key={org.slug}>
+                    <div className="concept-icon">
+                      <Icon name="organization" />
+                    </div>
+                    <div>
+                      <h2>{org.name}</h2>
+                      <p>
+                        {t('role.' + org.role)} · {org.plan}
+                      </p>
+                      {org.role === 'owner' && (
+                        <details>
+                          <summary>{t('transfer')}</summary>
+                          <p>{t('transferHelp')}</p>
+                        </details>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
-          </li>
-        ))}
-      </ul>
-      <Button onClick={signOut} disabled={leaving}>
-        {leaving ? t('signingOut') : t('signOut')}
-      </Button>
-    </div>
+          </div>
+        )}
+      </main>
+    </>
   );
 }

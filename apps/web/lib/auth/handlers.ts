@@ -260,26 +260,32 @@ export async function account(
     }
     let response: Response;
     let payload: unknown;
+    let emptyResponse: boolean;
     try {
       response = await api(config, path, session.access, req.method, req, body);
-      payload = response.status === 204 ? null : await response.json();
+      const acceptedDeletion =
+        !path && req.method === 'DELETE' && response.status === 202;
+      emptyResponse = response.status === 204 || acceptedDeletion;
+      payload = emptyResponse ? null : await response.json();
     } catch {
       const failed = problem(503, 'ACCOUNT_UNAVAILABLE');
       if (session !== before) setSession(req, failed, config.key, session);
       return failed;
     }
-    const res =
-      response.status === 204
-        ? new NextResponse(null, { status: 204, headers: privateHeaders })
-        : NextResponse.json(payload, {
-            status: response.status,
-            headers: {
-              ...privateHeaders,
-              ...(!response.ok && {
-                'content-type': 'application/problem+json',
-              }),
-            },
-          });
+    const res = emptyResponse
+      ? new NextResponse(null, {
+          status: response.status,
+          headers: privateHeaders,
+        })
+      : NextResponse.json(payload, {
+          status: response.status,
+          headers: {
+            ...privateHeaders,
+            ...(!response.ok && {
+              'content-type': 'application/problem+json',
+            }),
+          },
+        });
     if (
       response.ok &&
       ((!path && req.method === 'DELETE') || path === '/global-sign-out')

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { defineConfig, devices } from '@playwright/test';
 
-const baseURL = 'http://127.0.0.1:3100';
+const baseURL = 'http://localhost:3100';
 export default defineConfig({
   testDir: './e2e',
   workers: 2,
@@ -32,7 +32,7 @@ export default defineConfig({
   webServer: [
     {
       command: 'node e2e/fixtures/identity-server.mjs',
-      url: 'http://localhost:3101/health',
+      url: 'http://127.0.0.1:3101/health',
       reuseExistingServer: false,
     },
     {
@@ -41,11 +41,11 @@ export default defineConfig({
         HOSTNAME: '127.0.0.1',
         PORT: '3100',
         WEB_ORIGIN: baseURL,
-        API_ORIGIN: 'http://localhost:3101',
-        COGNITO_DOMAIN: 'http://localhost:3101',
+        API_ORIGIN: 'http://127.0.0.1:3101',
+        COGNITO_DOMAIN: 'http://127.0.0.1:3101',
         COGNITO_USER_POOL_ID: 'ap-south-1_Test',
         COGNITO_CLIENT_ID: 'mba-browser-test',
-        COGNITO_TEST_ISSUER: 'http://localhost:3101',
+        COGNITO_TEST_ISSUER: 'http://127.0.0.1:3101',
         SESSION_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
       },
       url: baseURL + '/health',

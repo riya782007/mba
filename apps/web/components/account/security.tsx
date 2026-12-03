@@ -22,6 +22,7 @@ type Confirmation =
 type Notice =
   | { kind: 'message'; text: string }
   | { kind: 'stepUp' }
+  | { kind: 'hostedPasskey' }
   | { kind: 'owner'; organizations: { slug: string; name: string }[] };
 
 export function Security({
@@ -99,6 +100,13 @@ export function Security({
     const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(
       options as PublicKeyCredentialCreationOptionsJSON,
     );
+    const rpId = publicKey.rp.id;
+    const host = window.location.hostname;
+    if (rpId && host !== rpId && !host.endsWith('.' + rpId)) {
+      // A Cognito prefix domain and a Vercel branch alias are separate WebAuthn sites.
+      setNotice({ kind: 'hostedPasskey' });
+      return;
+    }
     const credential = await navigator.credentials.create({ publicKey });
     if (!(credential instanceof PublicKeyCredential))
       throw new Error('Registration unavailable');
@@ -288,6 +296,13 @@ export function Security({
         >
           {notice.kind === 'message' ? (
             notice.text
+          ) : notice.kind === 'hostedPasskey' ? (
+            <>
+              <p>{t('hostedPasskey')}</p>
+              <a className="text-action" href={loginUrl(true)}>
+                {t('managedSignIn')}
+              </a>
+            </>
           ) : notice.kind === 'stepUp' ? (
             <>
               <p>{t('stepUpDetail')}</p>
