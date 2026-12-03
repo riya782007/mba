@@ -6,6 +6,7 @@ import { loadWorkerConfig } from '@mba/config';
 import { createDatabase } from '@mba/db';
 import pino from 'pino';
 
+import { createDeletionReconciler } from './account-deletion';
 import { consumeMessage } from './consume';
 import { heartbeatFile } from './heartbeat';
 import { createQueueClient } from './queue-client';
@@ -17,10 +18,33 @@ async function main(): Promise<void> {
   const config = loadWorkerConfig();
   const db = createDatabase(config.databaseUrl);
   const sqs = createQueueClient(config);
+  const reconciler = config.accountDeletion
+    ? createDeletionReconciler(
+        config.accountDeletion.poolId,
+        config.accountDeletion.systemUrl,
+      )
+    : undefined;
   const stop = new AbortController();
   const shutdown = () => stop.abort();
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
+  // Keep directory retries independent of SQS traffic and queue health.
+  async function reconcileUntilStopped() {
+    if (!reconciler) return;
+    while (!stop.signal.aborted) {
+      try {
+        await reconciler.run(stop.signal);
+      } catch {
+        log.warn('Account deletion reconciliation deferred');
+      }
+      if (!stop.signal.aborted) {
+        await delay(30_000, undefined, { signal: stop.signal }).catch(
+          () => undefined,
+        );
+      }
+    }
+  }
+  const reconciliation = reconcileUntilStopped();
   try {
     await rm(heartbeatFile, { force: true });
     await db.ping();
@@ -65,6 +89,9 @@ async function main(): Promise<void> {
   } finally {
     process.off('SIGINT', shutdown);
     process.off('SIGTERM', shutdown);
+    stop.abort();
+    await reconciliation;
+    await reconciler?.close();
     sqs.destroy();
     await db.close();
   }
