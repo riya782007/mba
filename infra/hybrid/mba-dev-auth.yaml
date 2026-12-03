@@ -12,6 +12,44 @@ Parameters:
     Type: String
     Default: mba-dev-newvora
 
+  SesIdentityArn:
+    Type: String
+    Default: ''
+    Description: Verified Mumbai SES identity ARN for OTP delivery.
+    AllowedPattern: '^$|^arn:aws:ses:ap-south-1:[0-9]{12}:identity/[^/]+$'
+  SesFromEmail:
+    Type: String
+    Default: ''
+    Description: Sender address covered by the verified SES identity.
+  GoogleCredentialsArn:
+    Type: String
+    Default: ''
+    Description: Mumbai Secrets Manager ARN with client_id and client_secret fields.
+    AllowedPattern: '^$|^arn:aws:secretsmanager:ap-south-1:[0-9]{12}:secret:.+$'
+  EnableDeletionWorker:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['false', 'true']
+
+Rules:
+  PairedSesSettings:
+    Assertions:
+      - Assert: !Or
+          - !And [
+              !Equals [!Ref SesIdentityArn, ''],
+              !Equals [!Ref SesFromEmail, ''],
+            ]
+          - !And [
+              !Not [!Equals [!Ref SesIdentityArn, '']],
+              !Not [!Equals [!Ref SesFromEmail, '']],
+            ]
+        AssertDescription: Supply both SES settings together.
+
+Conditions:
+  UseSes: !Not [!Equals [!Ref SesIdentityArn, '']]
+  UseGoogle: !Not [!Equals [!Ref GoogleCredentialsArn, '']]
+  UseWorker: !Equals [!Ref EnableDeletionWorker, 'true']
+
 Resources:
   # Sign-in (F03, DECISIONS-LOG #10). Mirrors infra/src/auth.ts, with two dev
   # differences: a Cognito-hosted prefix domain instead of a custom domain, and
@@ -39,7 +77,10 @@ Resources:
       MfaConfiguration: 'OFF'
       Policies:
         SignInPolicy:
-          AllowedFirstAuthFactors: [PASSWORD, WEB_AUTHN]
+          AllowedFirstAuthFactors: !If
+            - UseSes
+            - [PASSWORD, EMAIL_OTP, WEB_AUTHN]
+            - [PASSWORD, WEB_AUTHN]
         PasswordPolicy:
           MinimumLength: 14
           RequireLowercase: true
@@ -48,8 +89,14 @@ Resources:
           RequireSymbols: true
           TemporaryPasswordValidityDays: 1
       WebAuthnUserVerification: required
-      EmailConfiguration:
-        EmailSendingAccount: COGNITO_DEFAULT
+      EmailConfiguration: !If
+        - UseSes
+        - {
+            EmailSendingAccount: DEVELOPER,
+            SourceArn: !Ref SesIdentityArn,
+            From: !Ref SesFromEmail,
+          }
+        - { EmailSendingAccount: COGNITO_DEFAULT }
       AccountRecoverySetting:
         RecoveryMechanisms:
           - Name: verified_email
@@ -66,6 +113,23 @@ Resources:
       UserPoolId: !Ref UserPool
       ManagedLoginVersion: 2
 
+  # https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-resource-cognito-userpoolidentityprovider.html
+  Google:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: UseGoogle
+    Properties:
+      UserPoolId: !Ref UserPool
+      ProviderName: Google
+      ProviderType: Google
+      ProviderDetails:
+        client_id: !Sub '{{resolve:secretsmanager:${GoogleCredentialsArn}:SecretString:client_id}}'
+        client_secret: !Sub '{{resolve:secretsmanager:${GoogleCredentialsArn}:SecretString:client_secret}}'
+        authorize_scopes: openid email profile
+      AttributeMapping:
+        email: email
+        email_verified: email_verified
+        name: name
+
   # Public code-flow client: the web BFF uses PKCE, state and nonce.
   WebClient:
     Type: AWS::Cognito::UserPoolClient
@@ -78,7 +142,9 @@ Resources:
       AllowedOAuthScopes:
         [openid, email, profile, aws.cognito.signin.user.admin]
       ExplicitAuthFlows: [ALLOW_USER_AUTH]
-      SupportedIdentityProviders: [COGNITO]
+      SupportedIdentityProviders:
+        - COGNITO
+        - !If [UseGoogle, !Ref Google, !Ref 'AWS::NoValue']
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
       CallbackURLs:
@@ -105,7 +171,34 @@ Resources:
       ClientId: !Ref WebClient
       UseCognitoProvidedValues: true
 
+  DeletionWorkerRole:
+    Type: AWS::IAM::Role
+    Condition: UseWorker
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/oidc.vercel.com/rungnna
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                oidc.vercel.com/rungnna:aud: https://vercel.com/rungnna
+                oidc.vercel.com/rungnna:sub: owner:rungnna:project:mba-worker:environment:production
+      Policies:
+        - PolicyName: reconcile-deleted-accounts
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [cognito-idp:AdminGetUser, cognito-idp:AdminDeleteUser]
+                Resource: !GetAtt UserPool.Arn
+
 Outputs:
+  DeletionWorkerRoleArn:
+    Condition: UseWorker
+    Value: !GetAtt DeletionWorkerRole.Arn
   UserPoolId:
     Value: !Ref UserPool
   WebClientId:

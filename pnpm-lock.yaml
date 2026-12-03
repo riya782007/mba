@@ -164,6 +164,9 @@ importers:
       '@mba/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@vercel/oidc-aws-credentials-provider':
+        specifier: ^3.3.23
+        version: 3.3.23
       pino:
         specifier: ^9.9.4
         version: 9.14.0

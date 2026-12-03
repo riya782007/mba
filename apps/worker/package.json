@@ -18,7 +18,8 @@
     "@mba/config": "workspace:*",
     "@mba/db": "workspace:*",
     "pino": "^9.9.4",
-    "@aws-sdk/client-cognito-identity-provider": "^3.922.0"
+    "@aws-sdk/client-cognito-identity-provider": "^3.922.0",
+    "@vercel/oidc-aws-credentials-provider": "^3.3.23"
   },
   "devDependencies": {
     "@mba/testing": "workspace:*",

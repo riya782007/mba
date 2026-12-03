@@ -2,6 +2,7 @@ import {
   AdminDeleteUserCommand,
   AdminGetUserCommand,
   CognitoIdentityProviderClient,
+  type CognitoIdentityProviderClientConfig,
   UserNotFoundException,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { createSystemDatabase } from '@mba/db/system';
@@ -47,10 +48,15 @@ export async function reconcileAccountDeletions(
   }
 }
 
-export function createDeletionReconciler(poolId: string, systemUrl: string) {
+export function createDeletionReconciler(
+  poolId: string,
+  systemUrl: string,
+  credentials?: CognitoIdentityProviderClientConfig['credentials'],
+) {
   const store = createSystemDatabase(systemUrl);
   const directory = new CognitoIdentityProviderClient({
     region: poolId.split('_')[0],
+    credentials,
   });
   return {
     run: (signal: AbortSignal) =>
