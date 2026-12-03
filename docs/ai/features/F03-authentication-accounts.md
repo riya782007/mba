@@ -1,5 +1,6 @@
 # F03 — Authentication & accounts (Amazon Cognito)
 
+
 **Depends on:** F02. **Read first:** `01`, `02` (§9 cookies/CSRF), `03` (Auth stack), `04`.
 
 ## Goal

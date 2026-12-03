@@ -1,0 +1,333 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  MBA dev (hybrid hosting, DECISIONS-LOG #9). The app runs on Vercel + Supabase;
+  AWS provides Bedrock AI, SES email and S3 file storage in ap-south-1.
+  No servers, NAT, load balancers or databases: costs follow usage only.
+
+Parameters:
+  VercelTeamSlug:
+    Type: String
+    Default: rungnna
+    AllowedValues: [rungnna] # The role trust policy hard-codes this issuer.
+  VercelProject:
+    Type: String
+    Default: mba-web
+  SendingDomain:
+    Type: String
+    Default: newvora.in
+  BudgetEmail:
+    Type: String
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 15
+  WebOrigin:
+    Type: String
+    Description: Stable HTTPS origin of the web app (Vercel branch or production alias).
+    AllowedPattern: ^https://[a-z0-9.-]+$
+  LoginDomainPrefix:
+    Type: String
+    Default: mba-dev-newvora
+
+Resources:
+  # Vercel deployments exchange a short-lived OIDC token for AWS credentials,
+  # so no AWS access keys are stored anywhere. https://vercel.com/docs/oidc/aws
+  VercelOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: !Sub https://oidc.vercel.com/${VercelTeamSlug}
+      ClientIdList:
+        - !Sub https://vercel.com/${VercelTeamSlug}
+      Tags:
+        - { Key: app, Value: mba }
+        - { Key: env, Value: dev }
+
+  VercelRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: mba-dev-vercel
+      Description: Assumed by the mba-web Vercel project (production and preview) only.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref VercelOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                # Condition keys cannot use intrinsic functions; they name the rungnna team issuer.
+                oidc.vercel.com/rungnna:aud: https://vercel.com/rungnna
+              StringLike:
+                oidc.vercel.com/rungnna:sub:
+                  - !Sub owner:${VercelTeamSlug}:project:${VercelProject}:environment:production
+                  - !Sub owner:${VercelTeamSlug}:project:${VercelProject}:environment:preview
+      Policies:
+        - PolicyName: bedrock-india-models
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # The `in.` inference profile routes only to Mumbai and Hyderabad.
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub arn:aws:bedrock:ap-south-1:${AWS::AccountId}:inference-profile/in.anthropic.claude-haiku-4-5-20251001-v1:0
+                  - arn:aws:bedrock:ap-south-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                  - arn:aws:bedrock:ap-south-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                  - arn:aws:bedrock:ap-south-1::foundation-model/amazon.titan-embed-text-v2:0
+        - PolicyName: files-bucket
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Objects live under org/<org_id>/...; the API issues presigned URLs.
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub ${FilesBucket.Arn}/org/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt FilesBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: org/*
+        - PolicyName: ses-send
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:SendEmail
+                  - ses:SendRawEmail
+                Resource:
+                  - !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${SendingDomain}
+                  - !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/${EmailConfigurationSet}
+                Condition:
+                  StringLike:
+                    ses:FromAddress: !Sub '*@${SendingDomain}'
+      Tags:
+        - { Key: app, Value: mba }
+        - { Key: env, Value: dev }
+
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub mba-dev-files-${AWS::AccountId}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: tidy
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+      CorsConfiguration:
+        CorsRules:
+          # Browser uploads with presigned URLs from Vercel deployments and local dev.
+          - AllowedMethods: [GET, PUT, HEAD]
+            AllowedOrigins:
+              - !Sub https://*-${VercelTeamSlug}.vercel.app
+              - http://localhost:3000
+            AllowedHeaders: [content-type, content-md5, x-amz-*]
+            ExposedHeaders: [ETag]
+            MaxAge: 3000
+      Tags:
+        - { Key: app, Value: mba }
+        - { Key: env, Value: dev }
+        - { Key: data-classification, Value: confidential }
+
+  FilesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FilesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt FilesBucket.Arn
+              - !Sub ${FilesBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  EmailConfigurationSet:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: mba-dev
+      ReputationOptions:
+        ReputationMetricsEnabled: true
+      SendingOptions:
+        SendingEnabled: true
+      SuppressionOptions:
+        SuppressedReasons: [BOUNCE, COMPLAINT]
+
+  # DKIM records must be added to the domain's DNS before mail can be sent.
+  SendingIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref SendingDomain
+      ConfigurationSetAttributes:
+        ConfigurationSetName: !Ref EmailConfigurationSet
+      DkimSigningAttributes:
+        NextSigningKeyLength: RSA_2048_BIT
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        # Account-wide: catches any unexpected spend, not only MBA-tagged resources.
+        BudgetName: account-monthly-guard
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref BudgetEmail }
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref BudgetEmail }
+
+  # Sign-in (F03, DECISIONS-LOG #10). Mirrors infra/src/auth.ts, with two dev
+  # differences: a Cognito-hosted prefix domain instead of a custom domain, and
+  # Cognito's own email until the SES identity is verified (email OTP needs SES).
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: mba-dev
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Mutable: true
+          Required: true
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate: [email]
+      MfaConfiguration: 'OFF'
+      Policies:
+        SignInPolicy:
+          AllowedFirstAuthFactors: [PASSWORD, WEB_AUTHN]
+        PasswordPolicy:
+          MinimumLength: 14
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 1
+      WebAuthnUserVerification: required
+      EmailConfiguration:
+        EmailSendingAccount: COGNITO_DEFAULT
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      DeletionProtection: INACTIVE
+      UserPoolTags:
+        app: mba
+        env: dev
+
+  LoginDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref LoginDomainPrefix
+      UserPoolId: !Ref UserPool
+      ManagedLoginVersion: 2
+
+  # Public code-flow client: the web BFF uses PKCE, state and nonce.
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: mba-dev-web
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes:
+        [openid, email, profile, aws.cognito.signin.user.admin]
+      ExplicitAuthFlows: [ALLOW_USER_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      SupportedIdentityProviders: [COGNITO]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      CallbackURLs:
+        - !Sub ${WebOrigin}/auth/callback
+        - http://localhost:3000/auth/callback
+      LogoutURLs:
+        - !Sub ${WebOrigin}/
+        - http://localhost:3000/
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      RefreshTokenRotation:
+        Feature: ENABLED
+        RetryGracePeriodSeconds: 10
+
+  LoginBranding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientId: !Ref WebClient
+      UseCognitoProvidedValues: true
+
+Outputs:
+  UserPoolId:
+    Value: !Ref UserPool
+  WebClientId:
+    Value: !Ref WebClient
+  LoginDomainUrl:
+    Value: !Sub https://${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
+  VercelRoleArn:
+    Value: !GetAtt VercelRole.Arn
+  FilesBucketName:
+    Value: !Ref FilesBucket
+  EmailConfigurationSetName:
+    Value: !Ref EmailConfigurationSet
+  DkimRecord1:
+    Value: !Sub '${SendingIdentity.DkimDNSTokenName1} CNAME ${SendingIdentity.DkimDNSTokenValue1}'
+  DkimRecord2:
+    Value: !Sub '${SendingIdentity.DkimDNSTokenName2} CNAME ${SendingIdentity.DkimDNSTokenValue2}'
+  DkimRecord3:
+    Value: !Sub '${SendingIdentity.DkimDNSTokenName3} CNAME ${SendingIdentity.DkimDNSTokenValue3}'

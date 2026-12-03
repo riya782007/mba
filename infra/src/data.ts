@@ -54,7 +54,10 @@ export function data(c: Settings, n: Network, k: Keys) {
         : [],
     storageEncrypted: true,
     storageEncryptionKey: k.data,
-    serverlessV2MinCapacity: c.stage === 'prod' ? 2 : 0.5,
+    // 0 ACU lets the dev cluster auto-pause when idle (Aurora PostgreSQL 16.3+).
+    // https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html
+    serverlessV2MinCapacity:
+      c.stage === 'prod' ? 2 : c.stage === 'dev' ? 0 : 0.5,
     serverlessV2MaxCapacity: c.stage === 'prod' ? 32 : 8,
     deletionProtection: c.stage !== 'dev',
     removalPolicy: RemovalPolicy.SNAPSHOT,

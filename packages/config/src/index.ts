@@ -5,8 +5,15 @@ const httpUrl = z.url({ protocol: /^https?$/ });
 
 const apiEnvironment = z.object({
   DATABASE_URL: databaseUrl,
-  COGNITO_USER_POOL_ID: z.string().regex(/^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+_[a-zA-Z0-9]+$/).optional(),
-  COGNITO_CLIENT_ID: z.string().regex(/^[a-zA-Z0-9]+$/).max(128).optional(),
+  COGNITO_USER_POOL_ID: z
+    .string()
+    .regex(/^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+_[a-zA-Z0-9]+$/)
+    .optional(),
+  COGNITO_CLIENT_ID: z
+    .string()
+    .regex(/^[a-zA-Z0-9]+$/)
+    .max(128)
+    .optional(),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
@@ -39,10 +46,21 @@ function readEnvironment<T>(schema: z.ZodType<T>, env: NodeJS.ProcessEnv): T {
 
 export function loadApiConfig(env = process.env) {
   const config = readEnvironment(apiEnvironment, env);
-  if (Boolean(config.COGNITO_USER_POOL_ID) !== Boolean(config.COGNITO_CLIENT_ID)) throw new Error('Configure COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID together');
+  if (
+    Boolean(config.COGNITO_USER_POOL_ID) !== Boolean(config.COGNITO_CLIENT_ID)
+  )
+    throw new Error(
+      'Configure COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID together',
+    );
   return {
     databaseUrl: config.DATABASE_URL,
-    ...(config.COGNITO_USER_POOL_ID && config.COGNITO_CLIENT_ID && {cognito:{userPoolId:config.COGNITO_USER_POOL_ID,clientId:config.COGNITO_CLIENT_ID}}),
+    ...(config.COGNITO_USER_POOL_ID &&
+      config.COGNITO_CLIENT_ID && {
+        cognito: {
+          userPoolId: config.COGNITO_USER_POOL_ID,
+          clientId: config.COGNITO_CLIENT_ID,
+        },
+      }),
     port: config.API_PORT,
     logLevel: config.LOG_LEVEL,
   };
