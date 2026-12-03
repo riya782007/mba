@@ -27,4 +27,6 @@ export function middleware(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/(en|hi)/:path*'] };
+export const config = {
+  matcher: ['/', '/account', '/orgs', '/(en|hi)/:path*'],
+};

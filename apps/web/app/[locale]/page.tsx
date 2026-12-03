@@ -50,6 +50,12 @@ export default async function Landing({
               {t('languageShort')}
             </a>
             <ThemeToggle initialTheme={theme} />
+            <a
+              className="overview-link"
+              href={`/auth/login?returnTo=${locale === 'hi' ? '/hi/account' : '/account'}`}
+            >
+              {t('signIn')}
+            </a>
           </div>
         </nav>
       </header>

@@ -24,6 +24,26 @@
     "blueprintDetail": "The business model that shapes each venture’s workspace.",
     "loading": "Loading workspace",
     "error": "The workspace couldn’t load.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "signIn": "Sign in"
+  },
+  "account": {
+    "title": "Your account",
+    "loading": "Loading your account",
+    "signedOut": "You're signed out.",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "signingOut": "Signing out…",
+    "email": "Email",
+    "name": "Name",
+    "notSet": "Not set",
+    "organizations": "Organizations",
+    "noOrganizations": "You aren't in any organization yet. Creating organizations arrives in the next release.",
+    "recentActivity": "Recent sign-in activity",
+    "unavailable": "Your account couldn't load. Try again in a moment.",
+    "home": "Home",
+    "orgsTitle": "Organizations",
+    "orgsComing": "Organizations and ventures arrive in the next release (F04). Your account is ready.",
+    "goToAccount": "Go to your account"
   }
 }

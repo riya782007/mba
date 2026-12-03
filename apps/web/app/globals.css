@@ -318,3 +318,33 @@ html:lang(hi) h1 {
     scroll-behavior: auto;
   }
 }
+
+/* F03 placeholder account screens */
+.account-page {
+  padding-block: 3rem;
+  max-width: 44rem;
+}
+.account-page h1 {
+  font-size: 2rem;
+  margin-block: 1rem 1.5rem;
+}
+.account-card {
+  display: grid;
+  gap: 1rem;
+}
+.account-card h2 {
+  font-size: 1.1rem;
+  margin-top: 0.5rem;
+}
+.account-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1.25rem;
+}
+.account-card dt {
+  opacity: 0.7;
+}
+.account-card ul {
+  padding-left: 1.1rem;
+  list-style: disc;
+}
