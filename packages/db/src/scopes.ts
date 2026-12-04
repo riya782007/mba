@@ -44,7 +44,8 @@ function transactionView(
   };
 }
 
-type Scope = { orgId?: string; userId: string } | { system: true };
+type Scope =
+  { orgId?: string; userId: string } | { system: true } | { subject: string };
 
 export function createScopeRunner(
   connectionString: string,
@@ -78,6 +79,15 @@ export function createScopeRunner(
         await client.query(
           "SELECT set_config('app.org_id', $1, true), set_config('app.user_id', $2, true)",
           [scope.orgId ?? '', scope.userId],
+        );
+      }
+      if ('subject' in scope) {
+        await client.query(
+          "SELECT set_config('app.cognito_sub',$1,true), set_config('app.org_id','',true)",
+          [scope.subject],
+        );
+        await client.query(
+          "SELECT set_config('app.user_id',COALESCE(public.app_account_id()::text,''),true)",
         );
       }
       const tx = transactionView(client, () => {

@@ -13,6 +13,12 @@ import { FastifyAdapter } from '@nestjs/platform-fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 
+import {
+  ACCOUNT,
+  AccountController,
+  type AccountDependencies,
+  AccountGuard,
+} from './account-routes';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
 
 export interface DatabaseProbe {
@@ -50,11 +56,16 @@ class ApiModule {
   static register(
     database: DatabaseProbe,
     controllers: Type<unknown>[],
+    auth: AccountDependencies | null,
   ): DynamicModule {
     return {
       module: ApiModule,
-      controllers: [ProbeController, ...controllers],
-      providers: [{ provide: databaseToken, useValue: database }],
+      controllers: [ProbeController, AccountController, ...controllers],
+      providers: [
+        AccountGuard,
+        { provide: ACCOUNT, useValue: auth },
+        { provide: databaseToken, useValue: database },
+      ],
     };
   }
 }
@@ -63,6 +74,7 @@ export async function createApplication(
   database: DatabaseProbe,
   logger: Logger,
   additionalControllers: Type<unknown>[] = [],
+  auth: AccountDependencies | null = null,
 ) {
   const adapter = new FastifyAdapter({
     // https://fastify.dev/docs/latest/Reference/Server/#genreqid
@@ -90,7 +102,7 @@ export async function createApplication(
     done();
   });
   const app = await NestFactory.create<NestFastifyApplication>(
-    ApiModule.register(database, additionalControllers),
+    ApiModule.register(database, additionalControllers, auth),
     adapter,
     { logger: false },
   );

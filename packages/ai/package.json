@@ -1,5 +1,24 @@
 {
   "name": "@mba/ai",
   "version": "0.0.0",
-  "private": true
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1184.0",
+    "@vercel/oidc-aws-credentials-provider": "^3.3.23",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "3.2.7"
+  }
 }

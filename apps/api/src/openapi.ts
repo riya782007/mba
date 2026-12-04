@@ -2,7 +2,12 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
+  accountBootstrapSchema,
+  accountPatchSchema,
+  accountViewSchema,
   healthResponseSchema,
+  passkeyListSchema,
+  passkeyRegistrationSchema,
   probes,
   problemDetailsSchema,
 } from '@mba/contracts';
@@ -48,12 +53,158 @@ const paths = Object.fromEntries(
   ]),
 );
 
+type Operation = {
+  path: string;
+  method: 'get' | 'post' | 'patch' | 'delete';
+  id: string;
+  summary: string;
+  input?: string;
+  output?: string;
+  status?: number;
+};
+const operations: Operation[] = [
+  {
+    path: '',
+    method: 'get',
+    id: 'getAccount',
+    summary: 'Account profile, memberships and recent security events',
+    output: 'Account',
+  },
+  {
+    path: '',
+    method: 'patch',
+    id: 'updateAccount',
+    summary: 'Update the signed-in account',
+    input: 'AccountPatch',
+    output: 'Account',
+  },
+  {
+    path: '',
+    method: 'delete',
+    id: 'deleteAccount',
+    summary: 'Delete the account after a recent sign-in',
+    status: 204,
+  },
+  {
+    path: '/bootstrap',
+    method: 'post',
+    id: 'bootstrapAccount',
+    summary: 'Provision a verified Cognito identity',
+    input: 'AccountBootstrap',
+    output: 'Account',
+  },
+  {
+    path: '/sign-out',
+    method: 'post',
+    id: 'recordSignOut',
+    summary: 'Record sign-out before revocation',
+    status: 204,
+  },
+  {
+    path: '/global-sign-out',
+    method: 'post',
+    id: 'signOutGlobally',
+    summary: 'Revoke sessions across devices',
+    status: 204,
+  },
+  {
+    path: '/passkeys',
+    method: 'get',
+    id: 'listPasskeys',
+    summary: 'List registered passkeys',
+    output: 'Passkeys',
+  },
+  {
+    path: '/passkeys/start',
+    method: 'post',
+    id: 'startPasskey',
+    summary: 'Start WebAuthn registration after recent sign-in',
+    output: 'PasskeyCreationOptions',
+  },
+  {
+    path: '/passkeys/complete',
+    method: 'post',
+    id: 'completePasskey',
+    summary: 'Complete WebAuthn registration',
+    input: 'Registration',
+    status: 204,
+  },
+  {
+    path: '/passkeys/{id}',
+    method: 'delete',
+    id: 'removePasskey',
+    summary: 'Remove the specified passkey',
+    status: 204,
+  },
+];
+const accountPaths: Record<string, Record<string, unknown>> = {};
+for (const endpoint of operations) {
+  const responses: Record<string, unknown> = {};
+  responses[endpoint.status ?? 200] = endpoint.output
+    ? response(endpoint.summary, endpoint.output)
+    : { description: endpoint.summary };
+  for (const [status, description] of Object.entries({
+    '400': 'INVALID_REQUEST',
+    '401': 'UNAUTHENTICATED or STEP_UP_REQUIRED',
+    '403': 'VERIFIED_EMAIL_REQUIRED',
+    '404': 'ACCOUNT_NOT_FOUND',
+    '409': 'ACCOUNT_SOLE_OWNER or ACCOUNT_EMAIL_CONFLICT',
+    '410': 'ACCOUNT_DELETED',
+    '429': 'RATE_LIMITED',
+    '503': 'IDENTITY_PROVIDER_UNAVAILABLE or AUTH_NOT_CONFIGURED',
+  }))
+    responses[status] = response(
+      description,
+      'ProblemDetails',
+      'application/problem+json',
+    );
+  if (endpoint.id === 'deleteAccount')
+    responses['202'] = {
+      description:
+        'Local deletion committed; Cognito deletion queued for retry',
+    };
+  const path = '/v1/me' + endpoint.path;
+  (accountPaths[path] ??= {})[endpoint.method] = {
+    operationId: endpoint.id,
+    summary: endpoint.summary,
+    security: [{ accessToken: [] }],
+    ...(endpoint.input && {
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/' + endpoint.input },
+          },
+        },
+      },
+    }),
+    ...(endpoint.path.includes('{id}') && {
+      parameters: [
+        { in: 'path', name: 'id', required: true, schema: { type: 'string' } },
+      ],
+    }),
+    responses,
+  };
+}
 const document = {
   openapi: '3.1.0',
   info: { title: 'MBA API', version: '1.0.0' },
-  paths,
+  paths: { ...paths, ...accountPaths },
   components: {
+    securitySchemes: {
+      accessToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+    },
     schemas: {
+      Account: z.toJSONSchema(accountViewSchema),
+      AccountBootstrap: z.toJSONSchema(accountBootstrapSchema),
+      AccountPatch: z.toJSONSchema(accountPatchSchema),
+      Passkeys: z.toJSONSchema(passkeyListSchema),
+      Registration: z.toJSONSchema(passkeyRegistrationSchema),
+      PasskeyCreationOptions: {
+        type: 'object',
+        description:
+          'WebAuthn PublicKeyCredentialCreationOptionsJSON issued by Cognito',
+      },
       HealthResponse: z.toJSONSchema(healthResponseSchema),
       ProblemDetails: z.toJSONSchema(problemDetailsSchema),
     },

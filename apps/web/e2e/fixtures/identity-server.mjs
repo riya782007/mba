@@ -1,0 +1,276 @@
+// Playwright starts this process only on loopback. It stands in for managed
+// login, the token service, and the account API; application code never imports it.
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+
+const issuer = 'http://127.0.0.1:3101';
+const web = 'http://localhost:3100';
+const client = 'mba-browser-test';
+const { privateKey, publicKey } = await generateKeyPair('RS256');
+const kid = randomUUID();
+const jwk = { ...(await exportJWK(publicKey)), alg: 'RS256', use: 'sig', kid };
+const accounts = new Map(),
+  challenges = new Map(),
+  codes = new Map();
+const accessTokens = new Map(),
+  refreshTokens = new Map();
+const opaque = () => randomBytes(32).toString('base64url');
+const now = () => Math.floor(Date.now() / 1000);
+
+function json(res, status, value) {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(value));
+}
+async function body(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+function identity(req, res) {
+  const id = req.headers.cookie
+    ?.split('; ')
+    .find((c) => c.startsWith('test-actor='))
+    ?.slice('test-actor='.length);
+  if (accounts.has(id)) return accounts.get(id);
+  const sub = randomUUID();
+  const account = {
+    sub,
+    profile: null,
+    lifetime: 900,
+    rotations: 0,
+    revocations: 0,
+    lastExp: 0,
+    lastAccess: '',
+    lastRefresh: '',
+  };
+  accounts.set(sub, account);
+  res.setHeader(
+    'set-cookie',
+    'test-actor=' + sub + '; HttpOnly; SameSite=Lax; Path=/',
+  );
+  return account;
+}
+function event(profile, type) {
+  profile.securityEvents.unshift({
+    id: randomUUID(),
+    type,
+    createdAt: new Date().toISOString(),
+    ip: null,
+    userAgent: null,
+  });
+}
+async function issue(actor, authTime, nonce) {
+  const exp = now() + actor.lifetime;
+  const sign = (claims) =>
+    new SignJWT(claims)
+      .setProtectedHeader({ alg: 'RS256', kid })
+      .setIssuer(issuer)
+      .setSubject(actor.sub)
+      .setIssuedAt()
+      .setExpirationTime(exp)
+      .setJti(randomUUID())
+      .sign(privateKey);
+  const access = await sign({
+    token_use: 'access',
+    client_id: client,
+    auth_time: authTime,
+  });
+  const refresh = 'pw-refresh-' + opaque();
+  refreshTokens.set(refresh, { actor, authTime });
+  accessTokens.set(access, { actor, exp });
+  Object.assign(actor, {
+    lastAccess: access,
+    lastRefresh: refresh,
+    lastExp: exp,
+  });
+  const result = {
+    token_type: 'Bearer',
+    access_token: access,
+    refresh_token: refresh,
+    expires_in: actor.lifetime,
+  };
+  if (nonce)
+    result.id_token = await sign({
+      token_use: 'id',
+      aud: client,
+      nonce,
+      auth_time: authTime,
+    });
+  return result;
+}
+
+async function route(req, res) {
+  res.setHeader('cache-control', 'no-store');
+  const url = new URL(req.url, issuer),
+    path = url.pathname,
+    params = url.searchParams;
+  if (path === '/health') return json(res, 200, { status: 'ok' });
+  if (path === '/.well-known/jwks.json') return json(res, 200, { keys: [jwk] });
+  if (
+    path.startsWith('/test/') &&
+    req.headers['x-playwright-fixture'] === '1'
+  ) {
+    // This test-only control is scoped by the cookie of this browser context.
+    const actor = identity(req, res);
+    if (path === '/test/short-lived' && req.method === 'POST')
+      actor.lifetime = 5;
+    if (path === '/test/revoke' && req.method === 'POST') {
+      for (const [token, grant] of refreshTokens)
+        if (grant.actor === actor) refreshTokens.delete(token);
+    }
+    return json(res, 200, {
+      rotations: actor.rotations,
+      revocations: actor.revocations,
+      expires: actor.lastExp,
+      currentRefresh: actor.lastRefresh,
+      currentAccess: actor.lastAccess,
+    });
+  }
+  if (path === '/oauth2/authorize' && req.method === 'GET') {
+    if (
+      params.get('client_id') !== client ||
+      params.get('redirect_uri') !== web + '/auth/callback' ||
+      params.get('response_type') !== 'code' ||
+      params.get('code_challenge_method') !== 'S256' ||
+      !params.get('code_challenge') ||
+      !params.get('state') ||
+      !params.get('nonce')
+    ) {
+      return json(res, 400, { error: 'invalid_request' });
+    }
+    const id = opaque(),
+      otp = String(randomInt(100000, 1000000)),
+      actor = identity(req, res);
+    challenges.set(id, {
+      actor,
+      otp,
+      challenge: params.get('code_challenge'),
+      state: params.get('state'),
+      nonce: params.get('nonce'),
+    });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(
+      '<html lang="en"><head><title>Test identity provider</title></head><body><main><h1>Verify your test sign-in</h1><p>Simulated email code <output id="test-code">' +
+        otp +
+        '</output></p><form method="post" action="/confirm"><input type="hidden" name="challenge" value="' +
+        id +
+        '"><label>Email code<input name="otp" autocomplete="one-time-code" required></label><button>Verify code</button></form></main></body></html>',
+    );
+  }
+  if (path === '/confirm' && req.method === 'POST') {
+    const form = new URLSearchParams(await body(req)),
+      id = form.get('challenge'),
+      flow = challenges.get(id);
+    if (
+      !flow ||
+      identity(req, res) !== flow.actor ||
+      flow.otp !== form.get('otp')
+    )
+      return json(res, 400, { error: 'invalid_code' });
+    challenges.delete(id);
+    const code = opaque();
+    codes.set(code, flow);
+    const callback = new URL('/auth/callback', web);
+    callback.search = new URLSearchParams({
+      code,
+      state: flow.state,
+    }).toString();
+    res.writeHead(303, { location: callback.href });
+    return res.end();
+  }
+  if (path === '/oauth2/token' && req.method === 'POST') {
+    const form = new URLSearchParams(await body(req));
+    if (form.get('client_id') !== client)
+      return json(res, 400, { error: 'invalid_client' });
+    if (form.get('grant_type') === 'authorization_code') {
+      const code = form.get('code'),
+        grant = codes.get(code);
+      codes.delete(code);
+      if (
+        !grant ||
+        form.get('redirect_uri') !== web + '/auth/callback' ||
+        createHash('sha256')
+          .update(form.get('code_verifier') ?? '')
+          .digest('base64url') !== grant.challenge
+      )
+        return json(res, 400, { error: 'invalid_grant' });
+      return json(res, 200, await issue(grant.actor, now(), grant.nonce));
+    }
+    const refresh = form.get('refresh_token'),
+      grant = refreshTokens.get(refresh);
+    if (form.get('grant_type') !== 'refresh_token' || !grant)
+      return json(res, 400, { error: 'invalid_grant' });
+    refreshTokens.delete(refresh);
+    grant.actor.rotations++;
+    return json(res, 200, await issue(grant.actor, grant.authTime));
+  }
+  if (path === '/oauth2/revoke' && req.method === 'POST') {
+    const form = new URLSearchParams(await body(req));
+    if (form.get('client_id') !== client)
+      return json(res, 400, { error: 'invalid_client' });
+    const token = form.get('token'),
+      grant = refreshTokens.get(token);
+    if (grant) {
+      grant.actor.revocations++;
+      refreshTokens.delete(token);
+    }
+    return json(res, 200, {});
+  }
+  if (path === '/logout') {
+    res.writeHead(303, { location: web + '/' });
+    return res.end();
+  }
+  if (path === '/v1/me' || path.startsWith('/v1/me/')) {
+    const grant = accessTokens.get(
+      req.headers.authorization?.replace(/^Bearer /, ''),
+    );
+    if (!grant || grant.exp <= now())
+      return json(res, 401, { status: 401, code: 'LOGIN_REQUIRED' });
+    const actor = grant.actor;
+    if (path === '/v1/me/bootstrap' && req.method === 'POST') {
+      actor.profile ??= {
+        id: randomUUID(),
+        email: 'founder@example.invalid',
+        fullName: 'Test Founder',
+        locale: 'en-IN',
+        timezone: 'Asia/Kolkata',
+        theme: 'dark',
+        memberships: [],
+        securityEvents: [],
+      };
+      const data = JSON.parse(await body(req));
+      event(actor.profile, data.stepUp ? 'step_up' : 'sign_in');
+      return json(res, 200, actor.profile);
+    }
+    if (!actor.profile)
+      return json(res, 404, { status: 404, code: 'ACCOUNT_NOT_FOUND' });
+    if (path === '/v1/me/passkeys' && req.method === 'GET')
+      return json(res, 200, { passkeys: [] });
+    if (path === '/v1/me/sign-out' || path === '/v1/me/global-sign-out') {
+      event(
+        actor.profile,
+        path.endsWith('/global-sign-out') ? 'global_sign_out' : 'sign_out',
+      );
+      return json(res, 204, null);
+    }
+    if (path === '/v1/me' && req.method === 'PATCH') {
+      const patch = JSON.parse(await body(req));
+      for (const key of ['fullName', 'locale', 'timezone', 'theme'])
+        if (key in patch) actor.profile[key] = patch[key];
+    }
+    if (path === '/v1/me' && ['GET', 'PATCH'].includes(req.method))
+      return json(res, 200, actor.profile);
+    if (path === '/v1/me' && req.method === 'DELETE') {
+      actor.profile = null;
+      return json(res, 204, null);
+    }
+  }
+  return json(res, 404, { error: 'not_found' });
+}
+const server = createServer((request, response) => {
+  route(request, response).catch(() =>
+    json(response, 500, { error: 'fixture_error' }),
+  );
+});
+server.listen(3101, '127.0.0.1');

@@ -6,7 +6,8 @@ export default withNextIntl({
   async rewrites() {
     return [{ source: '/', destination: '/en' }];
   },
-  output: 'standalone',
+  // Docker images use the standalone server; Vercel builds its own output.
+  ...(process.env.VERCEL ? {} : { output: 'standalone' }),
   outputFileTracingRoot: fileURLToPath(new URL('../..', import.meta.url)),
   transpilePackages: ['@mba/ui'],
   poweredByHeader: false,

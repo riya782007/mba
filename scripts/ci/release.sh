@@ -3,6 +3,8 @@ set -euo pipefail
 : "${GITHUB_SHA:?}" "${AWS_REGION:?}" "${RELEASE_STAGE:?}"
 : "${MBA_ORIGIN_DOMAIN:?}" "${MBA_CERTIFICATE_ARN:?}" "${MBA_ORIGIN_PREFIX_LIST:?}"
 : "${MBA_HOSTED_ZONE_ID:?}" "${MBA_HOSTED_ZONE_NAME:?}" "${MBA_WEB_ORIGIN:?}"
+: "${MBA_COGNITO_DOMAIN_NAME:?}" "${MBA_VIEWER_CERTIFICATE_ARN:?}" "${MBA_SES_FROM_EMAIL:?}"
+: "${MBA_SES_IDENTITY_ARN:?}" "${MBA_GOOGLE_SECRET_ARN:?}"
 case "$RELEASE_STAGE" in dev|staging|prod) ;; *) exit 2 ;; esac
 [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
 prefix="mba-$RELEASE_STAGE"
@@ -48,6 +50,14 @@ wait_for_scan() {
   done
   echo "Scan deadline exceeded for $repo" >&2
   return 1
+}
+
+# Cognito validates the custom domain's parent A record when creating its distribution.
+# https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-add-custom-domain.html
+node --input-type=module -e "import { resolve4 } from 'node:dns/promises'; await resolve4(process.env.MBA_COGNITO_DOMAIN_NAME.split('.').slice(1).join('.'))"
+# https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_GetEmailIdentity.html
+aws sesv2 get-email-identity --email-identity "${MBA_SES_IDENTITY_ARN##*:identity/}" --query VerifiedForSendingStatus --output json | jq -e '. == true' >/dev/null || {
+  echo "SES sender identity must be verified in $AWS_REGION" >&2; exit 1;
 }
 
 pnpm --filter @mba/infra build

@@ -17,10 +17,13 @@
     "@mba/contracts": "workspace:*",
     "@mba/config": "workspace:*",
     "@mba/db": "workspace:*",
-    "pino": "^9.9.4"
+    "pino": "^9.9.4",
+    "@aws-sdk/client-cognito-identity-provider": "^3.922.0",
+    "@vercel/oidc-aws-credentials-provider": "^3.3.23"
   },
   "devDependencies": {
     "@mba/testing": "workspace:*",
-    "tsx": "^4.20.6"
+    "tsx": "^4.20.6",
+    "aws-sdk-client-mock": "^4.1.0"
   }
 }

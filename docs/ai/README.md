@@ -27,7 +27,8 @@ Prepared: 29 Nov 2026. Written to be model-agnostic: it works with any capable c
 |---|---|
 | `01-master-context.md` | What MBA is, glossary, users, decisions, non-negotiable rules |
 | `02-architecture-and-conventions.md` | Stack, repo layout, coding standards, security patterns, testing |
-| `03-aws-infrastructure.md` | AWS CDK prompt for all environments |
+| `03-aws-infrastructure.md` | AWS CDK prompt for all environments (paused, see 03b) |
+| `03b-hosting-vercel-supabase.md` | **Current hosting:** Vercel + Supabase, overrides AWS service choices |
 | `04-agent-workflow.md` | How the agent must plan, build, test, self-review and open PRs |
 | `features/F01…F18` | One prompt per feature, in build order |
 | `prompts/review-feature.md` | Independent review prompt after each feature |

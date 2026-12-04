@@ -1,7 +1,10 @@
 import {
+  aws_certificatemanager as acm,
   aws_cloudfront as cf,
   aws_cloudfront_origins as origins,
   aws_iam as iam,
+  aws_route53 as dns,
+  aws_route53_targets as targets,
   aws_s3 as s3,
   aws_secretsmanager as sm,
   aws_wafv2 as waf,
@@ -96,6 +99,13 @@ export function edge(
   });
   const distribution = new cf.Distribution(stack, 'Distribution', {
     webAclId: acl.valueAsString,
+    domainNames: [new URL(c.webOrigin).hostname],
+    certificate: acm.Certificate.fromCertificateArn(
+      stack,
+      'ViewerCertificate',
+      c.viewerCert,
+    ),
+    minimumProtocolVersion: cf.SecurityPolicyProtocol.TLS_V1_2_2021,
     logBucket: archive,
     logFilePrefix: 'cloudfront/',
     enableLogging: true,
@@ -114,6 +124,19 @@ export function edge(
     },
     errorResponses: [{ httpStatus: 503, ttl: Duration.seconds(0) }],
   });
+  const zone = dns.HostedZone.fromHostedZoneAttributes(stack, 'WebZone', {
+    hostedZoneId: c.zone,
+    zoneName: c.zoneName,
+  });
+  const viewerDns = {
+    zone,
+    recordName: new URL(c.webOrigin).hostname,
+    target: dns.RecordTarget.fromAlias(
+      new targets.CloudFrontTarget(distribution),
+    ),
+  };
+  new dns.ARecord(stack, 'WebAlias', viewerDns);
+  new dns.AaaaRecord(stack, 'WebAliasIpv6', viewerDns);
   // CloudFront log delivery uses its service principal with SSE-KMS buckets.
   // https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/standard-logging-legacy-s3.html
   k.storage.addToResourcePolicy(
@@ -127,11 +150,6 @@ export function edge(
   NagSuppressions.addResourceSuppressions(
     distribution,
     [
-      {
-        id: 'AwsSolutions-CFR4',
-        reason:
-          'The AWS-assigned *.cloudfront.net viewer hostname uses the service-managed certificate and its TLS policy. The origin is pinned to TLS 1.2.',
-      },
       {
         id: 'AwsSolutions-CFR1',
         reason:

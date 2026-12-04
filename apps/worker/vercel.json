@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "regions": ["bom1"],
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "cd ../.. && pnpm turbo run build --filter=@mba/worker...",
+  "outputDirectory": "public",
+  "functions": {
+    "api/reconcile-accounts.js": {
+      "maxDuration": 30,
+      "includeFiles": "dist/**"
+    }
+  }
+}

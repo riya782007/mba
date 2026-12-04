@@ -18,7 +18,12 @@
     "test": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["DOCKER_*", "TESTCONTAINERS_*", "XDG_RUNTIME_DIR"]
+      "passThroughEnv": [
+        "DOCKER_*",
+        "TESTCONTAINERS_*",
+        "XDG_RUNTIME_DIR",
+        "MBA_TEST_*"
+      ]
     },
     "openapi": {
       "dependsOn": ["^build"],

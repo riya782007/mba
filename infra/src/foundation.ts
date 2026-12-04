@@ -14,7 +14,9 @@ import { output, type Settings } from './settings';
 export function network(c: Settings) {
   const stack = c.stack('Network');
   const vpc = new ec2.Vpc(stack, 'Vpc', {
-    maxAzs: 3,
+    // Development runs lean: two AZs, one NAT gateway, and no interface endpoints
+    // (about 21 billable endpoint ENIs at three AZs). Staging and prod keep full isolation.
+    maxAzs: c.stage === 'dev' ? 2 : 3,
     natGateways: c.stage === 'prod' ? 3 : 1,
     restrictDefaultSecurityGroup: false,
     subnetConfiguration: [
@@ -30,18 +32,22 @@ export function network(c: Settings) {
   const tasks = new ec2.SecurityGroup(stack, 'Tasks', { vpc });
   const endpoints = new ec2.SecurityGroup(stack, 'EndpointIngress', { vpc });
   endpoints.addIngressRule(tasks, ec2.Port.tcp(443));
-  for (const [name, service] of Object.entries({
-    Secrets: ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER,
-    Sqs: ec2.InterfaceVpcEndpointAwsService.SQS,
-    Ecr: ec2.InterfaceVpcEndpointAwsService.ECR,
-    EcrDocker: ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER,
-    Logs: ec2.InterfaceVpcEndpointAwsService.CLOUDWATCH_LOGS,
-    Kms: ec2.InterfaceVpcEndpointAwsService.KMS,
-    Bedrock: new ec2.InterfaceVpcEndpointService(
-      'com.amazonaws.ap-south-1.bedrock-runtime',
-      443,
-    ),
-  })) {
+  const interfaceEndpoints =
+    c.stage === 'dev'
+      ? {}
+      : {
+          Secrets: ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER,
+          Sqs: ec2.InterfaceVpcEndpointAwsService.SQS,
+          Ecr: ec2.InterfaceVpcEndpointAwsService.ECR,
+          EcrDocker: ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER,
+          Logs: ec2.InterfaceVpcEndpointAwsService.CLOUDWATCH_LOGS,
+          Kms: ec2.InterfaceVpcEndpointAwsService.KMS,
+          Bedrock: new ec2.InterfaceVpcEndpointService(
+            'com.amazonaws.ap-south-1.bedrock-runtime',
+            443,
+          ),
+        };
+  for (const [name, service] of Object.entries(interfaceEndpoints)) {
     vpc.addInterfaceEndpoint(name, {
       service,
       open: false,
@@ -106,6 +112,7 @@ export function security(c: Settings) {
   });
   const allow = (actions: string[], resources: string[]) =>
     role.addToPolicy(new iam.PolicyStatement({ actions, resources }));
+  allow(['ses:GetEmailIdentity'], [c.sesIdentityArn]);
   // CDK bootstrap role ARNs and ECR/ECS release operations: https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping-env.html
   allow(
     ['sts:AssumeRole'],

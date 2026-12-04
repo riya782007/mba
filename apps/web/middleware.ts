@@ -20,11 +20,24 @@ export function middleware(request: NextRequest) {
     "form-action 'self'",
   ].join('; ');
   const headers = new Headers(request.headers);
-  headers.set('x-mba-locale', request.nextUrl.pathname.split('/')[1] || 'en');
+  const path = request.nextUrl.pathname;
+  const canonicalAccountRoute = path === '/account' || path === '/orgs';
+  const locale = canonicalAccountRoute
+    ? request.cookies.get('mba-locale')?.value === 'hi'
+      ? 'hi'
+      : 'en'
+    : path.split('/')[1] || 'en';
+  headers.set('x-mba-locale', locale);
   headers.set('Content-Security-Policy', policy);
-  const response = NextResponse.next({ request: { headers } });
+  const destination = request.nextUrl.clone();
+  destination.pathname = '/' + locale + path;
+  const response = canonicalAccountRoute
+    ? NextResponse.rewrite(destination, { request: { headers } })
+    : NextResponse.next({ request: { headers } });
   response.headers.set('Content-Security-Policy', policy);
   return response;
 }
 
-export const config = { matcher: ['/', '/(en|hi)/:path*'] };
+export const config = {
+  matcher: ['/', '/account', '/orgs', '/(en|hi)/:path*'],
+};

@@ -1,6 +1,7 @@
 import { App, Aspects } from 'aws-cdk-lib';
 import { AwsSolutionsChecks } from 'cdk-nag';
 
+import { auth } from './auth';
 import { compute, migration } from './compute';
 import { data, messaging, rotations } from './data';
 import { edge, wafStack } from './edge';
@@ -12,12 +13,22 @@ const app = new App();
 const c = readSettings(app);
 const net = network(c);
 const keys = security(c);
+const identity = auth(c, keys.secrets);
 const buckets = storage(c, keys);
 const db = data(c, net, keys);
 const queues = messaging(c, keys);
 const repos = registry(c);
 const cluster = migration(c, net, keys, db, repos);
-const services = compute(c, net, keys, db, repos, cluster, queues.ping);
+const services = compute(
+  c,
+  net,
+  keys,
+  db,
+  repos,
+  cluster,
+  queues.ping,
+  identity,
+);
 wafStack(c);
 edge(c, services.originSecret, buckets.archive, keys);
 rotations(c, net, db, keys);
