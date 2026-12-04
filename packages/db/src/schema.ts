@@ -53,7 +53,7 @@ export const appUser = pgTable(
     updatedAt: updatedAt(),
     theme: text('theme', { enum: ['dark', 'light'] })
       .notNull()
-      .default('dark'),
+      .default('light'),
     deletionUsername: text('deletion_username'),
     deletionRetryAt: time('deletion_retry_at'),
     deletedAt: time('deleted_at'),

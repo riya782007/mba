@@ -16,7 +16,7 @@ export default async function Landing({
   const { locale } = await params;
   const t = await getTranslations('site');
   const theme =
-    (await cookies()).get('mba-theme')?.value === 'light' ? 'light' : 'dark';
+    (await cookies()).get('mba-theme')?.value === 'dark' ? 'dark' : 'light';
   return (
     <>
       <a className="skip" href="#main">

@@ -35,7 +35,7 @@ export default async function RootLayout({
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
   const theme =
-    (await cookies()).get('mba-theme')?.value === 'light' ? 'light' : 'dark';
+    (await cookies()).get('mba-theme')?.value === 'dark' ? 'dark' : 'light';
   return (
     <html lang={locale === 'en' ? 'en-IN' : 'hi-IN'} data-theme={theme}>
       <body>
