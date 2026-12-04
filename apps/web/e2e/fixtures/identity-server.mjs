@@ -235,7 +235,7 @@ async function route(req, res) {
         fullName: 'Test Founder',
         locale: 'en-IN',
         timezone: 'Asia/Kolkata',
-        theme: 'dark',
+        theme: 'light',
         memberships: [],
         securityEvents: [],
       };

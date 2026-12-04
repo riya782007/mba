@@ -10,6 +10,7 @@ test('account preferences persist and the account screens are accessible', async
   await expect(
     page.getByRole('heading', { name: 'No organizations yet' }),
   ).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByRole('link', { name: 'Manage account' }).click();
   await expect(page.getByLabel('Full name')).toHaveValue('Test Founder');
   await expect(page.getByText('Signed in', { exact: true })).toBeVisible();
@@ -31,11 +32,11 @@ test('account preferences persist and the account screens are accessible', async
   await page.getByLabel('Language').selectOption('hi-IN');
   await page
     .getByRole('combobox', { name: 'Theme', exact: true })
-    .selectOption('light');
+    .selectOption('dark');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi-IN');
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByLabel('पूरा नाम')).toHaveValue('Updated Founder');
   await expect(page.getByLabel('समय क्षेत्र')).toHaveValue('UTC');
   await expect(page.getByLabel('भाषा')).toHaveValue('hi-IN');

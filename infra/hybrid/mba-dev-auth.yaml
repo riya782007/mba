@@ -164,12 +164,58 @@ Resources:
         Feature: ENABLED
         RetryGracePeriodSeconds: 10
 
+  # Match the light palette in packages/ui/src/tokens.css. The asset is the MBA wordmark.
   LoginBranding:
     Type: AWS::Cognito::ManagedLoginBranding
+    DependsOn: LoginDomain
     Properties:
       UserPoolId: !Ref UserPool
       ClientId: !Ref WebClient
-      UseCognitoProvidedValues: true
+      UseCognitoProvidedValues: false
+      Assets:
+        - Category: FORM_LOGO
+          ColorMode: LIGHT
+          Extension: SVG
+          Bytes: PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDQiIGhlaWdodD0iMzYiIHZpZXdCb3g9IjAgMCAxMDQgMzYiPjxwYXRoIGQ9Ik0zIDMwVjE2bDYtMS4zdjE0em05LTEuOXYtMjNsNi0xLjN2MjN6bTktMS45di0xOGw2LTEuM3YxOHoiIGZpbGw9IiM0MjVhMzAiLz48dGV4dCB4PSIzNyIgeT0iMjciIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXdlaWdodD0iYm9sZCIgZm9udC1zaXplPSIyNiIgZmlsbD0iIzFjMmEyMSI+TUJBPC90ZXh0Pjwvc3ZnPg==
+      Settings:
+        categories:
+          global:
+            colorSchemeMode: LIGHT
+        componentClasses:
+          focusState:
+            lightMode:
+              borderColor: '425a30ff'
+          inputLabel:
+            lightMode:
+              textColor: '1c2a21ff'
+          link:
+            lightMode:
+              defaults: { textColor: '425a30ff' }
+              hover: { textColor: '1c2a21ff' }
+        components:
+          pageBackground:
+            image: { enabled: false }
+            lightMode: { color: 'f6f5edff' }
+          form:
+            backgroundImage: { enabled: false }
+            lightMode:
+              backgroundColor: 'e4e9daff'
+              borderColor: 'c7d1c4ff'
+            logo:
+              enabled: true
+              formInclusion: IN
+              location: CENTER
+              position: TOP
+          pageText:
+            lightMode:
+              headingColor: '1c2a21ff'
+              bodyColor: '1c2a21ff'
+              descriptionColor: '4e5e50ff'
+          primaryButton:
+            lightMode:
+              defaults: { backgroundColor: '425a30ff', textColor: 'ffffffff' }
+              hover: { backgroundColor: '1c2a21ff', textColor: 'ffffffff' }
+              active: { backgroundColor: '1c2a21ff', textColor: 'ffffffff' }
 
   DeletionWorkerRole:
     Type: AWS::IAM::Role

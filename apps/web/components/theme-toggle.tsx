@@ -14,7 +14,7 @@ export function ThemeToggle({
   const [theme, setTheme] = useState(initialTheme);
   useEffect(() => {
     setTheme(
-      document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+      document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     );
   }, []);
   const target = theme === 'light' ? 'dark' : 'light';

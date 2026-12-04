@@ -42,21 +42,26 @@ describe('accounts with forced row-level security', () => {
     const first = results[0];
     expect(results[1].id).toBe(first.id);
     expect(first.id[14]).toBe('7');
+    expect(first.theme).toBe('light');
     const updated = await db.accounts.update(auth.sub, {
       locale: 'hi-IN',
       fullName: 'Edited name',
       timezone: 'Asia/Kolkata',
-      theme: 'light',
+      theme: 'dark',
     });
     expect(updated).toMatchObject({
       locale: 'hi-IN',
-      theme: 'light',
+      theme: 'dark',
       fullName: 'Edited name',
     });
     const newEmail = makeUser().email;
     expect(
       await db.accounts.bootstrap({ ...auth, email: newEmail }, meta()),
-    ).toMatchObject({ email: newEmail, fullName: 'Edited name' });
+    ).toMatchObject({
+      email: newEmail,
+      fullName: 'Edited name',
+      theme: 'dark',
+    });
     await expect(
       db.accounts.bootstrap({ ...identity(), email: newEmail }, meta()),
     ).rejects.toMatchObject({ code: 'ACCOUNT_EMAIL_CONFLICT' });
