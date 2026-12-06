@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F07 — Money core: double-entry ledger, capital envelope, income & expenses, P&L
 
 **Depends on:** F06. **Read first:** `01` (§5 money rules), `02`, `04`, F04 matrix, F06.

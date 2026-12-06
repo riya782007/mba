@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F08 — Notebook v1: sources, ingestion, cited chat, notes, Idea Lab
 
 **Depends on:** F06 (F07 for the optional "venture data" source). **Read first:** `01` (§5 AI rules), `02`, `04`.

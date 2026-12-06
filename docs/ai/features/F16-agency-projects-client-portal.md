@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F16 — Agency Blueprint: projects, milestones, client portal, milestone invoices
 
 **Depends on:** F07, F10, F14. Enabled only for ventures with Blueprint `agency_project_services` (stage `validation` or `live`). **Read first:** `01`, `02`, `04`.

@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F04 — Organizations, members, invites, roles & authorization
 
 **Depends on:** F03. **Read first:** `01` (§3 roles), `02` (§5–§6), `04`.

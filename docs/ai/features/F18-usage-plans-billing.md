@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F18 — Usage metering, plans and MBA's own subscription billing
 
 **Depends on:** F04 (uses F06, F08, F15 usage). **Read first:** `01` (D12), `02`, `04`.

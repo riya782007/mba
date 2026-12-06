@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F09 — Studio v1: Idea Tree (with budgets), Lean Canvas, convert idea → venture
 
 **Depends on:** F07, F08. **Read first:** `01`, `02`, `04`, F07 (envelope), F08 (notebook, `packages/ai`).

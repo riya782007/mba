@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F06 — Ventures, Blueprints, stages, legal entities, venture access
 
 **Depends on:** F05. **Read first:** `01`, `02`, `04`, F04 permission matrix.

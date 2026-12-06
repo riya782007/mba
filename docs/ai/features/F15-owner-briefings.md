@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F15 — Owner Briefings: daily / weekly / monthly email with secure approve buttons
 
 **Depends on:** F12, F13, F14 (uses F03 step-up, F10, F07). **Read first:** `01` (D7, D8), `02`, `04`, F14 risk tiers.

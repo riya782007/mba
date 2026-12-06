@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F12 — Owner Console (portfolio dashboard)
 
 **Depends on:** F07, F10, F11. **Read first:** `01`, `02`, `04`, F07 report definitions.
