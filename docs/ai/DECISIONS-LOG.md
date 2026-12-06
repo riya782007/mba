@@ -22,3 +22,4 @@ Append one entry per decision made while building (newest at the bottom). Produc
 - F04–F18 superseded by `docs/ceo/features/C00–C14`, built strictly in that order.
 - Third AI key is Groq. Cognito stays for sign-in. Websites: one multi-tenant storefront on Vercel Pro with the Vercel domains API.
 - No WhatsApp integration and no promises of unbuilt features to vendors. No hidden or reduced amounts anywhere.
+- Billing (C06) combines the best of all three apps; all document types incl. cash memo on by default for every shop (owner, 6 Dec 2026). UI quality bar: see `docs/ceo/06-design.md`.

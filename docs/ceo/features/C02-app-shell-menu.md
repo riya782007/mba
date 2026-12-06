@@ -6,6 +6,7 @@
 The menu people open hundreds of times a day: ordered by use, filtered by feature flags and role, with badges that bring them back to work waiting for them.
 
 ## Scope
+0. **Design system first** (`packages/ui`, Storybook) per `docs/ceo/06-design.md`; the shell uses only it.
 1. **Menu config as data** (`apps/web/src/nav/menu.ts`): groups → items, each with id, icon, EN/HI label, route, `feature?`, `permission?`, `badgeSource?`. Order exactly as `02-menu-and-onboarding.md` §2.
 2. Filtering: item shown only if `isFeatureOn` and `can(permission)`; empty groups hidden. Same filter feeds the Ctrl+K palette and the menu search box.
 3. **"New bill" primary button** above the groups (floating action button on phones). Hidden if `billing` off or no `billing.sell`.

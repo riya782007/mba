@@ -13,7 +13,7 @@ How our three shops bill today, and how CEO turns that into one configurable sys
 | **Delivery challan** / चालान | Goods sent without a sale (on approval, to another branch/company) | Yes (out, returnable) | No | Rungnna: 9 |
 | **Return / Credit note** / वापसी | Goods back against a bill | Yes (in) | Yes (credit) | All three |
 
-**Compliance note (show in Settings, not as a lecture):** which documents a GST-registered shop may issue for which sales is the shop's CA's decision. CEO records every document at its real amount, includes cash memos in the sales and GST reports, and never hides a bill. Settings › Documents lets the owner switch each type on or off. *Open question for the owner before C06 ships: should cash memo be off by default for GST-registered shops?*
+**Compliance note (show in Settings, not as a lecture):** which documents a GST-registered shop may issue for which sales is the shop's CA's decision. CEO records every document at its real amount, includes cash memos in the sales and GST reports, and never hides a bill. Settings › Documents lets the owner switch each type on or off. **Owner decision (6 Dec 2026): every document type, including cash memo, is ON by default for every shop, GST-registered or not.** The shop decides with its CA which ones it actually uses.
 
 ## 2. Conversions and corrections
 

@@ -27,6 +27,7 @@ Usage evidence (live databases, read-only aggregates, 5–6 Dec 2026) is in `01-
 | `03-documents-and-printing.md` | Estimate, cash memo, tax invoice, challan, return: what each is, what it contains, numbering, print sizes |
 | `04-labels.md` | Barcode / QR / box-QR labels, templates, price codes, printers, AI bill → stickers |
 | `05-websites-and-domains.md` | Retail + wholesale websites per shop, custom domains, the technician fallback |
+| `06-design.md` | The UI quality bar every screen is reviewed against |
 | `features/C00…C14` | One prompt per feature, **in build order** |
 
 The general engineering rules still apply and are not repeated here: `docs/ai/02-architecture-and-conventions.md`, `docs/ai/03b-hosting-vercel-supabase.md`, `docs/ai/04-agent-workflow.md`, `docs/ai/DECISIONS-LOG.md`.
@@ -35,7 +36,7 @@ The general engineering rules still apply and are not repeated here: `docs/ai/02
 
 Start every Codex session with exactly:
 
-> Read `docs/ceo/README.md`, `docs/ceo/01-master-context.md`, `docs/ceo/02-menu-and-onboarding.md`, `docs/ai/02-architecture-and-conventions.md` and `docs/ai/04-agent-workflow.md` in full. Then read `docs/ceo/features/<FILE>.md` and any `docs/ceo/0x-*.md` it names. Build only that feature, following the workflow. Do not start any other feature.
+> Read `docs/ceo/README.md`, `docs/ceo/01-master-context.md`, `docs/ceo/02-menu-and-onboarding.md`, `docs/ceo/06-design.md`, `docs/ai/02-architecture-and-conventions.md` and `docs/ai/04-agent-workflow.md` in full. Then read `docs/ceo/features/<FILE>.md` and any `docs/ceo/0x-*.md` it names. Build only that feature, following the workflow. Do not start any other feature.
 
 Rules for the agent:
 1. **One feature = one branch = one pull request.** Do not start the next feature until the current one is merged.
@@ -53,7 +54,7 @@ Rules for the agent:
 | C03 | Onboarding: sign up → plan & payment → 5 questions → personalised dashboard | Vendors must reach their software in minutes |
 | C04 | Settings: business profile, GST, document series and print formats | Billing and labels read these |
 | C05 | Catalogue: designs, variants, units, SKU, pricing rule, price code, old codes | Bills and labels need products |
-| C06 | **Billing counter** (estimate, cash memo, tax invoice, challan, return; hold; offline) | Most-used feature |
+| C06 | **Billing counter**: the best of all three apps (estimate, cash memo, tax invoice, challan, return; hold; box QR; offline) | Most-used feature |
 | C07 | **Labels studio** (barcode / QR / box-QR, templates, printers, print queue) | Second most-used |
 | C08 | Purchases + AI supplier-bill reader → stock + stickers | Rungnna's proven time-saver |
 | C09 | Customers and khata (credit ledger), one-tap capture at billing | Money owed matters to every shop |
