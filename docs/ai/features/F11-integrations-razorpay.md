@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F11 — Integrations framework + Razorpay (payments → ledger)
 
 **Depends on:** F07 (F10 for customer matching). **Read first:** `01` (§5 rules 5, 8, 11, 18), `02`, `04`.

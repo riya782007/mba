@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F05 — App shell: top bar, switchers, icon rail, command palette, theming, i18n
 
 **Depends on:** F04. **Read first:** `01` (§1 UX references), `02` (§9), `04`.

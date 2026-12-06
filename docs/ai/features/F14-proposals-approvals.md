@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F14 — Proposals & approvals engine
 
 **Depends on:** F04, F07, F13 (uses F06, F10). **Read first:** `01` (D7, D8, rules 1–10), `02`, `04`, F03 §4 (step-up).

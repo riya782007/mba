@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F17 — D2C Blueprint: catalogue, orders, stock, contribution margin
 
 **Depends on:** F07, F10 (extends F11 and F13). Enabled for ventures with Blueprint `d2c_brand` (stage `validation`/`live`). **Read first:** `01`, `02`, `04`, F07 accounting rules.

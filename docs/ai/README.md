@@ -1,5 +1,8 @@
 # MBA — AI Build Prompt Pack
 
+> **6 Dec 2026: the product is now CEO (shop software for imitation-jewellery traders).** F01–F03 are built and stay. F04–F18 below are superseded. Build from `docs/ceo/README.md` instead.
+
+
 **MBA — "Your Multiple Businesses in one Application"**
 This folder is the single source of truth an AI coding agent uses to build MBA, feature by feature, in this repository.
 

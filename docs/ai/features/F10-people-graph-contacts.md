@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F10 — People graph: contacts, relationships, timeline, one-click contact
 
 **Depends on:** F06 (F07 for money links). **Read first:** `01` (§5 rules 9, 12), `02`, `04`.

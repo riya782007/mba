@@ -1,3 +1,5 @@
+> **Superseded (6 Dec 2026)** by `docs/ceo/features/`. Kept for reference only; do not build from this file.
+
 # F13 — Advisors v1 (rules engine and findings)
 
 **Depends on:** F07, F11 (uses F06, F10, F12 data). **Read first:** `01`, `02`, `04`.
