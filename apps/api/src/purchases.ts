@@ -1,0 +1,503 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { createDatabase, ScopedTransaction } from '@mba/db';
+import {
+  labelCommand,
+  type LabelCommand,
+  profile,
+  defaultProfile,
+  standard,
+  settings,
+  permissions,
+  normalize,
+  billCheck,
+  layout,
+  printerSig,
+  validateLabelPrint,
+  validateLabelBitmapJob,
+  blankProduct,
+  bagLabelJobs,
+  legacyLabelCopy,
+  type Job,
+  runBatches,
+} from '@mba/labels';
+import { encodeCost } from '@mba/pricing';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { v7 } from 'uuid';
+import { z } from 'zod';
+import {
+  ACCOUNT,
+  type AccountDependencies,
+  AccountGuard,
+  type AccountRequest,
+} from './account-routes';
+import { databaseToken } from './console';
+import { AccountProblem, ZodValidationPipe } from './errors';
+import { assertFeature } from './plans';
+import { trial, platformId, audit, type Context } from './shop';
+const fail = (code: string, status = 422): never => {
+  throw new AccountProblem(status, code);
+};
+const conflict = () => fail('VERSION_CONFLICT', 409);
+const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+const sku = () => randomBytes(6).toString('hex').toUpperCase();
+async function scope(c: Context, org: string) {
+  const { tx, user } = c;
+  if (c.platform.toLowerCase() === org.toLowerCase())
+    return fail('FORBIDDEN', 403);
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${org}::uuid::text,1))`,
+  );
+  const actor = (
+    await tx.execute<{ name: string; role: string; level: string }>(
+      sql`select o.name,m.role,o.ai_access_level as level from org_member m join organization o on o.id=m.org_id where m.org_id=${org} and m.user_id=${user} and o.deleted_at is null`,
+    )
+  ).rows[0];
+  if (!actor) return fail('FORBIDDEN', 403);
+  await trial(c, org);
+  await assertFeature(tx, 'ai_labels');
+  const record = (
+    await tx.execute<{ version: number; config: unknown }>(
+      sql`select version,config from label_settings`,
+    )
+  ).rows[0];
+  const config = record ? settings.strip().parse(record.config) : standard;
+  const key = z
+    .object({ key: z.string().optional() })
+    .parse(record?.config ?? {}).key;
+  const can = permissions(
+    actor.role === 'owner',
+    config.grants[actor.role as keyof typeof config.grants] ?? [],
+  );
+  if (!Object.values(can).some(Boolean)) return fail('FORBIDDEN', 403);
+  return {
+    ...c,
+    org,
+    can,
+    config,
+    key,
+    version: record?.version ?? 0,
+    ...actor,
+  };
+}
+export type Shop = Awaited<ReturnType<typeof scope>>;
+function allowed(s: Shop, x: LabelCommand) {
+  const { can } = s;
+  switch (x.action) {
+    case 'view':
+      return true;
+    case 'settings':
+    case 'probe':
+    case 'keep':
+      return can.owner;
+    case 'save':
+      return can.save && ((!x.input.photo && !x.draft) || can.read);
+    case 'draft':
+    case 'read':
+    case 'upload':
+    case 'photo':
+      return can.read;
+    case 'printer':
+    case 'rack':
+      return can.design;
+    default:
+      return can.print;
+  }
+}
+async function device(tx: ScopedTransaction, counter: string) {
+  const row = (
+    await tx.execute<{
+      profile: unknown;
+      version: number;
+      verified: string | null;
+    }>(sql`select * from counter_printer where counter=${counter}`)
+  ).rows[0];
+  return {
+    profile: row ? profile.parse(row.profile) : defaultProfile,
+    version: row?.version ?? 0,
+    verified: row?.verified,
+  };
+}
+async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
+  const { can, config, version, tx, user, name } = s;
+  const racks = (
+    await tx.execute(sql`select code from rack order by code limit 500`)
+  ).rows;
+  const suppliers =
+    can.read || can.save
+      ? (
+          await tx.execute(
+            sql`select name,defaults from supplier order by updated_at desc limit 200`,
+          )
+        ).rows
+      : [];
+  const stock =
+    can.save || can.read
+      ? (
+          await tx.execute(
+            sql`select v.sku,p.name,r.code as rack,s.pieces::float8 pieces from stock s join variant v on v.id=s.variant_id join product p on p.id=v.product_id join rack r on r.id=s.rack_id order by s.updated_at desc limit 100`,
+          )
+        ).rows
+      : [];
+  const jobs = can.print
+    ? (
+        await tx.execute(
+          sql`select id,version,state,total,confirmed,sent,snapshot from print_job where counter=${x.counter} and (${x.before ?? null}::uuid is null or id<${x.before ?? null}::uuid) order by id desc limit 20`,
+        )
+      ).rows
+    : [];
+  const draft = can.read
+    ? (
+        await tx.execute(
+          sql`select id,version,payload from purchase_draft where created_by=${user} and not closed order by updated_at desc limit 1`,
+        )
+      ).rows[0]
+    : undefined;
+  return {
+    version,
+    can,
+    shop: name,
+    margin: can.read || can.save ? config.margin : null,
+    ...(can.owner ? { config, coded: !!s.key } : {}),
+    racks,
+    suppliers,
+    stock,
+    jobs,
+    draft,
+    device: await device(tx, x.counter),
+  };
+}
+async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
+  if (x.version !== s.version) return conflict();
+  let checked;
+  try {
+    checked = billCheck(x.input, s.config.margin);
+  } catch (e) {
+    return fail(e instanceof RangeError ? e.message : 'INVALID_INPUT');
+  }
+  if (checked.mismatch) return fail('BILL_MISMATCH');
+  if (checked.stickers > 5000) return fail('BATCH_TOO_LARGE');
+  const { supplier, bill } = x.input;
+  const lines = checked.lines.map((l, i) => {
+    const nameKey = normalize(l.name),
+      colourKey = normalize(l.colour);
+    return {
+      ...l,
+      nameKey,
+      colourKey,
+      identity: l.article
+        ? 'explicit:' + normalize(l.article)
+        : JSON.stringify([nameKey, colourKey, l.cost]),
+      original: {
+        ...x.input.lines[i],
+        allocation: l.allocation,
+        calculated: l.calculated,
+      },
+      costCode: s.key ? encodeCost(l.unitCost, s.key) : '',
+      id: v7(),
+      variantId: v7(),
+      productId: v7(),
+      movementId: v7(),
+      stockId: v7(),
+      sku: sku(),
+    };
+  });
+  const payload = {
+    ...x.input,
+    ...checked,
+    lines,
+    id: v7(),
+    billKey: normalize(bill),
+    supplierKey: normalize(supplier),
+    supplierId: v7(),
+    job: v7(),
+    outbox: v7(),
+    series: v7(),
+    counter: x.counter,
+    version: x.version,
+    draft: x.draft,
+    draftVersion: x.draftVersion,
+  };
+  try {
+    const receipt = (
+      await s.tx.execute(
+        sql`select record_purchase_with_labels(${s.org},${JSON.stringify(payload)}::jsonb) as receipt`,
+      )
+    ).rows[0]?.receipt;
+    await s.tx.execute(
+      sql`insert into usage_event(id,org_id,created_by,metric,units)values(${v7()},${s.org},${s.user},'stickers',${checked.stickers})`,
+    );
+    return receipt;
+  } catch (err) {
+    const message =
+      err instanceof Error && err.cause instanceof Error
+        ? err.cause.message
+        : err instanceof Error
+          ? err.message
+          : '';
+    if (['DUPLICATE_BILL', 'VERSION_CONFLICT'].includes(message))
+      return fail(message, 409);
+    if (
+      [
+        'INVALID_RACK',
+        'INVALID_PHOTO',
+        'ARTICLE_CONFLICT',
+        'INVALID_CONVERSION',
+        'BATCH_TOO_LARGE',
+        'INVALID_TOTAL',
+      ].includes(message)
+    )
+      return fail(message);
+    throw err;
+  }
+}
+async function local(s: Shop, x: LabelCommand) {
+  const { tx, user, org } = s;
+  switch (x.action) {
+    case 'settings': {
+      if (x.version !== s.version) return conflict();
+      if (x.key && new Set(x.key).size !== 10) return fail('INVALID_KEY');
+      const config = { ...x.config, key: x.key ?? s.key };
+      await tx.execute(
+        sql`insert into label_settings(id,org_id,created_by,config)values(${v7()},${org},${user},${JSON.stringify(config)}::jsonb) on conflict(org_id) do update set config=excluded.config,version=label_settings.version+1,updated_by=${user},updated_at=now()`,
+      );
+      break;
+    }
+    case 'printer': {
+      const d = await device(tx, x.counter);
+      if (x.version !== d.version) return conflict();
+      if (
+        (
+          await tx.execute(
+            sql`select 1 from print_job where counter=${x.counter} and state='sending'`,
+          )
+        ).rowCount
+      )
+        return conflict();
+      await tx.execute(
+        sql`insert into counter_printer(id,org_id,created_by,counter,profile)values(${v7()},${org},${user},${x.counter},${JSON.stringify(x.profile)}::jsonb) on conflict(org_id,counter) do update set profile=excluded.profile,verified=null,version=counter_printer.version+1,updated_by=${user},updated_at=now()`,
+      );
+      break;
+    }
+    case 'rack':
+      await tx.execute(
+        sql`insert into rack(id,org_id,created_by,code)values(${v7()},${org},${user},${x.code}) on conflict do nothing`,
+      );
+      break;
+    case 'draft': {
+      const id = x.id ?? v7(),
+        payload = JSON.stringify(x.payload);
+      if (payload.length > 180000) return fail('INVALID_INPUT');
+      if (x.id) {
+        if (
+          !(
+            await tx.execute(
+              sql`update purchase_draft set payload=${payload}::jsonb,version=version+1,updated_at=now(),updated_by=${user} where created_by=${user} and id=${id} and version=${x.version} and not closed`,
+            )
+          ).rowCount
+        )
+          return conflict();
+      } else
+        await tx.execute(
+          sql`insert into purchase_draft(id,org_id,created_by,payload,closed)values(${id},${org},${user},${payload}::jsonb,false)`,
+        );
+      return { id, version: x.id ? x.version + 1 : 1 };
+    }
+    case 'save':
+      return save(s, x);
+    case 'quick':
+    case 'reprint': {
+      let jobs: Job[];
+      if (x.action === 'reprint') {
+        const old = (
+          await tx.execute<{ snapshot: Job[] }>(
+            sql`select snapshot from print_job where id=${x.id} and state in ('stopped','done')`,
+          )
+        ).rows[0];
+        if (!old) return conflict();
+        jobs = old.snapshot;
+      } else {
+        const p = {
+          ...blankProduct(),
+          id: v7(),
+          item: x.item,
+          style: x.detail,
+          code: sku(),
+          rate: x.rate,
+        };
+        if (x.kind === 'quick' && !x.rate) return fail('INVALID_PRICE');
+        if (
+          x.kind === 'rack' &&
+          !(await tx.execute(sql`select 1 from rack where code=${x.item}`))
+            .rowCount
+        )
+          return fail('INVALID_RACK');
+        try {
+          jobs =
+            x.kind === 'legacy'
+              ? [{ ...legacyLabelCopy(x.source, p), copies: x.copies }]
+              : x.kind === 'bag'
+                ? bagLabelJobs(
+                    {
+                      no: x.detail,
+                      id: p.id,
+                      status: 'final',
+                      party_name: x.item,
+                      by_staff: user,
+                    },
+                    x.copies,
+                  )
+                : [
+                    {
+                      p,
+                      qtyOnLabel: x.pack,
+                      copies: x.copies,
+                      ...(x.kind === 'rack' || x.kind === 'carton'
+                        ? {
+                            tag:
+                              (x.kind === 'rack' ? 'RJLOC|' : 'CARTON|') +
+                              x.item,
+                          }
+                        : {}),
+                    },
+                  ];
+        } catch {
+          return fail('INVALID_LABEL');
+        }
+      }
+      const total = jobs.reduce((n, j) => n + j.copies, 0);
+      await tx.execute(
+        sql`insert into print_job(id,org_id,created_by,counter,snapshot,total,state,confirmed,sent)values(${v7()},${org},${user},${x.counter},${JSON.stringify(jobs)}::jsonb,${total},'ready',0,0)`,
+      );
+      break;
+    }
+    case 'claim':
+    case 'confirm':
+    case 'stop': {
+      const job = (
+        await tx.execute<{
+          state: string;
+          counter: string;
+          confirmed: number;
+          sent: number;
+          total: number;
+          snapshot: Job[];
+        }>(
+          sql`select * from print_job where id=${x.id} and version=${x.version}`,
+        )
+      ).rows[0];
+      if (!job || !['ready', 'sending'].includes(job.state)) return conflict();
+      const d = await device(tx, job.counter),
+        cfg = layout(s.name, d.profile),
+        signature = digest(printerSig(cfg));
+      if (x.action === 'claim') {
+        if (
+          job.state !== 'ready' ||
+          (
+            await tx.execute(
+              sql`select 1 from print_job where counter=${job.counter} and state='sending'`,
+            )
+          ).rowCount
+        )
+          return conflict();
+        try {
+          validateLabelPrint(cfg, job.snapshot);
+          if (cfg.output === 'qz') validateLabelBitmapJob(cfg, job.snapshot);
+        } catch {
+          return fail('INVALID_LABEL');
+        }
+        const batch = runBatches(
+          job.total - job.confirmed,
+          cfg.cols,
+          d.profile.batch,
+          true,
+          d.verified === signature || (job.confirmed > 0 && d.version === 0),
+        )[0];
+        if (!batch) return conflict();
+        const to = job.confirmed + batch.to;
+        await tx.execute(
+          sql`update print_job set state='sending',sent=${to},version=version+1,updated_at=now(),updated_by=${user} where id=${x.id}`,
+        );
+        return { from: job.confirmed, to, profile: d.profile };
+      }
+      if (x.action === 'confirm') {
+        if (job.state !== 'sending') return conflict();
+        await tx.execute(
+          sql`update counter_printer set verified=${signature} where counter=${job.counter}`,
+        );
+      }
+      await tx.execute(
+        sql`update print_job set state=${x.action === 'stop' ? 'stopped' : job.sent === job.total ? 'done' : 'ready'},confirmed=${x.action === 'stop' ? job.confirmed : job.sent},version=version+1,updated_at=now(),updated_by=${user} where id=${x.id}`,
+      );
+      break;
+    }
+    default:
+      return fail('AI_UNAVAILABLE', 503);
+  }
+  return { ok: true };
+}
+@Controller('me/labels')
+@UseGuards(AccountGuard)
+export class Purchases {
+  constructor(
+    @Inject(databaseToken)
+    private readonly db: ReturnType<typeof createDatabase>,
+    @Inject(ACCOUNT) private readonly auth: AccountDependencies,
+  ) {}
+  @Post(':org')
+  @HttpCode(200)
+  async submit(
+    @Req() req: AccountRequest,
+    @Param('org', new ZodValidationPipe(z.uuid())) org: string,
+    @Body(new ZodValidationPipe(labelCommand)) x: LabelCommand,
+  ) {
+    const key = z.uuid().safeParse(req.headers['idempotency-key']);
+    if (!key.success) return fail('IDEMPOTENCY_KEY_REQUIRED', 400);
+    const user = (await this.auth.accounts.get(req.principal.identity.sub)).id;
+    const run = <T>(work: (s: Shop) => Promise<T>) =>
+      this.db.withTenant({ userId: user, orgId: org }, async (tx) => {
+        const shop = await scope(
+          { tx, user, platform: platformId(), request: req.id },
+          org,
+        );
+        if (!allowed(shop, x)) return fail('FORBIDDEN', 403);
+        return work(shop);
+      });
+    return run(async (s) => {
+      const { tx } = s;
+      if (x.action === 'view') return view(s, x);
+      const hash = digest(JSON.stringify(x));
+      const prior = (
+        await tx.execute(
+          sql`select request_hash,response_body from idempotency_record where user_id=${user} and key=${key.data}`,
+        )
+      ).rows[0];
+      if (prior) {
+        if (prior.request_hash !== hash) return fail('IDEMPOTENCY_CONFLICT');
+        if (x.action === 'claim') return conflict();
+        return prior.response_body;
+      }
+      const result = await local(s, x);
+      await tx.execute(
+        sql`insert into idempotency_record(org_id,user_id,key,request_hash,response_status,response_body)values(${org},${user},${key.data},${hash},200,${JSON.stringify(result)}::jsonb)`,
+      );
+      await audit(
+        s,
+        'labels.' + x.action,
+        'id' in x && x.id ? x.id : org,
+        { action: x.action },
+        org,
+      );
+      return result;
+    });
+  }
+}

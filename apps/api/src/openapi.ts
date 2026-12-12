@@ -1,3 +1,4 @@
+import { labelCommand } from '@mba/labels';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -68,6 +69,14 @@ type Operation = {
   status?: number;
 };
 const operations: Operation[] = [
+  {
+    path: '/labels/{id}',
+    method: 'post',
+    id: 'labels',
+    summary: 'Shop-scoped purchase and label operation',
+    input: 'LabelCommand',
+    output: 'LabelResponse',
+  },
   {
     path: '/console',
     method: 'get',
@@ -227,6 +236,16 @@ for (const endpoint of operations) {
     ...(endpoint.path.includes('{id}') && {
       parameters: [
         { in: 'path', name: 'id', required: true, schema: { type: 'string' } },
+        ...(endpoint.id === 'labels'
+          ? [
+              {
+                in: 'header',
+                name: 'Idempotency-Key',
+                required: true,
+                schema: { type: 'string', format: 'uuid' },
+              },
+            ]
+          : []),
       ],
     }),
     responses,
@@ -292,6 +311,8 @@ const document = {
       accessToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     },
     schemas: {
+      LabelCommand: z.toJSONSchema(labelCommand),
+      LabelResponse: { type: 'object' },
       Command: z.toJSONSchema(command),
       Checkout: z.toJSONSchema(checkout),
       Membership: z.toJSONSchema(membership),

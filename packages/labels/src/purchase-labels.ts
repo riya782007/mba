@@ -11,6 +11,7 @@ export type PurchaseLabelJob = {
   labelIndex?: number;
   bag?: BagLabel;
   sourceQr?: string;
+  tag?: string;
   blank?: boolean;
   purchaseLineId?: string;
 };

@@ -1,3 +1,4 @@
+import { Purchases } from './purchases';
 import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
@@ -64,6 +65,7 @@ class ApiModule {
         ProbeController,
         AccountController,
         ConsoleController,
+        Purchases,
         Webhooks,
         ...controllers,
       ],

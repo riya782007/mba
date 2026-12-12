@@ -9,7 +9,7 @@ export function legacyLabelCopy(raw: string, display: Product) {
   const sourceQr = raw.trim(),
     parsed = parseLabel(sourceQr);
   // an exact copy needs the exact old QR: seven "~" fields (billing also reads damaged ones; printing copies never)
-   
+
   if (
     parsed.how !== 'shop label' ||
     (sourceQr.includes('~')

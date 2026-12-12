@@ -7,5 +7,6 @@ export * from './qz';
 export * from './printing';
 export * from './legacy-label-copy';
 export * from './bag-labels';
-export {escpos} from './escpos';
+export { escpos } from './escpos';
 export * from './rackLabel';
+export * from './commands';

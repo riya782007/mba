@@ -158,7 +158,7 @@ function fontFor(pt: number) {
   for (const f of FONTS) if (f[2] <= want * 1.15) best = f;
   return { name: best[0], w: best[1], h: best[2] };
 }
- 
+
 const q = (s: string) =>
   `"${String(s || '')
     .replace(/[\x00-\x1f\x7f]/g, ' ')

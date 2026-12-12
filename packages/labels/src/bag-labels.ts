@@ -11,7 +11,6 @@ export type BagLabel = {
 };
 export const BAG_PREFIX = 'RJ-BAG1|';
 export function bagPayload(bag: Pick<BagLabel, 'billId' | 'number'>) {
-   
   if (
     !bag.billId ||
     /[|\u0000-\u001f]/.test(bag.billId) ||

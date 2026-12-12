@@ -312,7 +312,7 @@ BEGIN
  OR NOT EXISTS(SELECT FROM shop_entitlement WHERE org_id=org AND feature='ai_labels' AND starts_at<=now() AND ends_at>now() AND revoked_at IS NULL)
  THEN RAISE insufficient_privilege; END IF;
  IF coalesce(revision,0) IS DISTINCT FROM (payload->>'version')::int THEN RAISE EXCEPTION 'VERSION_CONFLICT'; END IF;
- SELECT id INTO rack_uuid FROM rack WHERE org_id=org AND code=payload->>'rack';
+ SELECT id INTO rack_uuid FROM rack WHERE org_id=org AND rack.code=payload->>'rack';
  IF rack_uuid IS NULL THEN RAISE EXCEPTION 'INVALID_RACK'; END IF;
  IF payload->>'photo' IS NOT NULL AND NOT EXISTS(SELECT FROM purchase_photo WHERE org_id=org AND id=(payload->>'photo')::uuid AND ready AND (keep OR expires_at>now())) THEN RAISE EXCEPTION 'INVALID_PHOTO'; END IF;
  IF payload->>'draft' IS NOT NULL THEN

@@ -106,7 +106,7 @@ export function validateLabelBitmapJob(
         { ...(j.bag ? bagLabelCfg(cfg) : cfg), w: cell.w },
         j.p,
         j.qtyOnLabel,
-        j.bag ? bagPayload(j.bag) : validateLegacyCopy(j),
+        j.bag ? bagPayload(j.bag) : j.tag || validateLegacyCopy(j),
       );
     });
 }
@@ -240,7 +240,7 @@ export async function buildLabelBitmapJob(
           job.qtyOnLabel,
           job.line,
           job.labelIndex,
-          job.bag ? bagPayload(job.bag) : validateLegacyCopy(job),
+          job.bag ? bagPayload(job.bag) : job.tag || validateLegacyCopy(job),
         );
         let picture = sameArtwork.get(svg);
         if (!picture) {

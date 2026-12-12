@@ -495,7 +495,7 @@ export function validateLabelPrint(cfg: LabelCfg, jobs: Job[]) {
       j.qtyOnLabel,
       j.line,
       j.labelIndex,
-      j.bag ? bagPayload(j.bag) : validateLegacyCopy(j),
+      j.bag ? bagPayload(j.bag) : j.tag || validateLegacyCopy(j),
     );
   }
 }
@@ -571,7 +571,9 @@ export function tscCommands(cfg: LabelCfg, list: Job[]) {
         n,
         j.bag
           ? bagPayload(j.bag)
-          : validateLegacyCopy(j) || ownPayload(product, cfg.format || 'shop'),
+          : j.tag ||
+              validateLegacyCopy(j) ||
+              ownPayload(product, cfg.format || 'shop'),
       );
     })
     .join('');
@@ -680,7 +682,7 @@ export function PrintSheet({ cfg, jobs }: { cfg: LabelCfg; jobs: Job[] }) {
                     qtyOnLabel={j.qtyOnLabel}
                     line={j.line}
                     bag={j.bag}
-                    sourceQr={j.sourceQr}
+                    sourceQr={j.tag || j.sourceQr}
                     labelIndex={j.labelIndex ?? i * cfg.cols + k}
                   />
                 </div>
@@ -726,7 +728,7 @@ export function PrintSheet({ cfg, jobs }: { cfg: LabelCfg; jobs: Job[] }) {
                   qtyOnLabel={j.qtyOnLabel}
                   line={j.line}
                   bag={j.bag}
-                  sourceQr={j.sourceQr}
+                  sourceQr={j.tag || j.sourceQr}
                   labelIndex={j.labelIndex ?? i * per + k}
                 />
               </div>
