@@ -53,6 +53,9 @@ test('review a synthetic photo, approve once and print only the test row', async
     .selectOption('A1');
   await click('Save purchase & print');
   await expect(page.getByText('156 pieces · 13 stickers')).toBeVisible();
+  await expect(page.locator('.batch h3')).toHaveText([
+    'Pearl drops · 13 Stickers',
+  ]);
   await page.evaluate(() => {
     const orig = document.createElement.bind(document);
     document.createElement = (
@@ -82,6 +85,16 @@ test('review a synthetic photo, approve once and print only the test row', async
   await expect(
     page.getByText('This bill has already been saved.'),
   ).toBeVisible();
+  // Fetch stock again after the rejection, independently of the original receipt.
+  await page.reload();
+  await expect(
+    page.locator('aside section p').filter({ hasText: 'Pearl drops' }),
+  ).toHaveText(['Pearl drops · A1 156']);
+  await click('Print queue');
+  await expect(page.locator('.batch h3')).toHaveText([
+    'Pearl drops · 13 Stickers',
+  ]);
+  await expect(page.locator('.batch')).toContainText('3 / 13');
   await expect(page.locator('body')).toHaveJSProperty(
     'scrollWidth',
     await page.evaluate(() => innerWidth),

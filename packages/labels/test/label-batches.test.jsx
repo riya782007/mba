@@ -181,6 +181,11 @@ describe('a computer can never waste more than one row before someone checks it'
     expect(b.every((x, i) => i === 0 || x.from === b[i - 1].to)).toBe(true);
     expect(runBatches(2, 3, 60, true, false)).toEqual([{ from: 0, to: 2 }]);
   });
+  it('limits a new long run on a calibrated counter to a row, then allows whole batches', () => {
+    expect(runBatches(1000, 3, 60, true, true)[0]).toEqual({ from: 0, to: 3 });
+    expect(runBatches(997, 3, 60, false, true)[0]).toEqual({ from: 0, to: 60 });
+    expect(runBatches(1000, 3, 0, true, true)).toEqual([{ from: 0, to: 1000 }]);
+  });
   it('checked: prints as before', () => {
     expect(runBatches(9, 3, 60, true, true)).toEqual([{ from: 0, to: 9 }]);
   });
