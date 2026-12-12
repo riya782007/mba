@@ -175,6 +175,103 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (payload: Record<string, unknown>, key = randomUUID()) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const line = {
+      sr: '8',
+      name: 'Ring',
+      colour: 'Gold',
+      article: 'R1',
+      cost: 41400,
+      rate: 11501,
+      unit: 'packet',
+      quantity: 13,
+      pack: 12,
+    };
+    const bill = {
+      supplier: 'Supplier',
+      bill: 'B-01',
+      date: '2026-12-10',
+      rack: 'A1',
+      lines: [line, { ...line, sr: '9' }],
+      tax: 10,
+      freight: 15,
+    };
+    const cmd = { action: 'save', version: 0, counter: 'Main', input: bill };
+    expect((await send(cmd)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    expect((await send(cmd)).statusCode).toBe(422);
+    expect((await send({ action: 'rack', code: 'A1' })).statusCode).toBe(200);
+    for (const lines of [
+      [line, { ...line, cost: 5000 }],
+      [{ ...line, stickers: 5000 }, line],
+      [{ ...line, pack: undefined }],
+    ]) {
+      expect(
+        (await send({ ...cmd, input: { ...bill, lines } })).statusCode,
+      ).toBe(422);
+    }
+    const keys = [randomUUID(), randomUUID()];
+    const responses = await Promise.all(
+      keys.map((k, i) =>
+        send({ ...cmd, input: { ...bill, bill: i ? ' b-01 ' : bill.bill } }, k),
+      ),
+    );
+    expect(responses.map((x) => x.statusCode).sort()).toEqual([200, 409]);
+    const i = responses.findIndex((r) => r.statusCode === 200),
+      receipt = responses[i]?.json();
+    expect(receipt).toMatchObject({
+      pieces: 312,
+      stickers: 26,
+      payable: 1076425,
+      serial: 1,
+    });
+    expect(
+      (
+        await send(
+          { ...cmd, input: { ...bill, bill: i ? ' b-01 ' : bill.bill } },
+          keys[i],
+        )
+      ).json(),
+    ).toEqual(receipt);
+    expect(
+      (await send({ ...cmd, input: { ...bill, bill: '2' } }, keys[i]))
+        .statusCode,
+    ).toBe(422);
+    const state = (await send({ action: 'view', counter: 'Main' })).json();
+    expect(state.stock).toMatchObject([{ pieces: 312 }]);
+    expect(state.jobs[0].snapshot).toMatchObject([
+      { line: '8', copies: 13, p: { rate: 11501 } },
+      { line: '9', copies: 13 },
+    ]);
+    expect(JSON.stringify(state.jobs)).not.toContain('41400');
+    const job = state.jobs[0];
+    const claims = await Promise.all(
+      [1, 2].map(() => send({ action: 'claim', id: job.id, version: 1 })),
+    );
+    expect(claims.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(claims.find((r) => r.statusCode === 200)?.json()).toMatchObject({
+      from: 0,
+      to: 3,
+    });
+    expect(
+      (await send({ action: 'claim', id: job.id, version: 2 })).statusCode,
+    ).toBe(409);
+    expect(
+      (await send({ action: 'confirm', id: job.id, version: 2 })).statusCode,
+    ).toBe(200);
+  });
   it('isolates staff console, grants, trial and manual payments', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
