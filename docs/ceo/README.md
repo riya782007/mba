@@ -1,5 +1,8 @@
 # CEO — Build Brief for the Coding Agent
 
+> **12 Dec 2026 — build order replaced by `docs/nej/` (New Era Jewels: three paid features ported from our live apps).** The C00–C14 briefs below remain reference material for later features (onboarding, people, roles, reports, companies, websites).
+
+
 **CEO** is the shop software for artificial / imitation jewellery traders (Sadar Bazaar, Rui Mandi and markets like them). It replaces the earlier "MBA, any business" plan. The platform already built here (F01 monorepo, F02 tenancy + RLS + audit, F03 Cognito sign-in) stays; everything after F03 in `docs/ai/features/` is **superseded** by this folder.
 
 Prepared 6 Dec 2026 by the product lead (Claude) for the coding agent (Codex). Owner: Riya (Newvora).

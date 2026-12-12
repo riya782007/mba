@@ -23,3 +23,9 @@ Append one entry per decision made while building (newest at the bottom). Produc
 - Third AI key is Groq. Cognito stays for sign-in. Websites: one multi-tenant storefront on Vercel Pro with the Vercel domains API.
 - No WhatsApp integration and no promises of unbuilt features to vendors. No hidden or reduced amounts anywhere.
 - Billing (C06) combines the best of all three apps; all document types incl. cash memo on by default for every shop (owner, 6 Dec 2026). UI quality bar: see `docs/ceo/06-design.md`.
+
+## 2026-12-12 — New Era Jewels: three paid features
+- Build order is now P0 (plans, locks, Razorpay, owner console) → P1 AI Labels (port Rungnna) → P2 Billing POS (port Blythe Diva) → P3 Catalogue/inventory/stock (port Blythe Diva); websites later.
+- Prices per shop per month + GST: Labels ₹2,000; Labels+Billing ₹5,000; all three ₹8,000; website add-on ₹2,000/mo + ₹15,000 build.
+- One stock core built in P1; plans only lock screens and endpoints.
+- Codex builds, Claude specifies and reviews (docs/nej/WORK-SPLIT.md).
