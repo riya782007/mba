@@ -363,8 +363,7 @@ BEGIN
  VALUES((item->>'movementId')::uuid,org,actor,variant_uuid,rack_uuid,(item->>'id')::uuid,code,qty);
  label:=jsonb_build_object('p',jsonb_build_object('id',variant_uuid,'code',code,'item',item->>'name','style',item->>'article',
  'color',item->>'colour','type','PCS','tk','','rate',sale,'cost_code',item->>'costCode'),'line',coalesce(nullif(item->>'sr',''),idx::text));
- IF item->'original'->>'stickers' IS NULL AND qty%pack_size>0 THEN
- IF count_labels<>qty/pack_size+1 THEN RAISE EXCEPTION 'INVALID_CONVERSION'; END IF;
+ IF count_labels=qty/pack_size+1 AND qty%pack_size>0 THEN
  count_labels:=count_labels-1;
  IF count_labels>0 THEN snapshot:=snapshot||jsonb_build_array(label||jsonb_build_object('copies',count_labels,'qtyOnLabel',pack_size)); END IF;
  snapshot:=snapshot||jsonb_build_array(label||jsonb_build_object('copies',1,'qtyOnLabel',qty%pack_size));

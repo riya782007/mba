@@ -39,3 +39,13 @@ it('applies a whole column atomically and keeps edits on recovery', () => {
   );
   expect(applyDefaults(rows, { ring: 6 })[0]?.pack).toBe(12);
 });
+it('rejects an unstructured draft or arbitrary remote photo', async () => {
+  const { labelCommand } = await import('../src/commands');
+  for (const payload of [
+    { lines: 'broken' },
+    { lines: [], photo: 'https://example.invalid/sample' },
+  ])
+    expect(
+      labelCommand.safeParse({ action: 'draft', payload, version: 0 }).success,
+    ).toBe(false);
+});

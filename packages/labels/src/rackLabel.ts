@@ -476,3 +476,22 @@ export function sheetOverflow(cfg: RackLabelCfg): string | null {
         '. Reduce columns/rows, size or margins.'
     : null;
 }
+export function rackCode(floor: string, rack: string, box: string) {
+  const clean = (s: string) =>
+    s
+      .trim()
+      .toUpperCase()
+      .replace(/^0+(?=\d)/, '');
+  const f = clean(floor),
+    r = clean(rack),
+    b = clean(box);
+  if (!f || !r || ![f, r, b].every((v) => /^[A-Z0-9]{0,16}$/.test(v)))
+    throw new Error('INVALID_RACK');
+  return [
+    f === 'G' || f === 'GD' ? f : 'F' + f,
+    'R' + r.padStart(2, '0'),
+    b && 'B' + b.padStart(2, '0'),
+  ]
+    .filter(Boolean)
+    .join('-');
+}

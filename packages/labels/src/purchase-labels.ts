@@ -65,7 +65,10 @@ export function purchaseLabelJobs(
       pack < 1
     )
       throw new Error('Check purchase label quantities');
-    if (line.print_qty !== undefined)
+    if (
+      line.print_qty !== undefined &&
+      line.print_qty !== Math.ceil(line.qty / pack)
+    )
       return [
         {
           p,

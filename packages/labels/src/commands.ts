@@ -79,6 +79,34 @@ const counter = name,
   version = z.int().nonnegative(),
   id = z.uuid();
 const job = { id, version };
+export const draftPayload = z.strictObject({
+  supplier: text,
+  bill: text,
+  date: text,
+  rack: text,
+  tax: text,
+  freight: text,
+  total: text,
+  photo: id.optional(),
+  lines: z
+    .array(
+      z.strictObject({
+        sr: text,
+        name: text,
+        article: text,
+        colour: text,
+        unit: text,
+        quantity: text,
+        pack: text,
+        cost: text,
+        amount: text,
+        rate: text,
+        stickers: text,
+      }),
+    )
+    .min(1)
+    .max(250),
+});
 export const labelCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...action('view'), counter, before: id.optional() }),
   z.strictObject({
@@ -104,7 +132,7 @@ export const labelCommand = z.discriminatedUnion('action', [
     ...action('draft'),
     id: id.optional(),
     version,
-    payload: z.record(z.string(), z.unknown()),
+    payload: draftPayload,
   }),
   z.strictObject({ ...action('claim'), ...job }),
   z.strictObject({ ...action('confirm'), ...job }),
