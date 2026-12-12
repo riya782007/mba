@@ -1,12 +1,14 @@
+import { createHmac, randomBytes } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
+
 import {
-  assertFeature,
   accessUntil,
+  assertFeature,
   features,
   gross,
   verifyEvent,
 } from '../src/plans';
-import { createHmac, randomBytes } from 'node:crypto';
 describe('shop access', () => {
   it.each([
     ['none', '000'],

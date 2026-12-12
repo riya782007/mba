@@ -25,7 +25,7 @@ export interface DatabaseProbe {
   ping(): Promise<void>;
 }
 
-const databaseToken = Symbol('databaseProbe');
+import { ConsoleController, databaseToken, Webhooks } from './console';
 const requestId = z.uuid();
 
 @Controller()
@@ -60,7 +60,13 @@ class ApiModule {
   ): DynamicModule {
     return {
       module: ApiModule,
-      controllers: [ProbeController, AccountController, ...controllers],
+      controllers: [
+        ProbeController,
+        AccountController,
+        ConsoleController,
+        Webhooks,
+        ...controllers,
+      ],
       providers: [
         AccountGuard,
         { provide: ACCOUNT, useValue: auth },
@@ -104,7 +110,7 @@ export async function createApplication(
   const app = await NestFactory.create<NestFastifyApplication>(
     ApiModule.register(database, additionalControllers, auth),
     adapter,
-    { logger: false },
+    { logger: false, rawBody: true },
   );
   app.setGlobalPrefix('v1');
   app.useGlobalFilters(new ProblemFilter());

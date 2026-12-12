@@ -1,5 +1,6 @@
-import { it, expect } from 'vitest';
-import { can, assertCan } from '../src';
+import { expect, it } from 'vitest';
+
+import { assertCan, can } from '../src';
 it.each([
   'owner',
   'admin',

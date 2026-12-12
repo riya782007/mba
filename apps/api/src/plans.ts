@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+
 import type { Feature } from '@mba/contracts';
 import { add, percentOf } from '@mba/money';
+
 import { AccountProblem } from './errors';
 export const features = {
   labels: ['ai_labels'],

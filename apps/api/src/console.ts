@@ -1,0 +1,163 @@
+import { createHash } from 'node:crypto';
+
+import {
+  type Checkout,
+  checkout,
+  type Command,
+  command,
+  dashboard,
+  membership,
+  result,
+} from '@mba/contracts';
+import type { createDatabase } from '@mba/db';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Post,
+  type RawBodyRequest,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import type { FastifyRequest } from 'fastify';
+import { z } from 'zod';
+
+import {
+  ACCOUNT,
+  type AccountDependencies,
+  AccountGuard,
+  type AccountRequest,
+} from './account-routes';
+import { AccountProblem, ZodValidationPipe } from './errors';
+import { prepare, receive, type Remote } from './razorpay';
+import {
+  type Context,
+  inShop,
+  list,
+  local,
+  member,
+  platformId,
+  prices,
+  staff,
+  summary,
+} from './shop';
+export const databaseToken = Symbol('databaseProbe');
+type Database = ReturnType<typeof createDatabase>;
+@Controller('me')
+@UseGuards(AccountGuard)
+export class ConsoleController {
+  constructor(
+    @Inject(databaseToken) private readonly db: Database,
+    @Inject(ACCOUNT) private readonly auth: AccountDependencies,
+  ) {}
+  private async run<T>(req: AccountRequest, work: (c: Context) => Promise<T>) {
+    const user = (await this.auth.accounts.get(req.principal.identity.sub)).id,
+      platform = platformId();
+    return this.db.withTenant({ userId: user, orgId: platform }, (tx) =>
+      work({ tx, user, platform, request: req.id }),
+    );
+  }
+  @Get('console') index(@Req() req: AccountRequest) {
+    return this.run(req, async (c) => dashboard.parse(await list(c)));
+  }
+  @Get('access') access(@Req() req: AccountRequest) {
+    return this.run(req, async (c) => {
+      const ids = await this.db.withUser(
+        { userId: c.user },
+        async (tx) =>
+          (
+            await tx.execute<{ id: string }>(
+              sql`select id from organization where deleted_at is null and id<>${c.platform}`,
+            )
+          ).rows,
+      );
+      const shops = [];
+      for (const { id } of ids)
+        shops.push(
+          await inShop(c, id, async () => summary(c, id, await member(c, id))),
+        );
+      return membership.parse({
+        shops,
+        prices: shops.length ? await prices(c) : [],
+      });
+    });
+  }
+  @Post('console') @HttpCode(200) change(
+    @Req() req: AccountRequest,
+    @Body(new ZodValidationPipe(command)) x: Command,
+  ) {
+    return this.submit(req, x);
+  }
+  @Post('checkout') @HttpCode(200) checkout(
+    @Req() req: AccountRequest,
+    @Body(new ZodValidationPipe(checkout)) x: Checkout,
+  ) {
+    return this.submit(req, x);
+  }
+  private async submit(req: AccountRequest, x: Command | Checkout) {
+    const key = z.uuid().safeParse(req.headers['idempotency-key']);
+    if (!key.success) throw new AccountProblem(400, 'IDEMPOTENCY_KEY_REQUIRED');
+    const digest = createHash('sha256').update(JSON.stringify(x)).digest('hex');
+    const pending = await this.run(req, async (c) => {
+      const { tx, user, platform } = c;
+      if ('action' in x) await staff(c);
+      else
+        await inShop(c, x.shop, async () => {
+          const allowed = await tx.execute(
+            sql`select 1 from org_member where user_id=${user} and role='owner'`,
+          );
+          if (allowed.rowCount) await member(c, x.shop, true);
+          return !!allowed.rowCount;
+        }).then(async (owner) => {
+          if (!owner) await staff(c);
+        });
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${key.data},0))`,
+      );
+      const existing = (
+        await tx.execute(
+          sql`select request_hash,response_status,response_body from idempotency_record where user_id=${user} and key=${key.data}`,
+        )
+      ).rows[0];
+      if (existing) {
+        if (existing.request_hash !== digest)
+          throw new AccountProblem(422, 'IDEMPOTENCY_CONFLICT');
+        if (existing.response_status !== 200)
+          throw new AccountProblem(409, 'RECONCILIATION_REQUIRED');
+        return result.parse(existing.response_body);
+      }
+      const op =
+        'action' in x && x.action !== 'pause' && x.action !== 'change'
+          ? await local(c, x)
+          : await prepare(c, x);
+      const remote = 'send' in op;
+      await tx.execute(
+        sql`insert into idempotency_record(org_id,user_id,key,request_hash,response_status,response_body)values(${platform},${user},${key.data},${digest},${remote ? 202 : 200},${JSON.stringify(remote ? {} : op)}::jsonb)`,
+      );
+      return op;
+    });
+    if (!('send' in pending)) return result.parse(pending);
+    // The reservation commits before contacting Razorpay. An ambiguous failure must never resend.
+    const remote: Remote = pending;
+    const response = await remote.send();
+    return this.run(req, async (c) => {
+      const value = result.parse(await remote.complete(c, response));
+      await c.tx.execute(
+        sql`update idempotency_record set response_status=200,response_body=${JSON.stringify(value)}::jsonb where user_id=${c.user} and key=${key.data}`,
+      );
+      return value;
+    });
+  }
+}
+@Controller('webhooks')
+export class Webhooks {
+  constructor(@Inject(databaseToken) private readonly db: Database) {}
+  @Post('razorpay')
+  @HttpCode(200)
+  webhook(@Req() req: RawBodyRequest<FastifyRequest>) {
+    return receive(this.db, req);
+  }
+}
