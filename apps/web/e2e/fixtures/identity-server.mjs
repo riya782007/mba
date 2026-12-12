@@ -113,6 +113,7 @@ async function route(req, res) {
   ) {
     // This test-only control is scoped by the cookie of this browser context.
     const actor = identity(req, res);
+    if (path === '/test/staff') actor.staff = true;
     if (path === '/test/short-lived' && req.method === 'POST')
       actor.lifetime = 5;
     if (path === '/test/revoke' && req.method === 'POST') {
@@ -228,6 +229,63 @@ async function route(req, res) {
     if (!grant || grant.exp <= now())
       return json(res, 401, { status: 401, code: 'LOGIN_REQUIRED' });
     const actor = grant.actor;
+    if (path === '/v1/me/console') {
+      if (!actor.staff) return json(res, 403, { code: 'FORBIDDEN' });
+      const names = [
+        'Lotus Studio',
+        'Moonstone & Co.',
+        'Kesar Jewels',
+        'Iris Atelier',
+        'Gulmohar',
+        'Tara Silver',
+      ];
+      const prices = [
+        'labels',
+        'labels_billing',
+        'combo',
+        'website',
+        'build',
+      ].map((code, i) => ({
+        code,
+        net: [200000, 500000, 800000, 200000, 1500000][i],
+        amount: [236000, 590000, 944000, 236000, 1770000][i],
+        version: 1,
+      }));
+      const shops = names.map((name, i) => ({
+        id: randomUUID(),
+        name,
+        status: ['active', 'trial', 'active', 'grace', 'trial', 'locked'][i],
+        days: 3,
+        version: 1,
+        owner: false,
+        trialEnd: '2026-12-15T00:00:00Z',
+        mrr: [944000, 0, 590000, 0, 0, 0][i],
+        features: ['ai_labels', 'billing'],
+        grants: [],
+        last: '2026-12-11T04:30:00Z',
+        usage: ['bills', 'stickers', 'ai'].map((metric, j) => ({
+          metric,
+          units: [124, 1450, 20][j] + i * 3,
+          cost: null,
+          provider: null,
+        })),
+      }));
+      const payments = shops
+        .filter((s) => s.mrr)
+        .map((s, i) => ({
+          id: randomUUID(),
+          shop: s.id,
+          code: i ? 'labels_billing' : 'combo',
+          amount: s.mrr,
+          status: 'charged',
+          method: 'razorpay',
+          version: 1,
+          invoice: null,
+          date: s.last,
+          events: ['subscription.charged'],
+        }));
+      return json(res, 200, { shops, prices, payments, leads: [] });
+    }
     if (path === '/v1/me/bootstrap' && req.method === 'POST') {
       actor.profile ??= {
         id: randomUUID(),
