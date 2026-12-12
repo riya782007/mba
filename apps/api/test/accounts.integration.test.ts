@@ -256,6 +256,18 @@ describe('authenticated account API', () => {
       { line: '9', copies: 13 },
     ]);
     expect(JSON.stringify(state.jobs)).not.toContain('41400');
+    const otherBills = await Promise.all(
+      ['B-02', 'B-03'].map((billNo) =>
+        send({
+          ...cmd,
+          input: { ...bill, bill: billNo, lines: [{ ...line, stickers: 0 }] },
+        }),
+      ),
+    );
+    expect(otherBills.map((x) => x.statusCode)).toEqual([200, 200]);
+    expect(
+      (await send({ action: 'view', counter: 'Main' })).json().stock,
+    ).toMatchObject([{ pieces: 624 }]);
     const job = state.jobs[0];
     const claims = await Promise.all(
       [1, 2].map(() => send({ action: 'claim', id: job.id, version: 1 })),
@@ -600,6 +612,27 @@ describe('authenticated account API', () => {
       const { orgId } = await postgres.seedOrganization();
       ids.push(orgId);
       await postgres.addShopMember(orgId, actor.id, role);
+      const view = await app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + orgId,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload: { action: 'view', counter: 'Main' },
+      });
+      expect(view.statusCode).toBe(role === 'owner' ? 200 : 403);
+      if (role === 'owner') {
+        const expired = (await postgres.seedOrganization()).orgId;
+        await postgres.ageShop(expired, 30);
+        await postgres.addShopMember(expired, actor.id, 'owner');
+        const denied = await app.inject({
+          method: 'POST',
+          url: '/v1/me/labels/' + expired,
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload: { action: 'rack', code: 'A1' },
+        });
+        expect(denied.statusCode).toBe(402);
+        expect(denied.json().code).toBe('feature_locked');
+      }
+
       expect(
         (await app.inject({ method: 'GET', url: '/v1/me/console', headers }))
           .statusCode,
@@ -621,7 +654,7 @@ describe('authenticated account API', () => {
       headers,
     });
     expect(read.statusCode).toBe(200);
-    expect(read.json<{ shops: unknown[] }>().shops).toHaveLength(6);
+    expect(read.json<{ shops: unknown[] }>().shops).toHaveLength(7);
     const check = (shop: string, feature: string) =>
       app.inject({
         method: 'GET',

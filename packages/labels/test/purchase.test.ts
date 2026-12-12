@@ -1,6 +1,6 @@
-import { expect,it } from 'vitest';
+import { expect, it } from 'vitest';
 
-import { applyDefaults,bulkPacks, review } from '../src/review';
+import { applyDefaults, bulkPacks, review } from '../src/review';
 const line = {
   name: 'Ring',
   article: '',
