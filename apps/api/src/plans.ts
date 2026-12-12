@@ -1,7 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { Feature } from '@mba/contracts';
+import type { ScopedTransaction } from '@mba/db';
 import { add, percentOf } from '@mba/money';
+import { sql } from 'drizzle-orm';
 
 import { AccountProblem } from './errors';
 export const features = {
@@ -15,7 +17,7 @@ export function gross(net: number) {
   const base = { amountMinor: BigInt(net), currency: 'INR' as const };
   return Number(add(base, percentOf(base, 18n)).amountMinor);
 }
-export function assertFeature(
+export function checkWindow(
   rows: readonly { feature: Feature; starts: number; ends: number }[],
   feature: Feature,
   now = Date.now(),
@@ -43,4 +45,12 @@ export function verifyEvent(raw: Buffer, signature: string, secret: string) {
       Buffer.from(signature, 'hex'),
     )
   );
+}
+
+// Run in the same tenant transaction as the protected operation, after its role check.
+export async function assertFeature(tx: ScopedTransaction, feature: Feature) {
+  const enabled = await tx.execute(
+    sql`select 1 from shop_entitlement where feature=${feature} and starts_at<=now() and ends_at>now() and revoked_at is null limit 1`,
+  );
+  if (!enabled.rowCount) checkWindow([], feature);
 }

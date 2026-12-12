@@ -394,7 +394,8 @@ describe('authenticated account API', () => {
         url: '/v1/me/access/' + shop + '/' + feature,
         headers,
       });
-    const shop = ids[0]!;
+    const shop = ids[0];
+    if (!shop) throw new Error('Missing shop fixture');
     expect((await check(shop, 'ai_labels')).statusCode).toBe(200);
     const locked = await check(shop, 'website_trade');
     expect(locked.statusCode).toBe(402);

@@ -3,9 +3,9 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest } from 'next/server';
 
-import { Console } from '@/components/console';
-import { authConfig } from '@/lib/auth/config';
-import { readSession } from '@/lib/auth/cookies';
+import { Console } from '../../../components/console';
+import { authConfig } from '../../../lib/auth/config';
+import { readSession } from '../../../lib/auth/cookies';
 export default async function Staff() {
   const config = authConfig();
   const session = readSession(

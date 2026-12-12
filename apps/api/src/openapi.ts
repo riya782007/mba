@@ -238,6 +238,32 @@ const document = {
   paths: {
     ...paths,
     ...accountPaths,
+    '/v1/me/access/{id}/{feature}': {
+      get: {
+        operationId: 'featureAccess',
+        summary: 'Verify shop membership and feature access',
+        security: [{ accessToken: [] }],
+        parameters: ['id', 'feature'].map((name) => ({
+          name,
+          in: 'path',
+          required: true,
+          schema: { type: 'string' },
+        })),
+        responses: {
+          200: response('Unlocked', 'Result'),
+          402: response(
+            'feature_locked',
+            'ProblemDetails',
+            'application/problem+json',
+          ),
+          403: response(
+            'FORBIDDEN',
+            'ProblemDetails',
+            'application/problem+json',
+          ),
+        },
+      },
+    },
     '/v1/webhooks/razorpay': {
       post: {
         operationId: 'razorpayWebhook',

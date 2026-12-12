@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   accessUntil,
-  assertFeature,
+  checkWindow,
   features,
   gross,
   verifyEvent,
@@ -26,7 +26,7 @@ describe('shop access', () => {
             ends: 200,
           }));
     for (const [i, f] of features.combo.entries()) {
-      const check = () => assertFeature(rows, f, 150);
+      const check = () => checkWindow(rows, f, 150);
       if (bits[i] === '1') expect(check).not.toThrow();
       else
         expect(check).toThrow(
@@ -36,13 +36,13 @@ describe('shop access', () => {
             details: { plan: ['labels', 'labels_billing', 'combo'][i] },
           }),
         );
-      expect(() => assertFeature(rows, f, 200)).toThrow();
-      expect(() => assertFeature(rows, f, 99)).toThrow();
+      expect(() => checkWindow(rows, f, 200)).toThrow();
+      expect(() => checkWindow(rows, f, 99)).toThrow();
     }
   });
   it('keeps overlapping grants independent', () =>
     expect(() =>
-      assertFeature(
+      checkWindow(
         [
           { feature: 'billing', starts: 0, ends: 1 },
           { feature: 'billing', starts: 0, ends: 3 },

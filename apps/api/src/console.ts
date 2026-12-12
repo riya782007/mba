@@ -6,6 +6,8 @@ import {
   type Command,
   command,
   dashboard,
+  type Feature,
+  feature,
   membership,
   result,
 } from '@mba/contracts';
@@ -16,6 +18,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Param,
   Post,
   type RawBodyRequest,
   Req,
@@ -32,6 +35,7 @@ import {
   type AccountRequest,
 } from './account-routes';
 import { AccountProblem, ZodValidationPipe } from './errors';
+import { assertFeature } from './plans';
 import { prepare, receive, type Remote } from './razorpay';
 import {
   type Context,
@@ -43,6 +47,7 @@ import {
   prices,
   staff,
   summary,
+  trial,
 } from './shop';
 export const databaseToken = Symbol('databaseProbe');
 type Database = ReturnType<typeof createDatabase>;
@@ -63,17 +68,35 @@ export class ConsoleController {
   @Get('console') index(@Req() req: AccountRequest) {
     return this.run(req, async (c) => dashboard.parse(await list(c)));
   }
-  @Get('access') access(@Req() req: AccountRequest) {
-    return this.run(req, async (c) => {
-      const ids = await this.db.withUser(
-        { userId: c.user },
-        async (tx) =>
-          (
-            await tx.execute<{ id: string }>(
-              sql`select id from organization where deleted_at is null and id<>${c.platform}`,
-            )
-          ).rows,
-      );
+  @Get('access/:id/:feature')
+  async gate(
+    @Req() req: AccountRequest,
+    @Param('id', new ZodValidationPipe(z.uuid())) id: string,
+    @Param('feature', new ZodValidationPipe(feature)) selected: Feature,
+  ) {
+    return this.run(req, (c) =>
+      inShop(c, id, async () => {
+        await member(c, id);
+        await trial(c, id);
+        await assertFeature(c.tx, selected);
+        return { ok: true };
+      }),
+    );
+  }
+  @Get('access') async access(@Req() req: AccountRequest) {
+    const user = (await this.auth.accounts.get(req.principal.identity.sub)).id,
+      platform = platformId();
+    const ids = await this.db.withUser(
+      { userId: user },
+      async (tx) =>
+        (
+          await tx.execute<{ id: string }>(
+            sql`select id from organization where deleted_at is null and id<>${platform}`,
+          )
+        ).rows,
+    );
+    return this.db.withTenant({ userId: user, orgId: platform }, async (tx) => {
+      const c = { user, platform, tx, request: req.id };
       const shops = [];
       for (const { id } of ids)
         shops.push(
