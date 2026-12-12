@@ -1,3 +1,4 @@
+import { photos } from './vision';
 import { createHash, randomBytes } from 'node:crypto';
 import type { createDatabase, ScopedTransaction } from '@mba/db';
 import {
@@ -472,6 +473,8 @@ export class Purchases {
         if (!allowed(shop, x)) return fail('FORBIDDEN', 403);
         return work(shop);
       });
+    const external = await photos(x, run, key.data, digest(JSON.stringify(x)));
+    if (external) return external;
     return run(async (s) => {
       const { tx } = s;
       if (x.action === 'view') return view(s, x);

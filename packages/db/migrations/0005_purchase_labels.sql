@@ -381,3 +381,6 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION record_purchase_with_labels(uuid,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION record_purchase_with_labels(uuid,jsonb) TO mba_app;
+GRANT UPDATE(cost_paise) ON usage_event TO mba_app;
+ALTER TABLE purchase_photo ADD COLUMN purged_at timestamptz;
+GRANT UPDATE(purged_at) ON purchase_photo TO mba_system;

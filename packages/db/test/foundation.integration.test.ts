@@ -67,7 +67,7 @@ const p0Cases = [
   [
     'purchase_photo',
     'object_key,expires_at,keep,ready',
-    "'test',now(),false,false",
+    "'test',now()+interval '1 day',false,false",
   ],
   ['purchase_draft', 'payload,closed', "'{}',false"],
   [
@@ -280,6 +280,25 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
     ]);
   });
 
+  it('keeps retained bills and retries deletion failures', async () => {
+    const id = v7(),
+      other = v7();
+    await admin.query(
+      "insert into purchase_photo(id,org_id,object_key,expires_at,keep,ready) values ($1,$2,$1::uuid::text,now()-interval '1 day',false,true),($3,$2,$3::uuid::text,now()-interval '1 day',true,true)",
+      [id, a.orgId, other],
+    );
+    const called: string[] = [];
+    await expect(
+      system.expirePhoto(async () => {
+        throw new Error('offline');
+      }),
+    ).rejects.toThrow('offline');
+    await system.expirePhoto(async (_org, key) => {
+      called.push(key);
+    });
+    expect(called).toEqual([id]);
+    expect(await system.expirePhoto(async () => {})).toBe(false);
+  });
   it('preserves a legacy ping as an invisible deduplication receipt on replay', async () => {
     expect(await db.recordPing(oldOrg, legacyKey, a.userId)).toBe(false);
     await db.withTenant(a, async (tx) => {

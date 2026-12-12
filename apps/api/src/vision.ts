@@ -1,0 +1,380 @@
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import {
+  billDraft,
+  flash,
+  probe,
+  providers,
+  readBill,
+  type Attempt,
+  type Vision,
+} from '@mba/ai';
+import type { LabelCommand } from '@mba/labels';
+import { sql } from 'drizzle-orm';
+import sharp from 'sharp';
+import { v7 } from 'uuid';
+import { z } from 'zod';
+import { AccountProblem } from './errors';
+import type { Shop } from './purchases';
+import { audit } from './shop';
+
+type Run = <T>(work: (s: Shop) => Promise<T>) => Promise<T>;
+type Config = { model: string; key: string; price: number };
+const google = 'https://generativelanguage.googleapis.com/v1beta/models';
+const client = new S3Client({ region: 'ap-south-1' });
+const fail = (code: string, status = 503): never => {
+  throw new AccountProblem(status, code);
+};
+export function configuration(p: Vision): Config | undefined {
+  if (
+    process.env.LABEL_EXTERNAL_AI !== 'true' ||
+    process.env.LABEL_PROCESSING_APPROVED !== 'true'
+  )
+    return;
+  const prefix = 'LABEL_' + p.toUpperCase() + '_';
+  const key = process.env[prefix + 'KEY'],
+    model = p === 'gemini' ? 'auto' : process.env[prefix + 'MODEL'],
+    price = Number(process.env[prefix + 'PAISE_PER_MILLION']);
+  if (
+    !key ||
+    !model ||
+    !Number.isSafeInteger(price) ||
+    price < 1 ||
+    price > 1000000000
+  )
+    return;
+  return { key, model, price };
+}
+export async function cleanPhoto(data: string) {
+  const image = sharp(Buffer.from(data, 'base64'), {
+    limitInputPixels: 16000000,
+    failOn: 'error',
+  });
+  const meta = await image.metadata();
+  if (
+    !['png', 'jpeg', 'webp'].includes(meta.format) ||
+    (meta.pages && meta.pages > 1) ||
+    meta.height < 100 ||
+    meta.width < 100
+  )
+    throw new Error('INVALID_PHOTO');
+  return image
+    .rotate()
+    .resize(2400, 3200, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+}
+const response = z.object({
+  usage: z.object({ total_tokens: z.int().nonnegative() }).optional(),
+  usageMetadata: z
+    .object({ totalTokenCount: z.int().nonnegative() })
+    .optional(),
+  candidates: z
+    .array(
+      z.object({
+        content: z
+          .object({ parts: z.array(z.object({ text: z.string() })) })
+          .optional(),
+      }),
+    )
+    .optional(),
+  choices: z
+    .array(z.object({ message: z.object({ content: z.string().nullable() }) }))
+    .optional(),
+});
+export async function dispatch(
+  { provider, image, prompt, json }: Attempt,
+  c: Config,
+  signal: AbortSignal,
+) {
+  const gem = provider === 'gemini';
+  const url = gem
+    ? google + '/' + c.model + ':generateContent'
+    : (provider === 'openai'
+        ? 'https://api.openai.com/v1'
+        : 'https://api.groq.com/openai/v1') + '/chat/completions';
+  const body = gem
+    ? {
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              { inlineData: { mimeType: 'image/jpeg', data: image } },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          maxOutputTokens: 8000,
+        },
+      }
+    : {
+        model: c.model,
+        ...(json ? { response_format: { type: 'json_object' } } : {}),
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              {
+                type: 'image_url',
+                image_url: { url: 'data:image/jpeg;base64,' + image },
+              },
+            ],
+          },
+        ],
+        max_completion_tokens: 8000,
+      };
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+  };
+  if (gem) headers['x-goog-api-key'] = c.key;
+  else headers.authorization = 'Bearer ' + c.key;
+  const res = await fetch(url, {
+    method: 'POST',
+    redirect: 'error',
+    signal,
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!res.ok)
+    return {
+      tokens: 0,
+      body:
+        provider === 'groq' &&
+        res.status === 400 &&
+        /response_format|json_object/i.test(await res.text())
+          ? 'unsupported'
+          : null,
+    };
+  const value = response.parse(await res.json()),
+    tokens =
+      value.usageMetadata?.totalTokenCount ?? value.usage?.total_tokens ?? 0;
+  const text = gem
+    ? value.candidates?.[0]?.content?.parts[0]?.text
+    : value.choices?.[0]?.message.content;
+  try {
+    return { tokens, body: JSON.parse(text ?? 'null') as unknown };
+  } catch {
+    return { tokens, body: null };
+  }
+}
+function consent(s: Shop) {
+  if (s.level !== 'full' || !s.config.consent)
+    return fail('AI_CONSENT_REQUIRED', 403);
+}
+async function reserve(s: Shop, p: Vision, model: string) {
+  consent(s);
+  const { org, user, tx } = s;
+  const period = (
+    await tx.execute<{ trial: boolean; used: number }>(sql`
+ with entitlement as (select source,starts_at from shop_entitlement where feature='ai_labels' and revoked_at is null and starts_at<=now() and ends_at>now() order by (source='trial'),starts_at limit 1)
+ select source='trial' as trial,(select count(*)::int from ai_call where created_at>=case when source='trial' then starts_at else date_trunc('month',now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' end) as used from entitlement`)
+  ).rows[0];
+  if (!period || period.used >= (period.trial ? 30 : s.config.paidLimit))
+    return fail('AI_ALLOWANCE_EXHAUSTED', 429);
+  const id = v7();
+  await tx.execute(
+    sql`insert into ai_call(id,org_id,created_by,provider,model,status)values(${id},${org},${user},${p},${model},'pending')`,
+  );
+  await tx.execute(
+    sql`insert into usage_event(id,org_id,created_by,metric,units,provider)values(${id},${org},${user},'ai',1,${p})`,
+  );
+  return id;
+}
+async function vision(
+  run: Run,
+  image: Buffer,
+  expected: number,
+  test: boolean,
+) {
+  const enabled = providers.filter((p) => configuration(p)),
+    signal = AbortSignal.timeout(45000);
+  let model: string | undefined;
+  const send = async (a: Attempt) => {
+    const cfg = configuration(a.provider);
+    if (!cfg) return null;
+    if (signal.aborted) return fail('AI_TIMEOUT', 504);
+    const call = async (discover: boolean) => {
+      const id = await run((s) =>
+        reserve(s, a.provider, discover ? 'models.list' : cfg.model),
+      );
+      const start = Date.now();
+      let tokens = 0,
+        body: unknown = null,
+        ok = false;
+      try {
+        if (discover) {
+          const res = await fetch(google, {
+            headers: { 'x-goog-api-key': cfg.key },
+            signal,
+            redirect: 'error',
+          });
+          const list = z
+            .object({ models: z.array(z.object({ name: z.string() })) })
+            .parse(await res.json());
+          model = flash(list.models.map((m) => m.name));
+          ok = !!model;
+        } else {
+          const result = await dispatch(a, cfg, signal);
+          tokens = result.tokens;
+          body = result.body;
+          ok = billDraft.safeParse(body).success;
+        }
+      } catch {
+        /* Never propagate or log upstream documents. */
+      }
+      const ms = Date.now() - start,
+        cost = Number(
+          (BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n,
+        );
+      await run(async ({ tx }) => {
+        await tx.execute(
+          sql`update ai_call set status=${ok ? 'ok' : 'failed'},tokens=${tokens},ms=${ms},cost_paise=${cost} where id=${id}`,
+        );
+        await tx.execute(
+          sql`update usage_event set cost_paise=${cost} where id=${id}`,
+        );
+      });
+      if (signal.aborted) return fail('AI_TIMEOUT', 504);
+      return body;
+    };
+    if (a.provider === 'gemini') {
+      if (!model) await call(true);
+      if (!model) return null;
+      cfg.model = model;
+    }
+    return call(false);
+  };
+  if (!enabled.length) return fail('AI_UNAVAILABLE');
+  const data = image.toString('base64');
+  if (test) return probe(enabled, send, data);
+  const { width, height } = await sharp(image).metadata();
+  const strips = await Promise.all(
+    [0, 1].map((i) =>
+      sharp(image)
+        .extract({
+          width,
+          height: Math.floor(height / 2),
+          left: 0,
+          top: i * Math.floor(height / 2),
+        })
+        .jpeg()
+        .toBuffer()
+        .then((b) => b.toString('base64')),
+    ),
+  );
+  try {
+    return await readBill({ image: data, strips, expected }, enabled, send);
+  } catch (err) {
+    if (err instanceof AccountProblem) throw err;
+    return fail(
+      err instanceof Error && /^AI_[A-Z_]+$/.test(err.message)
+        ? err.message
+        : 'AI_UNAVAILABLE',
+    );
+  }
+}
+export async function photos(
+  x: LabelCommand,
+  run: Run,
+  key: string,
+  hash: string,
+) {
+  if (
+    x.action === 'photo' ||
+    x.action === 'read' ||
+    x.action === 'upload' ||
+    x.action === 'probe' ||
+    x.action === 'keep'
+  ) {
+    const bucket = process.env.LABEL_PRIVATE_BUCKET;
+    const id = x.action === 'upload' || x.action === 'probe' ? v7() : x.id;
+    const ref = await run(async (s) => {
+      const { org, user, tx } = s;
+      if (x.action === 'read' || x.action === 'probe') consent(s);
+      if (x.action !== 'probe' && !bucket) return fail('STORAGE_UNAVAILABLE');
+      const object = org + '/bills/' + id + '.jpg';
+      if (x.action !== 'photo') {
+        if (
+          !(
+            await tx.execute(
+              sql`insert into idempotency_record(org_id,user_id,key,request_hash,response_status,response_body)values(${org},${user},${key},${hash},202,'{}') on conflict do nothing`,
+            )
+          ).rowCount
+        )
+          return fail('ALREADY_REQUESTED', 409);
+        await audit(s, 'labels.' + x.action, id, {}, org);
+      }
+      if (x.action === 'upload')
+        await tx.execute(
+          sql`insert into purchase_photo(id,org_id,created_by,object_key,expires_at,keep,ready)values(${id},${org},${user},${object},now()+interval '90 days',false,false)`,
+        );
+      else if (x.action !== 'probe') {
+        if (
+          !(
+            await tx.execute(
+              sql`select 1 from purchase_photo where id=${id} and object_key=${object} and ready and (keep or expires_at>now()) for update`,
+            )
+          ).rowCount
+        )
+          return fail('PHOTO_UNAVAILABLE', 404);
+        if (x.action === 'keep')
+          await tx.execute(
+            sql`update purchase_photo set keep=${x.keep},updated_at=now(),updated_by=${user},version=version+1 where id=${id}`,
+          );
+      }
+      return { Bucket: bucket, Key: object };
+    });
+    if (x.action === 'keep') return { ok: true };
+    if (x.action === 'probe') {
+      const sample = await sharp(
+        Buffer.from(
+          '<svg width="420" height="120" xmlns="http://www.w3.org/2000/svg"><rect width="420" height="120" fill="white"/><text x="10" y="65" font-size="22">1 Ring   2 pcs   Rs 100   Rs 200</text></svg>',
+        ),
+      )
+        .jpeg()
+        .toBuffer();
+      return vision(run, sample, 1, true);
+    }
+    if (x.action === 'upload') {
+      const data = await cleanPhoto(x.data).catch(() =>
+        fail('INVALID_PHOTO', 422),
+      );
+      await client
+        .send(
+          new PutObjectCommand({
+            ...ref,
+            ContentType: 'image/jpeg',
+            Body: data,
+            ServerSideEncryption: 'AES256',
+          }),
+        )
+        .catch(() => fail('STORAGE_UNAVAILABLE'));
+      await run(async ({ tx }) => {
+        await tx.execute(
+          sql`update purchase_photo set ready=true where id=${id}`,
+        );
+      });
+      return { id };
+    }
+    const command = new GetObjectCommand(ref);
+    if (x.action === 'photo')
+      return { url: await getSignedUrl(client, command, { expiresIn: 120 }) };
+    const object = await client
+      .send(command)
+      .catch(() => fail('STORAGE_UNAVAILABLE'));
+    if (!object.Body) return fail('STORAGE_UNAVAILABLE');
+    return vision(
+      run,
+      Buffer.from(await object.Body.transformToByteArray()),
+      x.expected,
+      false,
+    );
+  }
+  return undefined;
+}

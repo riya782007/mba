@@ -54,6 +54,7 @@ export const supplier = pgTable('supplier', {
   version: integer('version').notNull(),
 }).enableRLS();
 export const purchasePhoto = pgTable('purchase_photo', {
+  purged_at: timestamp('purged_at', { withTimezone: true }),
   object_key: text('object_key').notNull(),
   expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
   keep: boolean('keep').notNull(),
