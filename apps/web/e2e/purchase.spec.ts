@@ -100,3 +100,71 @@ test('review a synthetic photo, approve once and print only the test row', async
     await page.evaluate(() => innerWidth),
   );
 });
+
+test('recover a manual draft, book zero stickers and reprint a quick label without adding stock', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await signIn(page);
+  await page.goto('/en/labels?shop=' + randomUUID());
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click({ timeout: 60000 });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await click('Settings');
+  await field('Rack code').fill('B2');
+  await click('Add rack');
+  await click('Purchase');
+  await field('Supplier').fill('Demo Workshop');
+  await field('Bill number').fill('B-19');
+  await field('Bill date').fill('2026-12-10');
+  await field('Rack').selectOption('B2');
+  await field('Item').fill('Pearl');
+  await field('Unit').selectOption('box');
+  await field('Quantity').fill('2');
+  await field('Cost per unit ₹').fill('120');
+  await field('Sell per piece ₹').fill('75.01');
+  await field('Stickers').fill('0');
+  const save = page.getByRole('button', { name: 'Save purchase & print' });
+  await expect(save).toBeDisabled();
+  await page.locator('summary').filter({ hasText: 'Paste pack sizes' }).click();
+  const sizes = field('Paste pack sizes in bill order');
+  await sizes.fill('10,20');
+  await click('Apply all');
+  await expect(field('Pieces per pack')).toHaveValue('');
+  await sizes.fill('10');
+  await click('Apply all');
+  await expect(field('Pieces per pack')).toHaveValue('10');
+  await field('Tax ₹').fill('2.05');
+  await field('Freight ₹').fill('1.15');
+  await field('Bill total ₹').fill('243.20');
+  await field('Expected lines').fill('2');
+  await click('Save draft');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await click('Resume draft');
+  await expect(field('Expected lines')).toHaveValue('2');
+  await expect(save).toBeDisabled();
+  await field('Expected lines').fill('1');
+  await expect(field('Stickers')).toHaveValue('0');
+  await expect(field('Sell per piece ₹')).toHaveValue('75.01');
+  await save.click();
+  await expect(page.getByText('20 pieces · 0 stickers')).toBeVisible();
+  await click('Print queue');
+  await expect(page.getByText('No print jobs on this counter.')).toBeVisible();
+  await click('Quick label');
+  await field('Item').fill('Pearl');
+  await field('Sell per piece ₹').fill('75.01');
+  await field('Stickers').fill('2');
+  await click('Add to queue');
+  await click('Stop job');
+  await click('Reprint batch');
+  await expect(page.locator('.batch h3')).toHaveText([
+    'Pearl · 2 Stickers',
+    'Pearl · 2 Stickers',
+  ]);
+  await page.reload();
+  await expect(page.locator('aside section p')).toHaveText(['Pearl · B2 20']);
+  await expect(page.getByRole('button', { name: 'Resume draft' })).toHaveCount(
+    0,
+  );
+});

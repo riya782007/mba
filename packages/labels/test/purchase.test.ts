@@ -49,3 +49,30 @@ it('rejects an unstructured draft or arbitrary remote photo', async () => {
       labelCommand.safeParse({ action: 'draft', payload, version: 0 }).success,
     ).toBe(false);
 });
+it('keeps expected row count in incomplete drafts and bounds it to the bill limit', async () => {
+  const { draftPayload } = await import('../src/commands');
+  const data = {
+    supplier: '',
+    bill: '',
+    date: '',
+    rack: '',
+    tax: '',
+    freight: '',
+    total: '',
+    expected: 2,
+    lines: [
+      {
+        ...line,
+        quantity: '13',
+        pack: '12',
+        cost: '414',
+        rate: '',
+        amount: '',
+        stickers: '0',
+      },
+    ],
+  };
+  expect(draftPayload.safeParse(data).success).toBe(true);
+  for (const expected of [-1, 251, 1.5])
+    expect(draftPayload.safeParse({ ...data, expected }).success).toBe(false);
+});
