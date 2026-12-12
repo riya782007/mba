@@ -141,6 +141,7 @@ export function parseLabel(rawIn: string, patterns: Pattern[] = []): Parsed {
   const raw = undoDeadKeys(
     rawIn
       .replace(/\r/g, '')
+      // eslint-disable-next-line no-control-regex -- reject scanner and printer controls
       .replace(/[\u0000-\u0008\u000b\u001d\u001e]/g, '')
       .trim(),
   );
@@ -280,7 +281,7 @@ export function parseLabel(rawIn: string, patterns: Pattern[] = []): Parsed {
     };
 
   // 2. JSON
-  if (/^[\[{]/.test(raw)) {
+  if (/^[[{]/.test(raw)) {
     try {
       const j = JSON.parse(raw);
       const o = Array.isArray(j) ? j[0] : j;
@@ -398,6 +399,7 @@ export function ownPayload(
   if (format !== 'rungnna' && legacyReady(p)) {
     if (
       [p.item_code, p.style, p.color, p.ref, p.tk].some((v) =>
+        // eslint-disable-next-line no-control-regex -- reject scanner and printer controls
         /[~\u0000-\u001f\u007f]/.test(v || ''),
       )
     )

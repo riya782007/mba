@@ -8,3 +8,4 @@ docs/ai
 playwright-report
 test-results
 apps/api/openapi.json
+apps/web/public/vendor

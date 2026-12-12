@@ -94,7 +94,7 @@ describe('label artwork', () => {
       'rotate(90)',
     );
   });
-  it("preserves the current shop's prefix, even rate, large rate scale and bill-line code row", () => {
+  it("preserves the current shop's prefix, confirmed rate, large rate scale and bill-line code row", () => {
     const c = {
       ...cfg,
       cur: '9',
@@ -105,7 +105,7 @@ describe('label artwork', () => {
       show: { ...cfg.show, cost_code: true, line: true },
     };
     const svg = renderLabelSvg(c, { ...p, rate: 14500 }, 6, 12);
-    expect(svg).toContain('>9146X6PCS</text>');
+    expect(svg).toContain('>9145X6PCS</text>');
     expect(svg).toContain(
       `font-size="${((6 * 25.4) / 72) * 8 * 1.8}" font-weight="700"`,
     );
@@ -113,14 +113,14 @@ describe('label artwork', () => {
     expect(svg).toContain('>12</text>');
     expect(svg).toContain('stroke-width="1"');
     expect(svg.indexOf('>WXZX6PCS</text>')).toBeLessThan(
-      svg.indexOf('>9146X6PCS</text>'),
+      svg.indexOf('>9145X6PCS</text>'),
     );
     expect(
       renderLabelSvg({ ...c, show: { ...c.show, line: false } }, p, 1, 12),
     ).not.toContain('>12</text>');
     expect(
       renderLabelSvg({ ...c, cur: 'Rs.' }, { ...p, rate: 14500 }, 1),
-    ).toContain('>Rs.146X1PCS</text>');
+    ).toContain('>Rs.145X1PCS</text>');
   });
   it('escapes product and shop text so imported invoice fields cannot create HTML', () => {
     const svg = renderLabelSvg(

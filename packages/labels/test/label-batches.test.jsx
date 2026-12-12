@@ -188,7 +188,7 @@ describe('a computer can never waste more than one row before someone checks it'
     expect(printerSig({ ...DEFAULT_CFG, offX: 3 })).not.toBe(
       printerSig(DEFAULT_CFG),
     );
-    expect(printerSig({ ...DEFAULT_CFG, shop: 'RJ' })).toBe(
+    expect(printerSig({ ...DEFAULT_CFG, shop: 'RJ' })).not.toBe(
       printerSig(DEFAULT_CFG),
     );
   });

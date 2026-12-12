@@ -70,7 +70,7 @@ describe('TSPL for the TSC printer', () => {
     expect(t).toMatch(/^SIZE 50 mm, 20 mm\r\n/);
     expect(t).toContain('PRINT 1,3\r\n');
     expect(t).toContain('QRCODE ');
-    expect(t).toContain('"926X12PCS"');
+    expect(t).toContain('"924.50X12PCS"');
   });
   it('keeps every text line clear of the QR and inside the label on every roll preset', () => {
     for (const pre of PRESETS.filter(
@@ -99,9 +99,10 @@ describe('TSPL for the TSC printer', () => {
     }
   });
   it('nudges move the whole label the same way', () => {
-    const a = job(DEFAULT_CFG),
+    const a = job({ ...DEFAULT_CFG, h: 25 }),
       b = job({
         ...DEFAULT_CFG,
+        h: 25,
         offX: DEFAULT_CFG.offX + 1,
         offY: DEFAULT_CFG.offY + 1,
       });
@@ -143,7 +144,7 @@ describe('TSPL never prints a wrong price or quantity', () => {
         return;
       }
       const joined = [...new Set(words(t))].join('');
-      expect(joined).toContain('91246X144PCS');
+      expect(joined).toContain('91245.50X144PCS');
       expect(joined).toContain(printedCostCode(pp.cost_code, cfg));
     });
 });
@@ -154,12 +155,12 @@ describe('the rate mark', () => {
       renderToStaticMarkup(
         <LabelView cfg={DEFAULT_CFG} p={pp} qtyOnLabel={12} />,
       ),
-    ).toContain('926X12PCS');
+    ).toContain('924.50X12PCS');
     expect(
       renderToStaticMarkup(
         <LabelView cfg={{ ...DEFAULT_CFG, cur: '₹' }} p={pp} qtyOnLabel={12} />,
       ),
-    ).toContain('₹26X12PCS');
+    ).toContain('₹24.50X12PCS');
     expect(
       labelTSPL(
         {
@@ -176,6 +177,6 @@ describe('the rate mark', () => {
         1,
         'x',
       ),
-    ).toContain('Rs.26');
+    ).toContain('Rs.24.50');
   });
 });
