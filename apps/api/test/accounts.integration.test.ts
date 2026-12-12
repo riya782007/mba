@@ -285,6 +285,89 @@ describe('authenticated account API', () => {
       (await send({ action: 'confirm', id: job.id, version: 2 })).statusCode,
     ).toBe(200);
   });
+  it('rolls back draft closure on a bad bill and closes it once on approval', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const send = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    await send({ action: 'rack', code: 'B2' });
+    const head = {
+      supplier: 'Demo',
+      bill: 'B-19',
+      date: '2026-12-10',
+      rack: 'B2',
+    };
+    const row = { sr: '', name: 'Pearl', article: '', colour: '', unit: 'box' };
+    const draft = await send({
+      action: 'draft',
+      version: 0,
+      payload: {
+        ...head,
+        tax: '2.05',
+        freight: '1.15',
+        total: '243.20',
+        lines: [
+          {
+            ...row,
+            quantity: '2',
+            pack: '10',
+            cost: '120',
+            rate: '75.01',
+            stickers: '0',
+            amount: '',
+          },
+        ],
+      },
+    });
+    expect(draft.statusCode).toBe(200);
+    const cmd = {
+      action: 'save',
+      version: 0,
+      counter: 'Main',
+      draft: draft.json().id,
+      draftVersion: draft.json().version,
+    };
+    const line = {
+      ...row,
+      quantity: 2,
+      pack: 10,
+      cost: 12000,
+      rate: 7501,
+      stickers: 0,
+      article: 'P',
+    };
+    const input = { ...head, tax: 205, freight: 115, lines: [line] };
+    expect(
+      (
+        await send({
+          ...cmd,
+          input: { ...input, lines: [line, { ...line, cost: 12100 }] },
+        })
+      ).statusCode,
+    ).toBe(422);
+    const view = { action: 'view', counter: 'Main' };
+    expect((await send(view)).json().draft.id).toBe(cmd.draft);
+    const result = await send({ ...cmd, input });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toMatchObject({
+      pieces: 20,
+      stickers: 0,
+      payable: 24320,
+    });
+    expect((await send(view)).json().draft).toBeUndefined();
+    expect(
+      (await send({ ...cmd, input: { ...input, bill: 'B-20' } })).statusCode,
+    ).toBe(409);
+  });
   it('keeps the owner code secret private and binds delegated access to the selected shop', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;

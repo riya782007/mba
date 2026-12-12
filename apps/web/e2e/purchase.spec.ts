@@ -117,9 +117,13 @@ test('recover a manual draft, book zero stickers and reprint a quick label witho
   await field('Supplier').fill('Demo Workshop');
   await field('Bill number').fill('B-19');
   await field('Bill date').fill('2026-12-10');
-  await field('Rack').selectOption('B2');
+  await page
+    .getByRole('combobox', { name: 'Rack', exact: true })
+    .selectOption('B2');
   await field('Item').fill('Pearl');
-  await field('Unit').selectOption('box');
+  await page
+    .getByRole('combobox', { name: 'Unit', exact: true })
+    .selectOption('box');
   await field('Quantity').fill('2');
   await field('Cost per unit ₹').fill('120');
   await field('Sell per piece ₹').fill('75.01');
