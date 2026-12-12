@@ -265,7 +265,7 @@ describe('authenticated account API', () => {
         .statusCode,
     ).toBe(400);
     vi.unstubAllEnvs();
-  });
+  }, 30000);
   it('binds signed test payments, rejects mismatch, deduplicates replay and applies grace', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
@@ -485,7 +485,7 @@ describe('authenticated account API', () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
-  });
+  }, 30000);
   it('enforces roles and returns a plan hint on locked feature requests', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

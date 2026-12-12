@@ -57,12 +57,13 @@ export async function inShop<T>(
   id: string,
   work: () => Promise<T>,
 ) {
-  if (id === c.platform) throw new AccountProblem(403, 'FORBIDDEN');
+  if (id.toLowerCase() === c.platform.toLowerCase())
+    throw new AccountProblem(403, 'FORBIDDEN');
   await c.tx.execute(sql`select set_config('app.org_id',${id},true)`);
   const shop = await c.tx.execute(
     sql`select 1 from organization where id=${id} and deleted_at is null`,
   );
-  if (!shop.rowCount) throw new AccountProblem(404, 'SHOP_NOT_FOUND');
+  if (!shop.rowCount) throw new AccountProblem(403, 'FORBIDDEN');
   const value = await work();
   await c.tx.execute(sql`select set_config('app.org_id',${c.platform},true)`);
   return value;
@@ -153,7 +154,7 @@ export async function list(c: Context) {
   for (const { id } of ids.rows) {
     const money = (
       await tx.execute(sql`select coalesce(sum(amount) filter(where method='razorpay' and status in ('activated','charged','active','pending') and period_end>now()),0)::int mrr,
- bool_or(period_end<=now() and access_end>now()) grace from subscription where shop_id=${id} and code<>'build'`)
+ bool_or((period_end<=now() or status='halted') and access_end>now()) grace from subscription where shop_id=${id} and code<>'build'`)
     ).rows[0];
     shops.push(
       await inShop(c, id, async () => {
@@ -224,12 +225,22 @@ export async function local(
   const { tx, user, platform } = c;
   const id = v7();
   if (x.action === 'price') {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${'price:' + x.code},0))`,
+    );
     const before = await quote(c, x.code, x.version);
     await tx.execute(
       sql`insert into plan(id,org_id,code,version,net_paise,created_by)values(${id},${platform},${x.code},${x.version + 1},${x.net},${user})`,
     );
     await audit(c, 'console.price', id, { before, after: x.net });
   } else if (x.action === 'lead') {
+    const previous = x.id
+      ? (
+          await tx.execute(
+            sql`select status,follow_up from lead where id=${x.id} for update`,
+          )
+        ).rows[0]
+      : null;
     const changed = await tx.execute(
       x.id
         ? sql`update lead set shop_name=${x.name},phone=${x.phone},area=${x.area},status=${x.status},follow_up=${x.followUp},notes=${x.notes},updated_at=now(),updated_by=${user},version=version+1 where id=${x.id} and version=${x.version ?? 0}`
@@ -237,8 +248,8 @@ export async function local(
     );
     if (!changed.rowCount) conflict();
     await audit(c, 'console.lead', x.id ?? id, {
-      version: x.version,
-      status: x.status,
+      before: previous,
+      after: { status: x.status, followUp: x.followUp },
     });
   } else if (x.action === 'manual') {
     const p = await quote(c, x.code, x.version);
@@ -266,12 +277,14 @@ export async function local(
       await audit(
         c,
         'console.' + x.action,
-        'id' in x ? x.id : x.shop,
+        x.action === 'grant' ? id : 'id' in x ? x.id : x.shop,
         x.action === 'grant'
           ? { feature: x.feature, end: x.end }
           : x.action === 'trial'
             ? { days: x.days, version: x.version }
-            : {},
+            : x.action === 'revoke'
+              ? { before: 'granted', after: 'revoked' }
+              : {},
         x.shop,
       );
       if (x.action === 'view')

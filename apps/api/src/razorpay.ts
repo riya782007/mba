@@ -84,7 +84,7 @@ export async function prepare(
   if ('action' in x) {
     const row = (
       await c.tx.execute(
-        sql`select provider_id,code,period_end from subscription where id=${x.id} and shop_id=${x.shop} and version=${x.version} and method='razorpay' and status in ('activated','charged','active') and period_end>now() and next_code is null for update`,
+        sql`select provider_id,code,period_end,access_end from subscription where id=${x.id} and shop_id=${x.shop} and version=${x.version} and method='razorpay' and status in ('activated','charged','active') and period_end>now() and next_code is null for update`,
       )
     ).rows[0];
     if (!row) conflict();
@@ -134,16 +134,27 @@ export async function prepare(
             conflict();
           await planRows(ctx, x.shop, x.id, old, end);
         } else {
-          if (immediate && r.plan_id !== r.plan) conflict();
+          if (immediate && (r.plan_id !== r.plan || r.status !== 'active'))
+            conflict();
           if (
             !(
               await ctx.tx.execute(
-                sql`update subscription set status='active',next_code=${price.code},next_provider_id=${r.plan},next_amount=${price.amount},updated_at=now(),version=version+1 where id=${x.id} and status='changing'`,
+                immediate
+                  ? sql`update subscription set status='active',code=${price.code},provider_plan_id=${r.plan},amount=${price.amount},updated_at=now(),version=version+1 where id=${x.id} and status='changing'`
+                  : sql`update subscription set status='active',next_code=${price.code},next_provider_id=${r.plan},next_amount=${price.amount},updated_at=now(),version=version+1 where id=${x.id} and status='changing'`,
               )
             ).rowCount
           )
             conflict();
         }
+        if (immediate && price)
+          await planRows(
+            ctx,
+            x.shop,
+            x.id,
+            price.code,
+            z.coerce.date().parse(row.access_end),
+          );
         await audit(ctx, 'subscription.changed', x.id, { immediate });
         return { ok: true };
       },
