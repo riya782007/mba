@@ -291,9 +291,6 @@ describe('authenticated account API', () => {
       .mockResolvedValueOnce(Response.json({ id: 'plan_mock' }))
       .mockResolvedValueOnce(
         Response.json({ id: 'sub_mock', short_url: 'https://rzp.io/mock' }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({ id: 'plink_mock', short_url: 'https://rzp.io/build' }),
       );
     vi.stubGlobal('fetch', mock);
     try {
@@ -321,7 +318,9 @@ describe('authenticated account API', () => {
             subscription: {
               entity: {
                 id: 'sub_mock',
-                plan_id: 'plan_mock',
+                plan_id: ['renew', 'pending', 'c', 'final'].includes(eventId)
+                  ? 'plan_next'
+                  : 'plan_mock',
                 current_end: now() + 86400,
               },
             },
@@ -378,6 +377,60 @@ describe('authenticated account API', () => {
       );
       expect((await gate('ai_labels')).statusCode).toBe(200);
       expect((await gate('billing')).statusCode).toBe(402);
+      const snapshot = async () =>
+        dashboard.parse(
+          (
+            await app.inject({ method: 'GET', url: '/v1/me/console', headers })
+          ).json(),
+        );
+      const change = async (code: string, plan: string, schedule: string) => {
+        const current = (await snapshot()).payments.find(
+          (p) => p.shop === shop && p.code !== 'build',
+        );
+        if (!current) throw new Error('Subscription missing');
+        mock
+          .mockResolvedValueOnce(Response.json({ id: plan }))
+          .mockResolvedValueOnce(
+            Response.json({
+              id: 'sub_mock',
+              status: 'active',
+              plan_id: schedule === 'now' ? plan : 'plan_combo',
+            }),
+          );
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/me/console',
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload: {
+            action: 'change',
+            id: current.id,
+            shop,
+            code,
+            version: current.version,
+            priceVersion: 1,
+          },
+        });
+        expect(r.statusCode).toBe(200);
+        expect(mock).toHaveBeenLastCalledWith(
+          'https://api.razorpay.com/v1/subscriptions/sub_mock',
+          expect.objectContaining({
+            method: 'PATCH',
+            body: JSON.stringify({
+              plan_id: plan,
+              schedule_change_at: schedule,
+            }),
+          }),
+        );
+      };
+      await change('combo', 'plan_combo', 'now');
+      expect((await gate('billing')).statusCode).toBe(200);
+      await change('labels', 'plan_next', 'cycle_end');
+      expect((await gate('billing')).statusCode).toBe(200);
+      expect(
+        (await hook('subscription.charged', 'renew', t + 1)).statusCode,
+      ).toBe(200);
+      expect((await gate('billing')).statusCode).toBe(402);
+
       expect(
         (await hook('subscription.pending', 'pending', t + 2)).statusCode,
       ).toBe(200);
@@ -386,6 +439,9 @@ describe('authenticated account API', () => {
       );
       expect((await gate('ai_labels')).statusCode).toBe(200);
       expect((await buy('website')).statusCode).toBe(409);
+      mock.mockResolvedValueOnce(
+        Response.json({ id: 'plink_mock', short_url: 'https://rzp.io/build' }),
+      );
       expect((await buy('build')).statusCode).toBe(200);
       expect((await hook('payment_link.paid', 'd', t + 3)).statusCode).toBe(
         200,
@@ -403,6 +459,7 @@ describe('authenticated account API', () => {
             events: [
               'subscription.halted',
               'subscription.pending',
+              'subscription.charged',
               'subscription.charged',
               'subscription.activated',
             ],
