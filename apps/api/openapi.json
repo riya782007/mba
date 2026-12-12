@@ -3454,6 +3454,11 @@
               "payload": {
                 "type": "object",
                 "properties": {
+                  "expected": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 250
+                  },
                   "supplier": {
                     "type": "string",
                     "maxLength": 80,
