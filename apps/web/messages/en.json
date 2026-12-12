@@ -203,6 +203,9 @@
     "paused": "Paused",
     "created": "Created",
     "creating": "Creating",
-    "changing": "Changing"
+    "changing": "Changing",
+    "method": "Payment method",
+    "conflict": "Check the current price, existing subscription and website build payment before continuing.",
+    "unavailable": "Payment service unavailable. Verify the previous attempt with Newvora before retrying."
   }
 }

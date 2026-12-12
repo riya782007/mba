@@ -11,17 +11,19 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "@mba/ui": "workspace:*",
-    "@mba/money": "workspace:*",
     "@fontsource-variable/dm-sans": "^5.2.6",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/noto-sans-devanagari": "^5.3.2",
     "@fontsource/instrument-serif": "^5.2.5",
+    "@mba/contracts": "workspace:*",
+    "@mba/money": "workspace:*",
+    "@mba/ui": "workspace:*",
+    "jose": "^6.1.3",
     "next": "^15.5.12",
     "next-intl": "^4.4.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "jose": "^6.1.3",
-    "zod": "^4.1.0",
-    "@mba/contracts": "workspace:*"
+    "zod": "^4.1.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.0",

@@ -1,4 +1,6 @@
 'use client';
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/noto-sans-devanagari/wght.css';
 import './console.css';
 
 import {
@@ -24,7 +26,7 @@ import {
 } from 'react';
 import type { z } from 'zod';
 
-import { accountRequest } from './account/client';
+import { accountRequest, AccountRequestError } from './account/client';
 
 const money = (value: number) =>
   format({ currency: 'INR', amountMinor: BigInt(value) });
@@ -114,8 +116,16 @@ function useActions() {
         set('done');
         router.refresh();
       }
-    } catch {
-      set('error');
+    } catch (e) {
+      set(
+        e instanceof AccountRequestError
+          ? e.status === 409
+            ? 'conflict'
+            : e.status === 503
+              ? 'unavailable'
+              : 'error'
+          : 'error',
+      );
     } finally {
       wait(false);
       lock.current = false;
@@ -209,7 +219,16 @@ function Access({ shop }: { shop: View }) {
         .filter((f) => !shop.features.includes(f))
         .map((f) => (
           <p key={f}>
-            {t('unlock')} · {t(f)}
+            {t('unlock')} · {t(f)} —{' '}
+            {t(
+              {
+                ai_labels: 'labels',
+                billing: 'labels_billing',
+                catalogue_stock: 'combo',
+                website_retail: 'website',
+                website_trade: 'website',
+              }[f],
+            )}
           </p>
         ))}
     </section>
@@ -228,7 +247,7 @@ function Prices({
   return (
     <div className="nejGrid">
       {prices.map((p) => (
-        <section key={p.code} className="nejCard">
+        <section key={p.code + p.version} className="nejCard">
           <h2>{t(p.code)}</h2>
           <p>
             {t(p.code === 'build' ? 'once' : 'month')} · {money(p.net)}
@@ -363,7 +382,7 @@ function Details({
             void send({
               action: 'manual',
               shop,
-              method: get('cash') === 'cash' ? 'cash' : 'bank',
+              method: get('method') === 'cash' ? 'cash' : 'bank',
               amount: Number(get('amount')),
               code: get('plan') as Exclude<Code, 'build'>,
               version: version(get('plan')),
@@ -374,7 +393,7 @@ function Details({
             name="plan"
             options={['labels', 'labels_billing', 'combo', 'website']}
           />
-          <Field name="cash" options={['cash', 'bank']} />
+          <Field name="method" options={['cash', 'bank']} />
           <Field name="amount" type="number" />
         </Form>
         {s.grants.map((g) => (
@@ -517,7 +536,7 @@ export function Console({ data }: { data: Dashboard }) {
           <button aria-pressed={large} onClick={() => scale(!large)}>
             {t('large')}
           </button>
-          <a href="/account">{t('account')} ↗</a>
+          <a href="/account">{t('account')}</a>
         </div>
       </header>
       <nav>
@@ -616,7 +635,12 @@ export function Console({ data }: { data: Dashboard }) {
                         {labels.map((k) => (
                           <span key={k}>
                             <small>{t(k)} </small>
-                            {s.usage.find((u) => u.metric === k)?.units ?? '—'}
+                            {s.usage.some((u) => u.metric === k)
+                              ? s.usage
+                                  .filter((u) => u.metric === k)
+                                  .reduce((n, u) => n + u.units, 0)
+                                  .toLocaleString('en-IN')
+                              : '—'}
                           </span>
                         ))}
                         <span>

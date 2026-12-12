@@ -328,3 +328,24 @@
     min-width: 0;
   }
 }
+.nej {
+  font-family: 'Inter Variable', 'Noto Sans Devanagari Variable', sans-serif;
+}
+.nej h1,
+.nejLogo {
+  font-family: 'Instrument Serif', 'Noto Sans Devanagari Variable', serif;
+}
+.nej [type='search']::placeholder {
+  color: var(--muted);
+}
+.nej.large .nejRow {
+  font-size: 0.84em;
+}
+@media (max-width: 950px) {
+  .nej.large .nejStats {
+    grid-template-columns: 1fr;
+  }
+  .nej.large .nejRow {
+    font-size: 0.9em;
+  }
+}
