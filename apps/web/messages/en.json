@@ -319,6 +319,15 @@
     "protect": "Confirm pack sizes from the bill. Blank sticker counts use one per packet. Zero skips printing.",
     "invalid": "Check the photo, rack and all item fields.",
     "older": "Older batches",
-    "latest": "Latest batches"
+    "latest": "Latest batches",
+    "floor": "Floor",
+    "boxNumber": "Box number",
+    "restore": "Open photo",
+    "change": "Switch counter",
+    "tooMany": "Use 5,000 stickers or fewer.",
+    "confirmNew": "Clear this review and start a new bill?",
+    "providers": "Available providers",
+    "noProviders": "External reading is off. Manual purchases are available.",
+    "missingRows": "Confirm the number of bill lines before saving."
   }
 }

@@ -17,7 +17,10 @@ export function middleware(request: NextRequest) {
       "'" +
       (development ? " 'unsafe-eval'" : ''),
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob:" +
+      (request.nextUrl.pathname.endsWith('/labels')
+        ? ' https://*.s3.ap-south-1.amazonaws.com'
+        : ''),
     "font-src 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",

@@ -64,6 +64,7 @@ export type State = {
   can: ReturnType<typeof permissions>;
   shop: string;
   config?: Settings;
+  providers?: string[];
   device: { profile: Profile; version: number; verified?: string };
   racks: { code: string }[];
   margin: number | null;

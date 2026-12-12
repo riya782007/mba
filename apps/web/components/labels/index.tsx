@@ -15,6 +15,7 @@ import {
   printQzTSPL,
   PrintSheet,
   profile,
+  rackCode,
   roles,
   settings,
 } from '@mba/labels';
@@ -54,6 +55,7 @@ export function Workspace({ org }: { org: string }) {
     [counter, choose] = useState('Main');
   const [data, edit] = useState(fresh),
     [photo, show] = useState(''),
+    [kept, retain] = useState(false),
     [expected, count] = useState(''),
     [bulk, paste] = useState(''),
     [draft, resume] = useState<{ id: string; version: number }>();
@@ -92,6 +94,10 @@ export function Workspace({ org }: { org: string }) {
       await fn();
     } catch (error) {
       const code = error instanceof AccountRequestError ? error.code : '';
+      if (/^AI_(?:OPENAI|GEMINI|GROQ)/.test(code)) {
+        say(t('noAI') + ' ' + code.slice(3).replaceAll('_', ', '));
+        return;
+      }
       say(
         t(
           code === 'DUPLICATE_BILL'
@@ -222,7 +228,19 @@ export function Workspace({ org }: { org: string }) {
               defaultValue={counter}
             />
           </label>
-          <button aria-label={t('apply')}>→</button>
+          <button aria-label={t('change')}>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M3 12h18m-8-7 7 7-7 7" />
+            </svg>
+          </button>
         </form>
       </div>
       {(busy || notice) && (
@@ -240,7 +258,11 @@ export function Workspace({ org }: { org: string }) {
                 <>
                   <label className="upload">
                     {photo ? (
-                      <img alt={t('photo')} src={photo} />
+                      <img
+                        alt={t('photo')}
+                        src={photo}
+                        referrerPolicy="no-referrer"
+                      />
                     ) : (
                       <span aria-hidden="true">＋</span>
                     )}
@@ -254,6 +276,7 @@ export function Workspace({ org }: { org: string }) {
                           void work(async () => {
                             const src = await compress(f);
                             show(src);
+                            retain(false);
                             edit({ ...data, photo: undefined });
                             book(undefined);
                           });
@@ -274,7 +297,7 @@ export function Workspace({ org }: { org: string }) {
                     </label>
                     <button
                       className="strong"
-                      disabled={!photo}
+                      disabled={!photo && !data.photo}
                       onClick={() =>
                         void work(async () => {
                           const ref =
@@ -293,6 +316,11 @@ export function Workspace({ org }: { org: string }) {
                           });
                           const bill = fromRead(response, ref, data.rack);
                           edit(bill);
+                          const lineCount = z
+                            .object({ lineCount: z.number().nullish() })
+                            .parse(response).lineCount;
+                          if (!expected && lineCount && lineCount <= 250)
+                            count(String(lineCount));
                           if (Number(expected) > bill.lines.length)
                             say(t('incomplete'));
                         })
@@ -307,16 +335,18 @@ export function Workspace({ org }: { org: string }) {
                       <input
                         type="checkbox"
                         key={data.photo}
+                        checked={kept}
                         onChange={(e) => {
                           const keep = e.target.checked;
                           if (data.photo)
-                            void work(() =>
-                              act({
+                            void work(async () => {
+                              await act({
                                 action: 'keep',
                                 id: data.photo ?? '',
                                 keep,
-                              }),
-                            );
+                              });
+                              retain(keep);
+                            });
                         }}
                       />
                       {t('keep')}
@@ -332,6 +362,22 @@ export function Workspace({ org }: { org: string }) {
                       resume(d);
                       edit(d.payload);
                       show('');
+                      retain(false);
+                      count('');
+                      book(undefined);
+                      if (d.payload.photo)
+                        void work(async () => {
+                          const ref = z
+                            .object({ url: z.url(), keep: z.boolean() })
+                            .parse(
+                              await api({
+                                action: 'photo',
+                                id: d.payload.photo ?? '',
+                              }),
+                            );
+                          retain(ref.keep);
+                          show(ref.url);
+                        });
                     }
                   }}
                 >
@@ -352,7 +398,20 @@ export function Workspace({ org }: { org: string }) {
             <div className="billContent">
               <div className="flexLine">
                 <h2>{t('lines')}</h2>
-                <button onClick={reset}>{t('new')}</button>
+                <button
+                  onClick={() => {
+                    if (
+                      (!data.bill &&
+                        !data.supplier &&
+                        !photo &&
+                        !data.lines.some((x) => x.name)) ||
+                      window.confirm(t('confirmNew'))
+                    )
+                      reset();
+                  }}
+                >
+                  {t('new')}
+                </button>
               </div>
               <div className="billGrid">
                 {(['supplier', 'bill', 'date'] as const).map((k) => (
@@ -533,6 +592,13 @@ export function Workspace({ org }: { org: string }) {
                   <b>₹{rupees(review?.payable) || '—'}</b>
                 </label>
               </div>
+              {review && review.stickers > 5000 && (
+                <p role="alert">{t('tooMany')}</p>
+              )}
+              {Number(expected) > 0 &&
+                Number(expected) !== data.lines.length && (
+                  <p role="alert">{t('missingRows')}</p>
+                )}
               {review?.mismatch ? (
                 <p role="alert">{t('mismatch')}</p>
               ) : !review && data.supplier ? (
@@ -566,7 +632,9 @@ export function Workspace({ org }: { org: string }) {
                     disabled={
                       !review?.input ||
                       review.mismatch ||
-                      review.stickers > 5000
+                      review.stickers > 5000 ||
+                      (Number(expected) > 0 &&
+                        Number(expected) !== data.lines.length)
                     }
                     onClick={() =>
                       void work(async () => {
@@ -761,12 +829,29 @@ export function Workspace({ org }: { org: string }) {
             <form
               className="flexLine"
               onSubmit={form((f) =>
-                act({ action: 'rack', code: String(f.get('rack')) }),
+                act({
+                  action: 'rack',
+                  code: f.get('floor')
+                    ? rackCode(
+                        String(f.get('floor')),
+                        String(f.get('rack')),
+                        String(f.get('box')),
+                      )
+                    : String(f.get('rack')),
+                }),
               )}
             >
               <label>
                 {t('code')}
                 <input name="rack" required />
+              </label>
+              <label>
+                {t('floor')}
+                <input name="floor" placeholder="G / 1 / 2" />
+              </label>
+              <label>
+                {t('boxNumber')}
+                <input name="box" placeholder="—" />
               </label>
               <button>{t('addRack')}</button>
             </form>
@@ -908,6 +993,11 @@ export function Workspace({ org }: { org: string }) {
                   </label>
                 </div>
                 <p>{t('consent')}</p>
+                <p>
+                  {state.providers?.length
+                    ? t('providers') + ' · ' + state.providers.join(', ')
+                    : t('noProviders')}
+                </p>
                 <label className="check">
                   <input
                     type="checkbox"
