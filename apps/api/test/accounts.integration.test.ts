@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 
 import {
   CognitoIdentityProviderClient,
@@ -226,6 +226,128 @@ describe('authenticated account API', () => {
         .statusCode,
     ).toBe(400);
     vi.unstubAllEnvs();
+  });
+  it('binds signed test payments, rejects mismatch, deduplicates replay and applies grace', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    const secret = randomUUID();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId)
+      .stubEnv('RAZORPAY_WEBHOOK_SECRET', secret)
+      .stubEnv('RAZORPAY_KEY_ID', 'rzp_test_' + randomUUID())
+      .stubEnv('RAZORPAY_KEY_SECRET', randomUUID())
+      .stubEnv('RAZORPAY_TOTAL_COUNT', '12');
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.provisionAdmin(platform.orgId, actor.id);
+    const mock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ id: 'plan_mock' }))
+      .mockResolvedValueOnce(
+        Response.json({ id: 'sub_mock', short_url: 'https://rzp.io/mock' }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ id: 'plink_mock', short_url: 'https://rzp.io/build' }),
+      );
+    vi.stubGlobal('fetch', mock);
+    try {
+      const buy = (code: string, key = randomUUID()) =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/me/checkout',
+          headers: { ...headers, 'idempotency-key': key },
+          payload: { shop, code, version: 1 },
+        });
+      const key = randomUUID();
+      expect((await buy('labels', key)).statusCode).toBe(200);
+      expect((await buy('labels', key)).statusCode).toBe(200);
+      expect(mock).toHaveBeenCalledTimes(2);
+      const hook = (
+        event: string,
+        eventId: string,
+        created_at: number,
+        amount = 236000,
+      ) => {
+        const payload = JSON.stringify({
+          event,
+          created_at,
+          payload: {
+            subscription: {
+              entity: {
+                id: 'sub_mock',
+                plan_id: 'plan_mock',
+                current_end: now() + 86400,
+              },
+            },
+            payment: {
+              entity: { amount, currency: 'INR', invoice_id: 'inv_mock' },
+            },
+            payment_link: {
+              entity: {
+                id: 'plink_mock',
+                amount: 1770000,
+                amount_paid: 1770000,
+                currency: 'INR',
+                status: 'paid',
+              },
+            },
+          },
+        });
+        return app.inject({
+          method: 'POST',
+          url: '/v1/webhooks/razorpay',
+          payload,
+          headers: {
+            'content-type': 'application/json',
+            'x-razorpay-event-id': eventId,
+            'x-razorpay-signature': createHmac('sha256', secret)
+              .update(payload)
+              .digest('hex'),
+          },
+        });
+      };
+      const t = now() - 10;
+      expect((await hook('subscription.activated', 'a', t)).statusCode).toBe(
+        200,
+      );
+      expect((await hook('subscription.activated', 'a', t)).statusCode).toBe(
+        200,
+      );
+      expect(
+        (await hook('subscription.charged', 'b', t + 1, 2)).statusCode,
+      ).toBe(409);
+      expect((await hook('subscription.charged', 'b', t + 1)).statusCode).toBe(
+        200,
+      );
+      expect((await hook('subscription.halted', 'c', t + 2)).statusCode).toBe(
+        200,
+      );
+      expect((await buy('website')).statusCode).toBe(409);
+      expect((await buy('build')).statusCode).toBe(200);
+      expect((await hook('payment_link.paid', 'd', t + 3)).statusCode).toBe(
+        200,
+      );
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/me/console',
+        headers,
+      });
+      expect(res.json()).toMatchObject({
+        payments: [
+          { status: 'paid' },
+          {
+            status: 'halted',
+            events: [
+              'subscription.halted',
+              'subscription.charged',
+              'subscription.activated',
+            ],
+          },
+        ],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
   it('bootstraps a provider-verified identity once and persists account preferences', async () => {
     const headers = bearer(identity.sub);
