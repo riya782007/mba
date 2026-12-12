@@ -17,6 +17,7 @@ async function start() {
   Object.assign(process.env, {
     LABEL_EXTERNAL_AI: 'true',
     LABEL_PROCESSING_APPROVED: 'true',
+    AI_ALLOW_CROSS_REGION: 'true',
     LABEL_OPENAI_KEY: 'offline',
     LABEL_OPENAI_MODEL: 'fixture',
     LABEL_OPENAI_PAISE_PER_MILLION: '1000',

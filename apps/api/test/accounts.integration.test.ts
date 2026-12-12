@@ -13,6 +13,7 @@ import {
 import { accountViewSchema, dashboard } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
 import { makeUser, startPostgres } from '@mba/testing';
+import { sql } from 'drizzle-orm';
 import {
   afterAll,
   beforeAll,
@@ -337,6 +338,86 @@ describe('authenticated account API', () => {
     ])
       expect((await request(viewer, op)).statusCode).toBe(403);
     vi.unstubAllEnvs();
+  });
+  it('reserves the final trial attempt once under concurrent provider checks and records its cost', async () => {
+    const shop = (await postgres.seedOrganization()).orgId;
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const request = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const fixture = vi.fn(async () =>
+      Response.json({
+        usage: { total_tokens: 105 },
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                lines: [
+                  { name: 'Ring', quantity: 2, cost: 10000, amount: 20000 },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    );
+    try {
+      vi.stubGlobal('fetch', fixture);
+      for (const [key, value] of Object.entries({
+        NEWVORA_ORG_ID: (await postgres.seedOrganization()).orgId,
+        LABEL_EXTERNAL_AI: 'true',
+        LABEL_PROCESSING_APPROVED: 'true',
+        AI_ALLOW_CROSS_REGION: 'true',
+        LABEL_OPENAI_KEY: 'offline',
+        LABEL_OPENAI_MODEL: 'test',
+        LABEL_OPENAI_PAISE_PER_MILLION: '1000',
+        LABEL_GEMINI_KEY: '',
+        LABEL_GROQ_KEY: '',
+      }))
+        vi.stubEnv(key, value);
+      expect(
+        (
+          await request({
+            action: 'settings',
+            version: 0,
+            config: { consent: true, grants: {}, margin: null, paidLimit: 0 },
+          })
+        ).statusCode,
+      ).toBe(200);
+      const context = { orgId: shop, userId: actor.id };
+      await db.withTenant(context, async (tx) => {
+        await tx.execute(
+          sql`insert into ai_call(id,org_id,provider,model,status) select gen_random_uuid(),${shop},'mock','test','failed' from generate_series(1,29)`,
+        );
+      });
+      const responses = await Promise.all([
+        request({ action: 'probe' }),
+        request({ action: 'probe' }),
+      ]);
+      expect(responses.map((x) => x.statusCode).sort()).toEqual([200, 429]);
+      expect(fixture).toHaveBeenCalledOnce();
+      const calls = await db.withTenant(
+        context,
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select a.tokens,a.cost_paise,a.status from ai_call a join usage_event u on u.id=a.id where u.cost_paise=a.cost_paise`,
+            )
+          ).rows,
+      );
+      expect(calls).toMatchObject([
+        { tokens: '105', cost_paise: '1', status: 'ok' },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
   it('isolates staff console, grants, trial and manual payments', async () => {
     const platform = await postgres.seedOrganization(),

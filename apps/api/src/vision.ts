@@ -25,13 +25,19 @@ import { audit } from './shop';
 
 type Run = <T>(work: (s: Shop) => Promise<T>) => Promise<T>;
 type Config = { model: string; key: string; price: number };
+// https://ai.google.dev/api/models#method:-models.list
+// https://ai.google.dev/api/generate-content#method:-models.generatecontent
+// https://platform.openai.com/docs/api-reference/chat/create
+// https://console.groq.com/docs/vision
 const google = 'https://generativelanguage.googleapis.com/v1beta/models';
+// https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html
 const client = new S3Client({ region: 'ap-south-1' });
 const fail = (code: string, status = 503): never => {
   throw new AccountProblem(status, code);
 };
 export function configuration(p: Vision): Config | undefined {
   if (
+    process.env.AI_ALLOW_CROSS_REGION !== 'true' ||
     process.env.LABEL_EXTERNAL_AI !== 'true' ||
     process.env.LABEL_PROCESSING_APPROVED !== 'true'
   )
@@ -295,11 +301,12 @@ export async function photos(
   ) {
     const bucket = process.env.LABEL_PRIVATE_BUCKET;
     const id = x.action === 'upload' || x.action === 'probe' ? v7() : x.id;
+    let kept = false;
     const ref = await run(async (s) => {
       const { org, user, tx } = s;
       if (x.action === 'read' || x.action === 'probe') consent(s);
       if (x.action !== 'probe' && !bucket) return fail('STORAGE_UNAVAILABLE');
-      const object = org + '/bills/' + id + '.jpg';
+      const object = org.toLowerCase() + '/bills/' + id + '.jpg';
       if (x.action !== 'photo') {
         if (
           !(
@@ -316,14 +323,13 @@ export async function photos(
           sql`insert into purchase_photo(id,org_id,created_by,object_key,expires_at,keep,ready)values(${id},${org},${user},${object},now()+interval '90 days',false,false)`,
         );
       else if (x.action !== 'probe') {
-        if (
-          !(
-            await tx.execute(
-              sql`select 1 from purchase_photo where id=${id} and object_key=${object} and ready and (keep or expires_at>now()) for update`,
-            )
-          ).rowCount
-        )
-          return fail('PHOTO_UNAVAILABLE', 404);
+        const current = (
+          await tx.execute<{ keep: boolean }>(
+            sql`select keep from purchase_photo where id=${id} and object_key=${object} and ready and (keep or expires_at>now()) for update`,
+          )
+        ).rows[0];
+        if (!current) return fail('PHOTO_UNAVAILABLE', 404);
+        kept = current.keep;
         if (x.action === 'keep')
           await tx.execute(
             sql`update purchase_photo set keep=${x.keep},updated_at=now(),updated_by=${user},version=version+1 where id=${id}`,
@@ -365,7 +371,10 @@ export async function photos(
     }
     const command = new GetObjectCommand(ref);
     if (x.action === 'photo')
-      return { url: await getSignedUrl(client, command, { expiresIn: 120 }) };
+      return {
+        keep: kept,
+        url: await getSignedUrl(client, command, { expiresIn: 120 }),
+      };
     const object = await client
       .send(command)
       .catch(() => fail('STORAGE_UNAVAILABLE'));

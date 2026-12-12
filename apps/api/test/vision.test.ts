@@ -11,6 +11,7 @@ it('defaults to no external processing and requires cost configuration', () => {
   expect(configuration('openai')).toBeUndefined();
   vi.stubEnv('LABEL_EXTERNAL_AI', 'true');
   vi.stubEnv('LABEL_PROCESSING_APPROVED', 'true');
+  vi.stubEnv('AI_ALLOW_CROSS_REGION', 'true');
   expect(configuration('openai')).toBeUndefined();
   vi.stubEnv('LABEL_OPENAI_PAISE_PER_MILLION', '200');
   vi.stubEnv('LABEL_OPENAI_MODEL', 'vision');
@@ -48,3 +49,34 @@ it.each(['openai', 'gemini', 'groq'] as const)(
     expect(request).toHaveBeenCalledOnce();
   },
 );
+it('rejects vision calls when cross-region processing is disabled', () => {
+  for (const [k, v] of Object.entries({
+    LABEL_EXTERNAL_AI: 'true',
+    LABEL_PROCESSING_APPROVED: 'true',
+    LABEL_OPENAI_KEY: 'offline',
+    LABEL_OPENAI_MODEL: 'fixture',
+    LABEL_OPENAI_PAISE_PER_MILLION: '1500',
+    AI_ALLOW_CROSS_REGION: 'false',
+  }))
+    vi.stubEnv(k, v);
+  expect(configuration('openai')).toBeUndefined();
+});
+it('classifies the Groq parameter refusal separately from failed credit', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response('response_format json_object not supported', {
+        status: 400,
+      }),
+    )
+    .mockResolvedValueOnce(new Response('out of credit', { status: 429 }));
+  vi.stubGlobal('fetch', request);
+  const send = () =>
+    dispatch(
+      { provider: 'groq', image: 'data', prompt: 'read', json: true },
+      { key: 'fixture', model: 'test', price: 1 },
+      AbortSignal.timeout(500),
+    );
+  expect((await send()).body).toBe('unsupported');
+  expect((await send()).body).toBeNull();
+});

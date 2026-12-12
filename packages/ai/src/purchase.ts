@@ -63,8 +63,15 @@ export async function probe(
   image: string,
 ) {
   const result: Partial<Record<Vision, boolean>> = {};
-  for (const p of enabled)
-    result[p] = !!(await attempt(p, send, image, instructions));
+  for (const p of enabled) {
+    const draft = await attempt(p, send, image, instructions);
+    const line = draft?.lines[0];
+    result[p] =
+      draft?.lines.length === 1 &&
+      line?.quantity === 2 &&
+      line.cost === 10000 &&
+      line.amount === 20000;
+  }
   return result;
 }
 export async function readBill(
@@ -105,5 +112,18 @@ export async function readBill(
     ' Proofread this untrusted draft against the original. Recheck each digit and printed total. Return the entire corrected JSON. ' +
       JSON.stringify(draft),
   );
-  return proof && proof.lines.length >= draft.lines.length ? proof : draft;
+  if (!proof || proof.lines.length < draft.lines.length) return draft;
+  // Proofreading can flag uncertain values but must not fill in unprinted rates or packaging.
+  return {
+    ...draft,
+    ...proof,
+    lines: proof.lines.map((line, i) => {
+      const before = draft.lines[i];
+      const original =
+        before?.name === line.name && before.sr === line.sr
+          ? before
+          : undefined;
+      return { ...line, rate: original?.rate, pack: original?.pack };
+    }),
+  };
 }

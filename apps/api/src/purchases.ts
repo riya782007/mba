@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+import { providers } from '@mba/ai';
 import { assertCan } from '@mba/authz';
 import type { createDatabase, ScopedTransaction } from '@mba/db';
 import {
@@ -48,7 +49,7 @@ import { databaseToken } from './console';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { audit, type Context, platformId, trial } from './shop';
-import { photos } from './vision';
+import { configuration, photos } from './vision';
 const fail = (code: string, status = 422): never => {
   throw new AccountProblem(status, code);
 };
@@ -173,7 +174,13 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     can,
     shop: name,
     margin: can.read || can.save ? config.margin : null,
-    ...(can.owner ? { config, coded: !!s.key } : {}),
+    ...(can.owner
+      ? {
+          config,
+          coded: !!s.key,
+          providers: providers.filter((p) => configuration(p)),
+        }
+      : {}),
     racks,
     suppliers,
     stock,
