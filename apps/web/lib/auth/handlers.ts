@@ -63,6 +63,10 @@ function api(
     // The API determines the network peer. Never relay a browser-supplied forwarding chain.
     headers: {
       authorization: 'Bearer ' + access,
+      ...(method === 'POST' &&
+        (path === '/console' || path === '/checkout') && {
+          'idempotency-key': req.headers.get('idempotency-key') ?? '',
+        }),
       ...(body !== undefined && { 'content-type': 'application/json' }),
       'user-agent': (req.headers.get('user-agent') ?? 'MBA').slice(0, 500),
     },
@@ -204,6 +208,9 @@ export async function logout(req: NextRequest) {
   }
 }
 function supported(method: string, path: string) {
+  if (path === '/console') return method === 'GET' || method === 'POST';
+  if (path === '/checkout') return method === 'POST';
+  if (path === '/access') return method === 'GET';
   if (!path) return ['GET', 'PATCH', 'DELETE'].includes(method);
   if (method === 'GET') return path === '/passkeys';
   if (method === 'POST')

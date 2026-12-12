@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+
 import { signIn } from './sign-in';
 test('shop identities cannot enter the Newvora console', async ({ page }) => {
   await signIn(page);

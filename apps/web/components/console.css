@@ -1,0 +1,330 @@
+.nej {
+  --gem: #125647;
+  --sheet: #fffefb;
+  --tint: #e2f2e9;
+  width: min(1220px, 92vw);
+  margin: auto;
+  padding-bottom: 5rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+[data-theme='dark'] .nej {
+  --gem: #ade6d4;
+  --sheet: #16231f;
+  --tint: #263d35;
+}
+.nej.large {
+  font-size: 125%;
+}
+.nej :is(header, nav, .nejHeading, .nejLogo, .nejChips, header div) {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+}
+.nej header,
+.nejHeading {
+  justify-content: space-between;
+  padding: 1.4em 0;
+}
+.nej header {
+  border-bottom: 1px solid var(--line);
+}
+.nejLogo {
+  font:
+    1.9em 'Instrument Serif',
+    serif;
+  letter-spacing: -0.02em;
+  color: var(--gem);
+  gap: 0.35em !important;
+}
+.nej button,
+.nej a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.55em 0.95em;
+  border-radius: 10px;
+  font-weight: 600;
+  color: var(--gem);
+}
+.nej button:hover,
+.nej a:hover,
+.nej [aria-pressed='true'] {
+  background: var(--tint);
+}
+.nej nav {
+  padding-top: 0.9em;
+  gap: 0.3em;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.nej nav [aria-pressed='true'],
+.nej button.primary {
+  color: var(--background);
+  background: var(--gem);
+}
+.nej :disabled {
+  opacity: 0.7;
+}
+.nej h1 {
+  font:
+    3.35em/1.08 'Instrument Serif',
+    serif;
+  margin: 0.09em 0;
+}
+.nej h2,
+.nej h3 {
+  font-size: 1.2em;
+  font-weight: 650;
+}
+.nej p {
+  margin: 0.6em 0;
+  color: var(--muted);
+}
+.nejHeading small {
+  font-size: 0.76em;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  font-weight: bold;
+}
+.nej input,
+.nej select {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  padding: 0.72em 1em;
+  min-height: 44px;
+  border-radius: 10px;
+  width: 100%;
+  margin-top: 0.25em;
+}
+.nej input[type='search'] {
+  width: min(20em, 100%);
+  border-radius: 30px;
+}
+.nej label {
+  display: block;
+  margin-bottom: 0.9em;
+  color: var(--muted);
+}
+.nejGrid,
+.nejStats {
+  display: grid;
+  gap: 1em;
+  margin: 1em 0 2em;
+  grid-template-columns: repeat(auto-fit, minmax(min(295px, 100%), 1fr));
+}
+.nejStats {
+  grid-template-columns: 1.45fr repeat(3, 1fr);
+  margin-top: 0;
+}
+.nejStats > div,
+.nejCard,
+.nejGrid > form,
+.nejList {
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  border-radius: 16px;
+  padding: 1.3em;
+}
+.nejStats > div:first-child {
+  background: #11493f;
+  color: #fff;
+  border-color: #11493f;
+  position: relative;
+  overflow: hidden;
+}
+.nejStats > div:first-child:after {
+  content: '';
+  width: 105px;
+  height: 105px;
+  position: absolute;
+  right: -20px;
+  top: -30px;
+  transform: rotate(45deg);
+  border: 1px solid #99cfad50;
+  box-shadow:
+    0 0 0 14px #99cfad15,
+    0 0 0 15px #99cfad40,
+    0 0 0 30px #99cfad12,
+    0 0 0 31px #99cfad35;
+}
+.nejStats span {
+  font-size: 0.9em;
+}
+.nej strong {
+  display: block;
+  font-size: 1.8em;
+  margin-top: 0.22em;
+  letter-spacing: -0.04em;
+}
+.nejList {
+  padding: 0;
+  overflow: hidden;
+}
+.nej .nejRow {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1.8fr 1.35fr 1.1fr 1fr 0.55fr 0.7fr 0.72fr 1.12fr;
+  align-items: center;
+  text-align: right;
+  gap: 0.6em;
+  padding: 1.05em 1.35em;
+  font-size: 0.91em;
+  color: inherit;
+  font-weight: 500;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+}
+.nejRow > :nth-child(-n + 3) {
+  text-align: left;
+}
+.nejRow b {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+}
+.nejRow i {
+  display: grid;
+  place-items: center;
+  width: 2.5em;
+  height: 2.5em;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-radius: 50%;
+  font-style: normal;
+  color: var(--gem);
+}
+.nej .captions {
+  background: var(--surface);
+  color: var(--muted);
+  border: none;
+  font-weight: 650;
+}
+.nejRow small {
+  display: none;
+}
+.nejRow span:nth-child(3) small {
+  display: block;
+  margin-top: 0.3em;
+  color: var(--muted);
+}
+.nejChips {
+  flex-wrap: wrap;
+}
+.nejChips span,
+.nejRow em {
+  display: inline-block;
+  background: var(--surface);
+  font-size: 0.9em;
+  padding: 0.3em 0.72em;
+  border-radius: 2em;
+  font-style: normal;
+}
+.nejRow .active {
+  background: var(--tint);
+  color: var(--gem);
+}
+.nejRow .trial {
+  background: #e9e7fa;
+  color: #4b407a;
+}
+.nejRow .grace {
+  background: #f9eace;
+  color: #7c4813;
+}
+.nej form h3 {
+  margin: 0.6em 0;
+}
+.nejCard button {
+  background: var(--tint);
+}
+.nejNotice:not(:empty) {
+  position: sticky;
+  top: 1em;
+  padding: 1em;
+  background: var(--foreground);
+  color: var(--background);
+  border-radius: 10px;
+  z-index: 2;
+}
+.nejSkeleton {
+  height: 15em;
+  border-radius: 16px;
+  background: var(--surface);
+}
+.nej.standalone {
+  padding-top: 2em;
+}
+.nej.standalone h1 {
+  margin: 0.5em 0;
+}
+@media (max-width: 950px) {
+  .nejStats {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.6em;
+  }
+  .nej .captions {
+    display: none;
+  }
+  .nej button.nejRow {
+    grid-template-columns: repeat(3, 1fr);
+    text-align: left;
+    gap: 0.7em;
+    border: 1px solid var(--line);
+    background: var(--sheet);
+    padding: 1em;
+    border-radius: 14px;
+  }
+  .nejList {
+    display: grid;
+    gap: 0.8em;
+    border: 0;
+    background: transparent;
+  }
+  .nejRow small {
+    display: block;
+    color: var(--muted);
+  }
+  .nejRow b {
+    grid-column: span 2;
+  }
+  .nejRow span:nth-child(3) {
+    grid-row: 1;
+    grid-column: 3;
+  }
+  .nej header,
+  .nejHeading {
+    flex-wrap: wrap;
+    gap: 0.4em;
+    padding: 0.9em 0;
+  }
+  .nej input[type='search'] {
+    width: 100%;
+  }
+  .nej h1 {
+    font-size: 2.6em;
+  }
+  .nejStats > div {
+    padding: 0.8em;
+  }
+  .nejStats strong {
+    font-size: 1.2em;
+    position: relative;
+    z-index: 1;
+  }
+  .nejStats > div:first-child:after {
+    display: none;
+  }
+  .nej header div {
+    gap: 0.1em;
+  }
+  .nej header button,
+  .nej header a {
+    font-size: 0.85em;
+  }
+  .nej fieldset {
+    min-width: 0;
+  }
+}

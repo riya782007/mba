@@ -109,6 +109,9 @@ importers:
       '@mba/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@mba/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@mba/ui':
         specifier: workspace:*
         version: link:../../packages/ui

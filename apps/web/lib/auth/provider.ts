@@ -47,6 +47,12 @@ export function safeReturnTo(input: string | null, web: string) {
     return '/orgs';
   const destination = new URL(input, web);
   const allowed = [
+    '/console',
+    '/plans',
+    '/en/console',
+    '/hi/console',
+    '/en/plans',
+    '/hi/plans',
     '/account',
     '/orgs',
     '/en/account',

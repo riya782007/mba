@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@mba/ui": "workspace:*",
+    "@mba/money": "workspace:*",
     "@fontsource-variable/dm-sans": "^5.2.6",
     "@fontsource/instrument-serif": "^5.2.5",
     "next": "^15.5.12",
