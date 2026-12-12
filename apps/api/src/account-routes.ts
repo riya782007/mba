@@ -39,7 +39,7 @@ export type AccountDependencies = {
   verifier: ReturnType<typeof createAccessVerifier>;
   provider: ReturnType<typeof createCognitoProvider>;
 };
-type AccountRequest = FastifyRequest & {
+export type AccountRequest = FastifyRequest & {
   principal: {
     token: string;
     identity: AccessIdentity;

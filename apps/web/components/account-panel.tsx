@@ -115,6 +115,11 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
           </div>
         ) : (
           <div className="org-overview">
+            {account.memberships.length > 0 && (
+              <a className="action-secondary" href="/plans">
+                {t('shopPlans')}
+              </a>
+            )}
             {account.memberships.length === 0 ? (
               <section className="org-empty">
                 <div className="concept-icon">

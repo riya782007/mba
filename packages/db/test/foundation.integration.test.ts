@@ -59,6 +59,41 @@ const memberInsert = (
   values: [orgId, userId, role],
 });
 
+const p0Cases = [
+  ['platform_admin', 'user_id', '$3'],
+  ['plan', 'code,net_paise', "'combo',800000"],
+  [
+    'shop_entitlement',
+    'feature,source,ends_at',
+    "'billing','grant',now()+interval '1 day'",
+  ],
+  ['subscription', 'shop_id,code,amount', "$2,'labels',236000"],
+  [
+    'razorpay_event',
+    'event_id,kind,raw',
+    "$1::uuid::text,'subscription.activated','{}'",
+  ],
+  ['lead', 'shop_name,phone', "'Example','0000000000'"],
+  ['usage_event', 'metric,units', "'stickers',3"],
+].map(([name = '', fields, values]) => ({
+  name,
+  keyColumn: 'org_id',
+  key: (actor: Actor) => actor.orgId,
+  updateColumn: 'id',
+  insertOnly: true,
+  fixture: (actor: Actor) => ({
+    text:
+      'INSERT INTO ' +
+      name +
+      ' (id,org_id,created_by,' +
+      fields +
+      ') VALUES ($1,$2,$3,' +
+      values +
+      ')',
+    values: [v7(), actor.orgId, actor.userId],
+  }),
+}));
+
 describe('database foundation with provisioned PostgreSQL roles', () => {
   let postgres: Awaited<ReturnType<typeof startPostgres>>;
   let db: ReturnType<typeof createDatabase>;
@@ -113,6 +148,7 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
       await admin.query(auditInsert(actor));
       await admin.query(recordInsert(actor));
       await admin.query(jobInsert(actor));
+      for (const c of p0Cases) await admin.query(c.fixture(actor));
     }
   }, 180_000);
 
@@ -122,6 +158,7 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
   });
 
   const tableCases = [
+    ...p0Cases.map((c) => ({ ...c, insert: () => c.fixture(b) })),
     {
       name: 'app_user',
       keyColumn: 'id',
@@ -361,6 +398,14 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
     }
   });
 
+  it('marks expired grants once and leaves other grants alone', async () => {
+    await admin.query(
+      "update shop_entitlement set starts_at=now()-interval '1 day',ends_at=now()-interval '1 hour' where org_id=$1",
+      [a.orgId],
+    );
+    expect(await system.expireGrants()).toBe(1);
+    expect(await system.expireGrants()).toBe(0);
+  });
   it('commits and rolls back an audit entry with its business transaction', async () => {
     const entry = {
       orgId: a.orgId,

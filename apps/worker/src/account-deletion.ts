@@ -59,8 +59,10 @@ export function createDeletionReconciler(
     credentials,
   });
   return {
-    run: (signal: AbortSignal) =>
-      reconcileAccountDeletions(store, directory, poolId, signal),
+    async run(signal: AbortSignal) {
+      await reconcileAccountDeletions(store, directory, poolId, signal);
+      if (!signal.aborted) await store.expireGrants();
+    },
     async close() {
       directory.destroy();
       await store.close();

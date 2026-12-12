@@ -14,7 +14,10 @@ export class AccountProblem extends HttpException {
   constructor(
     status: number,
     readonly problemCode: string,
-    readonly details: Pick<ProblemDetails, 'returnTo' | 'organizations'> = {},
+    readonly details: Pick<
+      ProblemDetails,
+      'returnTo' | 'organizations' | 'plan'
+    > = {},
   ) {
     super(problemCode, status);
   }

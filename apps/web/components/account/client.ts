@@ -29,6 +29,11 @@ export async function accountResponse(
   body?: unknown,
 ): Promise<Response> {
   const headers = new Headers({ accept: 'application/json' });
+  if (
+    method === 'POST' &&
+    ['/api/me/console', '/api/me/checkout'].includes(path)
+  )
+    headers.set('idempotency-key', crypto.randomUUID());
   if (method !== 'GET') {
     const csrf = document.cookie
       .split('; ')

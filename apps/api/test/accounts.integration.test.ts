@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 
 import {
   CognitoIdentityProviderClient,
@@ -10,7 +10,7 @@ import {
   ListWebAuthnCredentialsCommand,
   StartWebAuthnRegistrationCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { accountViewSchema } from '@mba/contracts';
+import { accountViewSchema, dashboard } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
 import { makeUser, startPostgres } from '@mba/testing';
 import {
@@ -175,6 +175,377 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('isolates staff console, grants, trial and manual payments', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub);
+    const actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const list = () =>
+      app.inject({ method: 'GET', url: '/v1/me/console', headers });
+    const submit = (payload: Record<string, unknown>, key = randomUUID()) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/console',
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    expect((await list()).statusCode).toBe(403);
+    expect((await submit({ action: 'view', shop })).statusCode).toBe(403);
+    await postgres.provisionAdmin(platform.orgId, actor.id);
+    expect((await list()).statusCode).toBe(200);
+    const key = randomUUID(),
+      grant = {
+        action: 'grant',
+        shop,
+        feature: 'website_trade',
+        end: new Date(Date.now() + 60000).toISOString(),
+        note: 'demo',
+      };
+    expect((await submit(grant, key)).statusCode).toBe(200);
+    expect((await submit(grant, key)).statusCode).toBe(200);
+    expect((await submit({ ...grant, note: 'changed' }, key)).statusCode).toBe(
+      422,
+    );
+    expect((await submit({ action: 'view', shop })).json()).toMatchObject({
+      view: { features: expect.arrayContaining(['website_trade', 'billing']) },
+    });
+    const state = dashboard.parse((await list()).json());
+    const item = state.shops.find((s) => s.id === shop)?.grants[0];
+    if (!item) throw new Error('Missing grant');
+    expect(
+      (await submit({ action: 'revoke', shop, id: item.id, version: 1 }))
+        .statusCode,
+    ).toBe(200);
+    expect((await submit({ action: 'view', shop })).json()).toMatchObject({
+      view: { features: expect.not.arrayContaining(['website_trade']) },
+    });
+    expect(
+      (await submit({ action: 'trial', days: 7, shop, version: 1 })).statusCode,
+    ).toBe(200);
+    expect(
+      (await submit({ action: 'trial', days: 7, shop, version: 1 })).statusCode,
+    ).toBe(409);
+    expect(
+      (
+        await submit({
+          action: 'lead',
+          name: 'Fixture',
+          phone: '0000000000',
+          area: 'Test',
+          notes: '',
+          status: 'called',
+          followUp: '2027-01-03',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(dashboard.parse((await list()).json()).leads).toHaveLength(1);
+    const manual = {
+      action: 'manual',
+      shop,
+      method: 'bank',
+      code: 'combo',
+      amount: 944000,
+      version: 1,
+    };
+    expect((await submit({ ...manual, amount: 1 })).statusCode).toBe(409);
+    expect((await submit(manual)).statusCode).toBe(200);
+    expect((await submit(manual)).statusCode).toBe(409);
+    const revise = { action: 'price', code: 'combo', net: 900000, version: 1 };
+    const pair = await Promise.all([submit(revise), submit(revise)]);
+    expect(pair.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const updated = dashboard.parse((await list()).json());
+    expect(updated.prices.find((p) => p.code === 'combo')?.amount).toBe(
+      1062000,
+    );
+    expect(updated.payments[0]?.amount).toBe(944000);
+
+    expect(
+      (await submit({ action: 'trial', days: -1, shop, version: 1 }))
+        .statusCode,
+    ).toBe(400);
+    vi.unstubAllEnvs();
+  }, 30000);
+  it('binds signed test payments, rejects mismatch, deduplicates replay and applies grace', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    const secret = randomUUID();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId)
+      .stubEnv('RAZORPAY_WEBHOOK_SECRET', secret)
+      .stubEnv('RAZORPAY_KEY_ID', 'rzp_test_' + randomUUID())
+      .stubEnv('RAZORPAY_KEY_SECRET', randomUUID())
+      .stubEnv('RAZORPAY_TOTAL_COUNT', '12');
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.provisionAdmin(platform.orgId, actor.id);
+    await postgres.addShopMember(shop, actor.id, 'viewer');
+    await postgres.ageShop(shop, 30);
+    const gate = (f: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/v1/me/access/' + shop + '/' + f,
+        headers,
+      });
+    const mock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ id: 'plan_mock' }))
+      .mockResolvedValueOnce(
+        Response.json({ id: 'sub_mock', short_url: 'https://rzp.io/mock' }),
+      );
+    vi.stubGlobal('fetch', mock);
+    try {
+      const buy = (code: string, key = randomUUID()) =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/me/checkout',
+          headers: { ...headers, 'idempotency-key': key },
+          payload: { shop, code, version: 1 },
+        });
+      const key = randomUUID();
+      expect((await buy('labels', key)).statusCode).toBe(200);
+      expect((await buy('labels', key)).statusCode).toBe(200);
+      expect(mock).toHaveBeenCalledTimes(2);
+      const hook = (
+        event: string,
+        eventId: string,
+        created_at: number,
+        amount = 236000,
+      ) => {
+        const payload = JSON.stringify({
+          event,
+          created_at,
+          payload: {
+            subscription: {
+              entity: {
+                id: 'sub_mock',
+                plan_id: ['renew', 'pending', 'c', 'final'].includes(eventId)
+                  ? 'plan_next'
+                  : 'plan_mock',
+                current_end: now() + 86400,
+              },
+            },
+            payment: {
+              entity: { amount, currency: 'INR', invoice_id: 'inv_mock' },
+            },
+            payment_link: {
+              entity: {
+                id: 'plink_mock',
+                amount: 1770000,
+                amount_paid: 1770000,
+                currency: 'INR',
+                status: 'paid',
+              },
+            },
+          },
+        });
+        return app.inject({
+          method: 'POST',
+          url: '/v1/webhooks/razorpay',
+          payload,
+          headers: {
+            'content-type': 'application/json',
+            'x-razorpay-event-id': eventId,
+            'x-razorpay-signature': createHmac('sha256', secret)
+              .update(payload)
+              .digest('hex'),
+          },
+        });
+      };
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/webhooks/razorpay',
+            payload: { event: 'subscription.activated' },
+            headers: { 'x-razorpay-signature': 'bad' },
+          })
+        ).statusCode,
+      ).toBe(401);
+      expect((await gate('ai_labels')).statusCode).toBe(402);
+      const t = now() - 10;
+      expect((await hook('subscription.activated', 'a', t)).statusCode).toBe(
+        200,
+      );
+      expect((await hook('subscription.activated', 'a', t)).statusCode).toBe(
+        200,
+      );
+      expect(
+        (await hook('subscription.charged', 'b', t + 1, 2)).statusCode,
+      ).toBe(409);
+      expect((await hook('subscription.charged', 'b', t + 1)).statusCode).toBe(
+        200,
+      );
+      expect((await gate('ai_labels')).statusCode).toBe(200);
+      expect((await gate('billing')).statusCode).toBe(402);
+      const snapshot = async () =>
+        dashboard.parse(
+          (
+            await app.inject({ method: 'GET', url: '/v1/me/console', headers })
+          ).json(),
+        );
+      const change = async (code: string, plan: string, schedule: string) => {
+        const current = (await snapshot()).payments.find(
+          (p) => p.shop === shop && p.code !== 'build',
+        );
+        if (!current) throw new Error('Subscription missing');
+        mock
+          .mockResolvedValueOnce(Response.json({ id: plan }))
+          .mockResolvedValueOnce(
+            Response.json({
+              id: 'sub_mock',
+              status: 'active',
+              plan_id: schedule === 'now' ? plan : 'plan_combo',
+            }),
+          );
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/me/console',
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload: {
+            action: 'change',
+            id: current.id,
+            shop,
+            code,
+            version: current.version,
+            priceVersion: 1,
+          },
+        });
+        expect(r.statusCode).toBe(200);
+        expect(mock).toHaveBeenLastCalledWith(
+          'https://api.razorpay.com/v1/subscriptions/sub_mock',
+          expect.objectContaining({
+            method: 'PATCH',
+            body: JSON.stringify({
+              plan_id: plan,
+              schedule_change_at: schedule,
+            }),
+          }),
+        );
+      };
+      await change('combo', 'plan_combo', 'now');
+      expect((await gate('billing')).statusCode).toBe(200);
+      await change('labels', 'plan_next', 'cycle_end');
+      expect((await gate('billing')).statusCode).toBe(200);
+      expect(
+        (await hook('subscription.charged', 'renew', t + 1)).statusCode,
+      ).toBe(200);
+      expect((await gate('billing')).statusCode).toBe(402);
+
+      expect(
+        (await hook('subscription.pending', 'pending', t + 2)).statusCode,
+      ).toBe(200);
+      expect((await hook('subscription.halted', 'c', t + 3)).statusCode).toBe(
+        200,
+      );
+      expect((await gate('ai_labels')).statusCode).toBe(200);
+      expect((await buy('website')).statusCode).toBe(409);
+      mock.mockResolvedValueOnce(
+        Response.json({ id: 'plink_mock', short_url: 'https://rzp.io/build' }),
+      );
+      expect((await buy('build')).statusCode).toBe(200);
+      expect((await hook('payment_link.paid', 'd', t + 3)).statusCode).toBe(
+        200,
+      );
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/me/console',
+        headers,
+      });
+      expect(res.json()).toMatchObject({
+        payments: [
+          { status: 'paid' },
+          {
+            status: 'halted',
+            events: [
+              'subscription.halted',
+              'subscription.pending',
+              'subscription.charged',
+              'subscription.charged',
+              'subscription.activated',
+            ],
+          },
+        ],
+      });
+      expect((await hook('subscription.charged', 'late', t)).statusCode).toBe(
+        200,
+      );
+      const after = await app.inject({
+        method: 'GET',
+        url: '/v1/me/console',
+        headers,
+      });
+      expect(dashboard.parse(after.json()).payments[1]?.status).toBe('halted');
+      await postgres.ageShop(shop, 8);
+      expect((await gate('ai_labels')).statusCode).toBe(402);
+      expect(
+        (await hook('subscription.cancelled', 'final', t + 4)).statusCode,
+      ).toBe(200);
+      expect((await buy('labels')).statusCode).toBe(409);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }, 30000);
+  it('enforces roles and returns a plan hint on locked feature requests', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub);
+    const actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const ids = [];
+    for (const role of [
+      'viewer',
+      'owner',
+      'admin',
+      'member',
+      'accountant',
+      'manager',
+    ]) {
+      const { orgId } = await postgres.seedOrganization();
+      ids.push(orgId);
+      await postgres.addShopMember(orgId, actor.id, role);
+      expect(
+        (await app.inject({ method: 'GET', url: '/v1/me/console', headers }))
+          .statusCode,
+      ).toBe(403);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/me/checkout',
+            headers: { ...headers, 'idempotency-key': randomUUID() },
+            payload: { shop: orgId, code: 'labels', version: 1 },
+          })
+        ).statusCode,
+      ).toBe(role === 'owner' ? 503 : 403);
+    }
+    const read = await app.inject({
+      method: 'GET',
+      url: '/v1/me/access',
+      headers,
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json<{ shops: unknown[] }>().shops).toHaveLength(6);
+    const check = (shop: string, feature: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/v1/me/access/' + shop + '/' + feature,
+        headers,
+      });
+    const shop = ids[0];
+    if (!shop) throw new Error('Missing shop fixture');
+    expect((await check(shop, 'ai_labels')).statusCode).toBe(200);
+    const locked = await check(shop, 'website_trade');
+    expect(locked.statusCode).toBe(402);
+    expect(locked.json()).toMatchObject({
+      code: 'feature_locked',
+      plan: 'website',
+    });
+    expect(
+      (await check((await postgres.seedOrganization()).orgId, 'billing'))
+        .statusCode,
+    ).toBe(403);
+    vi.unstubAllEnvs();
+  }, 30000);
   it('bootstraps a provider-verified identity once and persists account preferences', async () => {
     const headers = bearer(identity.sub);
     expect(

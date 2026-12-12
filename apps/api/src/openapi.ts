@@ -5,11 +5,16 @@ import {
   accountBootstrapSchema,
   accountPatchSchema,
   accountViewSchema,
+  checkout,
+  command,
+  dashboard,
   healthResponseSchema,
+  membership,
   passkeyListSchema,
   passkeyRegistrationSchema,
   probes,
   problemDetailsSchema,
+  result,
 } from '@mba/contracts';
 import { z } from 'zod';
 
@@ -63,6 +68,36 @@ type Operation = {
   status?: number;
 };
 const operations: Operation[] = [
+  {
+    path: '/console',
+    method: 'get',
+    id: 'console',
+    summary: 'Newvora staff overview',
+    output: 'Dashboard',
+  },
+  {
+    path: '/console',
+    method: 'post',
+    id: 'manage',
+    summary: 'Audited staff command',
+    input: 'Command',
+    output: 'Result',
+  },
+  {
+    path: '/access',
+    method: 'get',
+    id: 'access',
+    summary: 'Shop memberships and entitlements',
+    output: 'Membership',
+  },
+  {
+    path: '/checkout',
+    method: 'post',
+    id: 'checkout',
+    summary: 'Owner or staff checkout',
+    input: 'Checkout',
+    output: 'Result',
+  },
   {
     path: '',
     method: 'get',
@@ -150,6 +185,7 @@ for (const endpoint of operations) {
     '404': 'ACCOUNT_NOT_FOUND',
     '409': 'ACCOUNT_SOLE_OWNER or ACCOUNT_EMAIL_CONFLICT',
     '410': 'ACCOUNT_DELETED',
+    '422': 'IDEMPOTENCY_CONFLICT',
     '429': 'RATE_LIMITED',
     '503': 'IDENTITY_PROVIDER_UNAVAILABLE or AUTH_NOT_CONFIGURED',
   }))
@@ -168,6 +204,16 @@ for (const endpoint of operations) {
     operationId: endpoint.id,
     summary: endpoint.summary,
     security: [{ accessToken: [] }],
+    ...(['manage', 'checkout'].includes(endpoint.id) && {
+      parameters: [
+        {
+          in: 'header',
+          name: 'Idempotency-Key',
+          required: true,
+          schema: { type: 'string', format: 'uuid' },
+        },
+      ],
+    }),
     ...(endpoint.input && {
       requestBody: {
         required: true,
@@ -189,12 +235,68 @@ for (const endpoint of operations) {
 const document = {
   openapi: '3.1.0',
   info: { title: 'MBA API', version: '1.0.0' },
-  paths: { ...paths, ...accountPaths },
+  paths: {
+    ...paths,
+    ...accountPaths,
+    '/v1/me/access/{id}/{feature}': {
+      get: {
+        operationId: 'featureAccess',
+        summary: 'Verify shop membership and feature access',
+        security: [{ accessToken: [] }],
+        parameters: ['id', 'feature'].map((name) => ({
+          name,
+          in: 'path',
+          required: true,
+          schema: { type: 'string' },
+        })),
+        responses: {
+          200: response('Unlocked', 'Result'),
+          402: response(
+            'feature_locked',
+            'ProblemDetails',
+            'application/problem+json',
+          ),
+          403: response(
+            'FORBIDDEN',
+            'ProblemDetails',
+            'application/problem+json',
+          ),
+        },
+      },
+    },
+    '/v1/webhooks/razorpay': {
+      post: {
+        operationId: 'razorpayWebhook',
+        summary: 'Receive signed raw Razorpay event',
+        parameters: ['X-Razorpay-Signature', 'X-Razorpay-Event-Id'].map(
+          (name) => ({
+            name,
+            in: 'header',
+            required: true,
+            schema: { type: 'string' },
+          }),
+        ),
+        responses: {
+          200: response('Processed or duplicate', 'Result'),
+          401: response(
+            'Invalid signature',
+            'ProblemDetails',
+            'application/problem+json',
+          ),
+        },
+      },
+    },
+  },
   components: {
     securitySchemes: {
       accessToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     },
     schemas: {
+      Command: z.toJSONSchema(command),
+      Checkout: z.toJSONSchema(checkout),
+      Membership: z.toJSONSchema(membership),
+      Dashboard: z.toJSONSchema(dashboard),
+      Result: z.toJSONSchema(result),
       Account: z.toJSONSchema(accountViewSchema),
       AccountBootstrap: z.toJSONSchema(accountBootstrapSchema),
       AccountPatch: z.toJSONSchema(accountPatchSchema),

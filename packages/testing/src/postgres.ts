@@ -168,6 +168,46 @@ export async function startPostgres() {
       appUrl,
       systemUrl,
       migratorUrl,
+      async ageShop(org: string, days: number) {
+        const client = new Client({ connectionString });
+        await client.connect();
+        try {
+          await client.query(
+            'update organization set created_at=created_at-make_interval(days=>$2) where id=$1',
+            [org, days],
+          );
+          await client.query(
+            'update shop_entitlement set starts_at=starts_at-make_interval(days=>$2),ends_at=ends_at-make_interval(days=>$2) where org_id=$1',
+            [org, days],
+          );
+        } finally {
+          await client.end();
+        }
+      },
+      async addShopMember(org: string, user: string, role: string) {
+        const client = new Client({ connectionString });
+        await client.connect();
+        try {
+          await client.query(
+            'insert into org_member(org_id,user_id,role,created_by,updated_by) values($1,$2,$3,$2,$2)',
+            [org, user, role],
+          );
+        } finally {
+          await client.end();
+        }
+      },
+      async provisionAdmin(org: string, user: string) {
+        const client = new Client({ connectionString });
+        await client.connect();
+        try {
+          await client.query(
+            'insert into platform_admin(id,org_id,user_id) values(gen_random_uuid(),$1,$2)',
+            [org, user],
+          );
+        } finally {
+          await client.end();
+        }
+      },
       async seedOrganization(options?: { orgId?: string; userId?: string }) {
         const client = new Client({ connectionString });
         await client.connect();

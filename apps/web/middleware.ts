@@ -21,7 +21,11 @@ export function middleware(request: NextRequest) {
   ].join('; ');
   const headers = new Headers(request.headers);
   const path = request.nextUrl.pathname;
-  const canonicalAccountRoute = path === '/account' || path === '/orgs';
+  const canonicalAccountRoute =
+    path === '/console' ||
+    path === '/plans' ||
+    path === '/account' ||
+    path === '/orgs';
   const locale = canonicalAccountRoute
     ? request.cookies.get('mba-locale')?.value === 'hi'
       ? 'hi'
@@ -39,5 +43,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/account', '/orgs', '/(en|hi)/:path*'],
+  matcher: ['/console', '/plans', '/', '/account', '/orgs', '/(en|hi)/:path*'],
 };

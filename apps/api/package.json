@@ -25,7 +25,11 @@
     "rxjs": "^7.8.2",
     "zod": "^4.1.0",
     "@aws-sdk/client-cognito-identity-provider": "^3.922.0",
-    "aws-jwt-verify": "^5.1.1"
+    "aws-jwt-verify": "^5.1.1",
+    "@mba/authz": "workspace:*",
+    "@mba/money": "workspace:*",
+    "drizzle-orm": "^0.45.1",
+    "uuid": "^11.1.0"
   },
   "devDependencies": {
     "@mba/testing": "workspace:*"

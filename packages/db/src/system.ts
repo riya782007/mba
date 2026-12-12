@@ -1,12 +1,15 @@
 import { and, asc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { v7 } from 'uuid';
 import { z } from 'zod';
 
+import { writeAudit } from './audit';
 import { appUser } from './schema';
 import { createScopeRunner, type Work } from './scopes';
 
 const systemContext = z.strictObject({
   reason: z.enum([
     'scheduler.fan_out',
+    'entitlement.expire',
     'usage.roll_up',
     'account.delete_reconcile',
   ]),
@@ -26,6 +29,26 @@ export function createSystemDatabase(connectionString: string) {
     withSystem({ reason: 'account.delete_reconcile' }, work);
   return {
     withSystem,
+    expireGrants() {
+      return withSystem({ reason: 'entitlement.expire' }, async (tx) => {
+        const expired = await tx.execute<{
+          id: string;
+          org_id: string;
+        }>(sql`update shop_entitlement set expired_at=now(),updated_at=now(),version=version+1 where id in
+          (select id from shop_entitlement where source='grant' and ends_at<=now() and revoked_at is null and expired_at is null order by ends_at limit 500 for update skip locked) returning id,org_id`);
+        for (const row of expired.rows)
+          await writeAudit(tx, {
+            action: 'grant.expired',
+            targetType: 'shop_entitlement',
+            targetId: row.id,
+            orgId: row.org_id,
+            actorType: 'system',
+            summary: { active: false },
+            requestId: v7(),
+          });
+        return expired.rows.length;
+      });
+    },
     pendingAccountDeletions() {
       return reconcile(async (tx) => {
         // Lease rows to one worker. A stopped worker releases the lease by expiry.
