@@ -169,6 +169,9 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
         )
       ).rows[0]
     : undefined;
+  const printer = await device(tx, x.counter);
+  const verified =
+    printer.verified === digest(printerSig(layout(name, printer.profile)));
   return {
     version,
     can,
@@ -186,7 +189,7 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     stock,
     jobs,
     draft,
-    device: await device(tx, x.counter),
+    device: { ...printer, verified },
   };
 }
 async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
@@ -433,7 +436,7 @@ async function local(s: Shop, x: LabelCommand) {
           job.total - job.confirmed,
           cfg.cols,
           d.profile.batch,
-          true,
+          job.confirmed === 0,
           d.verified === signature || (job.confirmed > 0 && d.version === 0),
         )[0];
         if (!batch) return conflict();

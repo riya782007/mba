@@ -621,9 +621,10 @@ export function runBatches(
   testFirst: boolean,
   verified: boolean,
 ): LabelBatch[] {
-  // once this computer's setup is confirmed, no more test rows: the whole run just prints
+  // A calibrated device can skip short test prints. Large new runs still start
+  // with a row so a quantity mistake can be stopped before a full batch.
   if (verified || total <= unit)
-    return labelBatches(total, unit, perBatch, verified ? false : testFirst);
+    return labelBatches(total, unit, perBatch, testFirst);
   return [
     { from: 0, to: unit },
     ...labelBatches(total - unit, unit, perBatch, false).map((b) => ({

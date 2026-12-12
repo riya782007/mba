@@ -1,4 +1,5 @@
-import { it, expect } from 'vitest';
+import { expect, it } from 'vitest';
+
 import { rackCode } from '../src/rackLabel';
 it.each([
   ['2', '7', '', 'F2-R07'],

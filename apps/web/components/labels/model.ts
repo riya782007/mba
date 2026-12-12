@@ -65,7 +65,7 @@ export type State = {
   shop: string;
   config?: Settings;
   providers?: string[];
-  device: { profile: Profile; version: number; verified?: string };
+  device: { profile: Profile; version: number; verified: boolean };
   racks: { code: string }[];
   margin: number | null;
   suppliers: { name: string; defaults: Record<string, number> }[];

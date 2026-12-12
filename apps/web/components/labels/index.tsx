@@ -17,6 +17,7 @@ import {
   profile,
   rackCode,
   roles,
+  runBatches,
   settings,
 } from '@mba/labels';
 import { useLocale, useTranslations } from 'next-intl';
@@ -692,7 +693,20 @@ export function Workspace({ org }: { org: string }) {
                         className="strong"
                         onClick={() => void work(() => send(job))}
                       >
-                        {t(job.confirmed || device.verified ? 'next' : 'test')}
+                        {t(
+                          (device.verified ||
+                            (job.confirmed > 0 && device.version === 0)) &&
+                            (job.confirmed > 0 ||
+                              runBatches(
+                                job.total,
+                                cfg.cols,
+                                device.profile.batch,
+                                true,
+                                true,
+                              ).length === 1)
+                            ? 'next'
+                            : 'test',
+                        )}
                       </button>
                     ) : job.state === 'sending' ? (
                       <button
