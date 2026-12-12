@@ -361,10 +361,11 @@ export function Workspace({ org }: { org: string }) {
                     const d = state.draft;
                     if (d) {
                       resume(d);
-                      edit(d.payload);
+                      const { expected: rows, ...saved } = d.payload;
+                      edit(saved);
                       show('');
                       retain(false);
-                      count('');
+                      count(rows ? String(rows) : '');
                       book(undefined);
                       if (d.payload.photo)
                         void work(async () => {
@@ -616,7 +617,7 @@ export function Workspace({ org }: { org: string }) {
                               action: 'draft',
                               id: draft?.id,
                               version: draft?.version ?? 0,
-                              payload: data,
+                              payload: { ...data, expected: Number(expected) },
                             }),
                           ),
                         );

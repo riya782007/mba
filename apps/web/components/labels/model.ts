@@ -71,7 +71,11 @@ export type State = {
   suppliers: { name: string; defaults: Record<string, number> }[];
   stock: { sku: string; name: string; rack: string; pieces: number }[];
   jobs: Batch[];
-  draft?: { id: string; version: number; payload: Draft };
+  draft?: {
+    id: string;
+    version: number;
+    payload: Draft & { expected?: number };
+  };
 };
 export const money = (value: string) =>
   value.trim() ? Number(parse(value, 'INR').amountMinor) : undefined;

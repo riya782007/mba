@@ -80,6 +80,7 @@ const counter = name,
   id = z.uuid();
 const job = { id, version };
 export const draftPayload = z.strictObject({
+  expected: z.int().min(0).max(250).optional(),
   supplier: text,
   bill: text,
   date: text,
