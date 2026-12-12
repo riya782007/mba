@@ -4,5 +4,6 @@ export default async function Labels({
 }: {
   searchParams: Promise<{ shop?: string }>;
 }) {
-  return <Workspace org={(await searchParams).shop ?? ''} />;
+  const org = (await searchParams).shop ?? '';
+  return <Workspace key={org} org={org} />;
 }

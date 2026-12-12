@@ -18,8 +18,8 @@ import {
   roles,
   settings,
 } from '@mba/labels';
-import { useLocale,useTranslations } from 'next-intl';
-import { type FormEvent,useCallback, useEffect, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { z } from 'zod';
 
@@ -467,7 +467,7 @@ export function Workspace({ org }: { org: string }) {
                         {rupees(result.unitCost)} / {t('piece')} ·{' '}
                         {t(result.calculated ? 'auto' : 'explicit')} ₹
                         {rupees(result.rate)} · {result.stickers}{' '}
-                        {t('stickers')} {result.mismatch && t('mismatch')}
+                        {t('stickers')} {result.mismatch && '⚠'}
                       </p>
                     )}
                   </section>
@@ -544,16 +544,14 @@ export function Workspace({ org }: { org: string }) {
                     onClick={() =>
                       void work(async () => {
                         resume(
-                          id
-                            .extend({ version: z.number() })
-                            .parse(
-                              await api({
-                                action: 'draft',
-                                id: draft?.id,
-                                version: draft?.version ?? 0,
-                                payload: data,
-                              }),
-                            ),
+                          id.extend({ version: z.number() }).parse(
+                            await api({
+                              action: 'draft',
+                              id: draft?.id,
+                              version: draft?.version ?? 0,
+                              payload: data,
+                            }),
+                          ),
                         );
                         say(t('saved'));
                       })
@@ -565,10 +563,14 @@ export function Workspace({ org }: { org: string }) {
                 {can.save && (
                   <button
                     className="strong"
-                    disabled={!review || review.mismatch}
+                    disabled={
+                      !review?.input ||
+                      review.mismatch ||
+                      review.stickers > 5000
+                    }
                     onClick={() =>
                       void work(async () => {
-                        if (!review) return;
+                        if (!review?.input) return;
                         const saved = confirmed.parse(
                           await api({
                             action: 'save',

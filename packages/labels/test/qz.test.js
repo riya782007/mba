@@ -56,7 +56,7 @@ describe('QZ Tray transport', () => {
     expect(qz.configs.create).toHaveBeenCalledTimes(1);
     expect(qz.configs.create).toHaveBeenCalledWith('TSC TTP-244 Pro (Copy 2)', {
       copies: 1,
-      jobName: 'Rungnna stickers',
+      jobName: 'New Era Jewels stickers',
     });
     expect(qz.print).toHaveBeenCalledTimes(1);
     const [config, data] = qz.print.mock.calls[0];

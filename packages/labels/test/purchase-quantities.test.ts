@@ -1,6 +1,7 @@
-import { it, expect } from 'vitest';
-import { readCount, readPacketSize } from '../src/counts';
+import { expect, it } from 'vitest';
+
 import { permissions, roles } from '../src/commands';
+import { readCount, readPacketSize } from '../src/counts';
 it.each(['12', '12.0', '12 PCS', '12 PCS/BOX', 'X12', '1 DZN', '1 dozen'])(
   'reads %s',
   (n) => expect(readPacketSize(n)).toBe('12'),

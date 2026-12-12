@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+
 import { escpos } from '../src/escpos';
 it.each([
   ['manual', 0],

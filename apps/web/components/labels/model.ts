@@ -1,3 +1,4 @@
+import { readCount, readPacketSize } from '@mba/labels';
 import {
   billCheck,
   type Job,
@@ -77,22 +78,32 @@ export const rupees = (value?: number | null) =>
   value == null ? '' : (value / 100).toFixed(2);
 export function summary(data: Draft, margin: number | null) {
   try {
-    const input = purchase.parse({
+    const raw = {
       ...data,
       tax: money(data.tax) ?? 0,
       freight: money(data.freight) ?? 0,
       total: money(data.total),
       lines: data.lines.map((l) => ({
         ...l,
-        quantity: Number(l.quantity),
-        pack: l.pack ? Number(l.pack) : undefined,
+        quantity: Number(readCount(l.quantity)),
+        pack: l.pack ? Number(readPacketSize(l.pack)) : undefined,
         cost: money(l.cost),
         rate: money(l.rate),
         amount: money(l.amount),
         stickers: l.stickers ? Number(l.stickers) : undefined,
       })),
-    });
-    return { input, ...billCheck(input, margin) };
+    };
+    const input = purchase.safeParse(raw);
+    const checked = billCheck(
+      {
+        ...raw,
+        lines: purchase.shape.lines.parse(raw.lines),
+        tax: purchase.shape.tax.parse(raw.tax),
+        freight: purchase.shape.freight.parse(raw.freight),
+      },
+      margin,
+    );
+    return { input: input.data, ...checked };
   } catch {
     return undefined;
   }

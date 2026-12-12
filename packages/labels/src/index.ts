@@ -10,3 +10,4 @@ export * from './bag-labels';
 export { escpos } from './escpos';
 export * from './rackLabel';
 export * from './commands';
+export * from './counts';

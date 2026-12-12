@@ -182,7 +182,7 @@ export async function printQzTSPL(
   try {
     const config = qz.configs.create(printer, {
       copies: 1,
-      jobName: 'Rungnna stickers',
+      jobName: 'New Era Jewels stickers',
     });
     await qz.print(config, [
       { type: 'raw', format: 'command', flavor: 'base64', data },

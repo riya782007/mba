@@ -84,11 +84,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
      its rows are drawn 16.93 mm apart but the stickers are ~17.6 mm apart (15 mm + gap), so content drifts a little
      more each row, and a short print feeds out a whole page of blanks (both seen on 16 Oct).
      Measured from his roll: liner ~105 mm, three 33 mm stickers ~1 mm apart, first one ~2.5 mm in from the edge the
-     print starts at. The page is the TSC driver's own stock "Rungnna row" (104 × 15 mm), so Chrome never rotates or
+     print starts at. The page is the TSC driver's own stock "Three-across row" (104 × 15 mm), so Chrome never rotates or
      shrinks it. Text sizes copied from his old stickers: 6 pt lines, rate twice that. QR 8 mm: the smallest that still gives every QR square 2 whole printer dots at 203 dpi. */
     {
       key: 'rjrow',
-      name: 'Rungnna row: one row of 3 stickers per print (like the old software)',
+      name: 'Three-across row: one row of 3 stickers per print (like the old software)',
       cfg: {
         mode: 'roll',
         driverPaper: true,
@@ -115,7 +115,7 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
      cut on the right column). So: left 3.5, and the third sticker's content stops at 100 mm. */
     {
       key: 'rjpage',
-      name: 'Rungnna printer as set: 4 × 6 in page, 27 stickers of 33 × 15 mm',
+      name: 'Label printer as set: 4 × 6 in page, 27 stickers of 33 × 15 mm',
       cfg: {
         mode: 'sheet',
         sheetW: 101.6,
@@ -138,7 +138,7 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
      ~2 mm apart. One printed "page" is one row of three: 103 × 15 mm. */
     {
       key: 'rj3',
-      name: 'Rungnna roll: 3 across, 33 × 15 mm',
+      name: 'Label roll: 3 across, 33 × 15 mm',
       cfg: {
         mode: 'roll',
         w: 33,

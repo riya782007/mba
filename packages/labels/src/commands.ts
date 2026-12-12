@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { DEFAULT_CFG, PRESETS, type LabelCfg } from './layout';
+
+import { DEFAULT_CFG, type LabelCfg, PRESETS } from './layout';
 import { name, purchase, text } from './review';
 export const roles = [
   'admin',

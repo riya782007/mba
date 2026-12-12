@@ -161,7 +161,7 @@ function fontFor(pt: number) {
 
 const q = (s: string) =>
   `"${String(s || '')
-    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .replace(/\p{Cc}/gu, ' ')
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')}"`;
 const fit = (s: string, maxChars: number) =>

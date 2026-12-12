@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { price, encodeCost, decodeCost, allocation } from '../src';
+
+import { allocation, decodeCost, encodeCost, price } from '../src';
 describe('confirmed purchase rules', () => {
   it.each([
     [23400, 12, 124, 4400],

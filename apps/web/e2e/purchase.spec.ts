@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { expect,test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { signIn } from './sign-in';
 test('review a synthetic photo, approve once and print only the test row', async ({
@@ -36,13 +36,11 @@ test('review a synthetic photo, approve once and print only the test row', async
     c.fillText('Total   INR 5382       Selling price   115', 50, 215);
     return canvas.toDataURL('image/jpeg').split(',')[1] ?? '';
   });
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'synthetic.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.from(img, 'base64'),
-    });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'synthetic.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(img, 'base64'),
+  });
   await click('Read bill photo');
   await expect(page.getByLabel('Supplier', { exact: true })).toHaveValue(
     'Silver Studio',
@@ -50,7 +48,9 @@ test('review a synthetic photo, approve once and print only the test row', async
   await page.getByLabel('Quantity', { exact: true }).fill('12');
   await expect(page.getByText('Check the bill totals')).toBeVisible();
   await page.getByLabel('Quantity', { exact: true }).fill('13');
-  await page.getByLabel('Rack', { exact: true }).selectOption('A1');
+  await page
+    .getByRole('combobox', { name: 'Rack', exact: true })
+    .selectOption('A1');
   await click('Save purchase & print');
   await expect(page.getByText('156 pieces · 13 stickers')).toBeVisible();
   await page.evaluate(() => {

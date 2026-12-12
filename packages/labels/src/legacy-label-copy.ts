@@ -16,7 +16,7 @@ export function legacyLabelCopy(raw: string, display: Product) {
       ? sourceQr.split('~').length !== 7
       : parsed.tokens.length !== 7) ||
     sourceQr.length > 512 ||
-    /[\u0000-\u001f\u007f]/.test(sourceQr) ||
+    /\p{Cc}/u.test(sourceQr) ||
     !/^\d+(?:\.\d{1,2})?$/.test((parsed.tokens[1] ?? '').trim()) ||
     !/^\d+$/.test((parsed.tokens[2] ?? '').trim()) ||
     !Number.isSafeInteger(Number(parsed.qty)) ||
