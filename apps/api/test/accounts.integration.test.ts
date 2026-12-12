@@ -10,7 +10,7 @@ import {
   ListWebAuthnCredentialsCommand,
   StartWebAuthnRegistrationCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { accountViewSchema } from '@mba/contracts';
+import { accountViewSchema, dashboard } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
 import { makeUser, startPostgres } from '@mba/testing';
 import {
@@ -210,6 +210,36 @@ describe('authenticated account API', () => {
     expect((await submit({ action: 'view', shop })).json()).toMatchObject({
       view: { features: expect.arrayContaining(['website_trade', 'billing']) },
     });
+    const state = dashboard.parse((await list()).json());
+    const item = state.shops.find((s) => s.id === shop)?.grants[0];
+    if (!item) throw new Error('Missing grant');
+    expect(
+      (await submit({ action: 'revoke', shop, id: item.id, version: 1 }))
+        .statusCode,
+    ).toBe(200);
+    expect((await submit({ action: 'view', shop })).json()).toMatchObject({
+      view: { features: expect.not.arrayContaining(['website_trade']) },
+    });
+    expect(
+      (await submit({ action: 'trial', days: 7, shop, version: 1 })).statusCode,
+    ).toBe(200);
+    expect(
+      (await submit({ action: 'trial', days: 7, shop, version: 1 })).statusCode,
+    ).toBe(409);
+    expect(
+      (
+        await submit({
+          action: 'lead',
+          name: 'Fixture',
+          phone: '0000000000',
+          area: 'Test',
+          notes: '',
+          status: 'called',
+          followUp: '2027-01-03',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(dashboard.parse((await list()).json()).leads).toHaveLength(1);
     const manual = {
       action: 'manual',
       shop,
@@ -221,6 +251,15 @@ describe('authenticated account API', () => {
     expect((await submit({ ...manual, amount: 1 })).statusCode).toBe(409);
     expect((await submit(manual)).statusCode).toBe(200);
     expect((await submit(manual)).statusCode).toBe(409);
+    const revise = { action: 'price', code: 'combo', net: 900000, version: 1 };
+    const pair = await Promise.all([submit(revise), submit(revise)]);
+    expect(pair.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const updated = dashboard.parse((await list()).json());
+    expect(updated.prices.find((p) => p.code === 'combo')?.amount).toBe(
+      1062000,
+    );
+    expect(updated.payments[0]?.amount).toBe(944000);
+
     expect(
       (await submit({ action: 'trial', days: -1, shop, version: 1 }))
         .statusCode,
@@ -239,6 +278,14 @@ describe('authenticated account API', () => {
     const headers = bearer(identity.sub),
       actor = accountViewSchema.parse((await bootstrap(headers)).json());
     await postgres.provisionAdmin(platform.orgId, actor.id);
+    await postgres.addShopMember(shop, actor.id, 'viewer');
+    await postgres.ageShop(shop, 30);
+    const gate = (f: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/v1/me/access/' + shop + '/' + f,
+        headers,
+      });
     const mock = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ id: 'plan_mock' }))
@@ -305,6 +352,17 @@ describe('authenticated account API', () => {
           },
         });
       };
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/webhooks/razorpay',
+            payload: { event: 'subscription.activated' },
+            headers: { 'x-razorpay-signature': 'bad' },
+          })
+        ).statusCode,
+      ).toBe(401);
+      expect((await gate('ai_labels')).statusCode).toBe(402);
       const t = now() - 10;
       expect((await hook('subscription.activated', 'a', t)).statusCode).toBe(
         200,
@@ -318,9 +376,15 @@ describe('authenticated account API', () => {
       expect((await hook('subscription.charged', 'b', t + 1)).statusCode).toBe(
         200,
       );
-      expect((await hook('subscription.halted', 'c', t + 2)).statusCode).toBe(
+      expect((await gate('ai_labels')).statusCode).toBe(200);
+      expect((await gate('billing')).statusCode).toBe(402);
+      expect(
+        (await hook('subscription.pending', 'pending', t + 2)).statusCode,
+      ).toBe(200);
+      expect((await hook('subscription.halted', 'c', t + 3)).statusCode).toBe(
         200,
       );
+      expect((await gate('ai_labels')).statusCode).toBe(200);
       expect((await buy('website')).statusCode).toBe(409);
       expect((await buy('build')).statusCode).toBe(200);
       expect((await hook('payment_link.paid', 'd', t + 3)).statusCode).toBe(
@@ -338,12 +402,28 @@ describe('authenticated account API', () => {
             status: 'halted',
             events: [
               'subscription.halted',
+              'subscription.pending',
               'subscription.charged',
               'subscription.activated',
             ],
           },
         ],
       });
+      expect((await hook('subscription.charged', 'late', t)).statusCode).toBe(
+        200,
+      );
+      const after = await app.inject({
+        method: 'GET',
+        url: '/v1/me/console',
+        headers,
+      });
+      expect(dashboard.parse(after.json()).payments[1]?.status).toBe('halted');
+      await postgres.ageShop(shop, 8);
+      expect((await gate('ai_labels')).statusCode).toBe(402);
+      expect(
+        (await hook('subscription.cancelled', 'final', t + 4)).statusCode,
+      ).toBe(200);
+      expect((await buy('labels')).statusCode).toBe(409);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
