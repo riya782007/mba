@@ -1,6 +1,7 @@
-import { it, expect, vi, afterEach } from 'vitest';
-import { configuration, dispatch, cleanPhoto } from '../src/vision';
 import sharp from 'sharp';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { cleanPhoto, configuration, dispatch } from '../src/vision';
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();

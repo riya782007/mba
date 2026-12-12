@@ -1,4 +1,3 @@
-import { labelCommand } from '@mba/labels';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -17,6 +16,7 @@ import {
   problemDetailsSchema,
   result,
 } from '@mba/contracts';
+import { labelCommand } from '@mba/labels';
 import { z } from 'zod';
 
 function response(

@@ -1,4 +1,3 @@
-import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   AdminDeleteUserCommand,
   AdminGetUserCommand,
@@ -6,6 +5,7 @@ import {
   type CognitoIdentityProviderClientConfig,
   UserNotFoundException,
 } from '@aws-sdk/client-cognito-identity-provider';
+import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createSystemDatabase } from '@mba/db/system';
 
 type DeletionStore = Pick<

@@ -1,25 +1,26 @@
-import { photos } from './vision';
 import { createHash, randomBytes } from 'node:crypto';
+
+import { assertCan } from '@mba/authz';
 import type { createDatabase, ScopedTransaction } from '@mba/db';
 import {
-  labelCommand,
-  type LabelCommand,
-  profile,
-  defaultProfile,
-  standard,
-  settings,
-  permissions,
-  normalize,
-  billCheck,
-  layout,
-  printerSig,
-  validateLabelPrint,
-  validateLabelBitmapJob,
-  blankProduct,
   bagLabelJobs,
-  legacyLabelCopy,
+  billCheck,
+  blankProduct,
+  defaultProfile,
   type Job,
+  type LabelCommand,
+  labelCommand,
+  layout,
+  legacyLabelCopy,
+  normalize,
+  permissions,
+  printerSig,
+  profile,
   runBatches,
+  settings,
+  standard,
+  validateLabelBitmapJob,
+  validateLabelPrint,
 } from '@mba/labels';
 import { encodeCost } from '@mba/pricing';
 import {
@@ -35,16 +36,19 @@ import {
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 import { z } from 'zod';
+
 import {
   ACCOUNT,
   type AccountDependencies,
   AccountGuard,
   type AccountRequest,
 } from './account-routes';
+import { seal, unseal } from './code-key';
 import { databaseToken } from './console';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
-import { trial, platformId, audit, type Context } from './shop';
+import { audit, type Context, platformId, trial } from './shop';
+import { photos } from './vision';
 const fail = (code: string, status = 422): never => {
   throw new AccountProblem(status, code);
 };
@@ -64,6 +68,7 @@ async function scope(c: Context, org: string) {
     )
   ).rows[0];
   if (!actor) return fail('FORBIDDEN', 403);
+  assertCan({ platformAdmin: false, role: actor.role }, 'access');
   await trial(c, org);
   await assertFeature(tx, 'ai_labels');
   const record = (
@@ -188,6 +193,7 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
   if (checked.mismatch) return fail('BILL_MISMATCH');
   if (checked.stickers > 5000) return fail('BATCH_TOO_LARGE');
   const { supplier, bill } = x.input;
+  const codeKey = s.key ? unseal(s.org, s.key) : undefined;
   const lines = checked.lines.map((l, i) => {
     const nameKey = normalize(l.name),
       colourKey = normalize(l.colour);
@@ -203,7 +209,7 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
         allocation: l.allocation,
         calculated: l.calculated,
       },
-      costCode: s.key ? encodeCost(l.unitCost, s.key) : '',
+      costCode: codeKey ? encodeCost(l.unitCost, codeKey) : '',
       id: v7(),
       variantId: v7(),
       productId: v7(),
@@ -267,7 +273,7 @@ async function local(s: Shop, x: LabelCommand) {
     case 'settings': {
       if (x.version !== s.version) return conflict();
       if (x.key && new Set(x.key).size !== 10) return fail('INVALID_KEY');
-      const config = { ...x.config, key: x.key ?? s.key };
+      const config = { ...x.config, key: x.key ? seal(org, x.key) : s.key };
       await tx.execute(
         sql`insert into label_settings(id,org_id,created_by,config)values(${v7()},${org},${user},${JSON.stringify(config)}::jsonb) on conflict(org_id) do update set config=excluded.config,version=label_settings.version+1,updated_by=${user},updated_at=now()`,
       );

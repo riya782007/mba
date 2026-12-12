@@ -1,4 +1,3 @@
-import { Purchases } from './purchases';
 import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
@@ -21,6 +20,7 @@ import {
   AccountGuard,
 } from './account-routes';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
+import { Purchases } from './purchases';
 
 export interface DatabaseProbe {
   ping(): Promise<void>;

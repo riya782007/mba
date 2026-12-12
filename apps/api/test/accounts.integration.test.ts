@@ -284,6 +284,60 @@ describe('authenticated account API', () => {
       (await send({ action: 'confirm', id: job.id, version: 2 })).statusCode,
     ).toBe(200);
   });
+  it('keeps the owner code secret private and binds delegated access to the selected shop', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    vi.stubEnv('LABEL_CODE_MASTER_KEY', Buffer.alloc(32, 1).toString('base64'));
+    const headers = bearer(identity.sub),
+      owner = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, owner.id, 'owner');
+    const request = (h: typeof headers, payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...h, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const config = {
+      margin: 124,
+      consent: false,
+      paidLimit: 0,
+      grants: { viewer: ['labels.print', 'purchases.ai_save'] },
+    };
+    const setup = { action: 'settings', key: 'ABCDEFGHIJ', config, version: 0 };
+    expect((await request(headers, setup)).statusCode).toBe(200);
+    expect((await request(headers, setup)).statusCode).toBe(409);
+    expect((await request(headers, { action: 'probe' })).statusCode).toBe(403);
+    const view = { action: 'view', counter: 'Main' };
+    expect((await request(headers, view)).body).not.toContain(setup.key);
+    identity = {
+      ...identity,
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+    };
+    const viewer = bearer(identity.sub),
+      person = accountViewSchema.parse((await bootstrap(viewer)).json());
+    await postgres.addShopMember(shop, person.id, 'viewer');
+    const page = await request(viewer, view);
+    expect(page.statusCode).toBe(200);
+    expect(page.json().can).toEqual({
+      print: true,
+      save: false,
+      design: false,
+      owner: false,
+      read: false,
+    });
+    expect(page.json().config).toBeUndefined();
+    for (const op of [
+      setup,
+      { action: 'rack', code: 'Bad' },
+      { action: 'probe' },
+      { action: 'photo', id: randomUUID() },
+    ])
+      expect((await request(viewer, op)).statusCode).toBe(403);
+    vi.unstubAllEnvs();
+  });
   it('isolates staff console, grants, trial and manual payments', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;

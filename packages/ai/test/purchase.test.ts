@@ -1,10 +1,11 @@
 import { expect, it, vi } from 'vitest';
+
 import {
-  readBill,
+  type Attempt,
   flash,
   probe,
   providers,
-  type Attempt,
+  readBill,
 } from '../src/purchase';
 const line = { name: 'Ring', quantity: 2, cost: 100 };
 const bill = { lines: [line] };
