@@ -1,3 +1,4 @@
+export * from './plans';
 import { z } from 'zod';
 
 import { organizationSummarySchema } from './accounts';
@@ -12,6 +13,7 @@ export const problemDetailsSchema = z.strictObject({
   status: z.number().int().min(400).max(599),
   code: z.string(),
   requestId: z.string(),
+  plan: z.string().optional(),
   returnTo: z.string().optional(),
   organizations: z.array(organizationSummarySchema).optional(),
 });

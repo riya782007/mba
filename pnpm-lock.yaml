@@ -45,6 +45,9 @@ importers:
       '@aws-sdk/client-cognito-identity-provider':
         specifier: ^3.922.0
         version: 3.1184.0
+      '@mba/authz':
+        specifier: workspace:*
+        version: link:../../packages/authz
       '@mba/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -54,6 +57,9 @@ importers:
       '@mba/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@mba/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@nestjs/common':
         specifier: ^11.1.0
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -66,6 +72,9 @@ importers:
       aws-jwt-verify:
         specifier: ^5.1.1
         version: 5.2.1
+      drizzle-orm:
+        specifier: ^0.45.1
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
       fastify:
         specifier: ^5.6.0
         version: 5.12.8
@@ -78,6 +87,9 @@ importers:
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
+      uuid:
+        specifier: ^11.1.0
+        version: 11.1.1
       zod:
         specifier: ^4.1.0
         version: 4.6.7
