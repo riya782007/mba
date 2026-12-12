@@ -317,7 +317,9 @@ BEGIN
  IF payload->>'photo' IS NOT NULL AND NOT EXISTS(SELECT FROM purchase_photo WHERE org_id=org AND id=(payload->>'photo')::uuid AND ready AND (keep OR expires_at>now())) THEN RAISE EXCEPTION 'INVALID_PHOTO'; END IF;
  IF payload->>'draft' IS NOT NULL THEN
  UPDATE purchase_draft SET closed=true,version=version+1,updated_at=now(),updated_by=actor
- WHERE id=(payload->>'draft')::uuid AND org_id=org AND created_by=actor AND NOT closed AND version=(payload->>'draftVersion')::int;
+ WHERE id=(record_purchase_with_labels.payload->>'draft')::uuid
+ AND org_id=org AND created_by=actor AND NOT closed
+ AND version=(record_purchase_with_labels.payload->>'draftVersion')::int;
  IF NOT FOUND THEN RAISE EXCEPTION 'VERSION_CONFLICT'; END IF;
  END IF;
  IF jsonb_array_length(payload->'lines') NOT BETWEEN 1 AND 250 OR (payload->>'stickers')::int>5000 THEN RAISE EXCEPTION 'BATCH_TOO_LARGE'; END IF;
