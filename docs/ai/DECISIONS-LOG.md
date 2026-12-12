@@ -29,3 +29,11 @@ Append one entry per decision made while building (newest at the bottom). Produc
 - Prices per shop per month + GST: Labels ₹2,000; Labels+Billing ₹5,000; all three ₹8,000; website add-on ₹2,000/mo + ₹15,000 build.
 - One stock core built in P1; plans only lock screens and endpoints.
 - Codex builds, Claude specifies and reviews (docs/nej/WORK-SPLIT.md).
+
+## 2026-12-12 — P0 owner approval
+
+- Newvora operators provision platform admins manually against a verified Cognito-backed account. Shop seats never imply platform access. Staff and the relevant shop owner may start checkout.
+- Default trial is 14 days across the three core features without a mandate. Website retail and trade share one build fee and monthly add-on. Require paid build before website subscription.
+- Pending preserves existing access. Halted gives seven days. Cancellation, completion and pause retain paid time. Keep overlapping grants independent.
+- Prevent overlapping manual and provider periods. Use provider proration for supported upgrades and cycle-end downgrades. If the mandate cannot be updated, require a new mandate after reconciling the old one. Never automatically open a second mandate.
+- P0 tests the feature boundary. P1–P3 must bind actual endpoints, server actions, menus and authorized historical reads/exports as they land.
