@@ -398,6 +398,14 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
     }
   });
 
+  it('marks expired grants once and leaves other grants alone', async () => {
+    await admin.query(
+      "update shop_entitlement set starts_at=now()-interval '1 day',ends_at=now()-interval '1 hour' where org_id=$1",
+      [a.orgId],
+    );
+    expect(await system.expireGrants()).toBe(1);
+    expect(await system.expireGrants()).toBe(0);
+  });
   it('commits and rolls back an audit entry with its business transaction', async () => {
     const entry = {
       orgId: a.orgId,

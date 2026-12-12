@@ -175,6 +175,58 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('isolates staff console, grants, trial and manual payments', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub);
+    const actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const list = () =>
+      app.inject({ method: 'GET', url: '/v1/me/console', headers });
+    const submit = (payload: Record<string, unknown>, key = randomUUID()) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/console',
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    expect((await list()).statusCode).toBe(403);
+    expect((await submit({ action: 'view', shop })).statusCode).toBe(403);
+    await postgres.provisionAdmin(platform.orgId, actor.id);
+    expect((await list()).statusCode).toBe(200);
+    const key = randomUUID(),
+      grant = {
+        action: 'grant',
+        shop,
+        feature: 'website_trade',
+        end: new Date(Date.now() + 60000).toISOString(),
+        note: 'demo',
+      };
+    expect((await submit(grant, key)).statusCode).toBe(200);
+    expect((await submit(grant, key)).statusCode).toBe(200);
+    expect((await submit({ ...grant, note: 'changed' }, key)).statusCode).toBe(
+      422,
+    );
+    expect((await submit({ action: 'view', shop })).json()).toMatchObject({
+      view: { features: expect.arrayContaining(['website_trade', 'billing']) },
+    });
+    const manual = {
+      action: 'manual',
+      shop,
+      method: 'bank',
+      code: 'combo',
+      amount: 944000,
+      version: 1,
+    };
+    expect((await submit({ ...manual, amount: 1 })).statusCode).toBe(409);
+    expect((await submit(manual)).statusCode).toBe(200);
+    expect((await submit(manual)).statusCode).toBe(409);
+    expect(
+      (await submit({ action: 'trial', days: -1, shop, version: 1 }))
+        .statusCode,
+    ).toBe(400);
+    vi.unstubAllEnvs();
+  });
   it('bootstraps a provider-verified identity once and persists account preferences', async () => {
     const headers = bearer(identity.sub);
     expect(

@@ -168,6 +168,18 @@ export async function startPostgres() {
       appUrl,
       systemUrl,
       migratorUrl,
+      async provisionAdmin(org: string, user: string) {
+        const client = new Client({ connectionString });
+        await client.connect();
+        try {
+          await client.query(
+            'insert into platform_admin(id,org_id,user_id) values(gen_random_uuid(),$1,$2)',
+            [org, user],
+          );
+        } finally {
+          await client.end();
+        }
+      },
       async seedOrganization(options?: { orgId?: string; userId?: string }) {
         const client = new Client({ connectionString });
         await client.connect();
