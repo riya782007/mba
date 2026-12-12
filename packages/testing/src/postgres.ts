@@ -168,6 +168,18 @@ export async function startPostgres() {
       appUrl,
       systemUrl,
       migratorUrl,
+      async addShopMember(org: string, user: string, role: string) {
+        const client = new Client({ connectionString });
+        await client.connect();
+        try {
+          await client.query(
+            'insert into org_member(org_id,user_id,role,created_by,updated_by) values($1,$2,$3,$2,$2)',
+            [org, user, role],
+          );
+        } finally {
+          await client.end();
+        }
+      },
       async provisionAdmin(org: string, user: string) {
         const client = new Client({ connectionString });
         await client.connect();

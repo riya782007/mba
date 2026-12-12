@@ -349,6 +349,65 @@ describe('authenticated account API', () => {
       vi.unstubAllEnvs();
     }
   });
+  it('enforces roles and returns a plan hint on locked feature requests', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub);
+    const actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const ids = [];
+    for (const role of [
+      'viewer',
+      'owner',
+      'admin',
+      'member',
+      'accountant',
+      'manager',
+    ]) {
+      const { orgId } = await postgres.seedOrganization();
+      ids.push(orgId);
+      await postgres.addShopMember(orgId, actor.id, role);
+      expect(
+        (await app.inject({ method: 'GET', url: '/v1/me/console', headers }))
+          .statusCode,
+      ).toBe(403);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/me/checkout',
+            headers: { ...headers, 'idempotency-key': randomUUID() },
+            payload: { shop: orgId, code: 'labels', version: 1 },
+          })
+        ).statusCode,
+      ).toBe(role === 'owner' ? 503 : 403);
+    }
+    const read = await app.inject({
+      method: 'GET',
+      url: '/v1/me/access',
+      headers,
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json<{ shops: unknown[] }>().shops).toHaveLength(6);
+    const check = (shop: string, feature: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/v1/me/access/' + shop + '/' + feature,
+        headers,
+      });
+    const shop = ids[0]!;
+    expect((await check(shop, 'ai_labels')).statusCode).toBe(200);
+    const locked = await check(shop, 'website_trade');
+    expect(locked.statusCode).toBe(402);
+    expect(locked.json()).toMatchObject({
+      code: 'feature_locked',
+      plan: 'website',
+    });
+    expect(
+      (await check((await postgres.seedOrganization()).orgId, 'billing'))
+        .statusCode,
+    ).toBe(403);
+    vi.unstubAllEnvs();
+  }, 30000);
   it('bootstraps a provider-verified identity once and persists account preferences', async () => {
     const headers = bearer(identity.sub);
     expect(
