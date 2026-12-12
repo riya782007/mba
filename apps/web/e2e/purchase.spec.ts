@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect } from '@playwright/test';
+
+import { expect,test } from '@playwright/test';
+
 import { signIn } from './sign-in';
 test('review a synthetic photo, approve once and print only the test row', async ({
   page,

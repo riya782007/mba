@@ -1,0 +1,327 @@
+.labels {
+  max-width: 1420px;
+  margin: auto;
+  padding: 0 clamp(1rem, 4vw, 4.5rem) 4rem;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.labels header,
+.labelTabs,
+.labelTabs nav,
+.labels .flexLine,
+.labels .batch,
+.labelTabs form {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.labels header {
+  min-height: 4.5rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.6rem 0;
+}
+.labels header a:first-child {
+  font-weight: 700;
+  font-size: 1.3rem;
+  letter-spacing: -0.04em;
+  margin-right: auto;
+}
+.labels header span,
+.labels p {
+  color: var(--muted);
+  font-size: 0.91rem;
+  overflow-wrap: anywhere;
+}
+.labels p {
+  margin: 0.8rem 0;
+}
+.labels fieldset,
+.labels form,
+.labels section,
+.labels aside,
+.billContent,
+.labelTabs form,
+.labels label,
+.billSplit > * {
+  min-width: 0;
+}
+.labelTabs {
+  padding: 1rem 0;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 1.6rem;
+}
+.labels button,
+.labels summary,
+.labels input,
+.labels select,
+.labels textarea,
+.labels header a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.95rem;
+  border-radius: 0.65rem;
+}
+.labels summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 650;
+  display: list-item;
+  padding: 0.7rem 0;
+}
+.labels button {
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--line);
+  padding: 0.55rem 1rem;
+  font-weight: 650;
+  transition: background 0.15s;
+}
+.labels button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.labels button:enabled:hover,
+.labels button[aria-pressed='true'],
+.labels .labelStatus {
+  background: var(--surface);
+  color: var(--foreground);
+}
+.labels button.strong,
+.labels button.strong:enabled:hover {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid transparent;
+}
+.labels button.strong:enabled:hover {
+  filter: brightness(1.12);
+}
+.labelTabs nav {
+  gap: 0.4rem;
+}
+.labelTabs nav button {
+  border-color: transparent;
+}
+.labels label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  display: grid;
+  gap: 0.33rem;
+  color: var(--muted);
+}
+.labels input,
+.labels select,
+.labels textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  background: color-mix(in srgb, var(--background), white 26%);
+  color: var(--foreground);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+[data-theme='dark'] .labels :is(input, select, textarea) {
+  background: var(--background);
+}
+.labels .check,
+.labelTabs label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+}
+.labels input[type='checkbox'] {
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+  accent-color: var(--accent);
+}
+.labelTabs input {
+  max-width: 8rem;
+}
+.labels h1,
+.labels h2 {
+  font-family: 'Instrument Serif', serif;
+  font-size: clamp(2rem, 3.2vw, 3rem);
+  line-height: 1.12;
+  letter-spacing: -0.018em;
+  margin: 0 0 0.6rem;
+}
+.labels h3 {
+  font-size: 1.16rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.labels h3 + .billGrid,
+.labels form .flexLine {
+  margin-top: 1rem;
+}
+.billSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr);
+  gap: clamp(1.3rem, 3.2vw, 3.6rem);
+}
+.labels .upload {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  min-height: 11rem;
+  border: 1px dashed var(--accent);
+  background: var(--surface);
+  border-radius: 1rem;
+  padding: 1rem;
+  margin: 1.4rem 0;
+  color: var(--accent);
+}
+.labels .upload img {
+  max-height: 24rem;
+  object-fit: contain;
+}
+.labels .upload span {
+  font-size: 2.6rem;
+  font-weight: 400;
+}
+.labels .upload input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.labels .upload:focus-within {
+  outline: 3px solid var(--accent);
+}
+.labels .flexLine {
+  align-items: end;
+  justify-content: space-between;
+}
+.labels aside .flexLine label {
+  flex: 1 1 6rem;
+}
+.billGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+  align-items: end;
+}
+.billContent > .flexLine:first-child {
+  margin-bottom: 1rem;
+  align-items: center;
+}
+.labels .reviewRow,
+.labels .batch,
+.labels .single form,
+.labels form.single section {
+  padding: 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  margin: 1rem 0;
+  background: color-mix(in srgb, var(--surface) 34%, transparent);
+}
+.labels .reviewRow p {
+  margin-bottom: 0;
+}
+.labels .totals {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+  margin: 1rem 0;
+}
+.labels .totals b {
+  font-size: 1.4rem;
+  min-height: 44px;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.labels .labelStatus,
+.labels [role='alert'] {
+  padding: 0.85rem 1rem;
+  border-radius: 0.7rem;
+  font-weight: 650;
+}
+.labels [role='alert'] {
+  background: #ffedce;
+  color: #753002;
+}
+.labels .single {
+  max-width: 960px;
+  margin: auto;
+}
+.labels .batch {
+  justify-content: space-between;
+}
+.labels .batch > div {
+  min-width: 0;
+}
+.labels .proof {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  background: white;
+  padding: 1rem;
+  border-radius: 0.65rem;
+  color: black;
+  max-width: 100%;
+}
+.labels .proof svg {
+  display: block;
+}
+@media (max-width: 980px) {
+  .billGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .billSplit {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}
+@media (max-width: 760px) {
+  .billSplit {
+    display: block;
+  }
+  .labels aside {
+    margin-bottom: 2rem;
+  }
+  .billGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+  .labels .reviewRow {
+    padding: 0.75rem;
+  }
+  .labels header span {
+    order: 5;
+    width: 100%;
+  }
+  .labels .upload {
+    min-height: 7rem;
+  }
+  .labels button {
+    padding: 0.5rem 0.72rem;
+  }
+  .labelTabs nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .labels header a:first-child {
+    font-size: 1.1rem;
+  }
+  .labels .batch,
+  .labels .single form,
+  .labels form.single section {
+    padding: 0.9rem;
+  }
+  .labels input,
+  .labels select {
+    font-size: 1rem;
+  }
+}
+@media print {
+  .labels {
+    display: none;
+  }
+}

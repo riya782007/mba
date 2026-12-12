@@ -6,6 +6,11 @@ export function middleware(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const development = process.env.NODE_ENV === 'development';
   const policy = [
+    ...(request.nextUrl.pathname.endsWith('/labels')
+      ? [
+          "connect-src 'self' wss://localhost:8181 wss://localhost:8282 wss://localhost:8383 wss://localhost:8484 wss://localhost.qz.io:8181 wss://localhost.qz.io:8282 wss://localhost.qz.io:8383 wss://localhost.qz.io:8484",
+        ]
+      : []),
     "default-src 'self'",
     "script-src 'self' 'nonce-" +
       nonce +
@@ -22,6 +27,7 @@ export function middleware(request: NextRequest) {
   const headers = new Headers(request.headers);
   const path = request.nextUrl.pathname;
   const canonicalAccountRoute =
+    path === '/labels' ||
     path === '/console' ||
     path === '/plans' ||
     path === '/account' ||
@@ -43,5 +49,13 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/console', '/plans', '/', '/account', '/orgs', '/(en|hi)/:path*'],
+  matcher: [
+    '/labels',
+    '/console',
+    '/plans',
+    '/',
+    '/account',
+    '/orgs',
+    '/(en|hi)/:path*',
+  ],
 };
