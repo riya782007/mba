@@ -26,6 +26,17 @@ test('staff console works across languages and phone widths', async ({
       locale === 'en' ? 'Shops' : 'दुकानें',
     );
     await expect(page.getByText('Lotus Studio').first()).toBeVisible();
+    const scale = page.getByRole('button', {
+      name: locale === 'en' ? 'Large text' : 'बड़ा टेक्स्ट',
+    });
+    await scale.click();
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.screenshot({
+      path: info.outputPath(locale + '-large-' + info.project.name + '.png'),
+    });
+    await scale.click();
     for (const theme of ['light', 'dark']) {
       await page.evaluate(
         (t) => (document.documentElement.dataset.theme = t),
@@ -47,6 +58,9 @@ test('staff console works across languages and phone widths', async ({
   await page.goto('/console');
   await page.getByText('Lotus Studio').first().click();
   await expect(page.getByText('Extend trial')).toBeVisible();
+  await page.getByRole('button', { name: 'View as shop' }).click();
+  await expect(page.getByRole('heading', { name: 'Read only' })).toBeVisible();
+  await expect(page.getByText('Extend trial')).toHaveCount(0);
   await page.getByRole('button', { name: 'Plans & prices' }).click();
   await expect(page.getByText('₹2,360.00').first()).toBeVisible();
   const issues = await new AxeBuilder({ page })

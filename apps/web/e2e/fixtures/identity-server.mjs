@@ -270,6 +270,13 @@ async function route(req, res) {
           provider: null,
         })),
       }));
+      if (req.method === 'POST') {
+        const input = JSON.parse(await body(req));
+        if (!req.headers['idempotency-key'])
+          return json(res, 400, { code: 'MISSING_KEY' });
+        if (input.action === 'view')
+          return json(res, 200, { ok: true, view: shops[0] });
+      }
       const payments = shops
         .filter((s) => s.mrr)
         .map((s, i) => ({
