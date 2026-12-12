@@ -37,3 +37,11 @@ Append one entry per decision made while building (newest at the bottom). Produc
 - Pending preserves existing access. Halted gives seven days. Cancellation, completion and pause retain paid time. Keep overlapping grants independent.
 - Prevent overlapping manual and provider periods. Use provider proration for supported upgrades and cycle-end downgrades. If the mandate cannot be updated, require a new mandate after reconciling the old one. Never automatically open a second mandate.
 - P0 tests the feature boundary. P1–P3 must bind actual endpoints, server actions, menus and authorized historical reads/exports as they land.
+
+## 2026-12-12 — P1 owner approval
+
+- Preserve supplier-printed and manually confirmed selling rates to the paise. Apply rounding only to calculated prices. New coded costs preserve paise.
+- Match a missing article by shop, supplier, normalized item, colour and exact purchase rate. Retain ordered, separate lines and serials. Keep supplier articles verbatim.
+- Store integer pieces, confirmed pack conversions, exact line totals and allocation remainders. Existing pieces and existing packets are distinct units.
+- Default to shop owners only. Delegate read, save, print, design and cost visibility independently per shop role. Both purchase read and save require cost visibility.
+- Require explicit external processing consent and approved deployment settings. Meter every provider attempt, including retries. Allow 30 per trial and a configurable paid allowance. Try OpenAI, Gemini, then Groq.

@@ -2,8 +2,7 @@
 
 Unmodified browser client from the official QZ Industries repository, release
 tag `v2.3.0`. It is loaded from this app's own origin only when direct label
-printing or printer discovery is requested. It is also included in the app's
-normal offline precache.
+printing or printer discovery is requested.
 
 - Source: https://github.com/qzind/tray/blob/v2.3.0/js/qz-tray.js
 - Download: https://raw.githubusercontent.com/qzind/tray/v2.3.0/js/qz-tray.js
