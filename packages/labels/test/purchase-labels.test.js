@@ -102,3 +102,8 @@ it('keeps the purchase rate and identifies each line even when serial numbers ma
     ['another-line', '3', 17e3],
   ]);
 });
+it('prints the remainder when an explicit count equals the automatic count',()=>{
+ const x=purchase()
+ Object.assign(x.items[0],{qty:13,pack:6,print_qty:3})
+ expect(purchaseLabelJobs(x,[p]).map(j=>[j.copies,j.qtyOnLabel])).toEqual([[2,6],[1,1]])
+})

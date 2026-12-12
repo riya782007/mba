@@ -7,7 +7,7 @@ import {
   providers,
   readBill,
 } from '../src/purchase';
-const line = { name: 'Ring', quantity: 2, cost: 100 };
+const line = { name: 'Ring', quantity: 2, cost: 10000, amount:20000 };
 const bill = { lines: [line] };
 const photo = { image: 'one', strips: ['top', 'bottom'], expected: 0 };
 it('rejects unusable answers and retries Groq once without JSON mode', async () => {
@@ -69,3 +69,12 @@ it('selects the latest plain Flash', () => {
   ).toBe('gemini-2.10-flash');
   expect(flash([])).toBeUndefined();
 });
+it('fails diagnostics when the provider returned a plausible but wrong number',async()=>{
+ expect(await probe(['openai'],async()=>({lines:[{name:'Ring',quantity:2,cost:10100,amount:20000}]}),'fixture')).toEqual({openai:false})
+})
+it('does not let proofreading fabricate a selling price or conversion',async()=>{
+ const response=vi.fn().mockResolvedValueOnce(bill).mockResolvedValueOnce({lines:[{...line,rate:125,pack:12}]})
+ const result=await readBill(photo,['openai'],response)
+ expect(result.lines[0]?.rate).toBeUndefined()
+ expect(result.lines[0]?.pack).toBeUndefined()
+})
