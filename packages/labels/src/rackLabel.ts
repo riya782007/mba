@@ -328,7 +328,7 @@ export function varsFor(
   };
 }
 
-/* The variables Karan can type into any text field, for the help list. */
+/* The variables staff can type into any text field, for the help list. */
 export const TEMPLATE_VARS: [string, string][] = [
   ['{code}', 'full code, e.g. F1-R01-B02'],
   ['{floor_code}', 'F1 / G / GD'],

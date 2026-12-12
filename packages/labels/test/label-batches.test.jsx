@@ -184,7 +184,7 @@ describe('a computer can never waste more than one row before someone checks it'
   it('checked: prints as before', () => {
     expect(runBatches(9, 3, 60, true, true)).toEqual([{ from: 0, to: 9 }]);
   });
-  it('any change to where the ink lands needs a new check; the shop name does not', () => {
+  it('ink placement and shop name changes both require a test row', () => {
     expect(printerSig({ ...DEFAULT_CFG, offX: 3 })).not.toBe(
       printerSig(DEFAULT_CFG),
     );
