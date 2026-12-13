@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { can } from '@mba/authz';
-import { checkout, siteSettings, hostName } from '@mba/contracts';
+import { websiteCheckout, siteSettings, hostName } from '@mba/contracts';
 import { DEFAULT_FORMULA, priceProduct } from '@mba/pricing';
 import { expect, it, vi, afterEach } from 'vitest';
 import {
@@ -60,14 +60,14 @@ it('validates the exact variant once and rejects client prices and negative piec
     },
     amount: 100,
   };
-  expect(checkout.safeParse(x).success).toBe(true);
+  expect(websiteCheckout.safeParse(x).success).toBe(true);
   for (const lines of [
     [line, line],
     [{ ...line, rate: 1 }],
     [{ ...line, pieces: -1 }],
     [],
   ])
-    expect(checkout.safeParse({ ...x, lines }).success).toBe(false);
+    expect(websiteCheckout.safeParse({ ...x, lines }).success).toBe(false);
 });
 it('binds encrypted credentials to their shop and detects changes', () => {
   vi.stubEnv('WEBSITE_ENCRYPTION_KEY', Buffer.alloc(32, 7).toString('base64'));
@@ -89,7 +89,15 @@ it('preserves true savings and the Yogendra formula', () => {
       offerPct: 0,
       hasOffer: false,
     });
-  const p = priceProduct(15000, DEFAULT_FORMULA);
+  const p = priceProduct(15000, {
+    ...DEFAULT_FORMULA,
+    retailEnding: false,
+    mrpEnding: false,
+  }).prices;
+  expect(priceProduct(15000, DEFAULT_FORMULA).prices).toMatchObject({
+    retailPrice: 33900,
+    mrp: 41500,
+  });
   expect(p).toMatchObject({ retailPrice: 33000, mrp: 41300 });
   expect(offer(p.mrp, p.retailPrice).offerPct).toBeGreaterThan(0);
 });

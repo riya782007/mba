@@ -1,6 +1,7 @@
 type Actor = { platformAdmin: boolean; role?: string };
-type Action = 'console' | 'checkout' | 'access';
+type Action = 'console' | 'checkout' | 'access' | 'website';
 export function can(actor: Actor, action: Action) {
+  if (action === 'website') return actor.role === 'owner';
   if (actor.platformAdmin) return true;
   if (action === 'access')
     return [
