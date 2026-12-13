@@ -176,6 +176,164 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('P3 labels-only unlock and revocation retain every original row', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    await call({ action: 'rack', code: 'A' }, randomUUID(), 'labels');
+    await call(
+      {
+        action: 'save',
+        version: 0,
+        counter: 'Main',
+        input: {
+          supplier: 'Studio',
+          bill: '1',
+          date: '2026-12-10',
+          rack: 'A',
+          tax: 0,
+          freight: 0,
+          lines: ['Ring', 'Stud'].map((name, i) => ({
+            name,
+            article: name,
+            colour: '',
+            sr: String(i),
+            quantity: i ? 1 : 50,
+            unit: 'piece',
+            cost: 5000,
+            rate: 10000,
+          })),
+        },
+      },
+      randomUUID(),
+      'labels',
+    );
+    const scope = { userId: actor.id, orgId: shop };
+    const snapshot = () =>
+      db.withTenant(
+        scope,
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select to_jsonb(v) v,to_jsonb(p) p,to_jsonb(s) s,to_jsonb(m) m,to_jsonb(l) l,to_jsonb(j) j from variant v join product p on p.id=v.product_id join stock s on s.variant_id=v.id join stock_movement m on m.variant_id=v.id join purchase_line l on l.id=m.line_id left join print_job j on j.purchase_id=l.purchase_id order by v.id`,
+            )
+          ).rows,
+      );
+    const before = await snapshot();
+    expect(before).toHaveLength(2);
+    await db.withTenant(scope, async (tx) => {
+      await tx.execute(
+        sql`update shop_entitlement set revoked_at=now() where feature<>'ai_labels'`,
+      );
+    });
+    expect((await send(view)).statusCode).toBe(402);
+    await db.withTenant(scope, async (tx) => {
+      await tx.execute(
+        sql`update shop_entitlement set revoked_at=case when feature='catalogue_stock' then null else now() end`,
+      );
+    });
+    const catalogue = await call(view);
+    expect(catalogue.items).toHaveLength(2);
+    const variant = catalogue.items[0].id;
+    expect(
+      (
+        await call({
+          action: 'print',
+          variant,
+          pack: 1,
+          copies: 1,
+          counter: 'Main',
+        })
+      ).queued,
+    ).toBe(false);
+    expect(await snapshot()).toEqual(before);
+    await db.withTenant(scope, async (tx) => {
+      await tx.execute(sql`update shop_entitlement set revoked_at=now()`);
+    });
+    expect((await send(view)).statusCode).toBe(402);
+    expect(await snapshot()).toEqual(before);
+  });
+  it('P3 10,000 designs server p95', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    await postgres.seedCatalogue(shop);
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      for (const query of ['', 'झुमका Lotus 9876', 'DESA9876', 'OLDA9876']) {
+        clock.mockReturnValue(Date.now() + 60000);
+        const samples = [];
+        for (let i = 0; i <= 100; i++) {
+          const start = performance.now();
+          const result = await call({ ...view, query });
+          samples.push(performance.now() - start);
+          expect(result.items).toHaveLength(query ? 1 : 24);
+        }
+        const cold = samples.shift();
+        const p95 = samples.sort((a, b) => a - b)[94]!;
+        console.info('catalogue performance', { query, cold, p95 });
+        expect(p95).toBeLessThan(300);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  }, 150000);
   it('P3 protects shop rates, replays a month and rejects stale counts', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
@@ -306,43 +464,49 @@ describe('authenticated account API', () => {
       (await call({ ...view, variant })).items[0].positions.find(
         (s: { rack: string }) => s.rack === rack,
       );
-    for (let day = 1; day <= 31; day++) {
-      const estimate = await bill({
-        action: 'save',
-        kind: 'estimate',
-        input: input(20),
-      });
-      const hold = await bill({ action: 'hold', ...estimate });
-      const held = await position();
-      expect(held.held).toBe(20);
-      expect(
-        (await send({ ...adjust, pieces: 19, version: held.version }))
-          .statusCode,
-      ).toBe(409);
-      await call({ ...adjust, version: held.version });
-      expect((await position()).available).toBe(30);
-      const sale = await bill({
-        action: 'convert',
-        ...hold,
-        kind: 'cash',
-        input: input(4),
-      });
-      await bill({
-        action: 'return',
-        ...sale,
-        index: 0,
-        pieces: 1,
-        reason: 'Size',
-      });
-      await call({
-        action: 'move',
-        variant,
-        rack,
-        toVariant: variant,
-        toRack: other,
-        pieces: 1,
-        reason: 'Display',
-      });
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      for (let day = 1; day <= 31; day++) {
+        if (day % 6 === 1) clock.mockReturnValue(Date.now() + 60000);
+        const estimate = await bill({
+          action: 'save',
+          kind: 'estimate',
+          input: input(20),
+        });
+        const hold = await bill({ action: 'hold', ...estimate });
+        const held = await position();
+        expect(held.held).toBe(20);
+        expect(
+          (await send({ ...adjust, pieces: 19, version: held.version }))
+            .statusCode,
+        ).toBe(409);
+        await call({ ...adjust, version: held.version });
+        expect((await position()).available).toBe(30);
+        const sale = await bill({
+          action: 'convert',
+          ...hold,
+          kind: 'cash',
+          input: input(4),
+        });
+        await bill({
+          action: 'return',
+          ...sale,
+          index: 0,
+          pieces: 1,
+          reason: 'Size',
+        });
+        await call({
+          action: 'move',
+          variant,
+          rack,
+          toVariant: variant,
+          toRack: other,
+          pieces: 1,
+          reason: 'Display',
+        });
+      }
+    } finally {
+      clock.mockRestore();
     }
     const file = {
       action: 'import',

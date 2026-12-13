@@ -168,6 +168,28 @@ export async function startPostgres() {
       appUrl,
       systemUrl,
       migratorUrl,
+      async seedCatalogue(org: string) {
+        const client = new Client({ connectionString });
+        await client.connect();
+        try {
+          await client.query(
+            `with su as (
+          insert into supplier(id,org_id,name,identity_key,defaults) values(gen_random_uuid(),$1,'Studio','studio','{}') returning id),
+          designs as (insert into product(id,org_id,supplier_id,name,article,identity_key,unit)
+          select gen_random_uuid(),$1,su.id,'झुमका Lotus '||i,'A'||i,'A'||i,'piece' from su,generate_series(1,10000)i returning id,article),
+          variants as (insert into variant(id,org_id,product_id,sku,aliases,colour,pack,cost_paise,rate_paise)
+          select gen_random_uuid(),$1,id,'DES'||article,jsonb_build_array('OLD'||article),'blue',1,5000,10000 from designs returning id),
+          shelf as (insert into rack(id,org_id,code) values(gen_random_uuid(),$1,'Main') returning id),
+          event as (insert into catalogue_operation(id,org_id,operation_id,action,request_hash,payload,result) values(gen_random_uuid(),$1,gen_random_uuid(),'import','fixture','{}','{}') returning id),
+          balances as (insert into stock(id,org_id,variant_id,rack_id,pieces) select gen_random_uuid(),$1,v.id,r.id,5 from variants v,shelf r returning variant_id,rack_id)
+          insert into stock_movement(id,org_id,variant_id,rack_id,sku,delta,kind,operation_id) select gen_random_uuid(),$1,variant_id,rack_id,'fixture',5,'opening',event.id from balances,event`,
+            [org],
+          );
+          await client.query('analyze');
+        } finally {
+          await client.end();
+        }
+      },
       async ageShop(org: string, days: number) {
         const client = new Client({ connectionString });
         await client.connect();
