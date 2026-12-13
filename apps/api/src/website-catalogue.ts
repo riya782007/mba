@@ -13,12 +13,14 @@ import { thumbnail } from './catalogue-media';
 import { type Item, project } from './website-core';
 
 export type Tx = ScopedTransaction;
-export const rows = async <T extends Record<string, unknown>>(tx: Tx, q: SQL) =>
-  (await tx.execute<T>(q)).rows;
+export const rows = async <T extends Record<string, unknown>>(
+  tx: Tx,
+  q: SQL,
+): Promise<T[]> => (await tx.execute<T>(q)).rows as T[];
 export const first = async <T extends Record<string, unknown>>(
   tx: Tx,
   q: SQL,
-) => (await rows<T>(tx, q))[0];
+): Promise<T | undefined> => (await rows<T>(tx, q))[0];
 export const lock = async (tx: Tx, org: string) => {
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${org}::uuid::text,1))`,
