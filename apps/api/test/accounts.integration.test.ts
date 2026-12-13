@@ -176,6 +176,230 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('P3 edits, guarded imports, mixed payments, FIFO reversal and independent role grants', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const rack = (await call({ action: 'rack', code: 'A' })).id;
+    const details = {
+      style: 'Temple',
+      category: 'Earrings',
+      subcategory: 'Stud',
+      tags: 'Pearl',
+    };
+    const create = {
+      action: 'create',
+      sku: 'SN012',
+      name: 'Drop',
+      article: '12',
+      supplier: 'Studio',
+      pack: 5,
+      colour: 'Blue',
+      polish: 'Gold',
+      size: 'S',
+      details,
+      rate: 10000,
+      aliases: ['OLD1'],
+    };
+    const variant = (await call(create)).id;
+    expect(
+      (await send({ ...create, sku: 'OLD1', aliases: [] })).statusCode,
+    ).toBe(409);
+    const item = async () => (await call({ ...view, query: 'old1' })).items[0];
+    const initial = await item();
+    expect(initial.id).toBe(variant);
+    const vis = {
+      action: 'visibility',
+      targets: [{ id: variant, version: initial.version }],
+      visible: true,
+      hideOos: true,
+    };
+    expect(
+      (
+        await send({
+          ...vis,
+          targets: [...vis.targets, { id: randomUUID(), version: 1 }],
+        })
+      ).statusCode,
+    ).toBe(409);
+    await call(vis);
+    expect((await item()).shown).toBe(false);
+    const bill = (x: Record<string, unknown>) =>
+      call(x, randomUUID(), 'billing');
+    const { config } = await bill(view);
+    await bill({
+      action: 'settings',
+      version: 0,
+      config: {
+        ...config,
+        methods: [...config.methods, { name: 'Bank', kind: 'bank' }],
+      },
+    });
+    const receipt = {
+      action: 'purchase',
+      supplier: 'Studio',
+      bill: '22',
+      date: '2026-12-10',
+      packing: 0,
+      shipping: 0,
+      tax: 0,
+      adjustment: 0,
+      payments: [
+        { account: 'Cash', amount: 5000 },
+        { account: 'Bank', amount: 5000 },
+      ],
+      lines: [{ variant, rack, quantity: 2, pack: 5, cost: 5000 }],
+    };
+    const result = await call(receipt);
+    expect(result.due).toBe(0);
+    expect((await item()).shown).toBe(true);
+    const customer = (await bill({ action: 'customer', name: 'Sample' })).id;
+    const input = {
+      customer,
+      counter: 'Main',
+      salesperson: 'Sample',
+      lines: [{ variant, rack, rate: 10000, pieces: 4 }],
+    };
+    await bill({ action: 'save', kind: 'cash', input });
+    const line = (await call({ action: 'purchases' })).documents[0].lines[0].id;
+    await call({
+      action: 'supplierReturn',
+      line,
+      rack,
+      reason: 'Chipped',
+      pieces: 2,
+      tax: 0,
+      charges: 0,
+    });
+    await call({ ...receipt, bill: '23' });
+    const cancel = { action: 'cancel', id: result.id, reason: 'Reversed' };
+    const key = randomUUID();
+    expect((await call(cancel, key)).credit).toBe(4000);
+    expect((await call(cancel, key)).credit).toBe(4000);
+    expect(
+      (await send({ ...cancel, reason: 'Different' }, key)).statusCode,
+    ).toBe(409);
+    expect((await item()).available).toBe(10);
+    const other = (await call({ action: 'rack', code: 'B' })).id;
+    const opening = {
+      action: 'adjust',
+      variant,
+      rack: other,
+      mode: 'opening',
+      pieces: 1,
+      version: 0,
+      reason: 'New',
+    };
+    await call(opening);
+    expect((await send(opening)).statusCode).toBe(409);
+    const move = {
+      action: 'move',
+      variant,
+      rack: other,
+      toRack: rack,
+      toVariant: variant,
+      pieces: 1,
+      reason: 'Front',
+    };
+    const competing = await Promise.all([send(move), send(move)]);
+    expect(competing.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect((await item()).available).toBe(11);
+    await call({
+      action: 'openReturn',
+      variant,
+      rack,
+      supplier: 'Studio',
+      reason: 'Old stock',
+      pieces: 1,
+      credit: 50,
+    });
+    expect((await item()).available).toBe(10);
+    const file = {
+      action: 'import',
+      mode: 'count',
+      reason: 'Daily',
+      format: 'csv',
+      data: 'sku,rack,pieces\nSN012,A,3\nOLD1,A,4',
+    };
+    expect((await send(file)).statusCode).toBe(409);
+    expect((await item()).available).toBe(10);
+    const policy = {
+      ...(await call(view)).config,
+      grants: { member: ['read', 'count', 'add', 'print'] },
+    };
+    const token = (await call({ action: 'preview', config: policy })).token;
+    await call({ action: 'settings', token, config: policy, version: 0 });
+    identity = {
+      ...identity,
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+    };
+    const staff = bearer(identity.sub),
+      employee = accountViewSchema.parse((await bootstrap(staff)).json());
+    await postgres.addShopMember(shop, employee.id, 'member');
+    const delegated = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/catalogue/' + shop,
+        headers: { ...staff, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const visible = (await delegated(view)).json();
+    expect(visible.items[0].cost).toBeNull();
+    expect(visible.config.grants).toEqual({});
+    const version = visible.items[0].positions.find(
+      (p: { rack: string }) => p.rack === rack,
+    ).version;
+    for (const cmd of [
+      { action: 'purchases' },
+      { action: 'preview', config: policy },
+      vis,
+      move,
+      { action: 'print', variant, pack: 1, copies: 1, counter: 'Main' },
+      { ...opening, rack, version, mode: 'count', pieces: 0 },
+    ]) {
+      expect((await delegated(cmd)).statusCode, cmd.action).toBe(403);
+    }
+    expect(
+      (
+        await delegated({
+          ...opening,
+          rack,
+          version,
+          mode: 'count',
+          pieces: 12,
+        })
+      ).statusCode,
+    ).toBe(200);
+  }, 30000);
   it('P3 labels-only unlock and revocation retain every original row', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
@@ -326,7 +550,7 @@ describe('authenticated account API', () => {
           expect(result.items).toHaveLength(query ? 1 : 24);
         }
         const cold = samples.shift();
-        const p95 = samples.sort((a, b) => a - b)[94]!;
+        const p95 = samples.sort((a, b) => a - b)[94];
         console.info('catalogue performance', { query, cold, p95 });
         expect(p95).toBeLessThan(300);
       }
