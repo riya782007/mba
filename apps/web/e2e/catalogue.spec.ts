@@ -92,3 +92,42 @@ test('P1 catalogue and editable price settings', async ({ page }) => {
   await click('Reset to Yogendra defaults');
   await expect(page.getByLabel('Retail multiplier')).toHaveValue('2.2');
 });
+test('new designs inherit shop pricing, preview a physical count and show a running balance', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.getByRole('button', { name: /New design/ }).click();
+  const form = page.locator('form').filter({ hasText: 'Design name' });
+  for (const [label, value] of Object.entries({
+    'Design name': 'Ruby drops',
+    Supplier: 'Demo',
+    Article: 'RD',
+    SKU: 'RUBY01',
+    'Base wholesale (₹)': '150',
+  }))
+    await form.getByLabel(label, { exact: true }).fill(value);
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  const item = page.locator('.tile').filter({ hasText: 'Ruby drops' });
+  await expect(item).toContainText('₹339');
+  await page.getByRole('button', { name: 'Import stock' }).click();
+  await page.getByLabel('Reason').fill('Opening day');
+  await page.locator('textarea').fill('sku,rack,pieces\nRUBY01,A1,12');
+  await page.getByRole('button', { name: 'Preview changes' }).click();
+  await expect(page.getByRole('table')).toContainText('RUBY01');
+  await page.getByRole('button', { name: 'Confirm changes' }).click();
+  await expect(page.getByRole('status')).toContainText('Saved');
+  await page.getByRole('button', { name: 'Catalogue', exact: true }).click();
+  await expect(item).toContainText('12 Available');
+  await item.click();
+  await expect(page.locator('#detail')).toContainText('Design balance · 12');
+  await page
+    .locator('#detail')
+    .getByText('Print labels', { exact: true })
+    .first()
+    .click();
+  await page
+    .locator('#detail')
+    .getByRole('button', { name: 'Print labels' })
+    .click();
+  await expect(page.getByRole('status')).toContainText('Labels are ready');
+});
