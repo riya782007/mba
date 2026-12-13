@@ -3540,8 +3540,8 @@
               },
               "before": {
                 "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 999999999
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               },
               "from": {
                 "type": "string",
@@ -3972,6 +3972,11 @@
                 "exclusiveMinimum": 0,
                 "maximum": 999999999
               },
+              "base": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 999999999
+              },
               "sku": {
                 "type": "string",
                 "pattern": "^[a-zA-Z0-9]{4,24}$"
@@ -3997,7 +4002,6 @@
               "polish",
               "details",
               "pack",
-              "rate",
               "sku",
               "aliases"
             ],

@@ -196,7 +196,32 @@ export function PriceSettings({ v, run }: Props) {
                 </p>
                 {preview.examples.map((e) => (
                   <p key={e.sku}>
-                    {e.sku} · {money(e.before)} → {money(e.pricing.rate)}
+                    <b>{e.sku}</b>
+                    {e.priorWholesale !== e.afterWholesale && (
+                      <span className="pair">
+                        {t('wholesaleRate')}{' '}
+                        <span>
+                          {money(e.priorWholesale ?? NaN)} →{' '}
+                          {money(e.afterWholesale ?? NaN)}
+                        </span>
+                      </span>
+                    )}
+                    {e.before !== e.pricing.rate && (
+                      <span className="pair">
+                        {t('retailPrice')}{' '}
+                        <span>
+                          {money(e.before)} → {money(e.pricing.rate)}
+                        </span>
+                      </span>
+                    )}
+                    {e.priorMrp !== e.pricing.mrp && (
+                      <span className="pair">
+                        {t('mrp')}{' '}
+                        <span>
+                          {money(e.priorMrp ?? NaN)} → {money(e.pricing.mrp)}
+                        </span>
+                      </span>
+                    )}
                   </p>
                 ))}
                 {preview.errors.length ? (

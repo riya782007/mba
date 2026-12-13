@@ -1,5 +1,10 @@
 import type { CatalogueCommand } from '@mba/contracts';
 import { normalize } from '@mba/labels';
+import {
+  type PriceOverrides,
+  isValidPriceSet,
+  resolvePrices,
+} from '@mba/pricing';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
@@ -94,7 +99,7 @@ async function counts(
     const delta = line.pieces - item.available - item.held;
     if (delta + item.available < 0) return conflict('STOCK_SHORT');
     if (delta) s.need(delta < 0 ? 'remove' : 'add');
-    rows.push({ ...line, ...item, delta });
+    rows.push({ ...line, ...item, code: line.rack, delta });
   }
   const token = digest([s.org, s.user, x.mode, x.reason, rows]);
   if (!x.token) return { rows, token };
@@ -155,10 +160,33 @@ export async function runCatalogue(s: CatalogueSession, x: CatalogueCommand) {
     case 'visibility':
       s.need('visibility');
       return s.record();
-    case 'create':
+    case 'create': {
       s.need('edit', 'price');
       await codes(s, [x.sku, ...x.aliases]);
+      if (Boolean(x.base) === Boolean(x.rate)) return fail('INVALID_PRICE');
+      const design = x.product
+        ? (
+            await s.rows<{ overrides: PriceOverrides }>(
+              sql`select overrides from product where id=${x.product}`,
+            )
+          )[0]?.overrides
+        : undefined;
+      const result = x.base
+        ? resolvePrices(x.base, s.config.formula, design)
+        : undefined;
+      if (result && (!isValidPriceSet(result) || result.mrp > 999999999))
+        return fail('INVALID_PRICE');
       return s.record({
+        rate: result?.retailPrice ?? x.rate,
+        pricing: result
+          ? {
+              base: x.base,
+              overrides: {},
+              rate: result.retailPrice,
+              wholesale: result.wholesaleRate,
+              mrp: result.mrp,
+            }
+          : undefined,
         productId: v7(),
         identity: 'explicit:' + normalize(x.article),
         supplierKey: normalize(x.supplier),
@@ -168,5 +196,6 @@ export async function runCatalogue(s: CatalogueSession, x: CatalogueCommand) {
           .join(' / ')
           .replace(/( \/ )+$/, ''),
       });
+    }
   }
 }

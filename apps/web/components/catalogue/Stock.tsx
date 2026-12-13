@@ -77,7 +77,7 @@ export function Import({ run }: Props) {
             {preview.rows.map((r, i) => (
               <tr key={i}>
                 <td>{r.sku}</td>
-                <td>{r.rack}</td>
+                <td>{r.code}</td>
                 <td>{r.pieces}</td>
                 <td>{r.held}</td>
                 <td>{r.delta}</td>

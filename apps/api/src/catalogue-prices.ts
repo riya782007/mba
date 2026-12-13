@@ -63,12 +63,12 @@ export async function prices(
       : null;
     const rate =
       calculated?.retailPrice ?? overrides.retail ?? design.retail ?? 0;
-    const wholesale =
-      row.fixed ??
+    const inherited =
       calculated?.wholesaleRate ??
       overrides.wholesale ??
       design.wholesale ??
       undefined;
+    const wholesale = row.fixed ?? inherited;
     const mrp = calculated?.mrp ?? overrides.mrp ?? design.mrp ?? undefined;
     if (
       !rate ||
@@ -88,18 +88,21 @@ export async function prices(
       errors.push(row.sku);
       continue;
     }
-    const pricing = { base, rate, wholesale, mrp, overrides };
+    const pricing = { base, rate, wholesale: inherited, mrp, overrides };
     if (
       x.action === 'price' ||
       rate !== current?.rate ||
       mrp !== current?.mrp ||
-      wholesale !== current?.wholesale
+      inherited !== current?.wholesale
     )
       changes.push({
         id: row.id,
         version: row.version,
         sku: row.sku,
         before: current?.rate ?? row.rate,
+        priorWholesale: row.fixed ?? current?.wholesale,
+        priorMrp: current?.mrp,
+        afterWholesale: wholesale,
         pricing,
       });
   }

@@ -34,6 +34,7 @@ type Docs = {
     credit: number;
     due: number;
     cancelled: boolean;
+    payments?: { account: string; amount: number }[];
     lines: Line[];
   }[];
   returns: {
@@ -280,6 +281,11 @@ export function Purchases({ v, run, url }: Props & { url: string }) {
               {t('charges')} {money(d.freight)} · {t('adjustment')}{' '}
               {money(d.adjustment)} · {t('credit')} {money(d.credit)}
             </p>
+            {d.payments?.map((m, i) => (
+              <p key={i}>
+                {m.account} · {money(m.amount)}
+              </p>
+            ))}
             {d.lines.map((l) => (
               <div key={l.id} className="box">
                 <b>

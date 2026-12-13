@@ -170,7 +170,7 @@ export async function supplier(
   if (doc.cancelled) return conflict();
   const stock = trace(
     await s.rows<Movement>(
-      sql`select seq::float8 seq,variant_id variant,rack_id rack,kind,line_id line,receipt_line receipt,bill_id bill,operation_id operation,delta from stock_movement order by seq`,
+      sql`select ordinal::float8 seq,variant_id variant,rack_id rack,kind,line_id line,receipt_line receipt,bill_id bill,operation_id operation,delta from catalogue_stream order by ordinal`,
     ),
   );
   const steps = [];

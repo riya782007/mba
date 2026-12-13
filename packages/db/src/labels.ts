@@ -197,7 +197,7 @@ export const stock = pgTable('stock', {
   version: integer('version').notNull(),
 }).enableRLS();
 export const stockMovement = pgTable('stock_movement', {
-  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+  seq: bigint('seq', { mode: 'number' }),
   operation_id: uuid('operation_id'),
   receipt_line: uuid('receipt_line'),
   variant_id: uuid('variant_id').notNull(),

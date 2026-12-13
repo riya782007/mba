@@ -33,7 +33,11 @@ CREATE INDEX variant_page ON variant(org_id,id);
 CREATE INDEX variant_codes ON variant USING gin(aliases);
 CREATE INDEX catalogue_history ON catalogue_operation(org_id,action,created_at);
 -- Preserve P1/P2 provenance. Only linked catalogue events can use the third branch.
-ALTER TABLE stock_movement ADD seq bigint GENERATED ALWAYS AS IDENTITY,
+-- Leave all existing movement rows untouched. Only future moves use the sequence.
+CREATE SEQUENCE catalogue_movement_seq;
+ALTER TABLE stock_movement ADD seq bigint;
+ALTER TABLE stock_movement ALTER COLUMN seq SET DEFAULT nextval('catalogue_movement_seq'),
+
  ADD operation_id uuid, ADD receipt_line uuid, DROP CONSTRAINT movement_source,
  ADD FOREIGN KEY(org_id,operation_id) REFERENCES catalogue_operation(org_id,id),
  ADD FOREIGN KEY(org_id,receipt_line) REFERENCES purchase_line(org_id,id),
@@ -43,6 +47,14 @@ ALTER TABLE stock_movement ADD seq bigint GENERATED ALWAYS AS IDENTITY,
     ((kind IN ('reserve','sale') AND delta<0) OR (kind IN ('release','return','cancel') AND delta>0)))
   OR (line_id IS NULL AND bill_id IS NULL AND operation_id IS NOT NULL AND delta<>0 AND
     (kind IN ('adjust','move','correction') OR (kind='opening' AND delta>0) OR (kind='supplier_return' AND delta<0))));
+-- Legacy UUIDv7 events have a transaction timestamp. Releases precede debits
+-- within a conversion. Negative cursors sort the legacy prefix before new IDs.
+CREATE VIEW catalogue_stream WITH (security_invoker=true) AS
+ SELECT m.*,seq AS ordinal FROM stock_movement m WHERE seq IS NOT NULL
+ UNION ALL
+ SELECT m.*,-row_number() OVER (PARTITION BY org_id ORDER BY created_at DESC,(delta<0) DESC,id DESC) AS ordinal
+ FROM stock_movement m WHERE seq IS NULL;
+GRANT SELECT ON catalogue_stream TO mba_app;
 CREATE INDEX catalogue_ledger ON stock_movement(org_id,seq DESC);
 CREATE INDEX receipt_debits ON stock_movement(org_id,receipt_line) WHERE receipt_line IS NOT NULL;
 CREATE VIEW catalogue_positions WITH (security_invoker=true) AS
@@ -102,8 +114,8 @@ BEGIN
     INSERT INTO product(id,org_id,created_by,supplier_id,article,identity_key,name,unit,details)
     VALUES(pid,tenant,actor,vendor,x->>'article',x->>'identity',x->>'name','piece',x->'details');
    ELSIF NOT EXISTS(SELECT FROM product WHERE org_id=tenant AND id=pid AND supplier_id=vendor) THEN RAISE EXCEPTION 'INVALID_PRODUCT'; END IF;
-   INSERT INTO variant(id,org_id,created_by,product_id,sku,colour,size,polish,aliases,pack,cost_paise,rate_paise)
-   VALUES(op,tenant,actor,pid,x->>'sku',x->>'colourKey',x->>'size',x->>'polish',x->'aliases',(x->>'pack')::int,0,(x->>'rate')::bigint);
+   INSERT INTO variant(id,org_id,created_by,product_id,sku,colour,size,polish,aliases,pack,cost_paise,rate_paise,pricing)
+   VALUES(op,tenant,actor,pid,x->>'sku',x->>'colourKey',x->>'size',x->>'polish',x->'aliases',(x->>'pack')::int,0,(x->>'rate')::bigint,x->'pricing');
   ELSE
    INSERT INTO purchase_series(id,org_id,created_by,counter,next_no) VALUES(op,tenant,actor,'Manual',2)
     ON CONFLICT(org_id,counter) DO UPDATE SET next_no=purchase_series.next_no+1,version=purchase_series.version+1,updated_at=now(),updated_by=actor RETURNING next_no-1 INTO seq_no;
@@ -123,6 +135,11 @@ BEGIN
     visible=CASE WHEN a='visibility' THEN (x->>'visible')::boolean ELSE visible END,
     hide_oos=CASE WHEN a='visibility' THEN (x->>'hideOos')::boolean ELSE hide_oos END WHERE org_id=tenant AND id=pid;
   END LOOP;
+  -- A design edit through a sibling invalidates any older editor for this design.
+  UPDATE variant SET version=version+1,updated_at=now(),updated_by=actor
+   WHERE org_id=tenant AND product_id IN (SELECT product_id FROM variant WHERE org_id=tenant AND id IN
+    (SELECT (j->>'id')::uuid FROM jsonb_array_elements(x->'targets') j))
+   AND id NOT IN (SELECT (j->>'id')::uuid FROM jsonb_array_elements(x->'targets') j);
  ELSIF a='photo' THEN
   UPDATE variant SET photo=x->>'key',version=version+1,updated_at=now(),updated_by=actor
    WHERE org_id=tenant AND id=(x->>'variant')::uuid AND version=(x->>'version')::int;
@@ -146,6 +163,9 @@ BEGIN
  END IF;
  IF a IN ('purchase','move','adjust','import','cancel','supplierReturn','openReturn') THEN
   IF a<>'purchase' AND nullif(trim(x->>'reason'),'') IS NULL THEN RAISE EXCEPTION 'REASON_REQUIRED'; END IF;
+  IF a='purchase' AND ((answer->>'due')::bigint<0 OR
+   (answer->>'due')::bigint IS DISTINCT FROM (x->>'gross')::bigint+(x->>'adjustment')::bigint-
+   coalesce((SELECT sum((p->>'amount')::bigint) FROM jsonb_array_elements(x->'payments') p),0)) THEN RAISE EXCEPTION 'INVALID_TOTAL'; END IF;
   IF a='move' AND (jsonb_array_length(x->'steps')<>2 OR (x#>>'{steps,0,delta}')::int>=0 OR
     (x#>>'{steps,0,delta}')::int+(x#>>'{steps,1,delta}')::int<>0 OR
     (x#>>'{steps,0,variant}',x#>>'{steps,0,rack}')=(x#>>'{steps,1,variant}',x#>>'{steps,1,rack}')) THEN RAISE EXCEPTION 'INVALID_MOVE'; END IF;

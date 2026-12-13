@@ -13,7 +13,7 @@ export async function view(
   const tokens = queryTokens(x.query);
   const filters = tokens.map(
     (group) =>
-      sql`lower(concat_ws(' ',p.name,v.sku,p.article,v.colour,v.aliases::text,p.details::text)) like any(${sql.raw('ARRAY[')}${sql.join(
+      sql`lower(concat_ws(' ',p.name,v.sku,p.article,v.colour,v.aliases::text,p.details::text)) like any(ARRAY[${sql.join(
         group.map((t) => sql`${'%' + t + '%'}::text`),
         sql`,`,
       )}])`,
@@ -26,6 +26,7 @@ export async function view(
  case when ${actions.includes('cost')} then v.cost_paise::float8 end cost,
  coalesce((v.pricing->>'rate')::int,v.rate_paise::int) rate,
  coalesce((b.config->'prices'->>v.id::text)::float8,(v.pricing->>'wholesale')::float8) wholesale,
+ coalesce((select sum((j->>'pieces')::int) from bill bo cross join lateral jsonb_array_elements(bo.snapshot->'lines') j where bo.state='backorder' and j->>'variant'=v.id::text),0)::float8 backorders,
  a.available,a.held,a.positions,c.classification,a.available+a.held physical,
  (p.visible and (not p.hide_oos or a.available>0)) shown
  from variant v join product p on p.id=v.product_id join supplier su on su.id=p.supplier_id
@@ -57,7 +58,7 @@ export async function view(
     items: await Promise.all(
       items.slice(0, 24).map(async (i) => ({
         ...i,
-        photo: i.photo ? await thumbnail(i.photo) : null,
+        photo: i.photo ? await thumbnail(s.org, i.photo) : null,
       })),
     ),
   };
@@ -69,12 +70,12 @@ export async function ledger(
   if (x.export) s.need('export');
   // Filter the window's output so paging and kind/date filters never reset balances.
   const rows = await s.rows(sql`with movement as (
- select m.seq::float8 seq,m.created_at at time zone 'Asia/Kolkata' as local_time,m.created_at::text as date,m.kind,m.sku,m.delta,r.code,p.name,
+ select m.ordinal::float8 seq,m.created_at at time zone 'Asia/Kolkata' as local_time,m.created_at::text as date,m.kind,m.sku,m.delta,r.code,p.name,
  coalesce(m.bill_id,l.purchase_id,m.operation_id) source,o.payload->>'reason' reason,
- sum(m.delta) over(partition by p.id order by m.seq)::float8 as balance,
- sum(m.delta) over(partition by m.variant_id,m.rack_id order by m.seq)::float8 as available,
+ sum(m.delta) over(partition by p.id order by m.ordinal)::float8 as balance,
+ sum(m.delta) over(partition by m.variant_id,m.rack_id order by m.ordinal)::float8 as available,
  m.rack_id,m.variant_id
- from stock_movement m join variant v on m.variant_id=v.id join product p on v.product_id=p.id join rack r on r.id=m.rack_id
+ from catalogue_stream m join variant v on m.variant_id=v.id join product p on v.product_id=p.id join rack r on r.id=m.rack_id
  left join catalogue_operation o on o.id=m.operation_id left join purchase_line l on l.id=m.line_id
  where (${x.product ?? null}::uuid is null or p.id=${x.product ?? null}::uuid)
  )

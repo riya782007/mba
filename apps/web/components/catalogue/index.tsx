@@ -172,7 +172,7 @@ export function Catalogue({ org }: { org: string }) {
           <button
             aria-pressed={large}
             onClick={() => scale(!large)}
-            aria-label={t('large')}
+            aria-label={'A+ ' + t('large')}
           >
             A+
           </button>

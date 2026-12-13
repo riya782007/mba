@@ -704,6 +704,7 @@
     "invalidCredit": "The credit exceeds the original charges.",
     "invalidTotal": "Check the invoice total and recorded payments.",
     "invalidImage": "Choose a valid JPEG, PNG or WebP image.",
-    "error": "Could not complete the request. Check your entries and try again."
+    "error": "Could not complete the request. Check your entries and try again.",
+    "backorders": "Backordered pieces, excluded from reservations"
   }
 }

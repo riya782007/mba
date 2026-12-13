@@ -22,6 +22,7 @@ export type Item = {
   available: number;
   held: number;
   physical: number;
+  backorders: number;
   classification: string;
   visible: boolean;
   shown: boolean;
@@ -55,6 +56,9 @@ export type Result = {
   examples: {
     sku: string;
     before: number;
+    priorWholesale?: number;
+    priorMrp?: number;
+    afterWholesale?: number;
     pricing: { rate: number; wholesale: number; mrp: number };
   }[];
   errors: string[];
@@ -67,6 +71,7 @@ export type Result = {
   };
   rows: {
     sku: string;
+    code: string;
     pieces: number;
     held: number;
     rack: string;

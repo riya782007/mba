@@ -41,6 +41,7 @@ export function Create({
   done: () => void;
 }) {
   const t = useTranslations('catalogue');
+  const [manual, setManual] = useState(false);
   return (
     <form
       className="box"
@@ -61,7 +62,9 @@ export function Create({
             aliases: aliases(f),
             details: details(f),
             pack: number(f, 'pack'),
-            rate: amount(f, 'retail'),
+            ...(manual
+              ? { rate: amount(f, 'retail') }
+              : { base: amount(f, 'base') }),
           },
           done,
         );
@@ -99,7 +102,19 @@ export function Create({
       <div className="fields">
         <Field name="aliases" optional />
         <Field name="pack" type="number" value={1} />
-        <Field name="retail" type="money" />
+        <label>
+          <input
+            type="checkbox"
+            checked={manual}
+            onChange={(e) => setManual(e.target.checked)}
+          />
+          {t('variantRates')}
+        </label>
+        <Field
+          key={String(manual)}
+          name={manual ? 'retail' : 'base'}
+          type="money"
+        />
       </div>
       <button>{t('save')}</button>
     </form>
@@ -367,6 +382,11 @@ export function Detail({
       )}
       <section className="box">
         <h2>{t('stock')}</h2>
+        {item.backorders > 0 && (
+          <p role="status">
+            {t('backorders')} · {item.backorders}
+          </p>
+        )}
         <label>
           {t('rack')}
           <select value={rack} onChange={(e) => choose(e.target.value)}>
