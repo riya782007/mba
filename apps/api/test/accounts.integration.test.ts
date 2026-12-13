@@ -456,6 +456,65 @@ describe('authenticated account API', () => {
         ).rows,
       ).toEqual([]);
     });
+    const settings = {
+      action: 'settings',
+      version: 0,
+      config: {
+        ...(await call(view)).config,
+        limit: 500,
+        grants: {
+          member: [
+            'sell',
+            'estimate',
+            'discount',
+            'override',
+            'credit',
+            'openReturn',
+            'writeOff',
+            'settings',
+          ],
+        },
+      },
+    };
+    await call(settings);
+    identity = {
+      ...identity,
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+    };
+    const staff = bearer(identity.sub),
+      employee = accountViewSchema.parse((await bootstrap(staff)).json());
+    await postgres.addShopMember(shop, employee.id, 'member');
+    const delegated = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/billing/' + shop,
+        headers: { ...staff, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const restricted = (await delegated(view)).json();
+    expect(restricted).toMatchObject({
+      documents: [],
+      entries: [],
+      config: { grants: {} },
+    });
+    expect(JSON.stringify(restricted)).not.toContain('cost');
+    const estimateAt = (rate: number, off: number) => ({
+      action: 'save',
+      kind: 'estimate',
+      input: { ...input, lines: [{ ...ring, pieces: 1, rate, off }] },
+    });
+    expect((await delegated(estimateAt(10000, 500))).statusCode).toBe(200);
+    for (const attempt of [
+      settings,
+      estimateAt(10000, 501),
+      estimateAt(4999, 0),
+      { ...estimateAt(10000, 0), kind: 'openReturn', reason: 'Return' },
+      partial,
+      { action: 'writeOff', ...creditBill, reason: 'Waive', amount: 1 },
+    ]) {
+      expect((await delegated(attempt)).statusCode).toBe(403);
+    }
   }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),
