@@ -146,6 +146,46 @@ const p0Cases = [
     'operation_id,request_hash,action,payload,result',
     "$1,'abc','adjust','{}','{}'",
   ],
+  ['website', 'theme', "'{}'"],
+  ['website_key', 'encrypted_credentials,key_version', "'example',1"],
+  [
+    'website_listing',
+    'product_id',
+    '(select id from product where org_id=$2 limit 1)',
+  ],
+  [
+    'website_host',
+    'hostname,shop_id,channel,state',
+    "'test.invalid',$2,'both','live'",
+  ],
+  [
+    'website_ticket',
+    'host_id,diagnostics',
+    "(select id from website_host where org_id=$2 limit 1),'{}'",
+  ],
+  ['website_dealer', 'user_id,application,state', "$3,'{}','pending'"],
+  [
+    'website_quote',
+    'dealer_id,snapshot,state',
+    "(select id from website_dealer where org_id=$2 limit 1),'{}','new'",
+  ],
+  ['website_share', 'token_hash,selection,expires_at', "'test','[]',now()"],
+  [
+    'website_order',
+    'request_key,request_hash,tracking_hash,key_id,amount_paise,currency,snapshot,destination,expires_at,state',
+    "$1,'example','token',(select id from website_key where org_id=$2 limit 1),200,'INR','{}','example',now(),'unpaid'",
+  ],
+  [
+    'website_line',
+    'order_id,variant_id,pieces,unit_paise',
+    '(select id from website_order where org_id=$2 limit 1),(select id from variant where org_id=$2 limit 1),1,200',
+  ],
+  [
+    'website_event',
+    'event_key,provider_ref,kind,amount_paise,digest',
+    "'key','ref','captured',200,'digest'",
+  ],
+  ['website_cache', 'generation,items', "1,'[]'"],
   ['usage_event', 'metric,units', "'stickers',3"],
 ].map(([name = '', fields, values]) => ({
   name,
