@@ -1,0 +1,209 @@
+import { assertCan } from '@mba/authz';
+import { hostName, type WebsiteCommand } from '@mba/contracts';
+import { sql } from 'drizzle-orm';
+import { v7 } from 'uuid';
+import { fail } from './billing-book';
+import { assertFeature } from './plans';
+import { audit, type Context, inShop } from './shop';
+import { first, lock, rows, settings } from './website-catalogue';
+import { hash, seal, sign } from './website-core';
+import { decide, inbox } from './website-orders';
+
+export async function asPlatform<T>(
+  c: Context,
+  org: string,
+  fn: () => Promise<T>,
+) {
+  await c.tx.execute(sql`select set_config('app.org_id',${c.platform},true)`);
+  const result = await fn();
+  await c.tx.execute(sql`select set_config('app.org_id',${org},true)`);
+  return result;
+}
+type Registry = {
+  id: string;
+  hostname: string;
+  channel: string;
+  state: string;
+  expected: unknown;
+  observed: unknown;
+  managed: boolean;
+};
+export async function hosts(c: Context, org: string) {
+  return rows<Registry>(
+    c.tx,
+    sql`select id,hostname,channel,state,expected,observed,managed from website_host where shop_id=${org} and state<>'removed' order by managed desc,hostname`,
+  );
+}
+export async function administer(
+  c: Context,
+  org: string,
+  x: WebsiteCommand,
+  key: string,
+) {
+  const { tx, user } = c;
+  return inShop(c, org, async () => {
+    const actor = await first<{ role: string }>(
+      tx,
+      sql`select role from org_member where user_id=${user} for share`,
+    );
+    try {
+      assertCan({ platformAdmin: false, role: actor?.role }, 'website');
+    } catch {
+      return fail('FORBIDDEN', 403);
+    }
+    await lock(tx, org);
+    const active = await rows<{ feature: string }>(
+      tx,
+      sql`select feature from shop_entitlement where feature in ('website_retail','website_trade') and starts_at<=now() and ends_at>now() and revoked_at is null`,
+    );
+    const s = await settings(tx);
+    if (x.action === 'view') {
+      const designs = active.length
+        ? await rows(
+            tx,
+            sql`select p.id,p.name,p.visible,coalesce(l.retail,false) retail,coalesce(l.trade,false) trade,p.article from product p left join website_listing l on p.id=l.product_id order by p.name,p.id`,
+          )
+        : [];
+      return {
+        settings: s,
+        active: active.map((a) => a.feature),
+        orders: await inbox(tx, org),
+        designs,
+        hosts: await asPlatform(c, org, () => hosts(c, org)),
+        key:
+          (
+            await first<{ id: string }>(
+              tx,
+              sql`select id from website_key where retired_at is null`,
+            )
+          )?.id ?? null,
+        dealers: await rows(
+          tx,
+          sql`select id,application,state from website_dealer order by created_at desc`,
+        ),
+        quotes: await rows(
+          tx,
+          sql`select q.id,q.state,q.snapshot,d.application->>'name' buyer from website_quote q join website_dealer d on d.id=q.dealer_id order by q.created_at desc`,
+        ),
+        shares: await rows(
+          tx,
+          sql`select id,expires_at::text expiry from website_share where revoked_at is null and expires_at>now()`,
+        ),
+      };
+    }
+    if (
+      !['accept', 'reject', 'revokeShare', 'remove', 'help'].includes(x.action)
+    ) {
+      if (!active.length) await assertFeature(tx, 'website_retail');
+      if (
+        x.action === 'keys' ||
+        ((x.action === 'publish' || x.action === 'settings') &&
+          (x.action === 'settings' ? x.settings : x).retail)
+      )
+        await assertFeature(tx, 'website_retail');
+      if (
+        ['dealer', 'share', 'quote'].includes(x.action) ||
+        ((x.action === 'publish' || x.action === 'settings') &&
+          (x.action === 'settings' ? x.settings : x).trade)
+      )
+        await assertFeature(tx, 'website_trade');
+    }
+    const digest = sign('operation:' + org + JSON.stringify(x));
+    const saved = await first<{
+      request_hash: string;
+      response_body: Record<string, unknown>;
+    }>(
+      tx,
+      sql`select request_hash,response_body from idempotency_record where user_id=${user} and key=${key}`,
+    );
+    if (saved) {
+      if (saved.request_hash !== digest) return fail('IDEMPOTENCY_CONFLICT');
+      return saved.response_body;
+    }
+    const id = v7();
+    const apply = async (): Promise<Record<string, unknown>> => {
+      switch (x.action) {
+        case 'settings': {
+          const b = x.settings;
+          if (x.version !== (s?.version ?? 0))
+            return fail('VERSION_CONFLICT', 409);
+          if (s && s.slug !== b.slug) return fail('SLUG_LOCKED', 409);
+          const host = hostName.safeParse(
+            b.slug + '.' + (process.env.STOREFRONT_BASE_DOMAIN ?? ''),
+          );
+          if (!host.success) return fail('DOMAIN_UNAVAILABLE', 503);
+          await asPlatform(c, org, async () => {
+            const claim = await tx.execute(
+              sql`insert into website_host(id,org_id,shop_id,hostname,channel,state,managed) values(${id},${c.platform},${org},${host.data},'both','live',true) on conflict(org_id,hostname) do nothing`,
+            );
+            if (
+              !claim.rowCount &&
+              !(await hosts(c, org)).some(
+                (h) => h.managed && h.hostname === host.data,
+              )
+            )
+              return fail('DOMAIN_TAKEN', 409);
+          });
+          await tx.execute(sql`insert into website(id,org_id,theme,retail,trade,shipping_paise,minimum_paise,payment_account,created_by) values(${v7()},${org},${JSON.stringify(b)}::jsonb,${b.retail},${b.trade},${b.shipping},${b.minimum},${b.account},${user})
+ on conflict(org_id) do update set theme=excluded.theme,retail=excluded.retail,trade=excluded.trade,shipping_paise=excluded.shipping_paise,minimum_paise=excluded.minimum_paise,payment_account=excluded.payment_account,version=website.version+1,updated_by=${user},updated_at=now()`);
+          return { host: host.data };
+        }
+        case 'keys':
+          await tx.execute(
+            sql`update website_key set retired_at=now() where retired_at is null`,
+          );
+          await tx.execute(
+            sql`insert into website_key(id,org_id,key_version,encrypted_credentials,created_by) values(${id},${org},1,${seal(JSON.stringify(x.merchant), org + id)},${user})`,
+          );
+          return { id };
+        case 'publish':
+          for (const p of new Set(x.products)) {
+            const r =
+              await tx.execute(sql`insert into website_listing(id,org_id,product_id,retail,trade,created_by) select ${v7()},${org},id,${x.retail},${x.trade},${user} from product where id=${p}
+ on conflict(org_id,product_id) do update set retail=excluded.retail,trade=excluded.trade,updated_by=${user},updated_at=now(),version=website_listing.version+1`);
+            if (!r.rowCount) return fail('NOT_FOUND', 404);
+          }
+          return { ok: true };
+        case 'accept':
+        case 'reject':
+          return decide(tx, org, user, x.id, x.action === 'accept');
+        case 'dealer':
+        case 'quote': {
+          const table =
+            x.action === 'dealer' ? sql`website_dealer` : sql`website_quote`;
+          const r = await tx.execute(
+            sql`update ${table} set state=${x.state},updated_by=${user},updated_at=now(),version=version+1 where id=${x.id}`,
+          );
+          if (!r.rowCount) return fail('NOT_FOUND', 404);
+          return { ok: true };
+        }
+        case 'share': {
+          const token = sign('share:' + org + id);
+          await tx.execute(
+            sql`insert into website_share(id,org_id,token_hash,selection,expires_at,created_by) values(${id},${org},${hash(token)},${JSON.stringify(x.products)}::jsonb,now()+make_interval(hours=>${x.hours}),${user})`,
+          );
+          return { id };
+        }
+        case 'revokeShare':
+          await tx.execute(
+            sql`update website_share set revoked_at=now() where id=${x.id}`,
+          );
+          return { ok: true };
+        default:
+          return fail('DOMAIN_UNAVAILABLE', 503);
+      }
+    };
+    const result = await apply();
+    await audit(
+      c,
+      'website.' + x.action,
+      'id' in x ? x.id : id,
+      { action: x.action },
+      org,
+    );
+    await tx.execute(
+      sql`insert into idempotency_record(org_id,user_id,key,request_hash,response_status,response_body) values(${org},${user},${key},${digest},200,${JSON.stringify(result)}::jsonb)`,
+    );
+    return result;
+  });
+}

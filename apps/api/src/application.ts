@@ -23,6 +23,7 @@ import { Billing } from './billing';
 import { Catalogue } from './catalogue';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
 import { Purchases } from './purchases';
+import { Storefront, Website } from './website';
 
 export interface DatabaseProbe {
   ping(): Promise<void>;
@@ -70,6 +71,8 @@ class ApiModule {
         Purchases,
         Billing,
         Catalogue,
+        Storefront,
+        Website,
         Webhooks,
         ...controllers,
       ],
