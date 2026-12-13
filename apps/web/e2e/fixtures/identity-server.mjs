@@ -230,6 +230,7 @@ async function route(req, res) {
       return json(res, 401, { status: 401, code: 'LOGIN_REQUIRED' });
     const actor = grant.actor;
     if (
+      path.startsWith('/v1/me/catalogue/') ||
       path.startsWith('/v1/me/labels/') ||
       path.startsWith('/v1/me/billing/')
     ) {
@@ -240,7 +241,7 @@ async function route(req, res) {
         path.split('/').pop(),
         JSON.parse(await body(req)),
         req.headers['idempotency-key'],
-        path.startsWith('/v1/me/billing/'),
+        path.split('/')[3],
       );
       return json(res, status, payload);
     }

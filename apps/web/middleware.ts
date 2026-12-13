@@ -30,6 +30,7 @@ export function middleware(request: NextRequest) {
   const headers = new Headers(request.headers);
   const path = request.nextUrl.pathname;
   const canonicalAccountRoute =
+    path === '/catalogue' ||
     path === '/billing' ||
     path === '/labels' ||
     path === '/console' ||
@@ -54,6 +55,7 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/catalogue',
     '/billing',
     '/labels',
     '/console',
