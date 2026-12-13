@@ -53,3 +53,7 @@ The owner approved all six [P2 decisions](../plans/P2.md#decisions-needed-before
 ## 2026-12-13 — P3 owner approval
 
 The owner approved all four [P3 decisions](../plans/P3.md#decisions-needed-before-implementation). Physical counts include holds. Reverse only traceable available pieces and their goods value. Record explicit supplier payments and credits without automatic refunds. Delegate actions independently and provide basic barcodes without AI Labels. Use editable shop pricing with Yogendra source defaults.
+
+## 2026-12-13 — P4 owner approval
+
+The owner approved all five [P4 decisions](../plans/P4.md#decisions-needed-before-implementation). Use inclusive tax where applicable, editable ₹80 shipping and ₹3,000 trade minimum, prepaid retail on the shop's keys and owner-issued refunds. Deduct stock and post the exact paid bill once on acceptance, including website-only access to that operation. Owners opt into publishing and manage sites. Trade accepts quotes from approved dealers and supports read-only signed shares.
