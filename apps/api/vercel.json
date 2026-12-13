@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "cd ../.. && pnpm turbo run build --filter=@mba/api...",
+  "buildCommand": "cd ../.. && pnpm --filter-prod @mba/api... run build",
   "outputDirectory": "public",
   "functions": {
     "api/index.js": { "maxDuration": 30, "includeFiles": "dist/**" }
