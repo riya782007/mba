@@ -45,3 +45,7 @@ Append one entry per decision made while building (newest at the bottom). Produc
 - Store integer pieces, confirmed pack conversions, exact line totals and allocation remainders. Existing pieces and existing packets are distinct units.
 - Default to shop owners only. Delegate read, save, print, design and cost visibility independently per shop role. Both purchase read and save require cost visibility.
 - Require explicit external processing consent and approved deployment settings. Meter every provider attempt, including retries. Allow 30 per trial and a configurable paid allowance. Try OpenAI, Gemini, then Groq.
+
+## 2026-12-13 — P2 owner approval
+
+The owner approved all six [P2 decisions](../plans/P2.md#decisions-needed-before-implementation). Keep issued documents immutable and link replacements. Default GST counter prices to inclusive with explicit exclusive pricing and one final round-off. Reject shortages and keep offline sales provisional. Record payments against named shop accounts and confirm advances. Cap returns by delivered line, reconcile GST, and prevent duplicate credit or payout. Default billing actions to the owner, grant staff actions separately and verify label prices against tenant history.
