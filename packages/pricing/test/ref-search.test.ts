@@ -98,7 +98,7 @@ describe('rankSearch', () => {
       tags: ['watch-style'],
     });
     const ranked = rankSearch([tagged, watch], 'watch');
-    expect(ranked[0].sku).toBe('W1');
+    expect(ranked[0]?.sku).toBe('W1');
   });
 
   it('returns nothing for a blank query', () => {
