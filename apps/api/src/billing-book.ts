@@ -245,6 +245,7 @@ export class BillingBook {
     source?: string,
     reason?: string,
     total = snapshot.totals.grand,
+    websiteOrder?: string,
   ) {
     const { tx, org, user, config } = this.s;
     const fy = (
@@ -278,9 +279,25 @@ export class BillingBook {
     const number = series + serial.n.padStart(4, '0'),
       id = v7();
     await tx.execute(
-      sql`insert into bill(id,org_id,created_by,number,kind,state,snapshot,total,customer_id,source_id,reason,expires_at) values(${id},${org},${user},${number},${kind},${state},${JSON.stringify(snapshot)}::jsonb,${total},${snapshot.customer ?? null},${source ?? null},${reason ?? null},case when ${state === 'held' && kind === 'estimate'} then now()+make_interval(days=>${config.holdDays}) end)`,
+      sql`insert into bill(id,org_id,created_by,number,kind,state,snapshot,total,customer_id,source_id,reason,website_order_id,expires_at) values(${id},${org},${user},${number},${kind},${state},${JSON.stringify(snapshot)}::jsonb,${total},${snapshot.customer ?? null},${source ?? null},${reason ?? null},${websiteOrder ?? null},case when ${state === 'held' && kind === 'estimate'} then now()+make_interval(days=>${config.holdDays}) end)`,
     );
     return { id, version: 1 };
+  }
+  // The stock trigger also checks the owner, verified capture, amounts and exact variant quantities.
+  async acceptWebsite(order: string, snapshot: Snapshot, account: string) {
+    const total = snapshot.totals.grand;
+    const bill = await this.create(
+      snapshot.tax === 'none' ? 'cash' : 'gst',
+      'final',
+      snapshot,
+      undefined,
+      undefined,
+      total,
+      order,
+    );
+    await this.post('sale', total, 'sales', bill.id);
+    await this.post('receipt', -total, account, bill.id);
+    return bill.id;
   }
   private async sell(
     kind: BillKind,

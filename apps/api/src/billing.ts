@@ -43,7 +43,7 @@ import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { platformId, trial } from './shop';
 
-const initial = (name: string): BillingSettings => ({
+export const initial = (name: string): BillingSettings => ({
   seller: { name, address: '', state: '', phone: '', gstin: '' },
   methods: [{ name: 'Cash', kind: 'cash', upi: '' }],
   grants: {},

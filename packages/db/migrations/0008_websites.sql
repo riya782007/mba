@@ -134,7 +134,7 @@ BEGIN
     NOT EXISTS(SELECT FROM website_order o JOIN website_event e ON e.org_id=o.org_id AND e.order_id=o.id
       WHERE o.org_id=NEW.org_id AND o.id=NEW.website_order_id AND o.state IN ('paid','shortage')
        AND o.bill_id IS NULL AND e.kind='captured' AND e.amount_paise=NEW.total AND o.amount_paise=NEW.total
-       AND o.snapshot->'totals'=NEW.snapshot->'totals' FOR UPDATE OF o)
+       AND ((o.snapshot->'totals')-'lines'::text)=((NEW.snapshot->'totals')-'lines'::text) FOR UPDATE OF o)
    THEN RAISE insufficient_privilege; END IF;
    IF EXISTS(WITH expected AS (
      SELECT variant_id,pieces,unit_paise FROM website_line WHERE org_id=NEW.org_id AND order_id=NEW.website_order_id
