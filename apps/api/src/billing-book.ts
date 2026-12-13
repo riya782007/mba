@@ -1,0 +1,694 @@
+import { type BillingAction } from '@mba/authz';
+import {
+  type BillKind,
+  type BillingView,
+  type DocumentRow,
+  type Entry,
+  type Party,
+  ratio,
+  quote,
+  type RackStock,
+  returnValue,
+  scan,
+  type Snapshot,
+} from '@mba/billing';
+import {
+  type BillingCommand,
+  type BillingSettings,
+  type BillInput,
+} from '@mba/contracts';
+import { type ScopedTransaction } from '@mba/db';
+import { fifo } from '@mba/ledger';
+import { sql } from 'drizzle-orm';
+import { v7 } from 'uuid';
+import { AccountProblem } from './errors';
+import { assertFeature } from './plans';
+
+export function fail(code: string, status = 422): never {
+  throw new AccountProblem(status, code);
+}
+type Session = {
+  tx: ScopedTransaction;
+  user: string;
+  org: string;
+  key: string;
+  config: BillingSettings;
+  actions: BillingAction[];
+  owner: boolean;
+  version: number;
+  shop: string;
+};
+type Tender = { method: string; amount: number };
+const stockSql = sql`select v.id variant,r.id rack,r.code location,p.name,v.sku,p.article,v.colour,s.pieces::float8 pieces,v.rate_paise::int rate
+from stock s join rack r on r.id=s.rack_id join variant v on v.id=s.variant_id join product p on p.id=v.product_id`;
+const docsSql = sql`select b.id,b.version,b.number,b.kind,b.state,b.snapshot,b.total::float8 total,b.created_at::text date,b.source_id as source,b.returned,b.reason,b.dispatch,
+coalesce((select sum(amount) from billing_entry where bill_id=b.id),0)::float8 due from bill b`;
+const problem = () => fail('VERSION_CONFLICT', 409);
+export class BillingBook {
+  constructor(private readonly s: Session) {}
+  need(a: BillingAction) {
+    if (!this.s.actions.includes(a)) fail('FORBIDDEN', 403);
+  }
+  async view(
+    x: Extract<BillingCommand, { action: 'view' }>,
+  ): Promise<BillingView> {
+    const { tx, user, actions, config, version, shop, owner } = this.s;
+    const active = !!(
+      await tx.execute(
+        sql`select 1 from shop_entitlement where feature='billing' and starts_at<=now() and ends_at>now() and revoked_at is null`,
+      )
+    ).rowCount;
+    const history = actions.includes('history');
+    if (!active && !history) fail('feature_locked', 402);
+    const search = x.query?.trim() ?? '';
+    const stock =
+      active &&
+      (actions.includes('sell') ||
+        actions.includes('estimate') ||
+        actions.includes('openReturn'))
+        ? (
+            await tx.execute<RackStock>(
+              sql`${stockSql} where ${!search} or position(lower(${search}) in lower(concat_ws(' ',v.sku,p.name,p.article,v.colour)))>0 order by v.sku,r.code limit 1000`,
+            )
+          ).rows
+        : [];
+    const customers =
+      history ||
+      actions.some((a) => ['sell', 'estimate', 'receive', 'credit'].includes(a))
+        ? (
+            await tx.execute<Party>(
+              sql`select id,name,phone,address,gstin,state from billing_customer order by name limit 1000`,
+            )
+          ).rows
+        : [];
+    const documents = history
+      ? (
+          await tx.execute<DocumentRow>(sql`${docsSql} where (${x.before ?? null}::uuid is null or b.id<${x.before ?? null}::uuid)
+ and (${!search} or position(lower(${search}) in lower(concat_ws(' ',b.number,b.snapshot#>>'{buyer,name}',b.snapshot#>>'{buyer,phone}',b.total::numeric/100)))>0)
+ order by b.id desc limit 100`)
+        ).rows
+      : [];
+    const entries = history
+      ? (
+          await tx.execute<Entry>(
+            sql`select id,operation_id as operation,bill_id bill,customer_id customer,amount::float8 amount,account,kind,created_at::text date,note from billing_entry order by created_at,id`,
+          )
+        ).rows
+      : [];
+    return {
+      user,
+      shop,
+      active,
+      actions,
+      version,
+      config: owner ? config : { ...config, grants: {} },
+      stock,
+      customers,
+      documents,
+      entries,
+    };
+  }
+  private method(name: string) {
+    return (
+      this.s.config.methods.find((m) => m.name === name) ??
+      fail('INVALID_METHOD')
+    );
+  }
+  private async post(
+    kind: string,
+    amount: number,
+    account: string,
+    bill?: string,
+    customer?: string,
+    note = '',
+  ) {
+    if (!amount) return;
+    if (!Number.isSafeInteger(amount)) fail('INVALID_TOTAL');
+    const { tx, key, org, user } = this.s;
+    await tx.execute(
+      sql`insert into billing_entry(id,org_id,created_by,operation_id,kind,account,amount,bill_id,customer_id,note) values(${v7()},${org},${user},${key},${kind},${account},${amount},${bill ?? null},${customer ?? null},${note})`,
+    );
+  }
+  private async party(customer?: string) {
+    if (!customer) return undefined;
+    return (
+      (
+        await this.s.tx.execute<Party>(
+          sql`select id,name,phone,gstin,address,state from billing_customer where id=${customer}`,
+        )
+      ).rows[0] ?? fail('INVALID_CUSTOMER')
+    );
+  }
+  private async snapshot(
+    input: BillInput,
+    kind: BillKind,
+    mode?: string,
+  ): Promise<Snapshot> {
+    const { tx, config, owner } = this.s;
+    const buyer = await this.party(input.customer);
+    const tax = kind === 'gst' || kind === 'order' ? input.tax : 'none';
+    const seller = config.seller,
+      place = input.place || buyer?.state;
+    if (
+      (buyer?.gstin && !buyer.gstin.startsWith(buyer.state)) ||
+      (kind === 'gst' &&
+        (!seller.gstin ||
+          !seller.address ||
+          !seller.state ||
+          !seller.gstin.startsWith(seller.state) ||
+          !place ||
+          !buyer?.address ||
+          !buyer.state))
+    )
+      fail('GST_DETAILS');
+    if (input.tcs || input.adjustment) this.need('override');
+    if (input.fixed || input.discount > config.limit) this.need('discount');
+    const stock = (
+      await tx.execute<RackStock & { cost: number }>(
+        sql`select s.*,v.cost_paise::int cost from (${stockSql}) s join variant v on s.variant=v.id where v.id in (${sql.join(
+          input.lines.map((l) => sql`${l.variant}`),
+          sql`,`,
+        )})`,
+      )
+    ).rows;
+    const lines = [];
+    for (const l of input.lines) {
+      const product = stock.find(
+        (v) => v.variant === l.variant && v.rack === l.rack,
+      );
+      if (!product) return fail('INVALID_STOCK');
+      const { location, sku, name, article, colour } = product;
+      const code = config.taxes[l.variant] ?? config.tax;
+      if (kind === 'gst' && !code) fail('GST_DETAILS');
+      if (l.scan) {
+        const alias = config.aliases[l.scan];
+        if (alias) {
+          if (
+            alias.variant !== l.variant ||
+            alias.rate !== l.rate ||
+            alias.pieces !== l.pack
+          )
+            fail('LABEL_MISMATCH');
+        } else {
+          const tag = scan(l.scan);
+          if (tag.code !== sku || tag.pieces !== l.pack || tag.rate !== l.rate)
+            fail('LABEL_MISMATCH');
+          const issued = await tx.execute(
+            sql`select 1 from print_job j cross join lateral jsonb_array_elements(j.snapshot) p where purchase_id is not null and p#>>'{p,id}'=${l.variant} and (p#>>'{p,rate}')::bigint=${l.rate} and (p->>'qtyOnLabel')::int=${tag.pieces} limit 1`,
+          );
+          if (!issued.rowCount) fail('LABEL_MISMATCH');
+        }
+        if (!l.pack || l.pieces % l.pack) fail('INVALID_PACK');
+      } else if (
+        l.rate !==
+        (input.tier === 'wholesale' ? config.prices[l.variant] : product.rate)
+      )
+        this.need('override');
+      if (l.off || (l.discount ?? 0) > config.limit) this.need('discount');
+      lines.push({
+        ...l,
+        location,
+        sku,
+        name,
+        article,
+        colour,
+        bps: code?.bps ?? 0,
+        hsn: code?.hsn ?? '',
+      });
+    }
+    const totals = quote(lines, {
+      ...input,
+      tax,
+      trade: mode === 'trade',
+      interstate: !!place && place !== seller.state,
+    });
+    if (
+      !owner &&
+      lines.some((l, i) => {
+        const cost = stock.find((v) => v.variant === l.variant)?.cost ?? 0;
+        return (totals.lines[i]?.net ?? 0) < cost * l.pieces;
+      })
+    )
+      fail('OWNER_REQUIRED', 403);
+    return { ...input, seller, buyer, lines, tax, mode, totals };
+  }
+  private async create(
+    kind: BillKind,
+    state: string,
+    snapshot: Snapshot,
+    source?: string,
+    reason?: string,
+    total = snapshot.totals.grand,
+  ) {
+    const { tx, org, user, config } = this.s;
+    const fy = (
+      await tx.execute<{ y: number }>(
+        sql`select extract(year from (now() at time zone 'Asia/Kolkata')-interval '3 months')::int y`,
+      )
+    ).rows[0]?.y;
+    if (!fy) return fail('INVALID_DATE');
+    const series =
+      {
+        estimate: 'EST',
+        cash: 'CM',
+        gst: 'INV',
+        order: 'ORD',
+        openReturn: 'OR',
+        return: 'CN',
+      }[kind] +
+      '/' +
+      String(fy).slice(-2) +
+      '-' +
+      String(fy + 1).slice(-2) +
+      '/' +
+      snapshot.counter +
+      '/';
+    const serial = (
+      await tx.execute<{ n: string }>(
+        sql`insert into bill_series(id,org_id,created_by,series,next_no) values(${v7()},${org},${user},${series},2) on conflict(org_id,series) do update set next_no=bill_series.next_no+1,version=bill_series.version+1,updated_at=now(),updated_by=${user} returning (next_no-1)::text n`,
+      )
+    ).rows[0];
+    if (!serial) return problem();
+    const number = series + serial.n.padStart(4, '0'),
+      id = v7();
+    await tx.execute(
+      sql`insert into bill(id,org_id,created_by,number,kind,state,snapshot,total,customer_id,source_id,reason,expires_at) values(${id},${org},${user},${number},${kind},${state},${JSON.stringify(snapshot)}::jsonb,${total},${snapshot.customer ?? null},${source ?? null},${reason ?? null},case when ${state === 'held' && kind === 'estimate'} then now()+make_interval(days=>${config.holdDays}) end)`,
+    );
+    return { id, version: 1 };
+  }
+  private async sell(
+    kind: BillKind,
+    snapshot: Snapshot,
+    payments: Tender[],
+    source?: string,
+    carry = 0,
+  ) {
+    const held = kind === 'order';
+    const state = held
+      ? snapshot.mode === 'backorder'
+        ? 'backorder'
+        : 'held'
+      : kind === 'estimate'
+        ? 'draft'
+        : 'final';
+    const total = snapshot.totals.grand,
+      customer = snapshot.customer;
+    const paid = payments.reduce((v, p) => v + p.amount, carry);
+    if (payments.length) this.need('receive');
+    if ((kind === 'estimate' && paid) || paid > total) fail('OVERPAYMENT');
+    if (held && paid && !customer) fail('CUSTOMER_REQUIRED');
+    if (state === 'final' && paid < total) {
+      this.need('credit');
+      if (!customer) fail('CUSTOMER_REQUIRED');
+    }
+    const r = await this.create(kind, state, snapshot, source);
+    if (state === 'final')
+      await this.post('sale', total, 'sales', r.id, customer);
+    if (carry) await this.post('transfer', -carry, 'transfer', r.id, customer);
+    for (const p of payments)
+      await this.post(
+        'receipt',
+        -p.amount,
+        this.method(p.method).name,
+        r.id,
+        customer,
+      );
+    return r;
+  }
+  private async receive(x: Extract<BillingCommand, { action: 'receive' }>) {
+    await this.party(x.customer);
+    const method = this.method(x.method);
+    const dues = (
+      await this.s.tx.execute<{ id: string; due: number }>(
+        sql`select b.id,sum(e.amount)::float8 due from bill b join billing_entry e on e.bill_id=b.id where b.customer_id=${x.customer} and b.state='final' and (${x.bill ?? null}::uuid is null or b.id=${x.bill ?? null}::uuid) group by b.id having sum(e.amount)>0 order by b.created_at,b.id`,
+      )
+    ).rows;
+    if (x.bill && !dues.length) fail('INVALID_BILL');
+    const allocations = fifo(dues, x.amount, x.advance && !x.bill);
+    for (const part of allocations)
+      await this.post(
+        'receipt',
+        -part.amount,
+        method.name,
+        part.id ?? undefined,
+        x.customer,
+      );
+    return { id: this.s.key };
+  }
+  private async payout(
+    credit: number,
+    customer?: string,
+    refund?: string,
+    bill?: string,
+  ) {
+    if (credit <= 0) {
+      if (refund) fail('NOT_REFUNDABLE');
+      return;
+    }
+    if (refund) {
+      this.need('refund');
+      await this.post(
+        'refund',
+        credit,
+        this.method(refund).name,
+        bill,
+        customer,
+      );
+    } else if (!customer) fail('REFUND_REQUIRED');
+  }
+
+  private async correct(
+    d: DocumentRow,
+    reason: string,
+    refund?: string,
+    replacing = false,
+  ) {
+    const active = d.state === 'final';
+    if (
+      !['cash', 'gst', 'order', 'estimate'].includes(d.kind) ||
+      !['draft', 'held', 'backorder', 'final'].includes(d.state) ||
+      d.dispatch?.delivered
+    )
+      return problem();
+    const { tx, user } = this.s;
+    const prior =
+      (
+        await tx.execute<{ n: number }>(
+          sql`select coalesce(sum(amount),0)::float8 n from billing_entry where bill_id=${d.id} and kind in ('sale','return','writeOff')`,
+        )
+      ).rows[0]?.n ?? 0;
+    const credit = prior - d.due;
+    if (active)
+      await this.post(
+        'cancel',
+        -prior,
+        'sales',
+        d.id,
+        d.snapshot.customer,
+        reason,
+      );
+    if (replacing) {
+      if (credit < 0 || Object.keys(d.returned).length) return problem();
+      await this.post(
+        'transfer',
+        credit,
+        'transfer',
+        d.id,
+        d.snapshot.customer,
+      );
+    } else await this.payout(credit, d.snapshot.customer, refund, d.id);
+    await tx.execute(
+      sql`update bill set state='void',reason=${reason},version=version+1,updated_at=now(),updated_by=${user} where id=${d.id}`,
+    );
+    return credit;
+  }
+  private async credit(
+    d: DocumentRow,
+    x: Extract<BillingCommand, { action: 'return' }>,
+  ) {
+    if (!['cash', 'gst'].includes(d.kind) || d.state !== 'final')
+      return problem();
+    const a = d.snapshot;
+    const line = a.lines[x.index],
+      value = a.totals.lines[x.index];
+    if (!line || !value) return fail('INVALID_LINE');
+    const old = d.returned[x.index] ?? 0;
+    const returned: Record<string, number> = { ...d.returned, [x.index]: old + x.pieces };
+    const part = (n: number) => returnValue(n, line.pieces, old, x.pieces);
+    const last = a.lines.every((l, i) => l.pieces === returned[i]);
+    const amount = part(value.refundable);
+    const limit =
+      (
+        await this.s.tx.execute<{ n: number }>(
+          sql`select sum(amount)::float8 n from billing_entry where bill_id=${d.id} and kind in ('sale','return','writeOff')`,
+        )
+      ).rows[0]?.n ?? 0;
+    const credit =
+      last && !a.packing && !a.courier && !a.tcs && !a.adjustment
+        ? limit
+        : Math.min(amount, limit);
+    if (credit <= 0) return fail('RETURN_LIMIT');
+    const gst = part(
+      value.refundable > value.net
+        ? value.refundable - value.net
+        : a.tax === 'inclusive'
+          ? value.net - ratio(value.net, 10000, 10000 + line.bps)
+          : 0,
+    );
+    const igst = value.igst ? gst : 0,
+      cgst = igst ? 0 : Math.floor(gst / 2),
+      sgst = gst - igst - cgst;
+    const base = amount - gst;
+    const totals = {
+      goods: part(value.net),
+      subtotal: part(value.net),
+      base,
+      igst,
+      cgst,
+      sgst,
+      round: credit - amount,
+      grand: credit,
+      lines: [
+        {
+          net: part(value.net),
+          fee: 0,
+          base,
+          gross: amount,
+          refundable: amount,
+          igst,
+          cgst,
+          sgst,
+        },
+      ],
+    };
+    const note = await this.create(
+      'return',
+      'final',
+      {
+        ...a,
+        lines: [{ ...line, pieces: x.pieces }],
+        fixed: 0,
+        packing: 0,
+        courier: 0,
+        adjustment: 0,
+        tcs: 0,
+        totals,
+      },
+      d.id,
+      x.reason,
+    );
+    await this.s.tx.execute(
+      sql`update bill set returned=${JSON.stringify(returned)}::jsonb,updated_by=${this.s.user},updated_at=now(),version=version+1 where id=${d.id}`,
+    );
+    await this.post('return', -credit, 'returns', d.id, a.customer, x.reason);
+    await this.payout(credit - Math.max(0, d.due), a.customer, x.refund, d.id);
+    return note;
+  }
+  async execute(x: Exclude<BillingCommand, { action: 'view' }>) {
+    const { tx, user, org, version, config } = this.s;
+    switch (x.action) {
+      case 'settings': {
+        if (x.version !== version) return problem();
+        if (
+          new Set(x.config.methods.map((m) => m.name.toLowerCase())).size !==
+          x.config.methods.length
+        )
+          fail('INVALID_METHOD');
+        await tx.execute(
+          sql`insert into billing_settings(id,org_id,created_by,config)values(${v7()},${org},${user},${JSON.stringify(x.config)}::jsonb) on conflict(org_id) do update set config=excluded.config,version=billing_settings.version+1,updated_at=now(),updated_by=${user}`,
+        );
+        return { id: org, version: version + 1 };
+      }
+      case 'customer': {
+        const id = v7();
+        if (x.gstin && (!x.state || !x.gstin.startsWith(x.state)))
+          fail('GST_DETAILS');
+        await tx.execute(
+          sql`insert into billing_customer(id,org_id,created_by,name,phone,address,state,gstin)values(${id},${org},${user},${x.name},${x.phone},${x.address},${x.state},${x.gstin})`,
+        );
+        return { id };
+      }
+      case 'receive':
+        return this.receive(x);
+      case 'debit':
+        await this.party(x.customer);
+        await this.post(
+          'debit',
+          x.amount,
+          'adjustment',
+          undefined,
+          x.customer,
+          x.reason,
+        );
+        return { id: this.s.key };
+      case 'save': {
+        if (x.settingsVersion !== undefined && x.settingsVersion !== version)
+          return problem();
+        if (x.mode && x.kind !== 'order') fail('INVALID_MODE');
+        if (x.mode === 'online' || x.mode === 'trade')
+          await assertFeature(
+            tx,
+            x.mode === 'trade' ? 'website_trade' : 'website_retail',
+          );
+        const snapshot = await this.snapshot(x.input, x.kind, x.mode);
+        if (x.kind === 'openReturn') {
+          if (!x.reason || x.payments.length) fail('REASON_REQUIRED');
+          const r = await this.create(
+            x.kind,
+            'final',
+            snapshot,
+            undefined,
+            x.reason,
+          );
+          await this.post(
+            'return',
+            -snapshot.totals.grand,
+            'returns',
+            r.id,
+            x.input.customer,
+            x.reason,
+          );
+          await this.payout(
+            snapshot.totals.grand,
+            x.input.customer,
+            x.refund,
+            r.id,
+          );
+          return r;
+        }
+        if (x.kind === 'order') this.need('hold');
+        return this.sell(x.kind, snapshot, x.payments);
+      }
+    }
+    const d = (
+      await tx.execute<DocumentRow>(
+        sql`${docsSql} where b.id=${x.id} for update of b`,
+      )
+    ).rows[0];
+    if (!d || d.version !== x.version) return problem();
+    const { state, kind, snapshot: a } = d;
+    const response = { id: d.id, version: d.version + 1 };
+    switch (x.action) {
+      case 'return':
+        return this.credit(d, x);
+      case 'writeOff':
+        if (x.amount > d.due || state !== 'final') return problem();
+        await this.post(
+          'writeOff',
+          -x.amount,
+          'discount',
+          d.id,
+          a.customer,
+          x.reason,
+        );
+        await tx.execute(
+          sql`update bill set version=version+1,updated_at=now(),updated_by=${user} where id=${d.id}`,
+        );
+        return response;
+      case 'void':
+        await this.correct(d, x.reason, x.refund);
+        return response;
+      case 'replace': {
+        this.need('void');
+        this.need('sell');
+        if (
+          state !== 'final' ||
+          !['cash', 'gst'].includes(kind) ||
+          x.input.customer !== a.customer
+        )
+          return problem();
+        const carry = await this.correct(d, x.reason, undefined, true);
+        return this.sell(
+          x.kind,
+          await this.snapshot(x.input, x.kind, a.mode),
+          [],
+          d.id,
+          carry,
+        );
+      }
+      case 'dispatch':
+        if (
+          state !== 'final' ||
+          !['cash', 'gst'].includes(kind) ||
+          d.dispatch?.delivered ||
+          x.delivered !== !!d.dispatch
+        )
+          return problem();
+        await tx.execute(
+          sql`update bill set dispatch=${JSON.stringify({ carrier: x.carrier, tracking: x.tracking, delivered: x.delivered })}::jsonb,version=version+1,updated_at=now(),updated_by=${user} where id=${d.id}`,
+        );
+        return response;
+      case 'hold':
+      case 'deny':
+      case 'resume': {
+        if (
+          kind !== 'estimate' ||
+          !(x.action === 'hold'
+            ? state === 'draft'
+            : x.action === 'resume'
+              ? ['held', 'denied'].includes(state)
+              : ['draft', 'held'].includes(state))
+        )
+          return problem();
+        const to =
+          x.action === 'hold'
+            ? 'held'
+            : x.action === 'deny'
+              ? 'denied'
+              : 'draft';
+        await tx.execute(
+          sql`update bill set state=${to},expires_at=case when ${to === 'held'} then now()+make_interval(days=>${config.holdDays}) end,version=version+1,updated_at=now(),updated_by=${user} where id=${d.id}`,
+        );
+        return response;
+      }
+      case 'edit': {
+        if (
+          !['draft', 'held', 'backorder'].includes(state) ||
+          (x.input.customer !== a.customer && d.due !== 0)
+        )
+          return problem();
+        this.need(kind === 'estimate' ? 'estimate' : 'hold');
+        const snapshot = await this.snapshot(x.input, kind, a.mode);
+        if (snapshot.totals.grand < -d.due) fail('OVERPAYMENT');
+        await tx.execute(
+          sql`update bill set snapshot=${JSON.stringify(snapshot)}::jsonb,customer_id=${x.input.customer ?? null},total=${snapshot.totals.grand},version=version+1,updated_at=now(),updated_by=${user} where id=${d.id}`,
+        );
+        return response;
+      }
+      case 'confirm':
+      case 'convert': {
+        this.need('sell');
+        if (
+          x.action === 'confirm'
+            ? kind !== 'order' || !['held', 'backorder'].includes(state)
+            : kind !== 'estimate' || !['draft', 'held'].includes(state)
+        )
+          return problem();
+        if (x.kind === 'order') this.need('hold');
+        const input =
+          x.action === 'confirm'
+            ? {
+                ...a,
+                tax:
+                  a.tax === 'exclusive'
+                    ? ('exclusive' as const)
+                    : ('inclusive' as const),
+              }
+            : x.input;
+        const snapshot = await this.snapshot(input, x.kind, a.mode);
+        if (
+          a.mode === 'online' &&
+          -d.due + x.payments.reduce((n, p) => n + p.amount, 0) <
+            snapshot.totals.grand
+        )
+          fail('PAYMENT_REQUIRED');
+        await tx.execute(
+          sql`update bill set state='converted',version=version+1,updated_at=now(),updated_by=${user} where id=${d.id}`,
+        );
+        if (d.due)
+          await this.post('transfer', -d.due, 'transfer', d.id, a.customer);
+        return this.sell(x.kind, snapshot, x.payments, d.id, -d.due);
+      }
+    }
+  }
+}

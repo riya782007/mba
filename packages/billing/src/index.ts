@@ -123,3 +123,4 @@ export function scan(raw: string) {
   return { code: (parsed.code ?? raw).toUpperCase(), pieces, rate };
 }
 export type * from './types';
+export { ratio } from './orderBill';

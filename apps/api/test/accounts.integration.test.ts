@@ -321,13 +321,25 @@ describe('authenticated account API', () => {
         })
       ).statusCode,
     ).toBe(422);
-    const paymentKey=randomUUID()
-    const partial={action:'receive',customer,method:'Cash',amount:501000}
-    await call(partial,paymentKey)
-    await call(partial,paymentKey)
-    expect((await call(view)).entries.reduce((s:number,x:{amount:number})=>s+x.amount,0)).toBe(9000)
-    expect((await send({...partial,amount:9000},paymentKey)).statusCode).toBe(422)
-    await call({...partial,amount:9000})
+    const paymentKey = randomUUID();
+    const partial = {
+      action: 'receive',
+      customer,
+      method: 'Cash',
+      amount: 501000,
+    };
+    await call(partial, paymentKey);
+    await call(partial, paymentKey);
+    expect(
+      (await call(view)).entries.reduce(
+        (s: number, x: { amount: number }) => s + x.amount,
+        0,
+      ),
+    ).toBe(9000);
+    expect(
+      (await send({ ...partial, amount: 9000 }, paymentKey)).statusCode,
+    ).toBe(422);
+    await call({ ...partial, amount: 9000 });
     expect(
       (await call(view)).entries.reduce(
         (s: number, x: { amount: number }) => s + x.amount,

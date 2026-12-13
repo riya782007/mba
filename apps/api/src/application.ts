@@ -20,6 +20,7 @@ import {
   AccountGuard,
 } from './account-routes';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
+import { Billing } from './billing';
 import { Purchases } from './purchases';
 
 export interface DatabaseProbe {
@@ -66,6 +67,7 @@ class ApiModule {
         AccountController,
         ConsoleController,
         Purchases,
+        Billing,
         Webhooks,
         ...controllers,
       ],
