@@ -140,6 +140,12 @@ const p0Cases = [
     "'cash',1,'receipt',$1",
   ],
   ['billing_operation', 'operation_id,request_hash,result', "$1,'abc','{}'"],
+  ['catalogue_settings', 'config', "'{}'"],
+  [
+    'catalogue_operation',
+    'operation_id,request_hash,action,payload,result',
+    "$1,'abc','adjust','{}','{}'",
+  ],
   ['usage_event', 'metric,units', "'stickers',3"],
 ].map(([name = '', fields, values]) => ({
   name,

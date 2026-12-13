@@ -3,12 +3,15 @@
 const { startPostgres } = require('@mba/testing');
 const { createDatabase, migrateDatabase } = require('@mba/db');
 const { labelCommand } = require('@mba/labels');
-const { billingCommand } = require('@mba/contracts');
+const { billingCommand, catalogueCommand } = require('@mba/contracts');
 const { Billing } = require('../dist/billing');
+const { Catalogue } = require('../dist/catalogue');
 const { Purchases } = require('../dist/purchases');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const { randomUUID } = require('node:crypto');
 const objects = new Map();
+require('../dist/catalogue-media').catalogueStorage.sign = async (key) =>
+  'data:image/webp;base64,' + objects.get(key).toString('base64');
 const actors = new Map();
 let ready;
 async function start() {
@@ -66,13 +69,14 @@ async function start() {
   };
   return { postgres, db };
 }
-module.exports = async function (actor, org, input, key, billing = false) {
+module.exports = async function (actor, org, input, key, path = 'labels') {
   const { postgres, db } = await (ready ??= start());
   if (!actors.has(actor))
     actors.set(actor, postgres.seedOrganization({ orgId: org }));
   const { orgId, userId } = await actors.get(actor);
   if (org !== orgId) return [403, { code: 'FORBIDDEN' }];
-  const Controller = billing ? Billing : Purchases;
+  const Controller =
+    path === 'catalogue' ? Catalogue : path === 'billing' ? Billing : Purchases;
   const service = new Controller(db, {
     accounts: { get: async () => ({ id: userId }) },
   });
@@ -81,7 +85,13 @@ module.exports = async function (actor, org, input, key, billing = false) {
     id: randomUUID(),
     principal: { identity: { sub: actor } },
   };
-  const cmd = (billing ? billingCommand : labelCommand).safeParse(input);
+  const cmd = (
+    path === 'catalogue'
+      ? catalogueCommand
+      : path === 'billing'
+        ? billingCommand
+        : labelCommand
+  ).safeParse(input);
   if (!cmd.success) return [400, { code: 'INVALID_REQUEST' }];
   try {
     return [200, await service.submit(req, org, cmd.data)];

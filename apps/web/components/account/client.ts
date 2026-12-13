@@ -33,6 +33,7 @@ export async function accountResponse(
   if (
     method === 'POST' &&
     (['/api/me/console', '/api/me/checkout'].includes(path) ||
+      path.startsWith('/api/me/catalogue/') ||
       path.startsWith('/api/me/labels/') ||
       path.startsWith('/api/me/billing/'))
   )

@@ -176,6 +176,637 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('P3 edits, guarded imports, mixed payments, FIFO reversal and independent role grants', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const rack = (await call({ action: 'rack', code: 'A' })).id;
+    const details = {
+      style: 'Temple',
+      category: 'Earrings',
+      subcategory: 'Stud',
+      tags: 'Pearl',
+    };
+    const create = {
+      action: 'create',
+      sku: 'SN012',
+      name: 'Drop',
+      article: '12',
+      supplier: 'Studio',
+      pack: 5,
+      colour: 'Blue',
+      polish: 'Gold',
+      size: 'S',
+      details,
+      rate: 10000,
+      aliases: ['OLD1'],
+    };
+    const variant = (await call(create)).id;
+    expect(
+      (await send({ ...create, sku: 'OLD1', aliases: [] })).statusCode,
+    ).toBe(409);
+    const item = async () => (await call({ ...view, query: 'old1' })).items[0];
+    const initial = await item();
+    expect(initial.id).toBe(variant);
+    const vis = {
+      action: 'visibility',
+      targets: [{ id: variant, version: initial.version }],
+      visible: true,
+      hideOos: true,
+    };
+    expect(
+      (
+        await send({
+          ...vis,
+          targets: [...vis.targets, { id: randomUUID(), version: 1 }],
+        })
+      ).statusCode,
+    ).toBe(409);
+    await call(vis);
+    expect((await item()).shown).toBe(false);
+    const bill = (x: Record<string, unknown>) =>
+      call(x, randomUUID(), 'billing');
+    const { config } = await bill(view);
+    await bill({
+      action: 'settings',
+      version: 0,
+      config: {
+        ...config,
+        methods: [...config.methods, { name: 'Bank', kind: 'bank' }],
+      },
+    });
+    const receipt = {
+      action: 'purchase',
+      supplier: 'Studio',
+      bill: '22',
+      date: '2026-12-10',
+      packing: 0,
+      shipping: 0,
+      tax: 0,
+      adjustment: 0,
+      payments: [
+        { account: 'Cash', amount: 5000 },
+        { account: 'Bank', amount: 5000 },
+      ],
+      lines: [{ variant, rack, quantity: 2, pack: 5, cost: 5000 }],
+    };
+    const result = await call(receipt);
+    expect(result.due).toBe(0);
+    expect((await item()).shown).toBe(true);
+    const customer = (await bill({ action: 'customer', name: 'Sample' })).id;
+    const input = {
+      customer,
+      counter: 'Main',
+      salesperson: 'Sample',
+      lines: [{ variant, rack, rate: 10000, pieces: 4 }],
+    };
+    await bill({ action: 'save', kind: 'cash', input });
+    const line = (await call({ action: 'purchases' })).documents[0].lines[0].id;
+    await call({
+      action: 'supplierReturn',
+      line,
+      rack,
+      reason: 'Chipped',
+      pieces: 2,
+      tax: 0,
+      charges: 0,
+    });
+    await call({ ...receipt, bill: '23' });
+    const cancel = { action: 'cancel', id: result.id, reason: 'Reversed' };
+    const key = randomUUID();
+    expect((await call(cancel, key)).credit).toBe(4000);
+    expect((await call(cancel, key)).credit).toBe(4000);
+    expect(
+      (await send({ ...cancel, reason: 'Different' }, key)).statusCode,
+    ).toBe(409);
+    expect((await item()).available).toBe(10);
+    const other = (await call({ action: 'rack', code: 'B' })).id;
+    const opening = {
+      action: 'adjust',
+      variant,
+      rack: other,
+      mode: 'opening',
+      pieces: 1,
+      version: 0,
+      reason: 'New',
+    };
+    await call(opening);
+    expect((await send(opening)).statusCode).toBe(409);
+    const move = {
+      action: 'move',
+      variant,
+      rack: other,
+      toRack: rack,
+      toVariant: variant,
+      pieces: 1,
+      reason: 'Front',
+    };
+    const competing = await Promise.all([send(move), send(move)]);
+    expect(competing.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect((await item()).available).toBe(11);
+    await call({
+      action: 'openReturn',
+      variant,
+      rack,
+      supplier: 'Studio',
+      reason: 'Old stock',
+      pieces: 1,
+      credit: 50,
+    });
+    expect((await item()).available).toBe(10);
+    const file = {
+      action: 'import',
+      mode: 'count',
+      reason: 'Daily',
+      format: 'csv',
+      data: 'sku,rack,pieces\nSN012,A,3\nOLD1,A,4',
+    };
+    expect((await send(file)).statusCode).toBe(409);
+    expect((await item()).available).toBe(10);
+    const policy = {
+      ...(await call(view)).config,
+      grants: { member: ['read', 'count', 'add', 'print'] },
+    };
+    const token = (await call({ action: 'preview', config: policy })).token;
+    await call({ action: 'settings', token, config: policy, version: 0 });
+    identity = {
+      ...identity,
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+    };
+    const staff = bearer(identity.sub),
+      employee = accountViewSchema.parse((await bootstrap(staff)).json());
+    await postgres.addShopMember(shop, employee.id, 'member');
+    const delegated = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/catalogue/' + shop,
+        headers: { ...staff, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const visible = (await delegated(view)).json();
+    expect(visible.items[0].cost).toBeNull();
+    expect(visible.config.grants).toEqual({});
+    const version = visible.items[0].positions.find(
+      (p: { rack: string }) => p.rack === rack,
+    ).version;
+    for (const cmd of [
+      { action: 'purchases' },
+      { action: 'preview', config: policy },
+      vis,
+      move,
+      { action: 'print', variant, pack: 1, copies: 1, counter: 'Main' },
+      { ...opening, rack, version, mode: 'count', pieces: 0 },
+    ]) {
+      expect((await delegated(cmd)).statusCode, cmd.action).toBe(403);
+    }
+    expect(
+      (
+        await delegated({
+          ...opening,
+          rack,
+          version,
+          mode: 'count',
+          pieces: 12,
+        })
+      ).statusCode,
+    ).toBe(200);
+  }, 30000);
+  it('P3 labels-only unlock and revocation retain every original row', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    await call({ action: 'rack', code: 'A' }, randomUUID(), 'labels');
+    await call(
+      {
+        action: 'save',
+        version: 0,
+        counter: 'Main',
+        input: {
+          supplier: 'Studio',
+          bill: '1',
+          date: '2026-12-10',
+          rack: 'A',
+          tax: 0,
+          freight: 0,
+          lines: ['Ring', 'Stud'].map((name, i) => ({
+            name,
+            article: name,
+            colour: '',
+            sr: String(i),
+            quantity: i ? 1 : 50,
+            unit: 'piece',
+            cost: 5000,
+            rate: 10000,
+          })),
+        },
+      },
+      randomUUID(),
+      'labels',
+    );
+    const scope = { userId: actor.id, orgId: shop };
+    const snapshot = () =>
+      db.withTenant(
+        scope,
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select to_jsonb(v) v,to_jsonb(p) p,to_jsonb(s) s,to_jsonb(m) m,to_jsonb(l) l,to_jsonb(j) j from variant v join product p on p.id=v.product_id join stock s on s.variant_id=v.id join stock_movement m on m.variant_id=v.id join purchase_line l on l.id=m.line_id left join print_job j on j.purchase_id=l.purchase_id order by v.id`,
+            )
+          ).rows,
+      );
+    const before = await snapshot();
+    expect(before).toHaveLength(2);
+    await db.withTenant(scope, async (tx) => {
+      await tx.execute(
+        sql`update shop_entitlement set revoked_at=now() where feature<>'ai_labels'`,
+      );
+    });
+    expect((await send(view)).statusCode).toBe(402);
+    await db.withTenant(scope, async (tx) => {
+      await tx.execute(
+        sql`update shop_entitlement set revoked_at=case when feature='catalogue_stock' then null else now() end`,
+      );
+    });
+    const catalogue = await call(view);
+    expect(catalogue.items).toHaveLength(2);
+    const variant = catalogue.items[0].id;
+    expect(
+      (
+        await call({
+          action: 'print',
+          variant,
+          pack: 1,
+          copies: 1,
+          counter: 'Main',
+        })
+      ).queued,
+    ).toBe(false);
+    expect(await snapshot()).toEqual(before);
+    await db.withTenant(scope, async (tx) => {
+      await tx.execute(sql`update shop_entitlement set revoked_at=now()`);
+    });
+    expect((await send(view)).statusCode).toBe(402);
+    expect(await snapshot()).toEqual(before);
+  });
+  it('P3 10,000 designs server p95', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    await postgres.seedCatalogue(shop);
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      for (const query of ['', 'झुमका Lotus 9876', 'DESA9876', 'OLDA9876']) {
+        clock.mockReturnValue(Date.now() + 60000);
+        const samples = [];
+        for (let i = 0; i <= 100; i++) {
+          const start = performance.now();
+          const result = await call({ ...view, query });
+          samples.push(performance.now() - start);
+          expect(result.items).toHaveLength(query ? 1 : 24);
+        }
+        const cold = samples.shift();
+        const p95 = samples.sort((a, b) => a - b)[94];
+        console.info('catalogue performance', { query, cold, p95 });
+        expect(p95).toBeLessThan(300);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  }, 150000);
+  it('P3 protects shop rates, replays a month and rejects stale counts', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'catalogue',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    await call({ action: 'rack', code: 'A' }, randomUUID(), 'labels');
+    await call(
+      {
+        action: 'save',
+        version: 0,
+        counter: 'Main',
+        input: {
+          supplier: 'Studio',
+          bill: '1',
+          date: '2026-12-10',
+          rack: 'A',
+          tax: 0,
+          freight: 0,
+          lines: ['Ring', 'Stud'].map((name, i) => ({
+            name,
+            article: name,
+            colour: '',
+            sr: String(i),
+            quantity: i ? 1 : 50,
+            unit: 'piece',
+            cost: 5000,
+            rate: 10000,
+          })),
+        },
+      },
+      randomUUID(),
+      'labels',
+    );
+    const bill = (x: Record<string, unknown>) =>
+      call(x, randomUUID(), 'billing');
+    const list = await call(view);
+    const ring = list.items.find((i: { name: string }) => i.name === 'Ring'),
+      variant = ring.id,
+      rack = list.racks[0].id;
+    expect(ring).toMatchObject({ available: 50, rate: 10000 });
+    const price = {
+      action: 'price',
+      variant,
+      version: ring.version,
+      base: 15000,
+      overrides: {},
+    };
+    await call(price);
+    expect((await send(price)).statusCode).toBe(409);
+    expect(
+      (await bill(view)).stock.find(
+        (s: { variant: string }) => s.variant === variant,
+      ).rate,
+    ).toBe(33900);
+    const config = {
+      ...list.config,
+      formula: { ...list.config.formula, retailEnding: false },
+    };
+    const preview = await call({ action: 'preview', config });
+    expect(preview.count).toBe(1);
+    const settings = {
+      action: 'settings',
+      config,
+      version: 0,
+      token: preview.token,
+    };
+    await call(settings);
+    expect((await send(settings)).statusCode).toBe(409);
+    const pos = await bill(view);
+    expect(
+      pos.stock.find((s: { variant: string }) => s.variant === variant).rate,
+    ).toBe(33000);
+    expect(
+      (
+        await call({
+          action: 'print',
+          variant,
+          copies: 2,
+          pack: 1,
+          counter: 'Main',
+        })
+      ).queued,
+    ).toBe(true);
+    const customer = (await bill({ action: 'customer', name: 'Sample' })).id;
+    const input = (pieces: number) => ({
+      customer,
+      counter: 'Desk',
+      salesperson: 'Sales',
+      lines: [{ variant, rack, rate: 33000, pieces }],
+    });
+    const other = (await call({ action: 'rack', code: 'B' })).id;
+    const adjust = {
+      action: 'adjust',
+      variant,
+      rack,
+      mode: 'count',
+      reason: 'Month',
+      pieces: 50,
+    };
+    const position = async () =>
+      (await call({ ...view, variant })).items[0].positions.find(
+        (s: { rack: string }) => s.rack === rack,
+      );
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      for (let day = 1; day <= 31; day++) {
+        if (day % 6 === 1) clock.mockReturnValue(Date.now() + 60000);
+        const estimate = await bill({
+          action: 'save',
+          kind: 'estimate',
+          input: input(20),
+        });
+        const hold = await bill({ action: 'hold', ...estimate });
+        const held = await position();
+        expect(held.held).toBe(20);
+        expect(
+          (await send({ ...adjust, pieces: 19, version: held.version }))
+            .statusCode,
+        ).toBe(409);
+        await call({ ...adjust, version: held.version });
+        expect((await position()).available).toBe(30);
+        const sale = await bill({
+          action: 'convert',
+          ...hold,
+          kind: 'cash',
+          input: input(4),
+        });
+        await bill({
+          action: 'return',
+          ...sale,
+          index: 0,
+          pieces: 1,
+          reason: 'Size',
+        });
+        await call({
+          action: 'move',
+          variant,
+          rack,
+          toVariant: variant,
+          toRack: other,
+          pieces: 1,
+          reason: 'Display',
+        });
+      }
+    } finally {
+      clock.mockRestore();
+    }
+    const file = {
+      action: 'import',
+      data: 'sku,rack,pieces\n' + ring.sku + ',A,100\n' + ring.sku + ',B,44',
+      format: 'csv',
+      reason: 'Closing',
+      mode: 'count',
+    };
+    const dry = await call(file);
+    expect((await position()).available).toBe(46);
+    await call({ ...adjust, version: (await position()).version });
+    expect((await send({ ...file, token: dry.token })).statusCode).toBe(409);
+    const key = randomUUID(),
+      post = { ...file, token: (await call(file)).token };
+    await call(post, key);
+    await call(post, key);
+    expect((await position()).available).toBe(100);
+    const receipt = {
+      action: 'purchase',
+      supplier: 'Studio',
+      bill: 'PO-2',
+      date: '2026-12-13',
+      tax: 20,
+      packing: 50,
+      shipping: 30,
+      adjustment: -10,
+      payments: [{ account: 'Cash', amount: 400 }],
+      lines: [{ variant, rack: other, quantity: 2, pack: 5, cost: 501 }],
+    };
+    const doc = await call(receipt);
+    expect(doc.due).toBe(692);
+    expect((await send(receipt)).statusCode).toBe(409);
+    const line = (await call({ action: 'purchases' })).documents.find(
+      (p: { id: string }) => p.id === doc.id,
+    ).lines[0].id;
+    const credit = {
+      action: 'supplierReturn',
+      line,
+      rack: other,
+      reason: 'Damaged',
+      pieces: 2,
+      tax: 0,
+      charges: 0,
+    };
+    expect((await send({ ...credit, pieces: 11 })).statusCode).toBe(409);
+    expect((await call(credit)).credit).toBe(200);
+    expect(
+      (await call({ action: 'cancel', id: doc.id, reason: 'Cancelled' }))
+        .credit,
+    ).toBe(802);
+    expect(
+      (await send({ action: 'cancel', id: doc.id, reason: 'Again' }))
+        .statusCode,
+    ).toBe(409);
+    const ledger = await call({ action: 'ledger', variant });
+    expect(ledger.rows[0].balance).toBe(144);
+    await db.withTenant({ userId: actor.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from system_integrity`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select * from (select sum(delta) over(partition by variant_id,rack_id order by seq) n from stock_movement) s where n<0`,
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select operation_id from stock_movement where kind='move' group by 1 having sum(delta)<>0`,
+          )
+        ).rows,
+      ).toEqual([]);
+    });
+  }, 120000);
   it('bills only pieces taken, credits returns, cancels net, resyncs COD and races the last piece', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;

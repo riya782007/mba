@@ -50,3 +50,36 @@ export function canBill(
       grants.includes(action))
   );
 }
+export const catalogueActions = [
+  'read',
+  'edit',
+  'visibility',
+  'price',
+  'cost',
+  'add',
+  'remove',
+  'move',
+  'count',
+  'import',
+  'purchase',
+  'supplierReturn',
+  'payment',
+  'print',
+  'export',
+  'settings',
+  'cancel',
+  'openReturn',
+] as const;
+export type CatalogueAction = (typeof catalogueActions)[number];
+export function canCatalogue(
+  role: string,
+  grants: readonly string[],
+  action: CatalogueAction,
+) {
+  return (
+    role === 'owner' ||
+    (can({ platformAdmin: false, role }, 'access') &&
+      !['settings', 'cancel', 'openReturn'].includes(action) &&
+      grants.includes(action))
+  );
+}

@@ -59,13 +59,18 @@ function api(
     body,
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(path.startsWith('/labels/') ? 60000 : 10000),
+    signal: AbortSignal.timeout(
+      path.startsWith('/labels/') || path.startsWith('/catalogue/')
+        ? 60000
+        : 10000,
+    ),
     // The API determines the network peer. Never relay a browser-supplied forwarding chain.
     headers: {
       authorization: 'Bearer ' + access,
       ...(method === 'POST' &&
         (path === '/console' ||
           path === '/checkout' ||
+          path.startsWith('/catalogue/') ||
           path.startsWith('/billing/') ||
           path.startsWith('/labels/')) && {
           'idempotency-key': req.headers.get('idempotency-key') ?? '',
@@ -211,7 +216,7 @@ export async function logout(req: NextRequest) {
   }
 }
 function supported(method: string, path: string) {
-  if (/^\/(?:labels|billing)\/[0-9a-f-]{36}$/i.test(path))
+  if (/^\/(?:labels|billing|catalogue)\/[0-9a-f-]{36}$/i.test(path))
     return method === 'POST';
   if (path === '/console') return method === 'GET' || method === 'POST';
   if (path === '/checkout') return method === 'POST';

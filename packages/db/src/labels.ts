@@ -95,6 +95,10 @@ export const aiCall = pgTable('ai_call', {
   version: integer('version').notNull(),
 }).enableRLS();
 export const product = pgTable('product', {
+  details: jsonb('details').notNull(),
+  visible: boolean('visible').notNull(),
+  hide_oos: boolean('hide_oos').notNull(),
+  overrides: jsonb('overrides').notNull(),
   supplier_id: uuid('supplier_id').notNull(),
   article: text('article').notNull(),
   identity_key: text('identity_key').notNull(),
@@ -109,6 +113,11 @@ export const product = pgTable('product', {
   version: integer('version').notNull(),
 }).enableRLS();
 export const variant = pgTable('variant', {
+  pricing: jsonb('pricing'),
+  aliases: jsonb('aliases').notNull(),
+  photo: text('photo'),
+  size: text('size').notNull(),
+  polish: text('polish').notNull(),
   product_id: uuid('product_id').notNull(),
   sku: text('sku').notNull(),
   colour: text('colour').notNull(),
@@ -188,6 +197,9 @@ export const stock = pgTable('stock', {
   version: integer('version').notNull(),
 }).enableRLS();
 export const stockMovement = pgTable('stock_movement', {
+  seq: bigint('seq', { mode: 'number' }),
+  operation_id: uuid('operation_id'),
+  receipt_line: uuid('receipt_line'),
   variant_id: uuid('variant_id').notNull(),
   rack_id: uuid('rack_id').notNull(),
   line_id: uuid('line_id'),

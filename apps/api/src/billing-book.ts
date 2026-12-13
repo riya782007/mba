@@ -40,7 +40,7 @@ type Session = {
   shop: string;
 };
 type Tender = { method: string; amount: number };
-const stockSql = sql`select v.id variant,r.id rack,r.code location,p.name,v.sku,p.article,v.colour,s.pieces::float8 pieces,v.rate_paise::int rate
+const stockSql = sql`select v.id variant,r.id rack,r.code location,p.name,v.sku,p.article,v.colour,s.pieces::float8 pieces,coalesce((v.pricing->>'rate')::int,v.rate_paise::int) rate,(v.pricing->>'wholesale')::int wholesale
 from stock s join rack r on r.id=s.rack_id join variant v on v.id=s.variant_id join product p on p.id=v.product_id`;
 const docsSql = sql`select b.id,b.version,b.number,b.kind,b.state,b.snapshot,b.total::float8 total,b.created_at::text date,b.source_id as source,b.returned,b.reason,b.dispatch,
 coalesce((select sum(amount) from billing_entry where bill_id=b.id),0)::float8 due from bill b`;
@@ -193,14 +193,16 @@ export class BillingBook {
           if (tag.code !== sku || tag.pieces !== l.pack || tag.rate !== l.rate)
             fail('LABEL_MISMATCH');
           const issued = await tx.execute(
-            sql`select 1 from print_job j cross join lateral jsonb_array_elements(j.snapshot) p where purchase_id is not null and p#>>'{p,id}'=${l.variant} and (p#>>'{p,rate}')::bigint=${l.rate} and (p->>'qtyOnLabel')::int=${tag.pieces} limit 1`,
+            sql`select 1 from print_job j cross join lateral jsonb_array_elements(j.snapshot) p where purchase_id is not null and p#>>'{p,id}'=${l.variant} and (p#>>'{p,rate}')::bigint=${l.rate} and (p->>'qtyOnLabel')::int=${tag.pieces} union all select 1 from catalogue_operation c where action='print' and payload->>'variant'=${l.variant} and (payload#>>'{job,p,rate}')::bigint=${l.rate} and (payload->>'pack')::int=${tag.pieces} limit 1`,
           );
           if (!issued.rowCount) fail('LABEL_MISMATCH');
         }
         if (!l.pack || l.pieces % l.pack) fail('INVALID_PACK');
       } else if (
         l.rate !==
-        (input.tier === 'wholesale' ? config.prices[l.variant] : product.rate)
+        (input.tier === 'wholesale'
+          ? (config.prices[l.variant] ?? product.wholesale)
+          : product.rate)
       )
         this.need('override');
       if (l.off || l.discount) this.need('discount');
