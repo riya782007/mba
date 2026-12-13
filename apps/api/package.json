@@ -36,7 +36,9 @@
     "@mba/ai": "workspace:*",
     "@aws-sdk/client-s3": "^3.900.0",
     "@aws-sdk/s3-request-presigner": "^3.900.0",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "@mba/billing": "workspace:*",
+    "@mba/ledger": "workspace:*"
   },
   "devDependencies": {
     "@mba/testing": "workspace:*"
