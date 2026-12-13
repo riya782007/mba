@@ -1,0 +1,540 @@
+import { qrSvg } from '@mba/labels';
+import { formatPaise as money } from '@mba/pricing';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+
+import { decimal } from '../billing/common';
+import {
+  amount,
+  Field,
+  field,
+  type Item,
+  number,
+  type Props,
+  Rack,
+  readFile,
+  type Result,
+} from './common';
+
+const tags = ['category', 'subcategory', 'style', 'tags'];
+const details = (data: FormData) =>
+  Object.fromEntries(tags.map((k) => [k, field(data, k)]));
+const aliases = (data: FormData) =>
+  field(data, 'aliases')
+    .split(',')
+    .map((a) => a.trim())
+    .filter(Boolean);
+const tiers = ['wholesale', 'retail', 'mrp'] as const;
+const overrides = (data: FormData, prefix = '') =>
+  Object.fromEntries(
+    tiers
+      .filter((k) => field(data, prefix + k))
+      .map((k) => [k, amount(data, prefix + k)]),
+  );
+export function Create({
+  run,
+  parent,
+  done,
+}: {
+  run: Props['run'];
+  parent?: Item;
+  done: () => void;
+}) {
+  const t = useTranslations('catalogue');
+  return (
+    <form
+      className="box"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        void run(
+          {
+            action: 'create',
+            product: parent?.product,
+            name: parent?.name ?? field(f, 'name'),
+            supplier: parent?.supplier ?? field(f, 'supplier'),
+            article: parent?.article ?? field(f, 'article'),
+            colour: field(f, 'colour'),
+            size: field(f, 'size'),
+            polish: field(f, 'polish'),
+            sku: field(f, 'sku'),
+            aliases: aliases(f),
+            details: details(f),
+            pack: number(f, 'pack'),
+            rate: amount(f, 'retail'),
+          },
+          done,
+        );
+      }}
+    >
+      <h2>{t(parent ? 'addVariant' : 'newDesign')}</h2>
+      {!parent && (
+        <>
+          <div className="fields">
+            <Field name="name" />
+            <Field name="supplier" />
+            <Field name="article" />
+          </div>
+          <div className="fields">
+            {tags.map((k) => (
+              <Field key={k} name={k} optional />
+            ))}
+          </div>
+        </>
+      )}
+      <div className="fields">
+        <label>
+          {t('sku')}
+          <input
+            name="sku"
+            required
+            pattern="[A-Za-z0-9]{4,24}"
+            placeholder="NEJ0001"
+          />
+        </label>
+        <Field name="colour" optional />
+        <Field name="size" optional />
+        <Field name="polish" optional />
+      </div>
+      <div className="fields">
+        <Field name="aliases" optional />
+        <Field name="pack" type="number" value={1} />
+        <Field name="retail" type="money" />
+      </div>
+      <button>{t('save')}</button>
+    </form>
+  );
+}
+export function Edit({
+  v,
+  run,
+  items,
+  done,
+}: Props & { items: Item[]; done: () => void }) {
+  const t = useTranslations('catalogue');
+  const item = items[0];
+  if (!item) return null;
+  const targets = items.map(({ id, version }) => ({ id, version }));
+  const single = items.length === 1;
+  return (
+    <>
+      {v.actions.includes('edit') && (
+        <details className="box">
+          <summary>
+            {t('edit')} · {items.length}
+          </summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void run(
+                {
+                  action: 'edit',
+                  targets,
+                  details: details(f),
+                  ...(single
+                    ? { name: field(f, 'name'), aliases: aliases(f) }
+                    : {}),
+                },
+                done,
+              );
+            }}
+          >
+            {single && (
+              <div className="fields">
+                <Field name="name" value={item.name} />
+                <Field
+                  name="aliases"
+                  value={item.aliases.join(', ')}
+                  optional
+                />
+              </div>
+            )}
+            <p>{t('replace')}</p>
+            <div className="fields">
+              {tags.map((k) => (
+                <Field
+                  name={k}
+                  value={item.details[k] ?? ''}
+                  key={k}
+                  optional
+                />
+              ))}
+            </div>
+            <button>{t('save')}</button>
+          </form>
+        </details>
+      )}
+      {v.actions.includes('visibility') && (
+        <details className="box">
+          <summary>{t('visibility')}</summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void run(
+                {
+                  action: 'visibility',
+                  targets,
+                  visible: f.has('visible'),
+                  hideOos: f.has('hideOos'),
+                },
+                done,
+              );
+            }}
+          >
+            <label>
+              <input
+                name="visible"
+                type="checkbox"
+                defaultChecked={item.visible}
+              />
+              {t('visible')}
+            </label>
+            <label>
+              <input
+                name="hideOos"
+                type="checkbox"
+                defaultChecked={item.hideOos}
+              />
+              {t('hideOos')}
+            </label>
+            <button>{t('save')}</button>
+          </form>
+        </details>
+      )}
+    </>
+  );
+}
+export function Detail({
+  item,
+  v,
+  run,
+  done,
+}: Props & { item: Item; done: () => void }) {
+  const t = useTranslations('catalogue'),
+    [label, print] = useState<Result['job']>(),
+    [image, show] = useState<string>();
+  const can = (key: string) => v.actions.includes(key);
+  const { version, id: variant, pricing } = item;
+  const pins = pricing?.overrides ?? { retail: item.rate };
+  const [mode, setMode] = useState(
+    can('count')
+      ? 'count'
+      : can('move')
+        ? 'move'
+        : can('add')
+          ? 'add'
+          : 'remove',
+  );
+  const [add, newVariant] = useState(false);
+  const [rack, choose] = useState(
+    item.positions[0]?.rack ?? v.racks[0]?.id ?? '',
+  );
+  const pos = item.positions.find((p) => p.rack === rack);
+  return (
+    <>
+      <section className="box">
+        <div className="bar">
+          <h2>
+            {item.name} · {item.sku}
+          </h2>
+          <button onClick={done}>{t('close')}</button>
+        </div>
+        <p>
+          {[item.supplier, item.article, item.colour, ...item.aliases]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+        <div className="bar">
+          {[
+            t('retail') + ' ' + money(item.rate),
+            item.wholesale ? t('wholesale') + ' ' + money(item.wholesale) : '',
+            pricing?.mrp ? 'MRP ' + money(pricing.mrp) : '',
+            can('cost') ? t('cost') + ' ' + money(item.cost ?? 0) : '',
+          ]
+            .filter(Boolean)
+            .map((r) => (
+              <strong key={r}>{r}</strong>
+            ))}
+        </div>
+        {item.photo && (
+          <button
+            onClick={() =>
+              run({ action: 'image', variant }, (r) => show(r.image))
+            }
+          >
+            {t('photo')}
+          </button>
+        )}
+        {image && <img className="fullPhoto" alt={item.name} src={image} />}
+        {can('edit') && (
+          <label>
+            {t('upload')}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (file)
+                  await run({
+                    action: 'photo',
+                    variant,
+                    version,
+                    data: await readFile(file),
+                  });
+              }}
+            />
+          </label>
+        )}
+      </section>
+      <Edit items={[item]} v={v} run={run} done={done} />
+      {can('edit') && can('price') && (
+        <>
+          <button aria-pressed={add} onClick={() => newVariant(!add)}>
+            {t('addVariant')}
+          </button>
+          {add && <Create run={run} parent={item} done={done} />}
+        </>
+      )}
+      {can('price') && (
+        <details className="box">
+          <summary>{t('price')}</summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void run(
+                {
+                  action: 'price',
+                  variant,
+                  version,
+                  base: field(f, 'base') ? amount(f, 'base') : undefined,
+                  overrides: overrides(f),
+                  ...(f.has('applyDesign')
+                    ? { design: overrides(f, 'd') }
+                    : {}),
+                  approveBelowCost: f.has('approve'),
+                },
+                done,
+              );
+            }}
+          >
+            <p>{t('inherit')}</p>
+            <Field
+              name="base"
+              type="money"
+              value={pricing?.base ? decimal(pricing.base) : ''}
+              optional
+            />
+            <h2>{t('variantRates')}</h2>
+            <div className="fields">
+              {tiers.map((k) => (
+                <Field
+                  key={k}
+                  name={k}
+                  value={pins[k] ? decimal(pins[k]) : ''}
+                  type="money"
+                  optional
+                />
+              ))}
+            </div>
+            <label>
+              <input name="applyDesign" type="checkbox" />
+              {t('applyDesign')}
+            </label>
+            <div className="fields">
+              {tiers.map((k) => (
+                <Field
+                  key={k}
+                  name={'d' + k}
+                  label={k}
+                  type="money"
+                  value={item.design[k] ? decimal(item.design[k]) : ''}
+                  optional
+                />
+              ))}
+            </div>
+            {can('settings') && (
+              <label>
+                <input name="approve" type="checkbox" />
+                {t('approve')}
+              </label>
+            )}
+            <button>{t('save')}</button>
+          </form>
+        </details>
+      )}
+      <section className="box">
+        <h2>{t('stock')}</h2>
+        <label>
+          {t('rack')}
+          <select value={rack} onChange={(e) => choose(e.target.value)}>
+            {v.racks.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.code}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="bar">
+          {(['physical', 'held', 'available'] as const).map((k) => (
+            <span key={k}>
+              {t(k)} <b>{pos?.[k] ?? 0}</b>
+            </span>
+          ))}
+        </div>
+        {rack && ['add', 'remove', 'count', 'move'].some(can) && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              const base = {
+                variant,
+                rack,
+                pieces: number(f, 'pieces'),
+                reason: field(f, 'reason'),
+              };
+              void run(
+                mode === 'move'
+                  ? {
+                      action: 'move',
+                      ...base,
+                      toRack: field(f, 'toRack'),
+                      toVariant: field(f, 'toVariant'),
+                    }
+                  : {
+                      action: 'adjust',
+                      ...base,
+                      mode,
+                      negative: f.has('negative'),
+                      version: pos?.version ?? 0,
+                    },
+                done,
+              );
+            }}
+          >
+            <div className="fields">
+              <label>
+                {t('action')}
+                <select
+                  required
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
+                >
+                  <option value="">{t('select')}</option>
+                  {['count', 'add', 'remove', 'opening', 'correction', 'move']
+                    .filter(
+                      (k) =>
+                        can(k) ||
+                        k === 'correction' ||
+                        (k === 'opening' && can('count')),
+                    )
+                    .map((k) => (
+                      <option key={k} value={k}>
+                        {t(k)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <Field name="pieces" type="number" />
+            </div>
+            {mode === 'count' && <p>{t('counts')}</p>}
+            {mode === 'correction' && (
+              <label>
+                <input type="checkbox" name="negative" />
+                {t('remove')}
+              </label>
+            )}
+            {mode === 'move' && (
+              <div className="fields">
+                <Rack v={v} name="toRack" />
+                <label>
+                  {t('toVariant')}
+                  <select name="toVariant" defaultValue={variant}>
+                    {v.items.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.sku}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            <Field name="reason" />
+            <button className="primary">{t('saveStock')}</button>
+          </form>
+        )}
+      </section>
+      {can('print') && (
+        <details className="box">
+          <summary>{t('print')}</summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void run(
+                {
+                  action: 'print',
+                  variant,
+                  pack: number(f, 'pack'),
+                  counter: field(f, 'counter'),
+                  copies: number(f, 'copies'),
+                },
+                (r) => print(r.job),
+              );
+            }}
+          >
+            <div className="fields">
+              <Field name="counter" value="Main" />
+              <Field name="copies" type="number" value={1} />
+              <label>
+                {t('pack')}
+                <select name="pack">
+                  {[...new Set([1, item.pack])].map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <button>{t('print')}</button>
+          </form>
+          {label && (
+            <>
+              <button onClick={() => window.print()}>
+                {t('browserPrint')}
+              </button>
+              <div className="stickers">
+                {Array.from({ length: label.copies }, (_, i) => (
+                  <div key={i}>
+                    <img
+                      alt={label.p.code}
+                      src={
+                        'data:image/svg+xml,' +
+                        encodeURIComponent(
+                          qrSvg(
+                            [
+                              'RJ2',
+                              label.p.code,
+                              label.qtyOnLabel,
+                              label.p.rate,
+                            ].join('-'),
+                          ).svg,
+                        )
+                      }
+                    />
+                    <b>
+                      {label.p.item} · {money(label.p.rate)} ×{' '}
+                      {label.qtyOnLabel}
+                    </b>
+                    <span>{label.p.code}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </details>
+      )}
+    </>
+  );
+}
