@@ -3,6 +3,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { CatalogueCommand } from '@mba/contracts';
 import { blankProduct } from '@mba/labels';
 import { sql } from 'drizzle-orm';
@@ -18,15 +19,16 @@ function object(key: string) {
     Key: key,
   };
 }
-// Fetch through the authorized tenant query. Never expose a storage credential or an object key.
-export async function thumbnail(key: string, large = false) {
-  const response = await client.send(
-    new GetObjectCommand(object(key + (large ? '.webp' : '.thumb.webp'))),
-  );
-  const data = await response.Body?.transformToByteArray();
-  return data
-    ? 'data:image/webp;base64,' + Buffer.from(data).toString('base64')
-    : null;
+// https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html
+// https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html
+export const catalogueStorage = {
+  sign: (key: string) =>
+    getSignedUrl(client, new GetObjectCommand(object(key)), { expiresIn: 120 }),
+};
+export function thumbnail(org: string, key: string, large = false) {
+  if (!key.startsWith('org/' + org.toLowerCase() + '/catalogue/'))
+    return fail('FORBIDDEN', 403);
+  return catalogueStorage.sign(key + (large ? '.webp' : '.thumb.webp'));
 }
 export async function media(
   s: CatalogueSession,
@@ -49,7 +51,7 @@ export async function media(
       )
     )[0] ?? conflict();
   if (x.action === 'image')
-    return { image: p.photo ? await thumbnail(p.photo, true) : null };
+    return { image: p.photo ? await thumbnail(s.org, p.photo, true) : null };
   if (x.action === 'print') {
     s.need('print');
     if (x.pack !== 1 && x.pack !== p.pack) return fail('INVALID_PACK');
@@ -68,7 +70,7 @@ export async function media(
   }
   s.need('edit');
   if (x.version !== p.version) return conflict();
-  const key = s.org + '/catalogue/' + s.op;
+  const key = 'org/' + s.org.toLowerCase() + '/catalogue/' + s.op;
   const image = sharp(Buffer.from(x.data, 'base64'), {
     limitInputPixels: 16000000,
     failOn: 'warning',
@@ -89,7 +91,7 @@ export async function media(
         ...object(key + (size === 240 ? '.thumb.webp' : '.webp')),
         Body,
         ContentType: 'image/webp',
-        ServerSideEncryption: 'AES256',
+        ServerSideEncryption: 'aws:kms',
       }),
     );
   }

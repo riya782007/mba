@@ -10,6 +10,8 @@ const { Purchases } = require('../dist/purchases');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const { randomUUID } = require('node:crypto');
 const objects = new Map();
+require('../dist/catalogue-media').catalogueStorage.sign = async (key) =>
+  'data:image/webp;base64,' + objects.get(key).toString('base64');
 const actors = new Map();
 let ready;
 async function start() {
