@@ -1,0 +1,142 @@
+import { randomUUID } from 'node:crypto';
+import { test, expect, type Page } from '@playwright/test';
+import { signIn } from './sign-in';
+
+async function fixture(page: Page) {
+  test.setTimeout(150000);
+  await signIn(page);
+  const org = randomUUID();
+  await page.evaluate(async (org) => {
+    const post = async (path: string, cmd: unknown) => {
+      const csrf =
+        document.cookie
+          .split('; ')
+          .find((c) => c.startsWith('__Host-mba-csrf='))
+          ?.split('=')[1] ?? '';
+      const response = await fetch('/api/me/' + path + '/' + org, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-csrf-token': csrf,
+          'idempotency-key': crypto.randomUUID(),
+        },
+        body: JSON.stringify(cmd),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json();
+    };
+    await post('labels', { action: 'rack', code: 'A1' });
+    await post('labels', {
+      action: 'save',
+      version: 0,
+      counter: 'Main',
+      input: {
+        supplier: 'Sample',
+        bill: '11',
+        date: '2026-12-10',
+        rack: 'A1',
+        tax: 0,
+        freight: 0,
+        lines: ['Pearl drops', 'Gold hoops'].map((name, i) => ({
+          sr: String(i + 1),
+          name,
+          article: 'D0' + i,
+          colour: 'Ivory',
+          unit: 'piece',
+          quantity: 50,
+          cost: 5000,
+          rate: 10000,
+        })),
+      },
+    });
+    const { config } = await post('billing', { action: 'view' });
+    await post('billing', {
+      action: 'settings',
+      version: 0,
+      config: {
+        ...config,
+        seller: {
+          ...config.seller,
+          name: 'Demo Jewels',
+          address: 'Delhi',
+          state: '07',
+          gstin: '07AAAAA0000A1Z0',
+        },
+        tax: { bps: 300, hsn: '7117' },
+      },
+    });
+    await post('billing', {
+      action: 'customer',
+      name: 'Demo Customer',
+      address: 'Jaipur',
+      state: '08',
+    });
+  }, org);
+  await page.goto('/en/billing?shop=' + org);
+  await page
+    .getByRole('heading', { name: 'New bill' })
+    .waitFor({ timeout: 60000 });
+  await page
+    .getByLabel('Customer', { exact: true })
+    .selectOption({ label: 'Demo Customer' });
+}
+test('hold 50, sell 20, return 3 and reconcile khata', async ({ page }) => {
+  await fixture(page);
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).first().click();
+  await click('Estimate');
+  await page
+    .getByRole('button', { name: /Pearl drops/ })
+    .first()
+    .click();
+  await page.getByLabel('Pieces', { exact: true }).first().fill('50');
+  await click('Save estimate');
+  await click('Hold stock');
+  await click('Convert to bill');
+  await page.getByLabel('Pieces', { exact: true }).first().fill('20');
+  await click('Convert & save');
+  await expect(page.getByText('₹2,000.00').first()).toBeVisible();
+  await click('Return items');
+  await page.getByLabel('Return quantity').fill('3');
+  await page.getByLabel('Reason', { exact: true }).fill('Sample return');
+  await click('Issue credit note');
+  await click('Khata');
+  await page
+    .getByLabel('Customer', { exact: true })
+    .selectOption({ label: 'Demo Customer' });
+  await expect(page.getByText('₹1,700.00').first()).toBeVisible();
+  await click('Counter');
+  await expect(
+    page.getByRole('button', { name: /Pearl drops/ }).first(),
+  ).toContainText('33');
+});
+test('COD line removal releases stock and interstate GST is printed once', async ({
+  page,
+}) => {
+  await fixture(page);
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).first().click();
+  await click('Order');
+  await page
+    .getByRole('button', { name: /Pearl drops/ })
+    .first()
+    .click();
+  await page
+    .getByRole('button', { name: /Gold hoops/ })
+    .first()
+    .click();
+  await click('Reserve order');
+  await click('Edit order');
+  await click('Remove Gold hoops');
+  await click('Save changes');
+  await click('Confirm as GST');
+  await expect(page.getByText('IGST', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('₹2.91').first()).toBeVisible();
+  await click('Counter');
+  await expect(
+    page.getByRole('button', { name: /Gold hoops/ }).first(),
+  ).toContainText('50');
+  await expect(
+    page.getByRole('button', { name: /Pearl drops/ }).first(),
+  ).toContainText('49');
+});

@@ -229,14 +229,14 @@ async function route(req, res) {
     if (!grant || grant.exp <= now())
       return json(res, 401, { status: 401, code: 'LOGIN_REQUIRED' });
     const actor = grant.actor;
-    if (path.startsWith('/v1/me/labels/')) {
+    if (path.startsWith('/v1/me/labels/')||path.startsWith('/v1/me/billing/')) {
       const { default: labels } =
         await import('../../../api/test/label-browser.cjs');
       const [status, payload] = await labels(
         actor.sub,
         path.split('/').pop(),
         JSON.parse(await body(req)),
-        req.headers['idempotency-key'],
+        req.headers['idempotency-key'],path.startsWith('/v1/me/billing/'),
       );
       return json(res, status, payload);
     }
