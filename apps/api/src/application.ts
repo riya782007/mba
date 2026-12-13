@@ -20,6 +20,7 @@ import {
   AccountGuard,
 } from './account-routes';
 import { Billing } from './billing';
+import { Catalogue } from './catalogue';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
 import { Purchases } from './purchases';
 
@@ -68,6 +69,7 @@ class ApiModule {
         ConsoleController,
         Purchases,
         Billing,
+        Catalogue,
         Webhooks,
         ...controllers,
       ],

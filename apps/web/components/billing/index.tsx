@@ -307,7 +307,7 @@ export function Counter({ org }: { org: string }) {
     patch({ lines: input.lines.map((l, j) => (i === j ? { ...l, ...p } : l)) });
   const add = (p: RackStock, raw?: string, pack = 1, price?: number) => {
     const rate =
-      price ?? (input.tier === 'wholesale' ? cfg.prices[p.variant] : p.rate);
+      price ?? (input.tier === 'wholesale' ? cfg.prices[p.variant] ?? p.wholesale : p.rate);
     if (!rate) {
       say(t('mismatch'));
       return;
@@ -839,7 +839,7 @@ export function Counter({ org }: { org: string }) {
                       {rupees(
                         input.tier === 'retail'
                           ? p.rate
-                          : (cfg.prices[p.variant] ?? 0),
+                          : (cfg.prices[p.variant] ?? p.wholesale ?? 0),
                       )}{' '}
                       <small>
                         {p.location} · {p.pieces}

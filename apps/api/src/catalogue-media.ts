@@ -1,0 +1,96 @@
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import type { CatalogueCommand } from '@mba/contracts';
+import { blankProduct } from '@mba/labels';
+import { sql } from 'drizzle-orm';
+import sharp from 'sharp';
+import { fail } from './billing-book';
+import { type CatalogueSession, conflict } from './catalogue';
+const client = new S3Client({ region: 'ap-south-1' });
+function object(key: string) {
+  return {
+    Bucket:
+      process.env.LABEL_PRIVATE_BUCKET ?? fail('STORAGE_UNAVAILABLE', 503),
+    Key: key,
+  };
+}
+// Fetch through the authorized tenant query. Never expose a storage credential or an object key.
+export async function thumbnail(key: string, large = false) {
+  const response = await client.send(
+    new GetObjectCommand(object(key + (large ? '.webp' : '.thumb.webp'))),
+  );
+  const data = await response.Body?.transformToByteArray();
+  return data
+    ? 'data:image/webp;base64,' + Buffer.from(data).toString('base64')
+    : null;
+}
+export async function media(
+  s: CatalogueSession,
+  x: Extract<CatalogueCommand, { action: 'image' | 'photo' | 'print' }>,
+) {
+  const p =
+    (
+      await s.rows<{
+        id: string;
+        version: number;
+        photo: string;
+        item: string;
+        code: string;
+        rate: number;
+        style: string;
+        color: string;
+        pack: number;
+      }>(
+        sql`select v.id,v.version,v.photo,p.name item,p.article style,v.sku code,v.colour color,v.pack,coalesce((v.pricing->>'rate')::int,v.rate_paise::int) rate from variant v join product p on v.product_id=p.id where v.id=${x.variant}`,
+      )
+    )[0] ?? conflict();
+  if (x.action === 'image')
+    return { image: p.photo ? await thumbnail(p.photo, true) : null };
+  if (x.action === 'print') {
+    s.need('print');
+    if (x.pack !== 1 && x.pack !== p.pack) return fail('INVALID_PACK');
+    const queued = !!(
+      await s.rows(
+        sql`select 1 from shop_entitlement where feature='ai_labels' and revoked_at is null and starts_at<=now() and ends_at>now()`,
+      )
+    ).length;
+    const { id, item, code, rate, color, style, pack } = p;
+    const job = {
+      p: { ...blankProduct(), id, item, code, rate, color, style, pack },
+      qtyOnLabel: x.pack,
+      copies: x.copies,
+    };
+    return s.record({ job }, queued ? { queued } : { queued, job });
+  }
+  s.need('edit');
+  if (x.version !== p.version) return conflict();
+  const key = s.org + '/catalogue/' + s.op;
+  const image = sharp(Buffer.from(x.data, 'base64'), {
+    limitInputPixels: 16000000,
+    failOn: 'warning',
+  });
+  const meta = await image.metadata().catch(() => fail('INVALID_IMAGE'));
+  if (!['jpeg', 'png', 'webp'].includes(meta.format) || (meta.pages ?? 1) > 1)
+    return fail('INVALID_IMAGE');
+  for (const size of [1400, 240]) {
+    const Body = await image
+      .clone()
+      .rotate()
+      .resize(size, size, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer()
+      .catch(() => fail('INVALID_IMAGE'));
+    await client.send(
+      new PutObjectCommand({
+        ...object(key + (size === 240 ? '.thumb.webp' : '.webp')),
+        Body,
+        ContentType: 'image/webp',
+        ServerSideEncryption: 'AES256',
+      }),
+    );
+  }
+  return s.record({ key });
+}

@@ -108,6 +108,218 @@
         }
       }
     },
+    "/v1/me/catalogue/{id}": {
+      "post": {
+        "operationId": "catalogue",
+        "summary": "Tenant catalogue, stock, pricing and supplier documents",
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogueCommand"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tenant catalogue, stock, pricing and supplier documents",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED or STEP_UP_REQUIRED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VERIFIED_EMAIL_REQUIRED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ACCOUNT_NOT_FOUND",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ACCOUNT_SOLE_OWNER or ACCOUNT_EMAIL_CONFLICT",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "ACCOUNT_DELETED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE or AUTH_NOT_CONFIGURED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/billing/{id}": {
       "post": {
         "operationId": "billing",
@@ -3255,6 +3467,1275 @@
       }
     },
     "schemas": {
+      "CatalogueCommand": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "view"
+              },
+              "query": {
+                "default": "",
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "after": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "healthy",
+                  "low",
+                  "dead",
+                  "inactive",
+                  "visible",
+                  "hidden"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "query"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "ledger"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "product": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "rack": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "before": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 999999999
+              },
+              "from": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "export": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "preview"
+              },
+              "config": {
+                "type": "object",
+                "properties": {
+                  "formula": {
+                    "type": "object",
+                    "properties": {
+                      "wholesaleMarkupPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "retailMultiplier": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "mrpMultiplier": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "roundToPaise": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 999999999
+                      },
+                      "useBuildup": {
+                        "type": "boolean"
+                      },
+                      "shippingPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "packingFlat": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 999999999
+                      },
+                      "promotionFlat": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 999999999
+                      },
+                      "resellerPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "customerDiscountPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "mrpPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "retailEnding": {
+                        "type": "boolean"
+                      },
+                      "mrpEnding": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "wholesaleMarkupPct",
+                      "retailMultiplier",
+                      "mrpMultiplier",
+                      "roundToPaise",
+                      "useBuildup",
+                      "shippingPct",
+                      "packingFlat",
+                      "promotionFlat",
+                      "resellerPct",
+                      "customerDiscountPct",
+                      "mrpPct",
+                      "retailEnding",
+                      "mrpEnding"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "lowQty": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999
+                  },
+                  "deadDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "grants": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "admin",
+                        "manager",
+                        "member",
+                        "viewer",
+                        "accountant"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "formula",
+                  "lowQty",
+                  "deadDays",
+                  "grants"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "action",
+              "config"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "settings"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "token": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "config": {
+                "type": "object",
+                "properties": {
+                  "formula": {
+                    "type": "object",
+                    "properties": {
+                      "wholesaleMarkupPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "retailMultiplier": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "mrpMultiplier": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "roundToPaise": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 999999999
+                      },
+                      "useBuildup": {
+                        "type": "boolean"
+                      },
+                      "shippingPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "packingFlat": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 999999999
+                      },
+                      "promotionFlat": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 999999999
+                      },
+                      "resellerPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "customerDiscountPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "mrpPct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "multipleOf": 0.01
+                      },
+                      "retailEnding": {
+                        "type": "boolean"
+                      },
+                      "mrpEnding": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "wholesaleMarkupPct",
+                      "retailMultiplier",
+                      "mrpMultiplier",
+                      "roundToPaise",
+                      "useBuildup",
+                      "shippingPct",
+                      "packingFlat",
+                      "promotionFlat",
+                      "resellerPct",
+                      "customerDiscountPct",
+                      "mrpPct",
+                      "retailEnding",
+                      "mrpEnding"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "lowQty": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999
+                  },
+                  "deadDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "grants": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "admin",
+                        "manager",
+                        "member",
+                        "viewer",
+                        "accountant"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "formula",
+                  "lowQty",
+                  "deadDays",
+                  "grants"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "action",
+              "version",
+              "token",
+              "config"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "rack"
+              },
+              "code": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "code"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "create"
+              },
+              "product": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "supplier": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "article": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "colour": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "size": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "polish": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "subcategory": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "style": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "tags": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  }
+                },
+                "required": [
+                  "category",
+                  "subcategory",
+                  "style",
+                  "tags"
+                ],
+                "additionalProperties": false
+              },
+              "pack": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999
+              },
+              "rate": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 999999999
+              },
+              "sku": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9]{4,24}$"
+              },
+              "aliases": {
+                "maxItems": 12,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[^\\p{Cc}]*$"
+                }
+              }
+            },
+            "required": [
+              "action",
+              "supplier",
+              "article",
+              "name",
+              "colour",
+              "size",
+              "polish",
+              "details",
+              "pack",
+              "rate",
+              "sku",
+              "aliases"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "edit"
+              },
+              "targets": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "subcategory": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "style": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "tags": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  }
+                },
+                "required": [
+                  "category",
+                  "subcategory",
+                  "style",
+                  "tags"
+                ],
+                "additionalProperties": false
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "aliases": {
+                "maxItems": 12,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[^\\p{Cc}]*$"
+                }
+              }
+            },
+            "required": [
+              "action",
+              "targets",
+              "details"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "visibility"
+              },
+              "targets": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "hideOos": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "targets",
+              "visible",
+              "hideOos"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "price"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "base": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 999999999
+              },
+              "overrides": {
+                "type": "object",
+                "properties": {
+                  "wholesale": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 999999999
+                  },
+                  "retail": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 999999999
+                  },
+                  "mrp": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 999999999
+                  }
+                },
+                "additionalProperties": false
+              },
+              "design": {
+                "type": "object",
+                "properties": {
+                  "wholesale": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 999999999
+                  },
+                  "retail": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 999999999
+                  },
+                  "mrp": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 999999999
+                  }
+                },
+                "additionalProperties": false
+              },
+              "approveBelowCost": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "variant",
+              "version",
+              "overrides"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "adjust"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "rack": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "pieces": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "add",
+                  "remove",
+                  "opening",
+                  "count",
+                  "correction"
+                ]
+              },
+              "negative": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "variant",
+              "rack",
+              "reason",
+              "version",
+              "pieces",
+              "mode"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "move"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "rack": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "pieces": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999
+              },
+              "toVariant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "toRack": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "action",
+              "variant",
+              "rack",
+              "reason",
+              "pieces",
+              "toVariant",
+              "toRack"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "import"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "opening",
+                  "count"
+                ]
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "csv",
+                  "xlsx"
+                ]
+              },
+              "data": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 750000
+              },
+              "token": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "action",
+              "reason",
+              "mode",
+              "format",
+              "data"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "purchase"
+              },
+              "supplier": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "bill": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "date": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "packing": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999
+              },
+              "shipping": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999
+              },
+              "tax": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999
+              },
+              "adjustment": {
+                "type": "integer",
+                "minimum": -999999999,
+                "maximum": 999999999
+              },
+              "payments": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}]*$"
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 999999999
+                    }
+                  },
+                  "required": [
+                    "account",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "lines": {
+                "minItems": 1,
+                "maxItems": 250,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "variant": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "rack": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "quantity": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 99999
+                    },
+                    "pack": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 99999
+                    },
+                    "cost": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 999999999
+                    }
+                  },
+                  "required": [
+                    "variant",
+                    "rack",
+                    "quantity",
+                    "pack",
+                    "cost"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "action",
+              "supplier",
+              "bill",
+              "date",
+              "packing",
+              "shipping",
+              "tax",
+              "adjustment",
+              "payments",
+              "lines"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "purchases"
+              },
+              "before": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "supplierReturn"
+              },
+              "line": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "rack": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "pieces": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999
+              },
+              "tax": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999
+              },
+              "charges": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999999
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "line",
+              "rack",
+              "pieces",
+              "tax",
+              "charges",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "openReturn"
+              },
+              "supplier": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "rack": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "pieces": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999
+              },
+              "credit": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 999999999
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "supplier",
+              "variant",
+              "rack",
+              "pieces",
+              "credit",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "cancel"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "print"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "pack": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999
+              },
+              "copies": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 5000
+              },
+              "counter": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "variant",
+              "pack",
+              "copies",
+              "counter"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "photo"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "data": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 750000,
+                "format": "base64",
+                "contentEncoding": "base64",
+                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+              }
+            },
+            "required": [
+              "action",
+              "variant",
+              "version",
+              "data"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "image"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "action",
+              "variant"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "CatalogueResponse": {
+        "type": "object"
+      },
       "BillingCommand": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "oneOf": [

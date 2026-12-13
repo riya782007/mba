@@ -10,7 +10,7 @@ const text = z
   .max(100)
   .regex(/^[^\p{Cc}]*$/u);
 const name = text.min(1);
-const pieces = z.int().positive().max(9999999);
+const pieces = z.int().positive().max(99999);
 const position = { variant: id, rack: id };
 const overrides = z.strictObject({
   wholesale: positive.optional(),
@@ -92,7 +92,7 @@ export const catalogueCommand = z.discriminatedUnion('action', [
     details,
     pack: pieces,
     rate: positive,
-    sku: z.string().regex(/^[a-zA-Z0-9-]{2,24}$/),
+    sku: z.string().regex(/^[a-zA-Z0-9]{4,24}$/),
     aliases,
   }),
   z.strictObject({

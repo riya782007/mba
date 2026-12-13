@@ -65,7 +65,7 @@ DECLARE
 BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended(tenant::text,1));
  SELECT m.role INTO role_name FROM org_member m JOIN organization o ON m.org_id=o.id
- WHERE m.org_id=tenant AND m.user_id=actor AND o.deleted_at IS NULL FOR SHARE OF m;
+ WHERE m.org_id=tenant AND m.user_id=actor AND o.deleted_at IS NULL;
  SELECT version,config->'grants'->role_name INTO revision,rights FROM catalogue_settings WHERE org_id=tenant;
  rights:=coalesce(rights,'[]'::jsonb);
  IF role_name IS NULL OR NOT EXISTS(SELECT FROM shop_entitlement WHERE org_id=tenant AND feature='catalogue_stock'
