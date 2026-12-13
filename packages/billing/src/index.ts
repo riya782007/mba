@@ -122,3 +122,4 @@ export function scan(raw: string) {
     : undefined;
   return { code: (parsed.code ?? raw).toUpperCase(), pieces, rate };
 }
+export type * from './types';
