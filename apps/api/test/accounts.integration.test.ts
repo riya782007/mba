@@ -176,6 +176,223 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('P4 keeps private prices and shop orders isolated and posts only one sale for the last piece', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    const service = randomUUID(),
+      host = 'pearl.example.in',
+      headers = bearer(identity.sub);
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    vi.stubEnv('STOREFRONT_SERVICE_SECRET', service);
+    vi.stubEnv('STOREFRONT_BASE_DOMAIN', 'example.in');
+    vi.stubEnv(
+      'WEBSITE_ENCRYPTION_KEY',
+      Buffer.alloc(32, 7).toString('base64'),
+    );
+    const actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const scope = { orgId: shop, userId: actor.id };
+    const manage = async (
+      payload: Record<string, unknown>,
+      expected = 200,
+      path = 'website',
+    ) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+      expect(r.statusCode, String(payload.action) + r.body.slice(0, 130)).toBe(
+        expected,
+      );
+      return r.json();
+    };
+    const visit = async (
+      payload: Record<string, unknown>,
+      expected = 200,
+      domain = host,
+    ) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/storefront',
+        headers: { 'x-site-host': domain, 'x-site-service': service },
+        payload,
+      });
+      expect(r.statusCode, String(payload.action) + r.body.slice(0, 130)).toBe(
+        expected,
+      );
+      return r.json();
+    };
+    const settings = {
+      action: 'settings',
+      settings: { name: 'Pearl', slug: 'pearl', retail: true, trade: true },
+      version: 0,
+    };
+    await manage(settings, 403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    await manage(settings, 402);
+    const catalogue = (x: Record<string, unknown>) =>
+      manage(x, 200, 'catalogue');
+    const rack = (await catalogue({ action: 'rack', code: 'A' })).id;
+    const variant = (
+      await catalogue({
+        action: 'create',
+        sku: 'SN012',
+        name: 'Drop',
+        article: '12',
+        supplier: 'Studio',
+        pack: 1,
+        colour: 'Blue',
+        polish: 'Gold',
+        size: 'S',
+        details: {
+          style: 'Temple',
+          category: 'Earrings',
+          subcategory: 'Stud',
+          tags: 'Pearl',
+        },
+        rate: 10000,
+        aliases: [],
+      })
+    ).id;
+    await catalogue({
+      action: 'adjust',
+      variant,
+      rack,
+      mode: 'opening',
+      pieces: 1,
+      version: 0,
+      reason: 'Demo',
+    });
+    const product = (await catalogue({ action: 'view' })).items[0].product;
+    await db.withTenant(scope, async (tx) => {
+      await tx.execute(sql`update shop_entitlement set revoked_at=now()`);
+      for (const feature of ['website_retail', 'website_trade'])
+        await tx.execute(
+          sql`insert into shop_entitlement(org_id,id,feature,source,ends_at) values(${shop},${randomUUID()},${feature},'grant',now()+interval '1 day')`,
+        );
+    });
+    await manage(settings);
+    const browse = { action: 'catalogue', channel: 'retail' };
+    await visit(browse, 404, 'other.example.in');
+    await visit({ ...browse, channel: 'trade' }, 403);
+    expect((await visit(browse)).items).toHaveLength(0);
+    await manage({
+      action: 'publish',
+      products: [product],
+      retail: true,
+      trade: false,
+    });
+    const card = (await visit(browse)).items[0];
+    expect(card.price).toBe(10000);
+    expect(card).not.toHaveProperty('wholesale');
+    const webhookSecret = randomUUID(),
+      keySecret = randomUUID();
+    const keys = await manage({
+      action: 'keys',
+      merchant: { keyId: 'rzp_test_fixture', webhookSecret, keySecret },
+    });
+    expect(JSON.stringify(await manage({ action: 'view' }))).not.toContain(
+      keySecret,
+    );
+    let sequence = 0;
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () =>
+        Response.json({
+          id: 'order_demo' + ++sequence,
+          amount: 18000,
+          currency: 'INR',
+          status: 'created',
+        }),
+      );
+    try {
+      const payload = {
+        action: 'checkout',
+        lines: [{ variant, pieces: 1 }],
+        amount: 18000,
+        buyer: {
+          name: 'Sample',
+          phone: '9000000000',
+          address: 'Example Road 123456',
+          state: '07',
+        },
+        key: randomUUID(),
+      };
+      await visit({ ...payload, amount: 1 }, 409);
+      const first = await visit(payload),
+        second = await visit({ ...payload, key: randomUUID() });
+      expect((await visit(payload)).order).toBe(first.order);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const notify = async (order: string, payment: string, amount = 18000) => {
+        const body = JSON.stringify({
+          event: 'payment.captured',
+          payload: {
+            payment: {
+              entity: {
+                id: payment,
+                order_id: order,
+                currency: 'INR',
+                amount,
+                status: 'captured',
+              },
+            },
+          },
+        });
+        return app.inject({
+          method: 'POST',
+          url: '/v1/webhooks/website/' + shop + '/' + keys.id,
+          payload: body,
+          headers: {
+            'content-type': 'application/json',
+            'x-razorpay-signature': createHmac('sha256', webhookSecret)
+              .update(body)
+              .digest('hex'),
+          },
+        });
+      };
+      for (const x of [first, second, first])
+        expect((await notify(x.provider, 'pay_' + x.provider)).statusCode).toBe(
+          200,
+        );
+      const track = { action: 'track', order: first.order, token: first.token };
+      expect((await visit(track)).state).toBe('paid');
+      await visit({ ...track, token: second.token }, 404);
+      const counts = () =>
+        db.withTenant(
+          scope,
+          async (tx) =>
+            (
+              await tx.execute(
+                sql`select (select sum(pieces)::int from stock) pieces,(select count(*)::int from bill) bills,(select count(*)::int from billing_entry) entries`,
+              )
+            ).rows[0],
+        );
+      expect(await counts()).toEqual({ pieces: 1, bills: 0, entries: 0 });
+      const decisions = await Promise.all(
+        [first, second].map((x) => manage({ action: 'accept', id: x.order })),
+      );
+      expect(decisions.map((x) => x.state).sort()).toEqual([
+        'accepted',
+        'shortage',
+      ]);
+      const loser = decisions[0].state === 'shortage' ? first : second;
+      expect((await manage({ action: 'reject', id: loser.order })).state).toBe(
+        'refund_due',
+      );
+      expect(await counts()).toEqual({ pieces: 0, bills: 1, entries: 2 });
+      await visit({ ...payload, key: randomUUID() }, 409);
+      await db.withTenant(scope, (tx) =>
+        tx.execute(sql`update shop_entitlement set revoked_at=now()`),
+      );
+      await visit(browse, 402);
+      await visit(track);
+    } finally {
+      fetchMock.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  }, 90000);
+
   it('P3 edits, guarded imports, mixed payments, FIFO reversal and independent role grants', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
