@@ -229,6 +229,17 @@ async function route(req, res) {
     if (!grant || grant.exp <= now())
       return json(res, 401, { status: 401, code: 'LOGIN_REQUIRED' });
     const actor = grant.actor;
+    if (path.startsWith('/v1/me/labels/')) {
+      const { default: labels } =
+        await import('../../../api/test/label-browser.cjs');
+      const [status, payload] = await labels(
+        actor.sub,
+        path.split('/').pop(),
+        JSON.parse(await body(req)),
+        req.headers['idempotency-key'],
+      );
+      return json(res, status, payload);
+    }
     if (path === '/v1/me/console') {
       if (!actor.staff) return json(res, 403, { code: 'FORBIDDEN' });
       const names = [

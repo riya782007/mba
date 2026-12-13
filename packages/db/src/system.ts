@@ -9,6 +9,7 @@ import { createScopeRunner, type Work } from './scopes';
 const systemContext = z.strictObject({
   reason: z.enum([
     'scheduler.fan_out',
+    'photo.expire',
     'entitlement.expire',
     'usage.roll_up',
     'account.delete_reconcile',
@@ -29,6 +30,23 @@ export function createSystemDatabase(connectionString: string) {
     withSystem({ reason: 'account.delete_reconcile' }, work);
   return {
     withSystem,
+    // A single locked row prevents a concurrent keep request racing deletion.
+    // If deletion fails, roll back and retry on the next worker tick.
+    expirePhoto(remove: (org: string, key: string) => Promise<void>) {
+      return withSystem({ reason: 'photo.expire' }, async (tx) => {
+        const row = (
+          await tx.execute<{ org_id: string; id: string; object_key: string }>(
+            sql`select org_id,id,object_key from purchase_photo where not keep and purged_at is null and expires_at<=now() order by expires_at limit 1 for update skip locked`,
+          )
+        ).rows[0];
+        if (!row) return false;
+        await remove(row.org_id, row.object_key);
+        await tx.execute(
+          sql`update purchase_photo set ready=false,purged_at=now() where id=${row.id}`,
+        );
+        return true;
+      });
+    },
     expireGrants() {
       return withSystem({ reason: 'entitlement.expire' }, async (tx) => {
         const expired = await tx.execute<{

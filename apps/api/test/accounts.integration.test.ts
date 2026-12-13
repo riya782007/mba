@@ -13,6 +13,7 @@ import {
 import { accountViewSchema, dashboard } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
 import { makeUser, startPostgres } from '@mba/testing';
+import { sql } from 'drizzle-orm';
 import {
   afterAll,
   beforeAll,
@@ -175,6 +176,332 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (payload: Record<string, unknown>, key = randomUUID()) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const line = {
+      sr: '8',
+      name: 'Ring',
+      colour: 'Gold',
+      article: 'R1',
+      cost: 41400,
+      rate: 11501,
+      unit: 'packet',
+      quantity: 13,
+      pack: 12,
+    };
+    const bill = {
+      supplier: 'Supplier',
+      bill: 'B-01',
+      date: '2026-12-10',
+      rack: 'A1',
+      lines: [line, { ...line, sr: '9' }],
+      tax: 10,
+      freight: 15,
+    };
+    const cmd = { action: 'save', version: 0, counter: 'Main', input: bill };
+    expect((await send(cmd)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    expect((await send(cmd)).statusCode).toBe(422);
+    expect((await send({ action: 'rack', code: 'A1' })).statusCode).toBe(200);
+    for (const lines of [
+      [line, { ...line, cost: 5000 }],
+      [{ ...line, stickers: 5000 }, line],
+      [{ ...line, pack: undefined }],
+    ]) {
+      expect(
+        (await send({ ...cmd, input: { ...bill, lines } })).statusCode,
+      ).toBe(422);
+    }
+    const keys = [randomUUID(), randomUUID()];
+    const responses = await Promise.all(
+      keys.map((k, i) =>
+        send({ ...cmd, input: { ...bill, bill: i ? ' b-01 ' : bill.bill } }, k),
+      ),
+    );
+    expect(responses.map((x) => x.statusCode).sort()).toEqual([200, 409]);
+    const i = responses.findIndex((r) => r.statusCode === 200),
+      receipt = responses[i]?.json();
+    expect(receipt).toMatchObject({
+      pieces: 312,
+      stickers: 26,
+      payable: 1076425,
+      serial: 1,
+    });
+    expect(
+      (
+        await send(
+          { ...cmd, input: { ...bill, bill: i ? ' b-01 ' : bill.bill } },
+          keys[i],
+        )
+      ).json(),
+    ).toEqual(receipt);
+    expect(
+      (await send({ ...cmd, input: { ...bill, bill: '2' } }, keys[i]))
+        .statusCode,
+    ).toBe(422);
+    const state = (await send({ action: 'view', counter: 'Main' })).json();
+    expect(state.stock).toMatchObject([{ pieces: 312 }]);
+    expect(state.jobs[0].snapshot).toMatchObject([
+      { line: '8', copies: 13, p: { rate: 11501 } },
+      { line: '9', copies: 13 },
+    ]);
+    expect(JSON.stringify(state.jobs)).not.toContain('41400');
+    const otherBills = await Promise.all(
+      ['B-02', 'B-03'].map((billNo) =>
+        send({
+          ...cmd,
+          input: { ...bill, bill: billNo, lines: [{ ...line, stickers: 0 }] },
+        }),
+      ),
+    );
+    expect(otherBills.map((x) => x.statusCode)).toEqual([200, 200]);
+    expect(
+      (await send({ action: 'view', counter: 'Main' })).json().stock,
+    ).toMatchObject([{ pieces: 624 }]);
+    const job = state.jobs[0];
+    const claims = await Promise.all(
+      [1, 2].map(() => send({ action: 'claim', id: job.id, version: 1 })),
+    );
+    expect(claims.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(claims.find((r) => r.statusCode === 200)?.json()).toMatchObject({
+      from: 0,
+      to: 3,
+    });
+    expect(
+      (await send({ action: 'claim', id: job.id, version: 2 })).statusCode,
+    ).toBe(409);
+    expect(
+      (await send({ action: 'confirm', id: job.id, version: 2 })).statusCode,
+    ).toBe(200);
+  });
+  it('rolls back draft closure on a bad bill and closes it once on approval', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const send = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    await send({ action: 'rack', code: 'B2' });
+    const head = {
+      supplier: 'Demo',
+      bill: 'B-19',
+      date: '2026-12-10',
+      rack: 'B2',
+    };
+    const row = { sr: '', name: 'Pearl', article: '', colour: '', unit: 'box' };
+    const draft = await send({
+      action: 'draft',
+      version: 0,
+      payload: {
+        ...head,
+        tax: '2.05',
+        freight: '1.15',
+        total: '243.20',
+        lines: [
+          {
+            ...row,
+            quantity: '2',
+            pack: '10',
+            cost: '120',
+            rate: '75.01',
+            stickers: '0',
+            amount: '',
+          },
+        ],
+      },
+    });
+    expect(draft.statusCode).toBe(200);
+    const cmd = {
+      action: 'save',
+      version: 0,
+      counter: 'Main',
+      draft: draft.json().id,
+      draftVersion: draft.json().version,
+    };
+    const line = {
+      ...row,
+      quantity: 2,
+      pack: 10,
+      cost: 12000,
+      rate: 7501,
+      stickers: 0,
+      article: 'P',
+    };
+    const input = { ...head, tax: 205, freight: 115, lines: [line] };
+    expect(
+      (
+        await send({
+          ...cmd,
+          input: { ...input, lines: [line, { ...line, cost: 12100 }] },
+        })
+      ).statusCode,
+    ).toBe(422);
+    const view = { action: 'view', counter: 'Main' };
+    expect((await send(view)).json().draft.id).toBe(cmd.draft);
+    const result = await send({ ...cmd, input });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toMatchObject({
+      pieces: 20,
+      stickers: 0,
+      payable: 24320,
+    });
+    expect((await send(view)).json().draft).toBeUndefined();
+    expect(
+      (await send({ ...cmd, input: { ...input, bill: 'B-20' } })).statusCode,
+    ).toBe(409);
+  });
+  it('keeps the owner code secret private and binds delegated access to the selected shop', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    vi.stubEnv('LABEL_CODE_MASTER_KEY', Buffer.alloc(32, 1).toString('base64'));
+    const headers = bearer(identity.sub),
+      owner = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, owner.id, 'owner');
+    const request = (h: typeof headers, payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...h, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const config = {
+      margin: 124,
+      consent: false,
+      paidLimit: 0,
+      grants: { viewer: ['labels.print', 'purchases.ai_save'] },
+    };
+    const setup = { action: 'settings', key: 'ABCDEFGHIJ', config, version: 0 };
+    expect((await request(headers, setup)).statusCode).toBe(200);
+    expect((await request(headers, setup)).statusCode).toBe(409);
+    expect((await request(headers, { action: 'probe' })).statusCode).toBe(403);
+    const view = { action: 'view', counter: 'Main' };
+    expect((await request(headers, view)).body).not.toContain(setup.key);
+    identity = {
+      ...identity,
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+    };
+    const viewer = bearer(identity.sub),
+      person = accountViewSchema.parse((await bootstrap(viewer)).json());
+    await postgres.addShopMember(shop, person.id, 'viewer');
+    const page = await request(viewer, view);
+    expect(page.statusCode).toBe(200);
+    expect(page.json().can).toEqual({
+      print: true,
+      save: false,
+      design: false,
+      owner: false,
+      read: false,
+    });
+    expect(page.json().config).toBeUndefined();
+    for (const op of [
+      setup,
+      { action: 'rack', code: 'Bad' },
+      { action: 'probe' },
+      { action: 'photo', id: randomUUID() },
+    ])
+      expect((await request(viewer, op)).statusCode).toBe(403);
+    vi.unstubAllEnvs();
+  });
+  it('reserves the final trial attempt once under concurrent provider checks and records its cost', async () => {
+    const shop = (await postgres.seedOrganization()).orgId;
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const request = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const fixture = vi.fn(async () =>
+      Response.json({
+        usage: { total_tokens: 105 },
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                lines: [
+                  { name: 'Ring', quantity: 2, cost: 10000, amount: 20000 },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    );
+    try {
+      vi.stubGlobal('fetch', fixture);
+      for (const [key, value] of Object.entries({
+        NEWVORA_ORG_ID: (await postgres.seedOrganization()).orgId,
+        LABEL_EXTERNAL_AI: 'true',
+        LABEL_PROCESSING_APPROVED: 'true',
+        AI_ALLOW_CROSS_REGION: 'true',
+        LABEL_OPENAI_KEY: 'offline',
+        LABEL_OPENAI_MODEL: 'test',
+        LABEL_OPENAI_PAISE_PER_MILLION: '1000',
+        LABEL_GEMINI_KEY: '',
+        LABEL_GROQ_KEY: '',
+      }))
+        vi.stubEnv(key, value);
+      expect(
+        (
+          await request({
+            action: 'settings',
+            version: 0,
+            config: { consent: true, grants: {}, margin: null, paidLimit: 0 },
+          })
+        ).statusCode,
+      ).toBe(200);
+      const context = { orgId: shop, userId: actor.id };
+      await db.withTenant(context, async (tx) => {
+        await tx.execute(
+          sql`insert into ai_call(id,org_id,provider,model,status) select gen_random_uuid(),${shop},'mock','test','failed' from generate_series(1,29)`,
+        );
+      });
+      const responses = await Promise.all([
+        request({ action: 'probe' }),
+        request({ action: 'probe' }),
+      ]);
+      expect(responses.map((x) => x.statusCode).sort()).toEqual([200, 429]);
+      expect(fixture).toHaveBeenCalledOnce();
+      const calls = await db.withTenant(
+        context,
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select a.tokens,a.cost_paise,a.status from ai_call a join usage_event u on u.id=a.id where u.cost_paise=a.cost_paise`,
+            )
+          ).rows,
+      );
+      expect(calls).toMatchObject([
+        { tokens: '105', cost_paise: '1', status: 'ok' },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
   it('isolates staff console, grants, trial and manual payments', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
@@ -503,6 +830,27 @@ describe('authenticated account API', () => {
       const { orgId } = await postgres.seedOrganization();
       ids.push(orgId);
       await postgres.addShopMember(orgId, actor.id, role);
+      const view = await app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + orgId,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload: { action: 'view', counter: 'Main' },
+      });
+      expect(view.statusCode).toBe(role === 'owner' ? 200 : 403);
+      if (role === 'owner') {
+        const expired = (await postgres.seedOrganization()).orgId;
+        await postgres.ageShop(expired, 30);
+        await postgres.addShopMember(expired, actor.id, 'owner');
+        const denied = await app.inject({
+          method: 'POST',
+          url: '/v1/me/labels/' + expired,
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload: { action: 'rack', code: 'A1' },
+        });
+        expect(denied.statusCode).toBe(402);
+        expect(denied.json().code).toBe('feature_locked');
+      }
+
       expect(
         (await app.inject({ method: 'GET', url: '/v1/me/console', headers }))
           .statusCode,
@@ -524,7 +872,7 @@ describe('authenticated account API', () => {
       headers,
     });
     expect(read.statusCode).toBe(200);
-    expect(read.json<{ shops: unknown[] }>().shops).toHaveLength(6);
+    expect(read.json<{ shops: unknown[] }>().shops).toHaveLength(7);
     const check = (shop: string, feature: string) =>
       app.inject({
         method: 'GET',

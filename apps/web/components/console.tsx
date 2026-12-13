@@ -207,6 +207,9 @@ function Access({ shop }: { shop: View }) {
   return (
     <section className="nejCard">
       <h2>{shop.name}</h2>
+      {shop.features.includes('ai_labels') && (
+        <a href={'/labels?shop=' + shop.id}>{t('ai_labels')} →</a>
+      )}
       {[1, 3].includes(shop.days) && shop.status === 'trial' && (
         <p>{t('reminder', { days: shop.days })}</p>
       )}

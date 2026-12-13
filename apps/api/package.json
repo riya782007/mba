@@ -29,7 +29,14 @@
     "@mba/authz": "workspace:*",
     "@mba/money": "workspace:*",
     "drizzle-orm": "^0.45.1",
-    "uuid": "^11.1.0"
+    "uuid": "^11.1.0",
+    "@mba/labels": "workspace:*",
+    "@mba/pricing": "workspace:*",
+    "@mba/scan": "workspace:*",
+    "@mba/ai": "workspace:*",
+    "@aws-sdk/client-s3": "^3.900.0",
+    "@aws-sdk/s3-request-presigner": "^3.900.0",
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@mba/testing": "workspace:*"

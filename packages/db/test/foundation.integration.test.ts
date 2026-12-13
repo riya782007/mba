@@ -60,6 +60,62 @@ const memberInsert = (
 });
 
 const p0Cases = [
+  ['label_settings', 'config', "'{}'"],
+  ['rack', 'code', "'A1'"],
+  ['counter_printer', 'counter,profile,verified', "'Main','{}',null"],
+  ['supplier', 'name,identity_key,defaults', "'Supplier','supplier','{}'"],
+  [
+    'purchase_photo',
+    'object_key,expires_at,keep,ready',
+    "'test',now()+interval '1 day',false,false",
+  ],
+  ['purchase_draft', 'payload,closed', "'{}',false"],
+  [
+    'ai_call',
+    'provider,model,tokens,cost_paise,ms,status',
+    "'test','test',null,null,null,'pending'",
+  ],
+  [
+    'product',
+    'supplier_id,article,identity_key,name,unit',
+    "(SELECT id FROM supplier WHERE org_id=$2 LIMIT 1),'Article','a','Item','piece'",
+  ],
+  [
+    'variant',
+    'product_id,sku,colour,pack,cost_paise,rate_paise',
+    "(SELECT id FROM product WHERE org_id=$2 LIMIT 1),'ABC1','',1,100,200",
+  ],
+  ['purchase_series', 'counter,next_no', "'Main',2"],
+  [
+    'purchase',
+    'supplier_id,bill,bill_key,bill_date,counter,serial,goods_paise,tax_paise,freight_paise,payable_paise,photo_id',
+    "(SELECT id FROM supplier WHERE org_id=$2 LIMIT 1),'1','1',current_date,'Main',1,100,0,0,100,null",
+  ],
+  [
+    'purchase_line',
+    'purchase_id,variant_id,position,sr,pieces,original_units,line_paise,rate_paise,stickers',
+    "(SELECT id FROM purchase WHERE org_id=$2 LIMIT 1),(SELECT id FROM variant WHERE org_id=$2 LIMIT 1),1,'1',1,'{}',100,200,1",
+  ],
+  [
+    'stock',
+    'variant_id,rack_id,pieces',
+    '(SELECT id FROM variant WHERE org_id=$2 LIMIT 1),(SELECT id FROM rack WHERE org_id=$2 LIMIT 1),1',
+  ],
+  [
+    'stock_movement',
+    'variant_id,rack_id,line_id,sku,delta',
+    "(SELECT id FROM variant WHERE org_id=$2 LIMIT 1),(SELECT id FROM rack WHERE org_id=$2 LIMIT 1),(SELECT id FROM purchase_line WHERE org_id=$2 LIMIT 1),'ABC1',1",
+  ],
+  [
+    'print_job',
+    'purchase_id,counter,snapshot,total,state,confirmed,sent',
+    "null,'Main','[]',1,'ready',0,0",
+  ],
+  [
+    'purchase_outbox',
+    'purchase_id,kind',
+    "(SELECT id FROM purchase WHERE org_id=$2 LIMIT 1),'purchased'",
+  ],
   ['platform_admin', 'user_id', '$3'],
   ['plan', 'code,net_paise', "'combo',800000"],
   [
@@ -224,6 +280,25 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
     ]);
   });
 
+  it('keeps retained bills and retries deletion failures', async () => {
+    const id = v7(),
+      other = v7();
+    await admin.query(
+      "insert into purchase_photo(id,org_id,object_key,expires_at,keep,ready) values ($1,$2,$1::uuid::text,now()-interval '1 day',false,true),($3,$2,$3::uuid::text,now()-interval '1 day',true,true)",
+      [id, a.orgId, other],
+    );
+    const called: string[] = [];
+    await expect(
+      system.expirePhoto(async () => {
+        throw new Error('offline');
+      }),
+    ).rejects.toThrow('offline');
+    await system.expirePhoto(async (_org, key) => {
+      called.push(key);
+    });
+    expect(called).toEqual([id]);
+    expect(await system.expirePhoto(async () => {})).toBe(false);
+  });
   it('preserves a legacy ping as an invisible deduplication receipt on replay', async () => {
     expect(await db.recordPing(oldOrg, legacyKey, a.userId)).toBe(false);
     await db.withTenant(a, async (tx) => {

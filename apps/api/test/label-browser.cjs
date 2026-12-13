@@ -1,0 +1,91 @@
+// Loaded only by Playwright's loopback identity fixture. Use the real purchase
+// controller, plan, RLS and Postgres function. Keep storage and inference offline.
+const { startPostgres } = require('@mba/testing');
+const { createDatabase, migrateDatabase } = require('@mba/db');
+const { labelCommand } = require('@mba/labels');
+const { Purchases } = require('../dist/purchases');
+const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+const { randomUUID } = require('node:crypto');
+const objects = new Map();
+const actors = new Map();
+let ready;
+async function start() {
+  const postgres = await startPostgres();
+  await migrateDatabase(postgres.migratorUrl);
+  const db = createDatabase(postgres.appUrl);
+  process.env.NEWVORA_ORG_ID = (await postgres.seedOrganization()).orgId;
+  Object.assign(process.env, {
+    LABEL_EXTERNAL_AI: 'true',
+    LABEL_PROCESSING_APPROVED: 'true',
+    AI_ALLOW_CROSS_REGION: 'true',
+    LABEL_OPENAI_KEY: 'offline',
+    LABEL_OPENAI_MODEL: 'fixture',
+    LABEL_OPENAI_PAISE_PER_MILLION: '1000',
+    LABEL_PRIVATE_BUCKET: 'offline',
+  });
+  S3Client.prototype.send = async function (cmd) {
+    const { Key, Body } = cmd.input;
+    if (cmd instanceof PutObjectCommand) {
+      objects.set(Key, Body);
+      return {};
+    }
+    return { Body: { transformToByteArray: () => objects.get(Key) } };
+  };
+  const original = global.fetch;
+  global.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://api.openai.com/'))
+      return original(url, init);
+    const draft = {
+      supplier: 'Silver Studio',
+      bill: 'INV-018',
+      date: '2026-12-10',
+      tax: 0,
+      freight: 0,
+      total: 538200,
+      lines: [
+        {
+          sr: '01',
+          name: 'Pearl drops',
+          article: 'PD-24',
+          colour: 'Ivory',
+          cost: 41400,
+          unit: 'packet',
+          quantity: 13,
+          pack: 12,
+          amount: 538200,
+          rate: 11500,
+        },
+      ],
+    };
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify(draft) } }],
+      usage: { total_tokens: 120 },
+    });
+  };
+  return { postgres, db };
+}
+module.exports = async function (actor, org, input, key) {
+  const { postgres, db } = await (ready ??= start());
+  if (!actors.has(actor))
+    actors.set(actor, postgres.seedOrganization({ orgId: org }));
+  const { orgId, userId } = await actors.get(actor);
+  if (org !== orgId) return [403, { code: 'FORBIDDEN' }];
+  const service = new Purchases(db, {
+    accounts: { get: async () => ({ id: userId }) },
+  });
+  const req = {
+    headers: { 'idempotency-key': key },
+    id: randomUUID(),
+    principal: { identity: { sub: actor } },
+  };
+  const cmd = labelCommand.safeParse(input);
+  if (!cmd.success) return [400, { code: 'INVALID_REQUEST' }];
+  try {
+    return [200, await service.submit(req, org, cmd.data)];
+  } catch (e) {
+    return [
+      e.getStatus?.() ?? 500,
+      { code: e.problemCode ?? 'INTERNAL_ERROR' },
+    ];
+  }
+};

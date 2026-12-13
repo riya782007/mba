@@ -31,7 +31,8 @@ export async function accountResponse(
   const headers = new Headers({ accept: 'application/json' });
   if (
     method === 'POST' &&
-    ['/api/me/console', '/api/me/checkout'].includes(path)
+    (['/api/me/console', '/api/me/checkout'].includes(path) ||
+      path.startsWith('/api/me/labels/'))
   )
     headers.set('idempotency-key', crypto.randomUUID());
   if (method !== 'GET') {

@@ -20,6 +20,7 @@ import {
   AccountGuard,
 } from './account-routes';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
+import { Purchases } from './purchases';
 
 export interface DatabaseProbe {
   ping(): Promise<void>;
@@ -64,6 +65,7 @@ class ApiModule {
         ProbeController,
         AccountController,
         ConsoleController,
+        Purchases,
         Webhooks,
         ...controllers,
       ],

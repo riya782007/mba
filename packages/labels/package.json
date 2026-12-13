@@ -1,0 +1,27 @@
+{
+  "name": "@mba/labels",
+  "version": "0.0.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mba/pricing": "workspace:*",
+    "@mba/money": "workspace:*",
+    "@mba/scan": "workspace:*",
+    "react": "^19.2.4",
+    "qrcode-generator": "^2.0.4",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "react-dom": "^19.2.4"
+  }
+}
