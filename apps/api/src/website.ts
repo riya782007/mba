@@ -1,9 +1,9 @@
 import {
   hostName,
-  storefrontCommand,
   type StorefrontCommand,
-  websiteCommand,
+  storefrontCommand,
   type WebsiteCommand,
+  websiteCommand,
 } from '@mba/contracts';
 import type { createDatabase } from '@mba/db';
 import {
@@ -21,6 +21,7 @@ import { sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { v7 } from 'uuid';
 import { z } from 'zod';
+
 import {
   ACCOUNT,
   type AccountDependencies,
@@ -43,6 +44,7 @@ import {
   settings,
 } from './website-catalogue';
 import { equal, hash, seal, sign, tradeRequest, unseal } from './website-core';
+import { checkDomain, type Host,ticket } from './website-domains';
 import { retailQuote } from './website-orders';
 import { prepareCheckout, track, webhook } from './website-razorpay';
 
@@ -171,6 +173,43 @@ export class Storefront {
       key,
       req.rawBody,
       req.headers['x-razorpay-signature'],
+    );
+  }
+  @Post('jobs/website-domains')
+  @HttpCode(200)
+  async poll(@Req() req: FastifyRequest) {
+    const secret = process.env.WEBSITE_JOB_SECRET;
+    if (
+      !secret ||
+      secret.length < 32 ||
+      !equal(req.headers.authorization ?? '', 'Bearer ' + secret)
+    )
+      return fail('FORBIDDEN', 403);
+    const platform = platformId();
+    return this.db.withTenant(
+      { orgId: platform, userId: platform },
+      async (tx) => {
+        const h = await first<Host>(
+          tx,
+          sql`select *,deadline<=now() expired from website_host where not managed and check_at<=now() and state not in ('live','removed') order by check_at limit 1 for update skip locked`,
+        );
+        if (!h) return { processed: false };
+        if (h.expired) {
+          await ticket(tx, platform, h);
+          await tx.execute(
+            sql`update website_host set check_at=null where id=${h.id}`,
+          );
+        } else {
+          try {
+            await checkDomain(tx, platform, h);
+          } catch {
+            await tx.execute(
+              sql`update website_host set check_at=least(deadline,now()+interval '10 minutes') where id=${h.id}`,
+            );
+          }
+        }
+        return { processed: true };
+      },
     );
   }
   @Post('storefront')

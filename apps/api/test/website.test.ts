@@ -1,16 +1,18 @@
 import { randomUUID } from 'node:crypto';
+
 import { can } from '@mba/authz';
-import { websiteCheckout, siteSettings, hostName } from '@mba/contracts';
+import { hostName,siteSettings, websiteCheckout } from '@mba/contracts';
 import { DEFAULT_FORMULA, priceProduct } from '@mba/pricing';
-import { expect, it, vi, afterEach } from 'vitest';
+import { afterEach,expect, it, vi } from 'vitest';
+
 import {
-  seal,
-  unseal,
+  allocateStock,
   offer,
   project,
-  allocateStock,
-  tradeRequest,
+  seal,
   title,
+  tradeRequest,
+  unseal,
 } from '../src/website-core';
 
 afterEach(() => {

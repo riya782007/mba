@@ -7,6 +7,7 @@ import type { ScopedTransaction } from '@mba/db';
 import { rankSearch } from '@mba/pricing';
 import { type SQL, sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
+
 import { fail } from './billing-book';
 import { thumbnail } from './catalogue-media';
 import { type Item, project } from './website-core';
@@ -50,21 +51,32 @@ export async function live(tx: Tx, variants?: string[]) {
  ${variants ? sql`and v.id=any(${sql.param(variants)}::uuid[])` : sql``} order by p.created_at desc,v.sku`,
   );
 }
-const resident=new Map<string,{revision:string;items:Item[];expires:number}>()
-export async function catalogue(tx:Tx,org:string){
- const cached=resident.get(org)
- const version=await first<{revision:string}>(tx,sql`select revision from website`)
- if(!version)return fail('NOT_FOUND',404)
- if(cached&&cached.revision===version.revision&&cached.expires>Date.now())return cached.items
- const fresh=await loadCatalogue(tx,org)
- if(resident.size>=32)resident.delete(resident.keys().next().value??'')
- resident.set(org,{revision:version.revision,...fresh})
- return fresh.items
+const resident = new Map<
+  string,
+  { revision: string; items: Item[]; expires: number }
+>();
+export async function catalogue(tx: Tx, org: string) {
+  const cached = resident.get(org);
+  const version = await first<{ revision: string }>(
+    tx,
+    sql`select revision from website`,
+  );
+  if (!version) return fail('NOT_FOUND', 404);
+  if (
+    cached &&
+    cached.revision === version.revision &&
+    cached.expires > Date.now()
+  )
+    return cached.items;
+  const fresh = await loadCatalogue(tx, org);
+  if (resident.size >= 32) resident.delete(resident.keys().next().value ?? '');
+  resident.set(org, { revision: version.revision, ...fresh });
+  return fresh.items;
 }
 async function loadCatalogue(tx: Tx, org: string) {
   // Serialize cold loads across instances. A design edit invalidates the generation in its own transaction.
   const lookup = () =>
-    first<{ items: Item[];expires:number }>(
+    first<{ items: Item[]; expires: number }>(
       tx,
       sql`select items,(extract(epoch from c.updated_at)*1000+600000)::float8 expires from website_cache c join website w using(org_id) where c.generation=w.revision and c.updated_at>now()-interval '10 minutes'`,
     );
@@ -83,7 +95,7 @@ async function loadCatalogue(tx: Tx, org: string) {
   const items = await live(tx);
   await tx.execute(sql`insert into website_cache(id,org_id,generation,items)values(${v7()},${org},${revision.revision},${JSON.stringify(items)}::jsonb)
  on conflict(org_id) do update set generation=excluded.generation,items=excluded.items,updated_at=now()`);
-  return {items,expires:Date.now()+600000};
+  return { items, expires: Date.now() + 600000 };
 }
 export function branding(s: SiteSettings) {
   return {

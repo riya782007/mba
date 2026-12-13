@@ -6,7 +6,9 @@ import {
   randomBytes,
   timingSafeEqual,
 } from 'node:crypto';
+
 import type { CheckoutRequest, SiteCard } from '@mba/contracts';
+
 import { fail } from './billing-book';
 
 export const hash = (value: string) =>

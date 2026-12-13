@@ -11,12 +11,15 @@ import {
   command,
   dashboard,
   healthResponseSchema,
+  hostName,
   membership,
   passkeyListSchema,
   passkeyRegistrationSchema,
   probes,
   problemDetailsSchema,
   result,
+  storefrontCommand,
+  websiteCommand,
 } from '@mba/contracts';
 import { labelCommand } from '@mba/labels';
 import { z } from 'zod';
@@ -71,6 +74,29 @@ type Operation = {
   status?: number;
 };
 const operations: Operation[] = [
+  {
+    path: '/website/{id}',
+    method: 'post',
+    id: 'website',
+    summary: 'Owner website settings, orders and trade access',
+    input: 'WebsiteCommand',
+    output: 'WebsiteResponse',
+  },
+  {
+    path: '/dealer',
+    method: 'post',
+    id: 'dealer',
+    summary: 'Apply for or enter a trade portal',
+    input: 'DealerEntry',
+    output: 'WebsiteResponse',
+  },
+  {
+    path: '/website-tickets',
+    method: 'post',
+    id: 'websiteTickets',
+    summary: 'Platform domain support queue',
+    output: 'DomainTickets',
+  },
   {
     path: '/catalogue/{id}',
     method: 'post',
@@ -254,7 +280,7 @@ for (const endpoint of operations) {
     ...(endpoint.path.includes('{id}') && {
       parameters: [
         { in: 'path', name: 'id', required: true, schema: { type: 'string' } },
-        ...(['catalogue', 'labels', 'billing'].includes(endpoint.id)
+        ...(['website', 'catalogue', 'labels', 'billing'].includes(endpoint.id)
           ? [
               {
                 in: 'header',
@@ -275,6 +301,51 @@ const document = {
   paths: {
     ...paths,
     ...accountPaths,
+    '/v1/storefront': {
+      post: {
+        operationId: 'storefront',
+        security: [{ siteService: [] }],
+        parameters: [
+          {
+            in: 'header',
+            name: 'x-site-host',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/StorefrontCommand' },
+            },
+          },
+        },
+        responses: { 200: response('Scoped site result', 'WebsiteResponse') },
+      },
+    },
+    '/v1/webhooks/website/{org}/{key}': {
+      post: {
+        operationId: 'merchantWebhook',
+        security: [{ merchantSignature: [] }],
+        parameters: ['org', 'key'].map((name) => ({
+          in: 'path',
+          name,
+          required: true,
+          schema: { type: 'string', format: 'uuid' },
+        })),
+        responses: {
+          200: response('Verified merchant event', 'WebsiteResponse'),
+        },
+      },
+    },
+    '/v1/jobs/website-domains': {
+      post: {
+        operationId: 'checkDueDomains',
+        security: [{ jobToken: [] }],
+        responses: { 200: response('Domain job progress', 'WebsiteResponse') },
+      },
+    },
     '/v1/me/access/{id}/{feature}': {
       get: {
         operationId: 'featureAccess',
@@ -326,9 +397,26 @@ const document = {
   },
   components: {
     securitySchemes: {
+      siteService: { type: 'apiKey', in: 'header', name: 'x-site-service' },
+      merchantSignature: {
+        type: 'apiKey',
+        in: 'header',
+        name: 'x-razorpay-signature',
+      },
+      jobToken: { type: 'http', scheme: 'bearer' },
       accessToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     },
     schemas: {
+      WebsiteCommand: z.toJSONSchema(websiteCommand),
+      StorefrontCommand: z.toJSONSchema(storefrontCommand),
+      DealerEntry: z.toJSONSchema(
+        z.strictObject({
+          host: hostName,
+          application: storefrontCommand.options[2].optional(),
+        }),
+      ),
+      WebsiteResponse: { type: 'object' },
+      DomainTickets: { type: 'array', items: { type: 'object' } },
       CatalogueCommand: z.toJSONSchema(catalogueCommand),
       CatalogueResponse: { type: 'object' },
       BillingCommand: z.toJSONSchema(billingCommand),

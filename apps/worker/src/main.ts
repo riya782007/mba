@@ -11,7 +11,7 @@ import { consumeMessage } from './consume';
 import { heartbeatFile } from './heartbeat';
 import { createQueueClient } from './queue-client';
 import { deferDelivery } from './retry';
-
+import { pollDomains } from './website-domains';
 const log = pino({ name: 'worker' });
 
 async function main(): Promise<void> {
@@ -44,7 +44,10 @@ async function main(): Promise<void> {
       }
     }
   }
-  const reconciliation = reconcileUntilStopped();
+  const reconciliation = Promise.all([
+    reconcileUntilStopped(),
+    pollDomains(stop.signal),
+  ]);
   try {
     await rm(heartbeatFile, { force: true });
     await db.ping();

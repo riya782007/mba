@@ -1,5 +1,6 @@
-import { expect, it, vi, afterEach } from 'vitest';
-import { domainStatus, domainApi } from '../src/website-domains';
+import { afterEach,expect, it, vi } from 'vitest';
+
+import { domainApi,domainStatus } from '../src/website-domains';
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();

@@ -2,11 +2,13 @@ import { assertCan } from '@mba/authz';
 import { hostName, type WebsiteCommand } from '@mba/contracts';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
+
 import { fail } from './billing-book';
 import { assertFeature } from './plans';
 import { audit, type Context, inShop } from './shop';
 import { first, lock, rows, settings } from './website-catalogue';
 import { hash, seal, sign } from './website-core';
+import { manageDomain } from './website-domains';
 import { decide, inbox } from './website-orders';
 
 export async function asPlatform<T>(
@@ -190,7 +192,12 @@ export async function administer(
           );
           return { ok: true };
         default:
-          return fail('DOMAIN_UNAVAILABLE', 503);
+          if (x.action === 'domain')
+            await assertFeature(
+              tx,
+              x.channel === 'trade' ? 'website_trade' : 'website_retail',
+            );
+          return asPlatform(c, org, () => manageDomain(tx, c.platform, org, x));
       }
     };
     const result = await apply();
