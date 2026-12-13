@@ -10,6 +10,7 @@ const systemContext = z.strictObject({
   reason: z.enum([
     'scheduler.fan_out',
     'photo.expire',
+    'estimate.expire',
     'entitlement.expire',
     'usage.roll_up',
     'account.delete_reconcile',
@@ -44,6 +45,33 @@ export function createSystemDatabase(connectionString: string) {
         await tx.execute(
           sql`update purchase_photo set ready=false,purged_at=now() where id=${row.id}`,
         );
+        return true;
+      });
+    },
+    expireEstimate() {
+      return withSystem({ reason: 'estimate.expire' }, async (tx) => {
+        const row = (
+          await tx.execute<{ id: string; org_id: string }>(
+            sql`select org_id,id from bill where state='held' and kind='estimate' and expires_at<=now() order by expires_at,id limit 1`,
+          )
+        ).rows[0];
+        if (!row) return false;
+        await tx.execute(
+          sql`select set_config('app.org_id',${row.org_id},true),pg_advisory_xact_lock(hashtextextended(${row.org_id}::uuid::text,1))`,
+        );
+        const changed = await tx.execute(
+          sql`update bill set state='expired',updated_at=now(),updated_by=null,version=version+1 where org_id=${row.org_id} and id=${row.id} and state='held' and kind='estimate' and expires_at<=now()`,
+        );
+        if (!changed.rowCount) return false;
+        await writeAudit(tx, {
+          orgId: row.org_id,
+          actorType: 'system',
+          action: 'billing.expire',
+          targetType: 'bill',
+          targetId: row.id,
+          summary: { state: 'expired' },
+          requestId: v7(),
+        });
         return true;
       });
     },

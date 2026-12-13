@@ -301,15 +301,28 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
     ]);
   });
 
-  it('releases expired estimates once, without consuming the other shop’s reservation',async()=>{
-    const doc=v7()
-    await db.withTenant(a,async tx=>{
-    await tx.execute(sql`insert into bill(id,org_id,created_by,kind,state,number,expires_at,snapshot) select ${doc},${a.orgId},${a.userId},'estimate','held','exp',now()-interval '1 day',jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('variant',variant_id,'rack',rack_id,'pieces',1))) from stock limit 1`)
-    })
-    expect(await system.expireEstimate()).toBe(true)
-    expect(await system.expireEstimate()).toBe(false)
-    await db.withTenant(a,async tx=>expect((await tx.execute(sql`select kind,delta from stock_movement where bill_id=${doc} order by delta`)).rows).toEqual([{kind:'reserve',delta:-1},{kind:'release',delta:1}]))
-  },15000)
+  it('releases expired estimates once, without consuming the other shop’s reservation', async () => {
+    const doc = v7();
+    await db.withTenant(a, async (tx) => {
+      await tx.execute(
+        sql`insert into bill(id,org_id,created_by,kind,state,number,expires_at,snapshot) select ${doc},${a.orgId},${a.userId},'estimate','held','exp',now()-interval '1 day',jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('variant',variant_id,'rack',rack_id,'pieces',1))) from stock limit 1`,
+      );
+    });
+    expect(await system.expireEstimate()).toBe(true);
+    expect(await system.expireEstimate()).toBe(false);
+    await db.withTenant(a, async (tx) =>
+      expect(
+        (
+          await tx.execute(
+            sql`select kind,delta from stock_movement where bill_id=${doc} order by delta`,
+          )
+        ).rows,
+      ).toEqual([
+        { kind: 'reserve', delta: -1 },
+        { kind: 'release', delta: 1 },
+      ]),
+    );
+  }, 15000);
   it('keeps rack, product and movement balances aligned through 1000 seeded transitions', async () => {
     let seed = 493;
     const random = () => {
