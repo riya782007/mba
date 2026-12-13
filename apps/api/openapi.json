@@ -108,6 +108,218 @@
         }
       }
     },
+    "/v1/me/billing/{id}": {
+      "post": {
+        "operationId": "billing",
+        "summary": "Counter, documents and settlement for an authorized shop",
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCommand"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counter, documents and settlement for an authorized shop",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED or STEP_UP_REQUIRED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VERIFIED_EMAIL_REQUIRED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ACCOUNT_NOT_FOUND",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ACCOUNT_SOLE_OWNER or ACCOUNT_EMAIL_CONFLICT",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "ACCOUNT_DELETED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE or AUTH_NOT_CONFIGURED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/labels/{id}": {
       "post": {
         "operationId": "labels",
@@ -3043,6 +3255,1525 @@
       }
     },
     "schemas": {
+      "BillingCommand": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "view"
+              },
+              "before": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "settings"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "config": {
+                "type": "object",
+                "properties": {
+                  "seller": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      "phone": {
+                        "default": "",
+                        "type": "string",
+                        "pattern": "^(?:[0-9]{7,15})?$"
+                      },
+                      "address": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 100,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      "state": {
+                        "default": "",
+                        "type": "string",
+                        "pattern": "^(?:[0-9]{2})?$"
+                      },
+                      "gstin": {
+                        "default": "",
+                        "type": "string",
+                        "pattern": "^(?:[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9])?$"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "phone",
+                      "address",
+                      "state",
+                      "gstin"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "tax": {
+                    "type": "object",
+                    "properties": {
+                      "hsn": {
+                        "type": "string",
+                        "pattern": "^\\d{4,8}$"
+                      },
+                      "bps": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000
+                      }
+                    },
+                    "required": [
+                      "hsn",
+                      "bps"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "holdDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365
+                  },
+                  "methods": {
+                    "minItems": 1,
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "cash",
+                            "upi",
+                            "bank"
+                          ]
+                        },
+                        "upi": {
+                          "default": "",
+                          "type": "string",
+                          "pattern": "^(?:[\\w.-]+@[\\w.-]+)?$"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "kind",
+                        "upi"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "grants": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "manager",
+                        "member",
+                        "viewer",
+                        "admin",
+                        "accountant"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "maxItems": 30,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      }
+                    }
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "prices": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 99999999999
+                    }
+                  },
+                  "taxes": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "hsn": {
+                          "type": "string",
+                          "pattern": "^\\d{4,8}$"
+                        },
+                        "bps": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        }
+                      },
+                      "required": [
+                        "hsn",
+                        "bps"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "aliases": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}]*$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "variant": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "pieces": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99999
+                        }
+                      },
+                      "required": [
+                        "variant",
+                        "rate",
+                        "pieces"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "seller",
+                  "holdDays",
+                  "methods",
+                  "grants",
+                  "limit",
+                  "prices",
+                  "taxes",
+                  "aliases"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "action",
+              "version",
+              "config"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "customer"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "phone": {
+                "default": "",
+                "type": "string",
+                "pattern": "^(?:[0-9]{7,15})?$"
+              },
+              "address": {
+                "default": "",
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "state": {
+                "default": "",
+                "type": "string",
+                "pattern": "^(?:[0-9]{2})?$"
+              },
+              "gstin": {
+                "default": "",
+                "type": "string",
+                "pattern": "^(?:[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9])?$"
+              }
+            },
+            "required": [
+              "action",
+              "name",
+              "phone",
+              "address",
+              "state",
+              "gstin"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "save"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "gst",
+                  "estimate",
+                  "order",
+                  "openReturn"
+                ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "cod",
+                  "backorder",
+                  "online",
+                  "trade"
+                ]
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "counter": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "allOf": [
+                      {
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "pattern": "^[\\p{L}\\p{N} _-]{1,24}$"
+                      }
+                    ]
+                  },
+                  "salesperson": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "customer": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "lines": {
+                    "minItems": 1,
+                    "maxItems": 250,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "variant": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "rack": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "pieces": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000000
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "discount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "off": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "scan": {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        "pack": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99999
+                        }
+                      },
+                      "required": [
+                        "variant",
+                        "rack",
+                        "pieces",
+                        "rate"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "tier": {
+                    "default": "retail",
+                    "type": "string",
+                    "enum": [
+                      "retail",
+                      "wholesale"
+                    ]
+                  },
+                  "tax": {
+                    "default": "inclusive",
+                    "type": "string",
+                    "enum": [
+                      "inclusive",
+                      "exclusive"
+                    ]
+                  },
+                  "place": {
+                    "type": "string",
+                    "pattern": "^\\d{2}$"
+                  },
+                  "discount": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "fixed": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "packing": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "courier": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "adjustment": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": -999999999,
+                    "maximum": 999999999
+                  },
+                  "tcs": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  }
+                },
+                "required": [
+                  "counter",
+                  "salesperson",
+                  "lines",
+                  "tier",
+                  "tax",
+                  "discount",
+                  "fixed",
+                  "packing",
+                  "courier",
+                  "adjustment",
+                  "tcs"
+                ],
+                "additionalProperties": false
+              },
+              "payments": {
+                "default": [],
+                "maxItems": 12,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}]*$"
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 99999999999
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "refund": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "settingsVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "action",
+              "kind",
+              "input",
+              "payments"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "edit"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "counter": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "allOf": [
+                      {
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "pattern": "^[\\p{L}\\p{N} _-]{1,24}$"
+                      }
+                    ]
+                  },
+                  "salesperson": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "customer": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "lines": {
+                    "minItems": 1,
+                    "maxItems": 250,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "variant": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "rack": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "pieces": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000000
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "discount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "off": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "scan": {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        "pack": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99999
+                        }
+                      },
+                      "required": [
+                        "variant",
+                        "rack",
+                        "pieces",
+                        "rate"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "tier": {
+                    "default": "retail",
+                    "type": "string",
+                    "enum": [
+                      "retail",
+                      "wholesale"
+                    ]
+                  },
+                  "tax": {
+                    "default": "inclusive",
+                    "type": "string",
+                    "enum": [
+                      "inclusive",
+                      "exclusive"
+                    ]
+                  },
+                  "place": {
+                    "type": "string",
+                    "pattern": "^\\d{2}$"
+                  },
+                  "discount": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "fixed": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "packing": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "courier": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "adjustment": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": -999999999,
+                    "maximum": 999999999
+                  },
+                  "tcs": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  }
+                },
+                "required": [
+                  "counter",
+                  "salesperson",
+                  "lines",
+                  "tier",
+                  "tax",
+                  "discount",
+                  "fixed",
+                  "packing",
+                  "courier",
+                  "adjustment",
+                  "tcs"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "input"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "hold"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "resume"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "deny"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "convert"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "gst",
+                  "order"
+                ]
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "counter": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "allOf": [
+                      {
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "pattern": "^[\\p{L}\\p{N} _-]{1,24}$"
+                      }
+                    ]
+                  },
+                  "salesperson": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "customer": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "lines": {
+                    "minItems": 1,
+                    "maxItems": 250,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "variant": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "rack": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "pieces": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000000
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "discount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "off": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "scan": {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        "pack": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99999
+                        }
+                      },
+                      "required": [
+                        "variant",
+                        "rack",
+                        "pieces",
+                        "rate"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "tier": {
+                    "default": "retail",
+                    "type": "string",
+                    "enum": [
+                      "retail",
+                      "wholesale"
+                    ]
+                  },
+                  "tax": {
+                    "default": "inclusive",
+                    "type": "string",
+                    "enum": [
+                      "inclusive",
+                      "exclusive"
+                    ]
+                  },
+                  "place": {
+                    "type": "string",
+                    "pattern": "^\\d{2}$"
+                  },
+                  "discount": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "fixed": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "packing": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "courier": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "adjustment": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": -999999999,
+                    "maximum": 999999999
+                  },
+                  "tcs": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  }
+                },
+                "required": [
+                  "counter",
+                  "salesperson",
+                  "lines",
+                  "tier",
+                  "tax",
+                  "discount",
+                  "fixed",
+                  "packing",
+                  "courier",
+                  "adjustment",
+                  "tcs"
+                ],
+                "additionalProperties": false
+              },
+              "payments": {
+                "default": [],
+                "maxItems": 12,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}]*$"
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 99999999999
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "kind",
+              "input",
+              "payments"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "confirm"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "gst"
+                ]
+              },
+              "payments": {
+                "default": [],
+                "maxItems": 12,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}]*$"
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 99999999999
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "kind",
+              "payments"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "replace"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "gst"
+                ]
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "counter": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "allOf": [
+                      {
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "pattern": "^[\\p{L}\\p{N} _-]{1,24}$"
+                      }
+                    ]
+                  },
+                  "salesperson": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "customer": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "lines": {
+                    "minItems": 1,
+                    "maxItems": 250,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "variant": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "rack": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "pieces": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000000
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "discount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        },
+                        "off": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 99999999999
+                        },
+                        "scan": {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        "pack": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99999
+                        }
+                      },
+                      "required": [
+                        "variant",
+                        "rack",
+                        "pieces",
+                        "rate"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "tier": {
+                    "default": "retail",
+                    "type": "string",
+                    "enum": [
+                      "retail",
+                      "wholesale"
+                    ]
+                  },
+                  "tax": {
+                    "default": "inclusive",
+                    "type": "string",
+                    "enum": [
+                      "inclusive",
+                      "exclusive"
+                    ]
+                  },
+                  "place": {
+                    "type": "string",
+                    "pattern": "^\\d{2}$"
+                  },
+                  "discount": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "fixed": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "packing": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "courier": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  },
+                  "adjustment": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": -999999999,
+                    "maximum": 999999999
+                  },
+                  "tcs": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99999999999
+                  }
+                },
+                "required": [
+                  "counter",
+                  "salesperson",
+                  "lines",
+                  "tier",
+                  "tax",
+                  "discount",
+                  "fixed",
+                  "packing",
+                  "courier",
+                  "adjustment",
+                  "tcs"
+                ],
+                "additionalProperties": false
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "kind",
+              "input",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "void"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "refund": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "return"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "pieces": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "refund": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "index",
+              "pieces",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "dispatch"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "carrier": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "tracking": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "delivered": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "carrier",
+              "tracking",
+              "delivered"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "receive"
+              },
+              "customer": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "method": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "amount": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999999999
+              },
+              "bill": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "advance": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "customer",
+              "method",
+              "amount",
+              "advance"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "writeOff"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "amount": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999999999
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "reason",
+              "amount"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "debit"
+              },
+              "customer": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "amount": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 99999999999
+              }
+            },
+            "required": [
+              "action",
+              "customer",
+              "reason",
+              "amount"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "BillingResponse": {
+        "type": "object"
+      },
       "LabelCommand": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "oneOf": [

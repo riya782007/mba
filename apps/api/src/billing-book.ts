@@ -413,7 +413,10 @@ export class BillingBook {
       value = a.totals.lines[x.index];
     if (!line || !value) return fail('INVALID_LINE');
     const old = d.returned[x.index] ?? 0;
-    const returned: Record<string, number> = { ...d.returned, [x.index]: old + x.pieces };
+    const returned: Record<string, number> = {
+      ...d.returned,
+      [x.index]: old + x.pieces,
+    };
     const part = (n: number) => returnValue(n, line.pieces, old, x.pieces);
     const last = a.lines.every((l, i) => l.pieces === returned[i]);
     const amount = part(value.refundable);
