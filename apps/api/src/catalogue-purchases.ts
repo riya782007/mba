@@ -3,6 +3,7 @@ import type { CatalogueCommand } from '@mba/contracts';
 import { normalize } from '@mba/labels';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
+
 import { fail } from './billing-book';
 import { type CatalogueSession, conflict } from './catalogue';
 

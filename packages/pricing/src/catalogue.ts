@@ -80,7 +80,8 @@ export function stages(base: number, f: PricingFormula) {
       result(
         rounded(
           n,
-          [10000n, 10000n, 10000n, 100000000n, denominator, divisor][i]!,
+          [10000n, 10000n, 10000n, 100000000n, denominator, divisor][i] ??
+            divisor,
           1n,
         ),
       ),

@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
+
 import {
-  catalogueActions,
+  assertCan,
   canCatalogue,
   type CatalogueAction,
+  catalogueActions,
 } from '@mba/authz';
 import {
-  catalogueCommand,
-  catalogueSettings,
-  type CatalogueSettings,
   type CatalogueCommand,
+  catalogueCommand,
+  type CatalogueSettings,
+  catalogueSettings,
 } from '@mba/contracts';
 import {
   type createDatabase,
@@ -17,22 +19,23 @@ import {
 } from '@mba/db';
 import { DEFAULT_FORMULA } from '@mba/pricing';
 import {
-  Controller,
-  Post,
-  Param,
-  Req,
   Body,
-  Inject,
-  UseGuards,
+  Controller,
   HttpCode,
+  Inject,
+  Param,
+  Post,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
-import { sql, type SQL } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 import { z } from 'zod';
+
 import {
   ACCOUNT,
-  AccountGuard,
   type AccountDependencies,
+  AccountGuard,
   type AccountRequest,
 } from './account-routes';
 import { fail } from './billing-book';
@@ -40,7 +43,7 @@ import { runCatalogue } from './catalogue-service';
 import { databaseToken } from './console';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
-import { trial, platformId } from './shop';
+import { platformId, trial } from './shop';
 
 export const digest = (x: unknown) =>
   createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -63,8 +66,8 @@ export class CatalogueSession {
   }
   async rows<T extends Record<string, unknown> = Record<string, unknown>>(
     query: SQL,
-  ) {
-    return (await this.tx.execute<T>(query)).rows;
+  ): Promise<T[]> {
+    return (await this.tx.execute<T>(query)).rows as T[];
   }
   async record(
     extra: Record<string, unknown> = {},
@@ -117,6 +120,7 @@ export class Catalogue {
             )
           ).rows[0];
           if (!actor) return fail('FORBIDDEN', 403);
+          assertCan({ platformAdmin: false, role: actor.role }, 'access');
           await trial({ tx, user, platform, request: req.id }, org);
           await assertFeature(tx, 'catalogue_stock');
           const config = catalogueSettings.parse(

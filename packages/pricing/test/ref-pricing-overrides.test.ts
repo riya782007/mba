@@ -1,11 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
+
 import {
   computePrices,
-  resolvePrices,
-  priceForTier,
-  tierForCustomer,
-  overridesOf,
   DEFAULT_FORMULA,
+  overridesOf,
+  priceForTier,
+  resolvePrices,
+  tierForCustomer,
 } from '../src/catalogue';
 
 const f = DEFAULT_FORMULA; // wholesaleMarkup 10%, retail x2.2, mrp x2.75, round ₹1

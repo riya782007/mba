@@ -1,9 +1,10 @@
 import { catalogueActions } from '@mba/authz';
 import type { CatalogueCommand } from '@mba/contracts';
-import { resolvePrices, type PriceOverrides, priceProduct } from '@mba/pricing';
+import { type PriceOverrides, priceProduct, resolvePrices } from '@mba/pricing';
 import { sql } from 'drizzle-orm';
+
 import { fail } from './billing-book';
-import { conflict, digest, type CatalogueSession } from './catalogue';
+import { type CatalogueSession, conflict, digest } from './catalogue';
 
 type Pricing = {
   base?: number;

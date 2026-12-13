@@ -2,12 +2,13 @@ import type { CatalogueCommand } from '@mba/contracts';
 import { normalize } from '@mba/labels';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
+
 import { fail } from './billing-book';
-import { conflict, digest, type CatalogueSession } from './catalogue';
+import { type CatalogueSession, conflict, digest } from './catalogue';
 import { parseCount } from './catalogue-import';
 import { media } from './catalogue-media';
 import { prices } from './catalogue-prices';
-import { supplier, step } from './catalogue-purchases';
+import { step, supplier } from './catalogue-purchases';
 import { ledger, view } from './catalogue-queries';
 
 async function codes(s: CatalogueSession, values: string[], except?: string) {

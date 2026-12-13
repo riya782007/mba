@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
+
 import {
   classify,
-  summarize,
   DEFAULT_RULE,
   type InventoryRule,
+  summarize,
 } from '../src/inventory';
 
 const R: InventoryRule = DEFAULT_RULE; // { deadDays: 30, lowQty: 2 }

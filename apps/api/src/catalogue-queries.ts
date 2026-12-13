@@ -1,6 +1,7 @@
 import type { CatalogueCommand } from '@mba/contracts';
 import { queryTokens } from '@mba/pricing';
 import { sql } from 'drizzle-orm';
+
 import { type CatalogueSession } from './catalogue';
 import { thumbnail } from './catalogue-media';
 
@@ -54,12 +55,10 @@ export async function view(
     next,
     config: actions.includes('settings') ? config : { ...config, grants: {} },
     items: await Promise.all(
-      items
-        .slice(0, 24)
-        .map(async (i) => ({
-          ...i,
-          photo: i.photo ? await thumbnail(i.photo) : null,
-        })),
+      items.slice(0, 24).map(async (i) => ({
+        ...i,
+        photo: i.photo ? await thumbnail(i.photo) : null,
+      })),
     ),
   };
 }

@@ -1,11 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
+
 import {
   computePrices,
-  isValidPriceSet,
-  priceProduct,
-  formatPaise,
-  parseRupeeSearch,
   DEFAULT_FORMULA,
+  formatPaise,
+  isValidPriceSet,
+  parseRupeeSearch,
+  priceProduct,
   type PricingFormula,
 } from '../src/catalogue';
 

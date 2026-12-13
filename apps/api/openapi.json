@@ -4244,8 +4244,8 @@
               },
               "pieces": {
                 "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 99999
+                "minimum": 0,
+                "maximum": 9999999
               },
               "mode": {
                 "type": "string",

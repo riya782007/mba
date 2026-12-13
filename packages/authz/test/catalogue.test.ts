@@ -1,5 +1,6 @@
-import { it, expect } from 'vitest';
-import { catalogueActions, canCatalogue } from '../src';
+import { expect, it } from 'vitest';
+
+import { canCatalogue, catalogueActions } from '../src';
 it('requires each grant independently and keeps owner actions private', () => {
   for (const action of catalogueActions) {
     expect(canCatalogue('owner', [], action)).toBe(true);

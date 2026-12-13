@@ -7,6 +7,7 @@ import type { CatalogueCommand } from '@mba/contracts';
 import { blankProduct } from '@mba/labels';
 import { sql } from 'drizzle-orm';
 import sharp from 'sharp';
+
 import { fail } from './billing-book';
 import { type CatalogueSession, conflict } from './catalogue';
 const client = new S3Client({ region: 'ap-south-1' });

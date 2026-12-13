@@ -122,7 +122,7 @@ export const catalogueCommand = z.discriminatedUnion('action', [
     ...position,
     reason,
     version,
-    pieces: pieces.nonnegative(),
+    pieces: z.int().nonnegative().max(9999999),
     mode: z.enum(['add', 'remove', 'opening', 'count', 'correction']),
     negative: z.boolean().optional(),
   }),
