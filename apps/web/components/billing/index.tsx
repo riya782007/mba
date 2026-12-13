@@ -58,7 +58,14 @@ export function Counter({ org }: { org: string }) {
     [current, link] = useState<Edit>(),
     [kind, type] = useState<Kind>('cash'),
     [mode, order] = useState('cod'),
+    [refund, payout] = useState(''),
     [reason, explain] = useState('');
+  const [bundle, chooseRack] = useState<{
+    sku: string;
+    raw: string;
+    pieces: number;
+    rate: number;
+  } | null>(null);
   const [buyer, addBuyer] = useState(false),
     [q, search] = useState(''),
     [camera, video] = useState(false),
@@ -92,7 +99,9 @@ export function Counter({ org }: { org: string }) {
     type('cash');
     order('cod');
     search('');
+    chooseRack(null);
     explain('');
+    payout('');
     addBuyer(false);
     bump((v) => v + 1);
   };
@@ -108,12 +117,18 @@ export function Counter({ org }: { org: string }) {
       list(tasks);
       if (!tasks.length) return;
       wait(true);
+      let failed = false;
       for (const p of tasks) {
-        await accountRequest(url, 'POST', p.command, p.key);
-        list(await pending(scope, p.key));
+        try {
+          await accountRequest(url, 'POST', p.command, p.key);
+          list(await pending(scope, p.key));
+        } catch {
+          failed = true;
+          break;
+        }
       }
       await refresh();
-      say(t('saved'));
+      say(t(failed ? 'attention' : 'saved'));
     } catch {
       say(t('attention'));
     } finally {
@@ -169,7 +184,14 @@ export function Counter({ org }: { org: string }) {
         parsed.data.action === 'save' &&
         ['cash', 'gst', 'estimate'].includes(parsed.data.kind)
       ) {
-        list(await pending(scope, { scope, key, command: parsed.data }));
+        list(
+          await pending(scope, {
+            scope,
+            key,
+            created: Date.now(),
+            command: parsed.data,
+          }),
+        );
         retry.current = null;
         reset();
         say(t('provisional'));
@@ -212,6 +234,7 @@ export function Counter({ org }: { org: string }) {
     }
     if (e.key === 'Escape') {
       search('');
+      chooseRack(null);
       video(false);
     }
   };
@@ -263,6 +286,9 @@ export function Counter({ org }: { org: string }) {
     link({ doc: d, action });
     type(target);
     order(a.mode ?? 'cod');
+    explain('');
+    payout('');
+    search('');
     select(undefined);
     go('counter');
     pay([]);
@@ -313,6 +339,7 @@ export function Counter({ org }: { org: string }) {
       return { ...old, lines };
     });
     search('');
+    chooseRack(null);
     say('');
     document.getElementById('scan')?.focus();
   };
@@ -340,6 +367,13 @@ export function Counter({ org }: { org: string }) {
       )
         add(matches[0]);
       else {
+        if (match && (alias || tag.rate))
+          chooseRack({
+            sku: match.sku,
+            raw: key,
+            pieces: alias?.pieces ?? tag.pieces,
+            rate: alias?.rate ?? tag.rate ?? 0,
+          });
         search(match?.sku ?? raw);
         say(t(match ? 'rack' : 'mismatch'));
       }
@@ -371,6 +405,7 @@ export function Counter({ org }: { org: string }) {
   const due = (totals?.grand ?? 0) - paid;
   function submit() {
     if (!totals) return;
+    if (current?.action === 'replace' && !window.confirm(t('voidAsk'))) return;
     const tenders = payments.map((p) => ({ ...p }));
     if (due < 0) {
       const cash = tenders.find((p) =>
@@ -400,7 +435,8 @@ export function Counter({ org }: { org: string }) {
           input,
           mode: kind === 'order' ? mode : undefined,
           payments: tenders.filter((p) => p.amount),
-          reason: reason || undefined,
+          reason: kind === 'openReturn' ? reason : undefined,
+          refund: kind === 'openReturn' ? refund || undefined : undefined,
           settingsVersion: v.version,
         };
     void run(command, (id, next) => {
@@ -423,8 +459,10 @@ export function Counter({ org }: { org: string }) {
           ? 'issue'
           : 'finish';
   const nextTab = (k: string) => {
+    if (busy) return;
     select(undefined);
     go(k);
+
     say('');
   };
   return (
@@ -446,7 +484,7 @@ export function Counter({ org }: { org: string }) {
           <button
             aria-pressed={large}
             onClick={() => scale(!large)}
-            aria-label={t('large')}
+            aria-label={'A+ ' + t('large')}
           >
             A+
           </button>
@@ -473,7 +511,12 @@ export function Counter({ org }: { org: string }) {
                 : can('history'),
           )
           .map((k) => (
-            <button key={k} aria-pressed={tab === k} onClick={() => nextTab(k)}>
+            <button
+              disabled={busy}
+              key={k}
+              aria-pressed={tab === k}
+              onClick={() => nextTab(k)}
+            >
               {t(k)}
             </button>
           ))}
@@ -484,7 +527,36 @@ export function Counter({ org }: { org: string }) {
       {queue.length > 0 && (
         <div className="notice">
           {t('waiting')} · {queue.length}{' '}
-          <button onClick={() => void sync()}>{t('sync')}</button>
+          <button disabled={busy} onClick={() => void sync()}>
+            {t('sync')}
+          </button>
+          {queue
+            .filter((p) => p.scope === scope)
+            .map(
+              (p) =>
+                p.command.action === 'save' && (
+                  <details key={p.key}>
+                    <summary>
+                      {new Date(p.created).toLocaleString()} ·{' '}
+                      {t(p.command.kind)} · {p.command.input.salesperson}
+                    </summary>
+                    {p.command.input.lines.map((l, i) => (
+                      <p key={i}>
+                        {find(l)?.name} · {l.pieces} × {rupees(l.rate)}
+                      </p>
+                    ))}
+                    <button
+                      disabled={busy || !online}
+                      onClick={() => {
+                        if (!lock.current && window.confirm(t('discardAsk')))
+                          void pending(scope, p.key).then(list);
+                      }}
+                    >
+                      {t('discard')}
+                    </button>
+                  </details>
+                ),
+            )}
         </div>
       )}
       {(!v.active || notice || busy) && (
@@ -517,6 +589,7 @@ export function Counter({ org }: { org: string }) {
                         aria-pressed={kind === k}
                         onClick={() => {
                           type(k);
+                          if (!current) order('cod');
                           pay([]);
                         }}
                       >
@@ -650,7 +723,10 @@ export function Counter({ org }: { org: string }) {
                     value={q}
                     placeholder={t('search')}
                     aria-label={t('search')}
-                    onChange={(e) => search(e.target.value)}
+                    onChange={(e) => {
+                      chooseRack(null);
+                      search(e.target.value);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -747,7 +823,14 @@ export function Counter({ org }: { org: string }) {
               </div>
               <div className="tiles">
                 {matches.slice(0, 30).map((p) => (
-                  <button key={p.variant + p.rack} onClick={() => add(p)}>
+                  <button
+                    key={p.variant + p.rack}
+                    onClick={() =>
+                      bundle && p.sku === bundle.sku
+                        ? add(p, bundle.raw, bundle.pieces, bundle.rate)
+                        : add(p)
+                    }
+                  >
                     <b>{p.name}</b>
                     <small>
                       {p.article} · {p.colour}
@@ -898,6 +981,18 @@ export function Counter({ org }: { org: string }) {
                     )}
                   </>
                 )}
+              {kind === 'openReturn' && (
+                <label>
+                  {t('refund')}
+                  <select
+                    value={refund}
+                    onChange={(e) => payout(e.target.value)}
+                  >
+                    <option value="">{t('credit')}</option>
+                    {methodOptions(v)}
+                  </select>
+                </label>
+              )}
               {(kind === 'openReturn' || current?.action === 'replace') && (
                 <label>
                   {t('reason')}

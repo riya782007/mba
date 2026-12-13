@@ -3,6 +3,7 @@ import type { BillInput } from '@mba/contracts';
 import { qrSvg } from '@mba/labels';
 import { format, parse } from '@mba/money';
 import { useTranslations } from 'next-intl';
+import { useState } from 'react';
 
 export type T = (key: string) => string;
 export type Run = (
@@ -55,6 +56,8 @@ export function Amount({
   set: (n: number) => void;
   disabled?: boolean;
 }) {
+  const [raw, display] = useState(value ? decimal(value) : '');
+  const current = Object.is(paise(raw), value) ? raw : decimal(value);
   return (
     <label>
       {name}
@@ -63,8 +66,11 @@ export function Amount({
         inputMode="decimal"
         disabled={disabled}
         placeholder="0.00"
-        defaultValue={value ? decimal(value) : ''}
-        onChange={(e) => set(paise(e.target.value))}
+        value={current}
+        onChange={(e) => {
+          display(e.target.value);
+          set(paise(e.target.value));
+        }}
         aria-invalid={!Number.isSafeInteger(value)}
       />
     </label>

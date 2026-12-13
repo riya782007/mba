@@ -181,7 +181,9 @@ export function Receipt({ v, d, run, start, show, back }: ReceiptProps) {
     [panel, toggle] = useState(''),
     [size, paper] = useState('A4'),
     [packing, pack] = useState(false),
-    [duplicate, reprint] = useState(false);
+    [duplicate, reprint] = useState(
+      () => !!localStorage.getItem('printed:' + d.id),
+    );
   const can = (k: string) => v.active && v.actions.includes(k);
   const sale = d.state === 'final' && (d.kind === 'cash' || d.kind === 'gst'),
     estimate = d.kind === 'estimate',
@@ -319,7 +321,7 @@ export function Receipt({ v, d, run, start, show, back }: ReceiptProps) {
           </>
         )}
         {sale &&
-          can('override') &&
+          can('convert') &&
           can('void') &&
           !Object.keys(d.returned).length &&
           btn('correct', () =>
@@ -517,7 +519,7 @@ export function Khata({ v, run }: { v: BillingView; run: Run }) {
           }}
         >
           <h2>{t(debit ? 'debit' : 'receive')}</h2>
-          {v.actions.includes('writeOff') && (
+          {v.actions.includes('credit') && (
             <label>
               <input
                 type="checkbox"

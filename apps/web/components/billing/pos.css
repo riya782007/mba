@@ -412,3 +412,17 @@
     break-inside: avoid;
   }
 }
+.pos h1,
+.pos h2 {
+  font-family: inherit;
+  line-height: 1.3;
+}
+.pos label:has(#buyer) {
+  min-width: min(11em, 100%);
+}
+.pos .row label {
+  align-self: center;
+}
+.pos .box .grand strong {
+  line-height: 1.2;
+}

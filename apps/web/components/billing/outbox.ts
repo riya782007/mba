@@ -2,6 +2,7 @@ import { billingCommand } from '@mba/contracts';
 import { z } from 'zod';
 const row = z.object({
   scope: z.string(),
+  created: z.number(),
   key: z.uuid(),
   command: billingCommand,
 });
@@ -25,7 +26,8 @@ export async function pending(scope: string, change?: Pending | string) {
       const all = store.index('scope').getAll(scope);
       tx.oncomplete = () => {
         const result = z.array(row).safeParse(all.result);
-        if (result.success) resolve(result.data);
+        if (result.success)
+          resolve(result.data.sort((a, b) => a.created - b.created));
         else reject(result.error);
       };
       tx.onabort = () => reject(tx.error);

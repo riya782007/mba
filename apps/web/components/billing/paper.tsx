@@ -52,7 +52,8 @@ export function Paper({
   const source = v.documents.find((x) => x.id === d.source);
   const entries = v.entries.filter(
     (e) =>
-      e.bill === d.id && ['receipt', 'transfer', 'refund'].includes(e.kind),
+      e.bill === d.id &&
+      ['receipt', 'apply', 'transfer', 'refund'].includes(e.kind),
   );
   return (
     <section
@@ -125,12 +126,18 @@ export function Paper({
             <span>
               <b>
                 {packing ? '☐ ' : ''}
-                {l.name}
+                {i + 1}. {l.name}
               </b>{' '}
               · {l.article} · {l.colour}
               <small>
                 {l.sku} · {l.location}
-                {taxed ? ' · ' + key : ''}
+                {taxed && !packing ? ' · ' + key : ''}
+                {!packing && (l.off || l.discount || a.discount)
+                  ? ' · ' +
+                    (l.off
+                      ? t('off') + ' ' + rupees(l.off)
+                      : t('discount') + ' ' + decimal(l.discount ?? a.discount))
+                  : ''}
               </small>
             </span>
             <span>
@@ -142,12 +149,19 @@ export function Paper({
       })}
       {!packing && (
         <>
+          <div className="pair">
+            <span>
+              {a.lines.reduce((sum, l) => sum + l.pieces, 0)} {t('pieces')} ·{' '}
+              {t('subtotal')}
+            </span>
+            <strong>{rupees(c.subtotal)}</strong>
+          </div>
           {(['fixed', 'packing', 'courier', 'adjustment', 'tcs'] as const)
             .filter((k) => a[k])
             .map((k) => (
               <div className="pair" key={k}>
                 <span>{t(k)}</span>
-                <b>{rupees(a[k])}</b>
+                <b>{rupees(k === 'fixed' ? -a[k] : a[k])}</b>
               </div>
             ))}
           {taxed && (

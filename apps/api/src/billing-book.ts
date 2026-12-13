@@ -67,18 +67,15 @@ export class BillingBook {
       (actions.includes('sell') ||
         actions.includes('estimate') ||
         actions.includes('openReturn'))
-        ? (
-            await tx.execute<RackStock>(
-              sql`${stockSql} where ${!search} or position(lower(${search}) in lower(concat_ws(' ',v.sku,p.name,p.article,v.colour)))>0 order by v.sku,r.code limit 1000`,
-            )
-          ).rows
+        ? (await tx.execute<RackStock>(sql`${stockSql} order by v.sku,r.code`))
+            .rows
         : [];
     const customers =
       history ||
       actions.some((a) => ['sell', 'estimate', 'receive', 'credit'].includes(a))
         ? (
             await tx.execute<Party>(
-              sql`select id,name,phone,address,gstin,state from billing_customer order by name limit 1000`,
+              sql`select id,name,phone,address,gstin,state from billing_customer order by name`,
             )
           ).rows
         : [];
