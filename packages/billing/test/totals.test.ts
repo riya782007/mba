@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+
 import { quote, returnValue, scan } from '../src';
 const item = { rate: 100000, pieces: 1, bps: 300, hsn: '7117' };
 it('adds interstate GST once, or extracts the two local halves', () => {

@@ -1,6 +1,7 @@
 import { type BillingView, type DocumentRow } from '@mba/billing';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+
 import {
   Amount,
   Customer,
@@ -10,8 +11,8 @@ import {
   methodOptions,
   PayQR,
   ref,
-  rupees,
   type Run,
+  rupees,
 } from './common';
 import { Paper } from './paper';
 
@@ -220,7 +221,7 @@ export function Receipt({ v, d, run, start, show, back }: ReceiptProps) {
         </h2>
         {d.source &&
           v.documents.some((x) => x.id === d.source) &&
-          btn('source', () => show(d.source!))}
+          btn('source', () => show(d.source ?? d.id))}
         {v.documents
           .filter((a) => a.source === d.id)
           .map((a) => (

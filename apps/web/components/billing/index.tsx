@@ -1,34 +1,36 @@
 'use client';
 import './pos.css';
+
 import {
-  quote,
-  scan,
   type BillingView,
   type DocumentRow,
+  quote,
   type RackStock,
+  scan,
 } from '@mba/billing';
 import { billingCommand, type BillInput } from '@mba/contracts';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import { AccountRequestError, accountRequest } from '../account/client';
+
+import { accountRequest, AccountRequestError } from '../account/client';
 import { ThemeToggle } from '../theme-toggle';
 import {
   Amount,
   blank,
   BuyerForm,
   Customer,
+  type Line,
   methodOptions,
   PayQR,
   ref,
-  rupees,
-  type Line,
   type Run,
+  rupees,
 } from './common';
 import { History, Khata, Receipt } from './history';
-import { Settings } from './settings';
-import { pending, type Pending } from './outbox';
+import { type Pending, pending } from './outbox';
 import { Camera } from './scanner';
+import { Settings } from './settings';
 
 type Kind = 'cash' | 'gst' | 'estimate' | 'order' | 'openReturn';
 type Edit = { action: 'convert' | 'replace' | 'edit'; doc: DocumentRow };

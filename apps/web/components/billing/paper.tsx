@@ -1,5 +1,6 @@
 import type { BillingView, DocumentRow } from '@mba/billing';
 import { useTranslations } from 'next-intl';
+
 import { decimal, rupees } from './common';
 
 function words(n: number): string {

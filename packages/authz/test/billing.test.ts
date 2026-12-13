@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+
 import { billingActions, canBill } from '../src';
 it.each(['admin', 'manager', 'accountant', 'member', 'viewer'])(
   'requires delegated access for every action for %s',

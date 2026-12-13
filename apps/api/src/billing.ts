@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto';
+
 import {
   assertCan,
+  type BillingAction,
   billingActions,
   canBill,
-  type BillingAction,
 } from '@mba/authz';
 import {
-  billingCommand,
-  billingSettings,
   type BillingCommand,
+  billingCommand,
   type BillingSettings,
+  billingSettings,
 } from '@mba/contracts';
 import {
   type createDatabase,
@@ -29,17 +30,18 @@ import {
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 import { z } from 'zod';
+
 import {
   ACCOUNT,
   type AccountDependencies,
   AccountGuard,
   type AccountRequest,
 } from './account-routes';
+import { BillingBook, fail } from './billing-book';
 import { databaseToken } from './console';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { platformId, trial } from './shop';
-import { BillingBook, fail } from './billing-book';
 
 const initial = (name: string): BillingSettings => ({
   seller: { name, address: '', state: '', phone: '', gstin: '' },

@@ -2,6 +2,7 @@ import type { BillingView } from '@mba/billing';
 import type { BillingSettings } from '@mba/contracts';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+
 import {
   Amount,
   decimal,
@@ -146,7 +147,7 @@ export function Settings({ v, run }: { v: BillingView; run: Run }) {
               value={prices[variant] ?? 0}
               set={(n) => {
                 const next = { ...prices };
-                if (n === 0) delete next[variant];
+                if (n === 0) Reflect.deleteProperty(next, variant);
                 else next[variant] = n;
                 price(next);
               }}
@@ -157,7 +158,7 @@ export function Settings({ v, run }: { v: BillingView; run: Run }) {
                 value={taxes[variant]?.hsn ?? ''}
                 onChange={(e) => {
                   const next = { ...taxes };
-                  if (!e.target.value) delete next[variant];
+                  if (!e.target.value) Reflect.deleteProperty(next, variant);
                   else
                     next[variant] = {
                       hsn: e.target.value,
@@ -212,7 +213,7 @@ export function Settings({ v, run }: { v: BillingView; run: Run }) {
               type="button"
               onClick={() => {
                 const next = { ...aliases };
-                delete next[key];
+                Reflect.deleteProperty(next, key);
                 map(next);
               }}
             >

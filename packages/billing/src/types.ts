@@ -1,4 +1,5 @@
-import type { BillInput, BillingSettings } from '@mba/contracts';
+import type { BillingSettings, BillInput } from '@mba/contracts';
+
 import type { Totals } from './index';
 export type Party = BillingSettings['seller'] & { id: string };
 export type RackStock = {

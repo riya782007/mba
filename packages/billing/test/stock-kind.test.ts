@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
+
 import { inferStockKind } from '../src/stockKind';
 
 describe('inferStockKind — maps a source label to a typed movement', () => {

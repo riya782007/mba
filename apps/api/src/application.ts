@@ -19,8 +19,8 @@ import {
   type AccountDependencies,
   AccountGuard,
 } from './account-routes';
-import { DatabaseUnavailable, ProblemFilter } from './errors';
 import { Billing } from './billing';
+import { DatabaseUnavailable, ProblemFilter } from './errors';
 import { Purchases } from './purchases';
 
 export interface DatabaseProbe {

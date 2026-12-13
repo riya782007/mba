@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { fifo, balanced } from '../src';
+
+import { balanced, fifo } from '../src';
 it('allocates one receipt in order and requires confirmation of excess', () => {
   const due = [
     { id: 'a', due: 10000 },
