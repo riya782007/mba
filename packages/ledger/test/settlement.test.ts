@@ -19,3 +19,8 @@ it('rejects empty or unbalanced postings', () => {
   expect(balanced([])).toBe(false);
   expect(balanced([1, -2])).toBe(false);
 });
+it('cannot allocate against a negative or fractional balance', () => {
+  for (const due of [-1, 1.25]) {
+    expect(() => fifo([{ id: 'invoice', due }], 1, false)).toThrow();
+  }
+});

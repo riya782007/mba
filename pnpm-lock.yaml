@@ -282,7 +282,11 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(vitest@3.2.7(@types/node@22.20.7)(jiti@1.21.7)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(tsx@4.23.15)(yaml@2.9.1))
 
-  packages/authz: {}
+  packages/authz:
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: 3.2.7
+        version: 3.2.7(vitest@3.2.7(@types/node@22.20.7)(jiti@1.21.7)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(tsx@4.23.15)(yaml@2.9.1))
 
   packages/billing:
     dependencies:
@@ -370,6 +374,10 @@ importers:
       '@mba/money':
         specifier: workspace:*
         version: link:../money
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: 3.2.7
+        version: 3.2.7(vitest@3.2.7(@types/node@22.20.7)(jiti@1.21.7)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(tsx@4.23.15)(yaml@2.9.1))
 
   packages/money:
     dependencies:
