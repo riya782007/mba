@@ -202,3 +202,56 @@ test('counter and reporting screens have no serious accessibility issues', async
     ).toBe(true);
   }
 });
+test('scan a P1 sticker ten times and reprint a paid invoice without reposting', async ({
+  page,
+}) => {
+  await fixture(page);
+  const org = new URL(page.url()).searchParams.get('shop');
+  const code = await page.evaluate(async (org) => {
+    const csrf =
+      document.cookie
+        .split('; ')
+        .find((c) => c.startsWith('__Host-mba-csrf='))
+        ?.split('=')[1] ?? '';
+    const response = await fetch('/api/me/labels/' + org, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-csrf-token': csrf,
+        'idempotency-key': crypto.randomUUID(),
+      },
+      body: JSON.stringify({ action: 'view', counter: 'Main' }),
+    });
+    const { jobs } = await response.json();
+    const { p, qtyOnLabel } = jobs[0].snapshot[0];
+    return ['RJ2', p.code, qtyOnLabel, p.rate].join('-');
+  }, org);
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).first().click();
+  await click('Tax invoice');
+  const input = page.locator('#scan');
+  for (let n = 0; n < 10; n++) {
+    await input.fill(code);
+    await input.press('Enter');
+  }
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('10');
+  await click('Pay in full');
+  await click('Save bill');
+  await expect(page.locator('.paper')).toContainText('₹1,000.00');
+  await page.evaluate(() => {
+    window.print = () => undefined;
+  });
+  await click('Print / PDF');
+  await expect(page.locator('.paper')).toContainText('Duplicate');
+  for (const format of ['A4', 'A5', '80mm', '58mm']) {
+    await page.getByRole('combobox', { name: 'Paper' }).selectOption(format);
+    await click('Print / PDF');
+    await expect(page.locator('.paper')).toContainText('₹1,000.00');
+  }
+  await click('Back to list');
+  await expect(page.locator('.record')).toHaveCount(1);
+  await click('Counter');
+  await expect(
+    page.getByRole('button', { name: /Pearl drops/ }).first(),
+  ).toContainText('40');
+});
