@@ -1,0 +1,177 @@
+import { z } from 'zod';
+const text = z
+  .string()
+  .trim()
+  .max(100)
+  .regex(/^[^\p{Cc}]*$/u);
+const name = text.min(1);
+const id = z.uuid();
+const amount = z.int().min(0).max(99999999999);
+const positive = amount.positive();
+const pct = z.int().min(0).max(10000);
+const version = z.int().nonnegative();
+const ref = { id, version };
+const party = {
+  name,
+  phone: z
+    .string()
+    .regex(/^(?:[0-9]{7,15})?$/)
+    .default(''),
+  address: text.default(''),
+  state: z
+    .string()
+    .regex(/^(?:[0-9]{2})?$/)
+    .default(''),
+  gstin: z
+    .string()
+    .toUpperCase()
+    .regex(/^(?:[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9])?$/)
+    .default(''),
+};
+const method = z.strictObject({
+  name,
+  kind: z.enum(['cash', 'upi', 'bank']),
+  upi: z
+    .string()
+    .regex(/^(?:[\w.-]+@[\w.-]+)?$/)
+    .default(''),
+});
+const taxCode = z.strictObject({
+  hsn: z.string().regex(/^\d{4,8}$/),
+  bps: pct,
+});
+export const billingSettings = z.strictObject({
+  seller: z.strictObject(party),
+  tax: taxCode.optional(),
+  holdDays: z.int().min(1).max(365),
+  methods: z.array(method).min(1).max(30),
+  grants: z.partialRecord(
+    z.enum(['manager', 'member', 'viewer', 'admin', 'accountant']),
+    z.array(name).max(30),
+  ),
+  limit: pct,
+  prices: z.record(id, positive),
+  taxes: z.record(id, taxCode),
+  aliases: z.record(
+    name,
+    z.strictObject({
+      variant: id,
+      rate: positive,
+      pieces: z.int().min(1).max(99999),
+    }),
+  ),
+});
+export type BillingSettings = z.infer<typeof billingSettings>;
+const line = z.strictObject({
+  variant: id,
+  rack: id,
+  pieces: z.int().min(1).max(10000000),
+  rate: positive,
+  discount: pct.optional(),
+  off: amount.optional(),
+  scan: z.string().max(512).optional(),
+  pack: z.int().min(1).max(99999).optional(),
+});
+const tender = z.strictObject({ method: name, amount: positive });
+const payments = z.array(tender).max(12).default([]);
+export const billInput = z.strictObject({
+  counter: name.regex(/^[\p{L}\p{N} _-]{1,24}$/u),
+  salesperson: name,
+  customer: id.optional(),
+  lines: z.array(line).min(1).max(250),
+  tier: z.enum(['retail', 'wholesale']).default('retail'),
+  tax: z.enum(['inclusive', 'exclusive']).default('inclusive'),
+  place: z
+    .string()
+    .regex(/^\d{2}$/)
+    .optional(),
+  discount: pct.default(0),
+  fixed: amount.default(0),
+  packing: amount.default(0),
+  courier: amount.default(0),
+  adjustment: z.int().min(-999999999).max(999999999).default(0),
+  tcs: amount.default(0),
+});
+export type BillInput = z.infer<typeof billInput>;
+const sale = z.enum(['cash', 'gst']);
+const action = <T extends string>(a: T) => ({ action: z.literal(a) });
+export const billingCommand = z.discriminatedUnion('action', [
+  z.strictObject({
+    ...action('view'),
+    before: id.optional(),
+    query: text.optional(),
+  }),
+  z.strictObject({ ...action('settings'), version, config: billingSettings }),
+  z.strictObject({ ...action('customer'), ...party }),
+  z.strictObject({
+    ...action('save'),
+    kind: z.enum(['cash', 'gst', 'estimate', 'order', 'openReturn']),
+    mode: z.enum(['cod', 'backorder', 'online', 'trade']).optional(),
+    input: billInput,
+    payments,
+    reason: name.optional(),
+    refund: name.optional(),
+    settingsVersion: version.optional(),
+  }),
+  z.strictObject({ ...action('edit'), ...ref, input: billInput }),
+  ...(['hold', 'resume', 'deny'] as const).map((a) =>
+    z.strictObject({ ...action(a), ...ref }),
+  ),
+  z.strictObject({
+    ...action('convert'),
+    ...ref,
+    kind: z.enum(['cash', 'gst', 'order']),
+    input: billInput,
+    payments,
+  }),
+  z.strictObject({ ...action('confirm'), ...ref, kind: sale, payments }),
+  z.strictObject({
+    ...action('replace'),
+    ...ref,
+    kind: sale,
+    input: billInput,
+    reason: name,
+  }),
+  z.strictObject({
+    ...action('void'),
+    ...ref,
+    reason: name,
+    refund: name.optional(),
+  }),
+  z.strictObject({
+    ...action('return'),
+    ...ref,
+    index: version,
+    pieces: z.int().positive(),
+    reason: name,
+    refund: name.optional(),
+  }),
+  z.strictObject({
+    ...action('dispatch'),
+    ...ref,
+    carrier: name,
+    tracking: name,
+    delivered: z.boolean(),
+  }),
+  z.strictObject({
+    ...action('receive'),
+    customer: id,
+    method: name,
+    amount: positive,
+    bill: id.optional(),
+    advance: z.boolean().default(false),
+  }),
+  z.strictObject({
+    ...action('writeOff'),
+    ...ref,
+    reason: name,
+    amount: positive,
+  }),
+  z.strictObject({
+    ...action('debit'),
+    customer: id,
+    reason: name,
+    amount: positive,
+  }),
+]);
+export type BillingCommand = z.infer<typeof billingCommand>;

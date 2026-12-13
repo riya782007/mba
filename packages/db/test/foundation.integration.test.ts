@@ -130,6 +130,16 @@ const p0Cases = [
     "$1::uuid::text,'subscription.activated','{}'",
   ],
   ['lead', 'shop_name,phone', "'Example','0000000000'"],
+  ['billing_settings', 'config', "'{}'"],
+  ['billing_customer', 'name', "'Demo'"],
+  ['bill_series', 'series,next_no', "'main',1"],
+  ['bill', 'kind,state,number,snapshot', "'estimate','draft','example','{}'"],
+  [
+    'billing_entry',
+    'account,amount,kind,operation_id',
+    "'cash',1,'receipt',$1",
+  ],
+  ['billing_operation', 'operation_id,request_hash,result', "$1,'abc','{}'"],
   ['usage_event', 'metric,units', "'stickers',3"],
 ].map(([name = '', fields, values]) => ({
   name,
@@ -204,7 +214,18 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
       await admin.query(auditInsert(actor));
       await admin.query(recordInsert(actor));
       await admin.query(jobInsert(actor));
-      for (const c of p0Cases) await admin.query(c.fixture(actor));
+      const seed = await admin.connect();
+      try {
+        await seed.query('BEGIN');
+        await seed.query(
+          "select set_config('app.org_id',$1,true),set_config('app.user_id',$2,true)",
+          [actor.orgId, actor.userId],
+        );
+        for (const c of p0Cases) await seed.query(c.fixture(actor));
+        await seed.query('COMMIT');
+      } finally {
+        seed.release(true);
+      }
     }
   }, 180_000);
 
@@ -280,6 +301,76 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
     ]);
   });
 
+  it('releases expired estimates once, without consuming the other shop’s reservation', async () => {
+    const doc = v7();
+    await db.withTenant(a, async (tx) => {
+      await tx.execute(
+        sql`insert into bill(id,org_id,created_by,kind,state,number,expires_at,snapshot) select ${doc},${a.orgId},${a.userId},'estimate','held','exp',now()-interval '1 day',jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('variant',variant_id,'rack',rack_id,'pieces',1))) from stock limit 1`,
+      );
+    });
+    expect(await system.expireEstimate()).toBe(true);
+    expect(await system.expireEstimate()).toBe(false);
+    await db.withTenant(a, async (tx) =>
+      expect(
+        (
+          await tx.execute(
+            sql`select kind,delta from stock_movement where bill_id=${doc} order by delta`,
+          )
+        ).rows,
+      ).toEqual([
+        { kind: 'reserve', delta: -1 },
+        { kind: 'release', delta: 1 },
+      ]),
+    );
+  }, 15000);
+  it('keeps rack, product and movement balances aligned through 1000 seeded transitions', async () => {
+    let seed = 493;
+    const random = () => {
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      return seed;
+    };
+    const states = [a, b].map((actor) => ({
+      actor,
+      id: v7(),
+      status: 'draft',
+      available: 1,
+    }));
+    for (let step = 0; step < 1000; step++) {
+      const model = states[(random() >>> 12) % 2];
+      if (!model) throw new Error();
+      const { actor, id, status } = model;
+      const next =
+        status === 'draft'
+          ? ['held', 'final', 'backorder'][(random() >>> 8) % 3]
+          : status === 'held'
+            ? (random() >>> 8) % 2
+              ? 'final'
+              : 'draft'
+            : status === 'backorder'
+              ? 'final'
+              : 'void';
+      const expected = next === 'held' || next === 'final' ? 0 : 1;
+      await db.withTenant(actor, async (tx) => {
+        if (
+          status === 'draft' &&
+          !(await tx.execute(sql`select 1 from bill where id=${id}`)).rowCount
+        )
+          await tx.execute(
+            sql`insert into bill(id,org_id,created_by,kind,state,number,snapshot) select ${id},${actor.orgId},${actor.userId},'order','draft',${id},jsonb_build_object('lines',jsonb_build_array(jsonb_build_object('variant',variant_id,'rack',rack_id,'pieces',1))) from stock limit 1`,
+          );
+        await tx.execute(sql`update bill set state=${next} where id=${id}`);
+        const r = await tx.execute(
+          sql`select pieces::int pieces,(select sum(delta)::int from stock_movement) total,(select count(*)::int from system_integrity) faults from stock`,
+        );
+        expect(r.rows, 'seed 493 step ' + step).toEqual([
+          { pieces: expected, total: expected, faults: 0 },
+        ]);
+      });
+      model.status = next === 'void' ? 'draft' : String(next);
+      if (next === 'void') model.id = v7();
+      model.available = expected;
+    }
+  }, 120000);
   it('keeps retained bills and retries deletion failures', async () => {
     const id = v7(),
       other = v7();

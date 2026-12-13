@@ -19,6 +19,7 @@ import {
   type AccountDependencies,
   AccountGuard,
 } from './account-routes';
+import { Billing } from './billing';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
 import { Purchases } from './purchases';
 
@@ -66,6 +67,7 @@ class ApiModule {
         AccountController,
         ConsoleController,
         Purchases,
+        Billing,
         Webhooks,
         ...controllers,
       ],

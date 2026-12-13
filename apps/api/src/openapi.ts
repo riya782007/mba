@@ -5,6 +5,7 @@ import {
   accountBootstrapSchema,
   accountPatchSchema,
   accountViewSchema,
+  billingCommand,
   checkout,
   command,
   dashboard,
@@ -69,6 +70,14 @@ type Operation = {
   status?: number;
 };
 const operations: Operation[] = [
+  {
+    path: '/billing/{id}',
+    method: 'post',
+    id: 'billing',
+    summary: 'Counter, documents and settlement for an authorized shop',
+    input: 'BillingCommand',
+    output: 'BillingResponse',
+  },
   {
     path: '/labels/{id}',
     method: 'post',
@@ -236,7 +245,7 @@ for (const endpoint of operations) {
     ...(endpoint.path.includes('{id}') && {
       parameters: [
         { in: 'path', name: 'id', required: true, schema: { type: 'string' } },
-        ...(endpoint.id === 'labels'
+        ...(['labels', 'billing'].includes(endpoint.id)
           ? [
               {
                 in: 'header',
@@ -311,6 +320,8 @@ const document = {
       accessToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     },
     schemas: {
+      BillingCommand: z.toJSONSchema(billingCommand),
+      BillingResponse: { type: 'object' },
       LabelCommand: z.toJSONSchema(labelCommand),
       LabelResponse: { type: 'object' },
       Command: z.toJSONSchema(command),

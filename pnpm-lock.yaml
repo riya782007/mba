@@ -57,6 +57,9 @@ importers:
       '@mba/authz':
         specifier: workspace:*
         version: link:../../packages/authz
+      '@mba/billing':
+        specifier: workspace:*
+        version: link:../../packages/billing
       '@mba/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -69,6 +72,9 @@ importers:
       '@mba/labels':
         specifier: workspace:*
         version: link:../../packages/labels
+      '@mba/ledger':
+        specifier: workspace:*
+        version: link:../../packages/ledger
       '@mba/money':
         specifier: workspace:*
         version: link:../../packages/money
@@ -133,12 +139,18 @@ importers:
       '@fontsource/instrument-serif':
         specifier: ^5.2.5
         version: 5.3.0
+      '@mba/billing':
+        specifier: workspace:*
+        version: link:../../packages/billing
       '@mba/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@mba/labels':
         specifier: workspace:*
         version: link:../../packages/labels
+      '@mba/ledger':
+        specifier: workspace:*
+        version: link:../../packages/ledger
       '@mba/money':
         specifier: workspace:*
         version: link:../../packages/money
@@ -270,7 +282,23 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(vitest@3.2.7(@types/node@22.20.7)(jiti@1.21.7)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(tsx@4.23.15)(yaml@2.9.1))
 
-  packages/authz: {}
+  packages/authz:
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: 3.2.7
+        version: 3.2.7(vitest@3.2.7(@types/node@22.20.7)(jiti@1.21.7)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/billing:
+    dependencies:
+      '@mba/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@mba/money':
+        specifier: workspace:*
+        version: link:../money
+      '@mba/scan':
+        specifier: workspace:*
+        version: link:../scan
 
   packages/blueprints: {}
 
@@ -341,7 +369,15 @@ importers:
         specifier: ^19.2.4
         version: 19.3.1(react@19.3.1)
 
-  packages/ledger: {}
+  packages/ledger:
+    dependencies:
+      '@mba/money':
+        specifier: workspace:*
+        version: link:../money
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: 3.2.7
+        version: 3.2.7(vitest@3.2.7(@types/node@22.20.7)(jiti@1.21.7)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(tsx@4.23.15)(yaml@2.9.1))
 
   packages/money:
     dependencies:

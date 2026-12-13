@@ -3,6 +3,8 @@
 const { startPostgres } = require('@mba/testing');
 const { createDatabase, migrateDatabase } = require('@mba/db');
 const { labelCommand } = require('@mba/labels');
+const { billingCommand } = require('@mba/contracts');
+const { Billing } = require('../dist/billing');
 const { Purchases } = require('../dist/purchases');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const { randomUUID } = require('node:crypto');
@@ -64,13 +66,14 @@ async function start() {
   };
   return { postgres, db };
 }
-module.exports = async function (actor, org, input, key) {
+module.exports = async function (actor, org, input, key, billing = false) {
   const { postgres, db } = await (ready ??= start());
   if (!actors.has(actor))
     actors.set(actor, postgres.seedOrganization({ orgId: org }));
   const { orgId, userId } = await actors.get(actor);
   if (org !== orgId) return [403, { code: 'FORBIDDEN' }];
-  const service = new Purchases(db, {
+  const Controller = billing ? Billing : Purchases;
+  const service = new Controller(db, {
     accounts: { get: async () => ({ id: userId }) },
   });
   const req = {
@@ -78,7 +81,7 @@ module.exports = async function (actor, org, input, key) {
     id: randomUUID(),
     principal: { identity: { sub: actor } },
   };
-  const cmd = labelCommand.safeParse(input);
+  const cmd = (billing ? billingCommand : labelCommand).safeParse(input);
   if (!cmd.success) return [400, { code: 'INVALID_REQUEST' }];
   try {
     return [200, await service.submit(req, org, cmd.data)];

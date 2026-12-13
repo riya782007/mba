@@ -190,7 +190,9 @@ export const stock = pgTable('stock', {
 export const stockMovement = pgTable('stock_movement', {
   variant_id: uuid('variant_id').notNull(),
   rack_id: uuid('rack_id').notNull(),
-  line_id: uuid('line_id').notNull(),
+  line_id: uuid('line_id'),
+  bill_id: uuid('bill_id'),
+  kind: text('kind').notNull().default('purchase'),
   sku: text('sku').notNull(),
   delta: integer('delta').notNull(),
   id: uuid('id').primaryKey(),

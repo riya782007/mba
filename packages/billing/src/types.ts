@@ -1,0 +1,67 @@
+import type { BillingSettings, BillInput } from '@mba/contracts';
+
+import type { Totals } from './index';
+export type Party = BillingSettings['seller'] & { id: string };
+export type RackStock = {
+  variant: string;
+  rack: string;
+  location: string;
+  sku: string;
+  name: string;
+  colour: string;
+  article: string;
+  pieces: number;
+  rate: number;
+};
+export type BillKind =
+  'estimate' | 'cash' | 'gst' | 'order' | 'return' | 'openReturn';
+export type Snapshot = Omit<BillInput, 'lines' | 'tax'> & {
+  tax: 'inclusive' | 'exclusive' | 'none';
+  seller: BillingSettings['seller'];
+  buyer?: Party;
+  mode?: string;
+  lines: (BillInput['lines'][number] &
+    Pick<RackStock, 'sku' | 'name' | 'colour' | 'location' | 'article'> & {
+      bps: number;
+      hsn: string;
+    })[];
+  totals: Totals;
+};
+export type DocumentRow = {
+  id: string;
+  version: number;
+  state: string;
+  number: string;
+  kind: BillKind;
+  snapshot: Snapshot;
+  total: number;
+  date: string;
+  source: string | null;
+  returned: Record<string, number>;
+  due: number;
+  reason: string | null;
+  dispatch?: { tracking: string; carrier: string; delivered: boolean };
+};
+export type Entry = {
+  id: string;
+  operation: string;
+  bill: string | null;
+  customer: string | null;
+  amount: number;
+  account: string;
+  kind: string;
+  date: string;
+  note: string;
+};
+export type BillingView = {
+  shop: string;
+  user: string;
+  actions: string[];
+  version: number;
+  config: BillingSettings;
+  stock: RackStock[];
+  customers: Party[];
+  documents: DocumentRow[];
+  entries: Entry[];
+  active: boolean;
+};

@@ -39,3 +39,4 @@ export const probes = {
     summary: 'API can reach PostgreSQL',
   },
 } as const;
+export * from './billing';

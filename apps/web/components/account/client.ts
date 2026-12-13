@@ -27,14 +27,16 @@ export async function accountResponse(
   path: string,
   method = 'GET',
   body?: unknown,
+  key?: string,
 ): Promise<Response> {
   const headers = new Headers({ accept: 'application/json' });
   if (
     method === 'POST' &&
     (['/api/me/console', '/api/me/checkout'].includes(path) ||
-      path.startsWith('/api/me/labels/'))
+      path.startsWith('/api/me/labels/') ||
+      path.startsWith('/api/me/billing/'))
   )
-    headers.set('idempotency-key', crypto.randomUUID());
+    headers.set('idempotency-key', key ?? crypto.randomUUID());
   if (method !== 'GET') {
     const csrf = document.cookie
       .split('; ')
@@ -68,7 +70,8 @@ export async function accountRequest(
   path: string,
   method = 'GET',
   body?: unknown,
+  key?: string,
 ): Promise<unknown> {
-  const response = await accountResponse(path, method, body);
+  const response = await accountResponse(path, method, body, key);
   return response.status === 204 ? null : response.json();
 }

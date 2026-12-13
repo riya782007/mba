@@ -64,6 +64,8 @@ export function createDeletionReconciler(
     async run(signal: AbortSignal) {
       await reconcileAccountDeletions(store, directory, poolId, signal);
       if (!signal.aborted) await store.expireGrants();
+      for (let i = 0; i < 50 && !signal.aborted; i++)
+        if (!(await store.expireEstimate())) break;
       const bucket = process.env.LABEL_PRIVATE_BUCKET;
       if (bucket)
         for (let i = 0; i < 50 && !signal.aborted; i++) {

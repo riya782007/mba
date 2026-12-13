@@ -207,6 +207,7 @@ function Access({ shop }: { shop: View }) {
   return (
     <section className="nejCard">
       <h2>{shop.name}</h2>
+      <a href={'/billing?shop=' + shop.id}>{t('billing')} →</a>
       {shop.features.includes('ai_labels') && (
         <a href={'/labels?shop=' + shop.id}>{t('ai_labels')} →</a>
       )}

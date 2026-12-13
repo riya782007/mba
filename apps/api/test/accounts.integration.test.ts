@@ -176,6 +176,346 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('bills only pieces taken, credits returns, cancels net, resyncs COD and races the last piece', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'billing',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'billing',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    expect((await send({ ...view, org: platform.orgId })).statusCode).toBe(400);
+    await call({ action: 'rack', code: 'A' }, randomUUID(), 'labels');
+    await call(
+      {
+        action: 'save',
+        version: 0,
+        counter: 'Main',
+        input: {
+          supplier: 'Studio',
+          bill: '1',
+          date: '2026-12-10',
+          rack: 'A',
+          tax: 0,
+          freight: 0,
+          lines: ['Ring', 'Stud'].map((name, i) => ({
+            name,
+            article: name,
+            colour: '',
+            sr: String(i),
+            quantity: i ? 1 : 50,
+            unit: 'piece',
+            cost: 5000,
+            rate: 10000,
+          })),
+        },
+      },
+      randomUUID(),
+      'labels',
+    );
+    const stocks = (await call(view)).stock;
+    const line = (name: string, pieces: number) => {
+      const s = stocks.find((x: { name: string }) => x.name === name);
+      return { variant: s.variant, rack: s.rack, rate: 10000, pieces };
+    };
+    const ring = line('Ring', 50),
+      stud = line('Stud', 1);
+    const customer = (await call({ action: 'customer', name: 'Sample' })).id;
+    const input = {
+      customer,
+      counter: 'Main',
+      salesperson: 'Operator',
+      lines: [ring],
+    };
+    const estimate = await call({ action: 'save', kind: 'estimate', input });
+    const hold = await call({ action: 'hold', ...estimate });
+    const qty = async (name: string) =>
+      (await call(view)).stock.find((x: { name: string }) => x.name === name)
+        .pieces;
+    expect(await qty('Ring')).toBe(0);
+    const convert = {
+      action: 'convert',
+      ...hold,
+      kind: 'cash',
+      input: { ...input, lines: [line('Ring', 20)] },
+    };
+    const key = randomUUID();
+    const sale = await call(convert, key);
+    expect(await call(convert, key)).toEqual(sale);
+    expect((await send(view, key)).statusCode).toBe(200);
+    expect((await send(convert)).statusCode).toBe(409);
+    expect(await qty('Ring')).toBe(30);
+    const ret = {
+      action: 'return',
+      ...sale,
+      index: 0,
+      pieces: 3,
+      reason: 'Size',
+    };
+    await call(ret);
+    expect(await qty('Ring')).toBe(33);
+    expect(
+      (await call(view)).entries.reduce(
+        (s: number, x: { amount: number }) => s + x.amount,
+        0,
+      ),
+    ).toBe(170000);
+    expect((await send({ ...ret, version: 2, pieces: 18 })).statusCode).toBe(
+      422,
+    );
+    await call({ action: 'void', ...sale, version: 2, reason: 'Cancelled' });
+    expect(await qty('Ring')).toBe(50);
+    const order = await call({
+      action: 'save',
+      kind: 'order',
+      mode: 'cod',
+      input: { ...input, lines: [ring, stud] },
+    });
+    expect(await qty('Stud')).toBe(0);
+    const edit = await call({ action: 'edit', ...order, input });
+    expect(await qty('Stud')).toBe(1);
+    const confirm = { action: 'confirm', ...edit, kind: 'cash' };
+    const k = randomUUID();
+    const receipts = await Promise.all([call(confirm, k), call(confirm, k)]);
+    expect(receipts[0]).toEqual(receipts[1]);
+    expect(await qty('Ring')).toBe(0);
+    const last = {
+      action: 'save',
+      kind: 'cash',
+      input: { ...input, lines: [stud] },
+    };
+    const race = await Promise.all([send(last), send(last)]);
+    expect(race.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(await qty('Stud')).toBe(0);
+    expect(
+      (
+        await send({
+          action: 'receive',
+          customer,
+          method: 'Cash',
+          amount: 600000,
+        })
+      ).statusCode,
+    ).toBe(422);
+    const paymentKey = randomUUID();
+    const partial = {
+      action: 'receive',
+      customer,
+      method: 'Cash',
+      amount: 501000,
+    };
+    await call(partial, paymentKey);
+    await call(partial, paymentKey);
+    expect(
+      (await call(view)).entries.reduce(
+        (s: number, x: { amount: number }) => s + x.amount,
+        0,
+      ),
+    ).toBe(9000);
+    expect(
+      (await send({ ...partial, amount: 9000 }, paymentKey)).statusCode,
+    ).toBe(422);
+    await call({ ...partial, amount: 9000 });
+    expect(
+      (await call(view)).entries.reduce(
+        (s: number, x: { amount: number }) => s + x.amount,
+        0,
+      ),
+    ).toBe(0);
+    // A sticker can only quote an actual job from this shop.
+    await call({
+      action: 'void',
+      ...receipts[0],
+      reason: 'Refund',
+      refund: 'Cash',
+    });
+    const sku = stocks.find((s: { name: string }) => s.name === 'Ring')
+      .sku as string;
+    const sticker = (rate: number) => ({
+      action: 'save',
+      kind: 'estimate',
+      input: {
+        ...input,
+        lines: [
+          { ...ring, rate, pack: 1, pieces: 1, scan: `RJ2-${sku}-1-${rate}` },
+        ],
+      },
+    });
+    expect((await send(sticker(9999))).statusCode).toBe(422);
+    const quoted = await call(sticker(10000));
+    const reserved = await call({ action: 'hold', ...quoted });
+    const released = await call({ action: 'resume', ...reserved });
+    await call({ action: 'deny', ...released });
+    const back = await call({
+      action: 'save',
+      kind: 'order',
+      mode: 'backorder',
+      input: { ...input, lines: [stud] },
+    });
+    expect(
+      (await send({ action: 'confirm', ...back, kind: 'cash' })).statusCode,
+    ).toBe(409);
+    const sold = (await call(view)).documents.find(
+      (d: { kind: string; total: number }) =>
+        d.kind === 'cash' && d.total === 10000,
+    );
+    const replacement = await call({
+      action: 'replace',
+      kind: 'cash',
+      id: sold.id,
+      version: sold.version,
+      reason: 'Staff',
+      input: { ...input, salesperson: 'Manager', lines: [stud] },
+    });
+    expect(await qty('Stud')).toBe(0);
+    expect(
+      (await call(view)).documents.find(
+        (d: { id: string }) => d.id === replacement.id,
+      ),
+    ).toMatchObject({ due: 0, source: sold.id });
+    await call({
+      action: 'void',
+      ...replacement,
+      reason: 'Refund',
+      refund: 'Cash',
+    });
+    expect(await qty('Stud')).toBe(1);
+    const fulfil = await call({
+      action: 'confirm',
+      ...back,
+      kind: 'cash',
+      payments: [{ method: 'Cash', amount: 10000 }],
+    });
+    const dispatch = await call({
+      action: 'dispatch',
+      ...fulfil,
+      carrier: 'Sample',
+      tracking: 'ABC',
+      delivered: false,
+    });
+    await call({
+      action: 'dispatch',
+      ...dispatch,
+      carrier: 'Sample',
+      tracking: 'ABC',
+      delivered: true,
+    });
+    expect(await qty('Stud')).toBe(0);
+    await call({
+      action: 'debit',
+      customer,
+      amount: 200,
+      reason: 'Previous balance',
+    });
+    await call({ ...partial, amount: 200 });
+    await call({ ...partial, amount: 500, advance: true });
+    const creditBill = await call({
+      action: 'save',
+      kind: 'cash',
+      input: { ...input, lines: [{ ...ring, pieces: 1 }] },
+    });
+    expect(
+      (await call(view)).documents.find(
+        (d: { id: string }) => d.id === creditBill.id,
+      ).due,
+    ).toBe(9500);
+
+    await db.withTenant({ orgId: shop, userId: actor.id }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from system_integrity`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select id from billing_journal group by id having sum(signed_paise)<>0`,
+          )
+        ).rows,
+      ).toEqual([]);
+    });
+    const settings = {
+      action: 'settings',
+      version: 0,
+      config: {
+        ...(await call(view)).config,
+        limit: 500,
+        grants: {
+          member: [
+            'sell',
+            'estimate',
+            'discount',
+            'override',
+            'credit',
+            'openReturn',
+            'writeOff',
+            'settings',
+          ],
+        },
+      },
+    };
+    await call(settings);
+    identity = {
+      ...identity,
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+    };
+    const staff = bearer(identity.sub),
+      employee = accountViewSchema.parse((await bootstrap(staff)).json());
+    await postgres.addShopMember(shop, employee.id, 'member');
+    const delegated = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/billing/' + shop,
+        headers: { ...staff, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const restricted = (await delegated(view)).json();
+    expect(restricted).toMatchObject({
+      documents: [],
+      entries: [],
+      config: { grants: {} },
+    });
+    expect(JSON.stringify(restricted)).not.toContain('cost');
+    const estimateAt = (rate: number, off: number) => ({
+      action: 'save',
+      kind: 'estimate',
+      input: { ...input, lines: [{ ...ring, pieces: 1, rate, off }] },
+    });
+    expect((await delegated(estimateAt(10000, 500))).statusCode).toBe(200);
+    for (const attempt of [
+      settings,
+      estimateAt(10000, 501),
+      estimateAt(4999, 0),
+      { ...estimateAt(10000, 0), kind: 'openReturn', reason: 'Return' },
+      partial,
+      { action: 'writeOff', ...creditBill, reason: 'Waive', amount: 1 },
+    ]) {
+      expect((await delegated(attempt)).statusCode).toBe(403);
+    }
+  }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
