@@ -176,6 +176,171 @@ describe('authenticated account API', () => {
       payload,
     });
   }
+  it('bills only pieces taken, credits returns, cancels net, resyncs COD and races the last piece', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    const send = (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'billing',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...headers, 'idempotency-key': key },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      key = randomUUID(),
+      path = 'billing',
+    ) => {
+      const r = await send(payload, key, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    expect((await send(view)).statusCode).toBe(403);
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    expect((await send({ ...view, org: platform.orgId })).statusCode).toBe(400);
+    await call({ action: 'rack', code: 'A' }, randomUUID(), 'labels');
+    await call(
+      {
+        action: 'save',
+        version: 0,
+        counter: 'Main',
+        input: {
+          supplier: 'Studio',
+          bill: '1',
+          date: '2026-12-10',
+          rack: 'A',
+          tax: 0,
+          freight: 0,
+          lines: ['Ring', 'Stud'].map((name, i) => ({
+            name,
+            article: name,
+            colour: '',
+            sr: String(i),
+            quantity: i ? 1 : 50,
+            unit: 'piece',
+            cost: 5000,
+            rate: 10000,
+          })),
+        },
+      },
+      randomUUID(),
+      'labels',
+    );
+    const stocks = (await call(view)).stock;
+    const line = (name: string, pieces: number) => {
+      const s = stocks.find((x: { name: string }) => x.name === name);
+      return { variant: s.variant, rack: s.rack, rate: 10000, pieces };
+    };
+    const ring = line('Ring', 50),
+      stud = line('Stud', 1);
+    const customer = (await call({ action: 'customer', name: 'Sample' })).id;
+    const input = {
+      customer,
+      counter: 'Main',
+      salesperson: 'Operator',
+      lines: [ring],
+    };
+    const estimate = await call({ action: 'save', kind: 'estimate', input });
+    const hold = await call({ action: 'hold', ...estimate });
+    const qty = async (name: string) =>
+      (await call(view)).stock.find((x: { name: string }) => x.name === name)
+        .pieces;
+    expect(await qty('Ring')).toBe(0);
+    const convert = {
+      action: 'convert',
+      ...hold,
+      kind: 'cash',
+      input: { ...input, lines: [line('Ring', 20)] },
+    };
+    const key = randomUUID();
+    const sale = await call(convert, key);
+    expect(await call(convert, key)).toEqual(sale);
+    expect((await send(view, key)).statusCode).toBe(200);
+    expect((await send(convert)).statusCode).toBe(409);
+    expect(await qty('Ring')).toBe(30);
+    const ret = {
+      action: 'return',
+      ...sale,
+      index: 0,
+      pieces: 3,
+      reason: 'Size',
+    };
+    await call(ret);
+    expect(await qty('Ring')).toBe(33);
+    expect(
+      (await call(view)).entries.reduce(
+        (s: number, x: { amount: number }) => s + x.amount,
+        0,
+      ),
+    ).toBe(170000);
+    expect((await send({ ...ret, version: 2, pieces: 18 })).statusCode).toBe(
+      422,
+    );
+    await call({ action: 'void', ...sale, version: 2, reason: 'Cancelled' });
+    expect(await qty('Ring')).toBe(50);
+    const order = await call({
+      action: 'save',
+      kind: 'order',
+      mode: 'cod',
+      input: { ...input, lines: [ring, stud] },
+    });
+    expect(await qty('Stud')).toBe(0);
+    const edit = await call({ action: 'edit', ...order, input });
+    expect(await qty('Stud')).toBe(1);
+    const confirm = { action: 'confirm', ...edit, kind: 'cash' };
+    const k = randomUUID();
+    const receipts = await Promise.all([call(confirm, k), call(confirm, k)]);
+    expect(receipts[0]).toEqual(receipts[1]);
+    expect(await qty('Ring')).toBe(0);
+    const last = {
+      action: 'save',
+      kind: 'cash',
+      input: { ...input, lines: [stud] },
+    };
+    const race = await Promise.all([send(last), send(last)]);
+    expect(race.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(await qty('Stud')).toBe(0);
+    expect(
+      (
+        await send({
+          action: 'receive',
+          customer,
+          method: 'Cash',
+          amount: 600000,
+        })
+      ).statusCode,
+    ).toBe(422);
+    await call({ action: 'receive', customer, method: 'Cash', amount: 501000 });
+    expect(
+      (await call(view)).entries.reduce(
+        (s: number, x: { amount: number }) => s + x.amount,
+        0,
+      ),
+    ).toBe(0);
+    await db.withTenant({ orgId: shop, userId: actor.id }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from system_integrity`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select id from billing_journal group by id having sum(signed_paise)<>0`,
+          )
+        ).rows,
+      ).toEqual([]);
+    });
+  }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
