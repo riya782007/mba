@@ -346,6 +346,104 @@ describe('authenticated account API', () => {
         0,
       ),
     ).toBe(0);
+    // A sticker can only quote an actual job from this shop.
+    await call({
+      action: 'void',
+      ...receipts[0],
+      reason: 'Refund',
+      refund: 'Cash',
+    });
+    const sku = stocks.find((s: { name: string }) => s.name === 'Ring')
+      .sku as string;
+    const sticker = (rate: number) => ({
+      action: 'save',
+      kind: 'estimate',
+      input: {
+        ...input,
+        lines: [
+          { ...ring, rate, pack: 1, pieces: 1, scan: `RJ2-${sku}-1-${rate}` },
+        ],
+      },
+    });
+    expect((await send(sticker(9999))).statusCode).toBe(422);
+    const quoted = await call(sticker(10000));
+    const reserved = await call({ action: 'hold', ...quoted });
+    const released = await call({ action: 'resume', ...reserved });
+    await call({ action: 'deny', ...released });
+    const back = await call({
+      action: 'save',
+      kind: 'order',
+      mode: 'backorder',
+      input: { ...input, lines: [stud] },
+    });
+    expect(
+      (await send({ action: 'confirm', ...back, kind: 'cash' })).statusCode,
+    ).toBe(409);
+    const sold = (await call(view)).documents.find(
+      (d: { kind: string; total: number }) =>
+        d.kind === 'cash' && d.total === 10000,
+    );
+    const replacement = await call({
+      action: 'replace',
+      kind: 'cash',
+      id: sold.id,
+      version: sold.version,
+      reason: 'Staff',
+      input: { ...input, salesperson: 'Manager', lines: [stud] },
+    });
+    expect(await qty('Stud')).toBe(0);
+    expect(
+      (await call(view)).documents.find(
+        (d: { id: string }) => d.id === replacement.id,
+      ),
+    ).toMatchObject({ due: 0, source: sold.id });
+    await call({
+      action: 'void',
+      ...replacement,
+      reason: 'Refund',
+      refund: 'Cash',
+    });
+    expect(await qty('Stud')).toBe(1);
+    const fulfil = await call({
+      action: 'confirm',
+      ...back,
+      kind: 'cash',
+      payments: [{ method: 'Cash', amount: 10000 }],
+    });
+    const dispatch = await call({
+      action: 'dispatch',
+      ...fulfil,
+      carrier: 'Sample',
+      tracking: 'ABC',
+      delivered: false,
+    });
+    await call({
+      action: 'dispatch',
+      ...dispatch,
+      carrier: 'Sample',
+      tracking: 'ABC',
+      delivered: true,
+    });
+    expect(await qty('Stud')).toBe(0);
+    await call({
+      action: 'debit',
+      customer,
+      amount: 200,
+      reason: 'Previous balance',
+    });
+    await call({ ...partial, amount: 200 });
+    await call({ ...partial, amount: 500, advance: true });
+    const creditBill = await call({
+      action: 'save',
+      kind: 'cash',
+      input: { ...input, lines: [{ ...ring, pieces: 1 }] },
+    });
+    expect(
+      (await call(view)).documents.find(
+        (d: { id: string }) => d.id === creditBill.id,
+      ).due,
+    ).toBe(9500);
+
     await db.withTenant({ orgId: shop, userId: actor.id }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from system_integrity`)).rows,

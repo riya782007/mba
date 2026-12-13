@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 
 import { signIn } from './sign-in';
@@ -142,4 +143,62 @@ test('COD line removal releases stock and interstate GST is printed once', async
   await expect(
     page.getByRole('button', { name: /Pearl drops/ }).first(),
   ).toContainText('49');
+});
+test('offline sales post once on reconnect and issue distinct official numbers', async ({
+  page,
+  context,
+}) => {
+  await fixture(page);
+  await context.setOffline(true);
+  await expect(page.locator('.online')).toContainText('Offline');
+  for (let i = 0; i < 5; i++) {
+    await page
+      .getByRole('button', { name: /Pearl drops/ })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Pay in full' }).click();
+    await page.getByRole('button', { name: 'Save bill', exact: true }).click();
+    await expect(
+      page
+        .getByText('Waiting to sync · ' + String(i + 1), { exact: false })
+        .first(),
+    ).toBeAttached();
+  }
+  await context.setOffline(false);
+  await expect(page.getByText('Sync now')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: /Pearl drops/ }).first(),
+  ).toContainText('45');
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Sales register' }).click();
+  await expect(page.locator('.record')).toHaveCount(5);
+  expect(new Set(await page.locator('.record b').allTextContents()).size).toBe(
+    5,
+  );
+});
+test('counter and reporting screens have no serious accessibility issues', async ({
+  page,
+}) => {
+  await fixture(page);
+  for (const name of [
+    'Counter',
+    'Sales register',
+    'Orders',
+    'Khata',
+    'Settings',
+  ]) {
+    await page.getByRole('button', { name, exact: true }).click();
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(
+      violations
+        .filter((v) => ['serious', 'critical'].includes(v.impact ?? ''))
+        .map((v) => [v.id, v.nodes.map((n) => n.target)]),
+    ).toEqual([]);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
 });
