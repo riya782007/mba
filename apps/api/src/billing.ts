@@ -160,6 +160,7 @@ export class Billing {
             return saved.result;
           }
           const result = await book.execute(x);
+          await book.applyCredits();
           await tx.execute(
             sql`insert into billing_operation(id,org_id,created_by,operation_id,request_hash,result)values(${v7()},${org},${user},${key},${hash},${JSON.stringify(result)}::jsonb)`,
           );

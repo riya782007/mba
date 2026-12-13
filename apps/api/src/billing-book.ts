@@ -163,7 +163,8 @@ export class BillingBook {
     )
       fail('GST_DETAILS');
     if (input.tcs || input.adjustment) this.need('override');
-    if (input.fixed || input.discount > config.limit) this.need('discount');
+    if (input.fixed || input.discount || input.adjustment < 0)
+      this.need('discount');
     const stock = (
       await tx.execute<RackStock & { cost: number }>(
         sql`select s.*,v.cost_paise::int cost from (${stockSql}) s join variant v on s.variant=v.id where v.id in (${sql.join(
@@ -205,7 +206,7 @@ export class BillingBook {
         (input.tier === 'wholesale' ? config.prices[l.variant] : product.rate)
       )
         this.need('override');
-      if (l.off || (l.discount ?? 0) > config.limit) this.need('discount');
+      if (l.off || l.discount) this.need('discount');
       lines.push({
         ...l,
         location,
@@ -227,7 +228,12 @@ export class BillingBook {
       !owner &&
       lines.some((l, i) => {
         const cost = stock.find((v) => v.variant === l.variant)?.cost ?? 0;
-        return (totals.lines[i]?.net ?? 0) < cost * l.pieces;
+        const net = totals.lines[i]?.net ?? 0;
+        const floor = ratio(l.rate * l.pieces, 10000 - config.limit, 10000);
+        return (
+          net + Math.min(0, totals.lines[i]?.fee ?? 0) <
+          Math.max(cost * l.pieces, floor)
+        );
       })
     )
       fail('OWNER_REQUIRED', 403);
@@ -316,14 +322,58 @@ export class BillingBook {
       );
     return r;
   }
+  // A customer can have a general debit, an advance, or a credit left on
+  // a returned or cancelled document. Never consume a held order's deposit.
+  private async balances(customer: string) {
+    return (
+      await this.s.tx.execute<{ id: string; due: number }>(sql`
+      select coalesce(e.bill_id::text,'') id,sum(e.amount)::float8 due
+      from billing_entry e left join bill b on b.id=e.bill_id
+      where e.customer_id=${customer} and (b.id is null or b.state in ('final','void'))
+      group by e.bill_id having sum(e.amount)<>0
+      order by min(e.created_at),min(e.id::text)`)
+    ).rows;
+  }
+  async applyCredits() {
+    const { tx, key } = this.s;
+    const people = await tx.execute<{ id: string }>(
+      sql`select distinct customer_id id from billing_entry where operation_id=${key} and customer_id is not null`,
+    );
+    for (const { id } of people.rows) {
+      const balances = await this.balances(id);
+      const dues = balances.filter((b) => b.due > 0);
+      for (const credit of balances.filter((b) => b.due < 0)) {
+        for (const debt of dues) {
+          const amount = Math.min(debt.due, -credit.due);
+          if (!amount) continue;
+          await this.post(
+            'apply',
+            amount,
+            'transfer',
+            credit.id || undefined,
+            id,
+          );
+          await this.post(
+            'apply',
+            -amount,
+            'transfer',
+            debt.id || undefined,
+            id,
+          );
+          credit.due += amount;
+          debt.due -= amount;
+          if (!credit.due) break;
+        }
+      }
+    }
+  }
+
   private async receive(x: Extract<BillingCommand, { action: 'receive' }>) {
     await this.party(x.customer);
     const method = this.method(x.method);
-    const dues = (
-      await this.s.tx.execute<{ id: string; due: number }>(
-        sql`select b.id,sum(e.amount)::float8 due from bill b join billing_entry e on e.bill_id=b.id where b.customer_id=${x.customer} and b.state='final' and (${x.bill ?? null}::uuid is null or b.id=${x.bill ?? null}::uuid) group by b.id having sum(e.amount)>0 order by b.created_at,b.id`,
-      )
-    ).rows;
+    const dues = (await this.balances(x.customer)).filter(
+      (b) => b.due > 0 && (!x.bill || b.id === x.bill),
+    );
     if (x.bill && !dues.length) fail('INVALID_BILL');
     const allocations = fifo(dues, x.amount, x.advance && !x.bill);
     for (const part of allocations)
@@ -331,7 +381,7 @@ export class BillingBook {
         'receipt',
         -part.amount,
         method.name,
-        part.id ?? undefined,
+        part.id || undefined,
         x.customer,
       );
     return { id: this.s.key };
@@ -492,6 +542,31 @@ export class BillingBook {
     const { tx, user, org, version, config } = this.s;
     switch (x.action) {
       case 'settings': {
+        if (
+          (x.config.tax &&
+            (!x.config.seller.state ||
+              !x.config.seller.gstin.startsWith(x.config.seller.state))) ||
+          x.config.methods.some((m) => (m.kind === 'upi' ? !m.upi : !!m.upi))
+        )
+          fail('INVALID_SETTINGS');
+        const mapped = [
+          ...Object.keys(x.config.prices),
+          ...Object.keys(x.config.taxes),
+          ...Object.values(x.config.aliases).map((a) => a.variant),
+        ];
+        if (
+          mapped.length &&
+          (
+            await tx.execute(
+              sql`select id from variant where id in (${sql.join(
+                mapped.map((id) => sql`${id}`),
+                sql`,`,
+              )})`,
+            )
+          ).rowCount !== new Set(mapped).size
+        )
+          fail('INVALID_STOCK');
+
         if (x.version !== version) return problem();
         if (
           new Set(x.config.methods.map((m) => m.name.toLowerCase())).size !==
@@ -528,6 +603,7 @@ export class BillingBook {
       case 'save': {
         if (x.settingsVersion !== undefined && x.settingsVersion !== version)
           return problem();
+        if (x.kind !== 'openReturn' && x.refund) fail('INVALID_METHOD');
         if (x.mode && x.kind !== 'order') fail('INVALID_MODE');
         if (x.mode === 'online' || x.mode === 'trade')
           await assertFeature(
