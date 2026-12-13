@@ -19,18 +19,18 @@ Reference: Blythe Diva's admin menu (`components/AdminNav.tsx` in `riya782007/Yo
 
 ## 2. The menu (default order)
 
-| # | Group (EN / HI) | Items (in order) | Shown when | Badge |
-|---|---|---|---|---|
-| — | **New bill** (button) | Opens the counter | `billing.sell` | — |
-| 1 | Home / होम | Dashboard | always | — |
-| 2 | Billing / बिलिंग | Counter (new bill) · Bills · Estimates · Held bills · Returns · Challans | `billing.*` | Held bills |
-| 3 | Labels / स्टिकर | Print labels · Label designs · Print history | Labels on | Print queue |
-| 4 | Stock / माल | Designs · Add stock · Purchases · Suppliers · Stock moves | Catalogue on | — |
-| 5 | People / लोग | Customers & khata · Staff | `customers.view` / `staff.view` | Payments due today |
-| 6 | Reports / रिपोर्ट | Sales · Items · Staff sales · Day close | `reports.view` | — |
-| 7 | Website / वेबसाइट | Orders · Retail site · Trade site · Domain | Website on | Orders to accept |
-| 8 | Settings / सेटिंग | Business · Documents & printing · Labels & printers · Units & pricing · Counters · Companies (if on) · Plan & payment | owner/admin | — |
-| 9 | Roles & permissions / अधिकार | Roles · Who has which role | owner | — |
+| #   | Group (EN / HI)              | Items (in order)                                                                                                      | Shown when                      | Badge              |
+| --- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------ |
+| —   | **New bill** (button)        | Opens the counter                                                                                                     | `billing.sell`                  | —                  |
+| 1   | Home / होम                   | Dashboard                                                                                                             | always                          | —                  |
+| 2   | Billing / बिलिंग              | Counter (new bill) · Bills · Estimates · Held bills · Returns · Challans                                              | `billing.*`                     | Held bills         |
+| 3   | Labels / स्टिकर               | Print labels · Label designs · Print history                                                                          | Labels on                       | Print queue        |
+| 4   | Stock / माल                  | Designs · Add stock · Purchases · Suppliers · Stock moves                                                             | Catalogue on                    | —                  |
+| 5   | People / लोग                 | Customers & khata · Staff                                                                                             | `customers.view` / `staff.view` | Payments due today |
+| 6   | Reports / रिपोर्ट             | Sales · Items · Staff sales · Day close                                                                               | `reports.view`                  | —                  |
+| 7   | Website / वेबसाइट             | Orders · Retail site · Trade site · Domain                                                                            | Website on                      | Orders to accept   |
+| 8   | Settings / सेटिंग              | Business · Documents & printing · Labels & printers · Units & pricing · Counters · Companies (if on) · Plan & payment | owner/admin                     | —                  |
+| 9   | Roles & permissions / अधिकार | Roles · Who has which role                                                                                            | owner                           | —                  |
 
 Below the groups: shop name and plan, person name, language switch (EN/हिं), large-text toggle, sign out.
 
@@ -46,13 +46,13 @@ Goal: a shop owner who has never seen CEO reaches a working counter and prints a
 
 **Step 4 — Five questions, one per screen, big tappable cards, Back always available.** Each answer switches features and defaults on. Store the answers; they can all be changed later in Settings.
 
-| # | Question | Choices | What it sets |
-|---|---|---|---|
-| 1 | How do you mostly sell? | Wholesale · Retail · Both | Default document (wholesale → Estimate; retail → Cash memo / Tax invoice), price lists (wholesale/retail rates), trade-site suggestion |
-| 2 | How do you mark your goods? | Barcode sticker · QR sticker · Box QR (one sticker for a whole box) · I don't label yet | Label templates switched on, default symbology, box-QR billing |
-| 3 | What units do you sell in? (pick all) | Piece · Pair · Set · Packet · Card · Dozen · Box | Units shown in catalogue/billing, pieces-per-unit defaults |
-| 4 | How many people bill or pack? | Just me · 2–5 · 6–15 · More | Preset roles created, counter-PIN sign-in on/off, salesperson-on-bill on |
-| 5 | Do you want a website? | No · Retail shop site · Wholesale (trade) site · Both | Website module on/off (C14), domain step later |
+| #   | Question                              | Choices                                                                                 | What it sets                                                                                                                           |
+| --- | ------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | How do you mostly sell?               | Wholesale · Retail · Both                                                               | Default document (wholesale → Estimate; retail → Cash memo / Tax invoice), price lists (wholesale/retail rates), trade-site suggestion |
+| 2   | How do you mark your goods?           | Barcode sticker · QR sticker · Box QR (one sticker for a whole box) · I don't label yet | Label templates switched on, default symbology, box-QR billing                                                                         |
+| 3   | What units do you sell in? (pick all) | Piece · Pair · Set · Packet · Card · Dozen · Box                                        | Units shown in catalogue/billing, pieces-per-unit defaults                                                                             |
+| 4   | How many people bill or pack?         | Just me · 2–5 · 6–15 · More                                                             | Preset roles created, counter-PIN sign-in on/off, salesperson-on-bill on                                                               |
+| 5   | Do you want a website?                | No · Retail shop site · Wholesale (trade) site · Both                                   | Website module on/off (C14), domain step later                                                                                         |
 
 Optional last card: **"Do you use another software now?"** Invock · Tally · Busy · Excel · Paper · Other → offers import later (Settings › Import) and turns on "keep old stickers scanning".
 

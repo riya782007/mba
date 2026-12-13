@@ -3,21 +3,23 @@
 **Depends on:** C05. **Read:** `docs/ceo/03-documents-and-printing.md` and `docs/ceo/06-design.md` in full.
 
 ## Goal
+
 The most-used screen in CEO. It must bill as fast as Blythe Diva and Aggarwal do today (60 pieces a bill, peak at 14:00), handle wholesale estimates like Rungnna (580 of ~650 bills, 79 pieces each), work offline, and look and feel better than any of them. **Owner decision:** keep every strength of all three apps; every document type including cash memo is on by default.
 
 ## 1. Best of each app — all of these are in scope
 
-| From | Keep |
-|---|---|
-| **Rungnna** (`src/pages/Billing.tsx`, `src/lib/billing.ts`, `billing-drafts.ts`, `bill-serial`) | F-key counter driven entirely by keyboard; hold / resume; box lines; custom (unlisted) items; built-in calculator; per-device bill series; offline drafts and sync; bill arithmetic check; estimate → challan → invoice conversions; UPI pay QR on bills (two accounts); bag stickers after billing; returns from the bills list with ← → navigation between bills; merge bills |
-| **Blythe Diva / Yogendra** (`app/(admin)/admin/billing`, `invoice/[id]`, `estimate/[id]`, `app/actions/billing_*`, `orders.ts`) | Estimates that become orders; extras (packing, courier, adjustment); split payment cash + UPI/bank with the real account named; cash memo ↔ GST invoice conversion; HSN-wise tax summary; settle-balance with account picker; salesperson on every bill; sales register; backorders (sell now, deliver later); COD; returns |
-| **Aggarwal** (`components/admin` POS, `lib/scan.ts`, `lib/posLookup.ts`, `lib/groupQr.ts`) | Scan from QR, HID wedge or camera; **box QR expands to N pieces**; same design in another colour merges; category-grouped, price-sorted bill lines; a scan queue that never drops a scan (timeouts, retries); POS keep-alive; Hindi/English counter; senior-friendly large scale; privacy blur screen (hides amounts when a customer looks at the screen, one key to toggle) |
+| From                                                                                                                            | Keep                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Rungnna** (`src/pages/Billing.tsx`, `src/lib/billing.ts`, `billing-drafts.ts`, `bill-serial`)                                 | F-key counter driven entirely by keyboard; hold / resume; box lines; custom (unlisted) items; built-in calculator; per-device bill series; offline drafts and sync; bill arithmetic check; estimate → challan → invoice conversions; UPI pay QR on bills (two accounts); bag stickers after billing; returns from the bills list with ← → navigation between bills; merge bills |
+| **Blythe Diva / Yogendra** (`app/(admin)/admin/billing`, `invoice/[id]`, `estimate/[id]`, `app/actions/billing_*`, `orders.ts`) | Estimates that become orders; extras (packing, courier, adjustment); split payment cash + UPI/bank with the real account named; cash memo ↔ GST invoice conversion; HSN-wise tax summary; settle-balance with account picker; salesperson on every bill; sales register; backorders (sell now, deliver later); COD; returns                                                     |
+| **Aggarwal** (`components/admin` POS, `lib/scan.ts`, `lib/posLookup.ts`, `lib/groupQr.ts`)                                      | Scan from QR, HID wedge or camera; **box QR expands to N pieces**; same design in another colour merges; category-grouped, price-sorted bill lines; a scan queue that never drops a scan (timeouts, retries); POS keep-alive; Hindi/English counter; senior-friendly large scale; privacy blur screen (hides amounts when a customer looks at the screen, one key to toggle)    |
 
 Explicitly not carried: voice billing (never used), screen "trade code" that divides amounts.
 
 ## 2. The counter screen (design)
 
 Layout on a 1366×768 laptop, no scrolling for a 25-line bill:
+
 - **Top strip:** document type switch (Estimate · Cash memo · Tax invoice · Challan) as segmented control; price list (Wholesale/Retail); customer chip ("Walk-in" → tap to add phone/name or pick); salesperson chip; held-bills button with count.
 - **Centre:** the bill lines as a clean list (photo thumb, design name, code, colour, qty stepper with unit, pieces, rate, discount, amount). The newest line highlights briefly. Grouped by category when that setting is on.
 - **Scan bar** always focused (big, top of the list): scan or type code/name; typeahead shows photo + stock + rate; Enter adds.
@@ -38,9 +40,11 @@ Layout on a 1366×768 laptop, no scrolling for a 25-line bill:
 9. **Bills list:** filter by date, type, counter, salesperson, customer, status; open, reprint, return, convert, ← → to step through bills.
 
 ## 4. Data
+
 `bill` (org, company?, device, series, number, doc_type, status draft/held/final/cancelled/converted, party, salesperson, price_list, totals in paise, tax json, extras json, created_offline_at), `bill_line` (sku, unit, qty, pieces, rate, discount, tax, colour breakdown json), `payment` (bill, method, account, amount), `stock_move` rows on finalise, `bill_link` (from → to, kind converted/returned/replaced). Totals computed by one pure tested function shared by client and server (port Rungnna `totals()` and Yogendra `gstSplit` tests).
 
 ## 5. Acceptance
+
 - Golden tests: identical totals on client and server for 30 fixtures (inclusive/exclusive GST, IGST, discounts, extras, round-off, every unit, box QR).
 - e2e: scan 3 box QRs + 2 piece QRs + 1 barcode → hold → resume on another counter → finish as cash memo → print 80 mm → convert to tax invoice → return 1 line → stock, khata and links correct.
 - Offline e2e: network off, 5 bills, network on → all synced once, numbers unique, stock correct.
@@ -49,4 +53,5 @@ Layout on a 1366×768 laptop, no scrolling for a 25-line bill:
 - Design review per `06-design.md` §5 (EN/HI, laptop/phone, light/dark, large text, screen recording).
 
 ## Out of scope
+
 E-invoice / e-way bill submission (later; needs a GSP), messaging-app sending.

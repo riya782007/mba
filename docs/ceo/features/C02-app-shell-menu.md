@@ -3,9 +3,11 @@
 **Depends on:** C01. **Adapts:** `docs/ai/features/F05-app-shell.md` (keep top bar, command palette, theming, i18n; replace the navigation with CEO's). **Read:** `docs/ceo/02-menu-and-onboarding.md` §1–2 in full.
 
 ## Goal
+
 The menu people open hundreds of times a day: ordered by use, filtered by feature flags and role, with badges that bring them back to work waiting for them.
 
 ## Scope
+
 0. **Design system first** (`packages/ui`, Storybook) per `docs/ceo/06-design.md`; the shell uses only it.
 1. **Menu config as data** (`apps/web/src/nav/menu.ts`): groups → items, each with id, icon, EN/HI label, route, `feature?`, `permission?`, `badgeSource?`. Order exactly as `02-menu-and-onboarding.md` §2.
 2. Filtering: item shown only if `isFeatureOn` and `can(permission)`; empty groups hidden. Same filter feeds the Ctrl+K palette and the menu search box.
@@ -17,10 +19,12 @@ The menu people open hundreds of times a day: ordered by use, filtered by featur
 8. Placeholder pages for every route ("Coming next" only visible to Newvora staff accounts; vendors never see unbuilt items: items without a built page are hidden by a `ready` flag).
 
 ## Acceptance
+
 - Snapshot tests of the menu for each preset role × three feature sets (full, labels-only Free plan, billing-only).
 - Badge counts match seeded data; no badge when zero.
 - Keyboard: Ctrl+K opens search, arrow keys + Enter navigate, `Alt+N` opens New bill.
 - Lighthouse a11y ≥ 95 on the shell; Hindi labels render without overflow at 360 px width.
 
 ## Out of scope
+
 The pages themselves.

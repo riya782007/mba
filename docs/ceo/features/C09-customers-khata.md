@@ -3,9 +3,11 @@
 **Depends on:** C06.
 
 ## Goal
+
 Know who owes what, collect it, and capture customers without slowing the counter (today 0–20% of bills have a customer).
 
 ## Scope
+
 1. Customer: name, phone (unique per shop), city, type retail/wholesale, GSTIN, address, credit limit, credit days, notes, photo (optional).
 2. **Khata**: running balance from bills on credit, receipts, returns, opening balance; statement by date range (PDF, Share); FIFO allocation of receipts to bills (port Yogendra `record_payment` logic); advances.
 3. **Receive payment** from the customer page or the bill (cash/UPI/bank, UPI QR).
@@ -14,9 +16,11 @@ Know who owes what, collect it, and capture customers without slowing the counte
 6. Reminder text the owner can copy, print or share (no automatic sending).
 
 ## Acceptance
+
 - Ledger invariants (property tests): balance = sum(bill credit) − sum(receipts) − sum(returns) + opening.
 - Credit over limit blocked unless `khata.give_credit` + owner approval.
 - Statement PDF matches ledger for a seeded customer.
 
 ## Out of scope
+
 Automatic messages to customers.

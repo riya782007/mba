@@ -5,6 +5,7 @@ Blythe Diva and Aggarwal already run two kinds of site from one app: a **retail 
 ## 1. Hosting choice (lowest cost that can automate domains)
 
 **One multi-tenant Next.js storefront deployment on Vercel Pro**, routing by hostname to the shop (`org_id`) in middleware. Why:
+
 - Vercel's Pro plan allows custom domains for multi-tenant platforms (soft limit 100,000 per project) with automatic SSL, and domains can be added, verified and removed through its REST API / SDK. Hobby is not allowed for commercial use.
 - One deployment serves every shop, so adding a shop adds no hosting cost.
 - AWS Amplify's new hosting (the one created on 6 Dec) requires Next.js ≥ 15.5 and has no proven multi-tenant domain API for us; Supabase does not host Next.js sites. Revisit only if Vercel costs grow.
@@ -14,6 +15,7 @@ Free address for every shop that turns the website on: `<shop-slug>.<ceo-domain>
 ## 2. Connecting a shop's own domain (in the app)
 
 Settings › Website › Domain:
+
 1. Owner types `myshop.in` (and optionally `trade.myshop.in`).
 2. CEO calls the Vercel domains API to add it to the storefront project and shows the **exact DNS records** to add (A/CNAME and the TXT verification record if Vercel asks for one), with copy buttons and screenshots for GoDaddy, Hostinger, BigRock, Namecheap.
 3. A "Check now" button (and a background check every 10 minutes for 48 hours) calls the verify API and shows: Waiting for DNS · Verified · SSL issued · Live.
