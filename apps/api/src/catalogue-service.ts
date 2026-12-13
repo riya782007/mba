@@ -1,8 +1,8 @@
 import type { CatalogueCommand } from '@mba/contracts';
 import { normalize } from '@mba/labels';
 import {
-  type PriceOverrides,
   isValidPriceSet,
+  type PriceOverrides,
   resolvePrices,
 } from '@mba/pricing';
 import { sql } from 'drizzle-orm';
