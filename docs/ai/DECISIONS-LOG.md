@@ -49,3 +49,7 @@ Append one entry per decision made while building (newest at the bottom). Produc
 ## 2026-12-13 — P2 owner approval
 
 The owner approved all six [P2 decisions](../plans/P2.md#decisions-needed-before-implementation). Keep issued documents immutable and link replacements. Default GST counter prices to inclusive with explicit exclusive pricing and one final round-off. Reject shortages and keep offline sales provisional. Record payments against named shop accounts and confirm advances. Cap returns by delivered line, reconcile GST, and prevent duplicate credit or payout. Default billing actions to the owner, grant staff actions separately and verify label prices against tenant history.
+
+## 2026-12-13 — P3 owner approval
+
+The owner approved all four [P3 decisions](../plans/P3.md#decisions-needed-before-implementation). Physical counts include holds. Reverse only traceable available pieces and their goods value. Record explicit supplier payments and credits without automatic refunds. Delegate actions independently and provide basic barcodes without AI Labels. Use editable shop pricing with Yogendra source defaults.
