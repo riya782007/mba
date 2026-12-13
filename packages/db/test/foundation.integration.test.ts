@@ -214,7 +214,18 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
       await admin.query(auditInsert(actor));
       await admin.query(recordInsert(actor));
       await admin.query(jobInsert(actor));
-      for (const c of p0Cases) await admin.query(c.fixture(actor));
+      const seed = await admin.connect();
+      try {
+        await seed.query('BEGIN');
+        await seed.query(
+          "select set_config('app.org_id',$1,true),set_config('app.user_id',$2,true)",
+          [actor.orgId, actor.userId],
+        );
+        for (const c of p0Cases) await seed.query(c.fixture(actor));
+        await seed.query('COMMIT');
+      } finally {
+        seed.release(true);
+      }
     }
   }, 180_000);
 
