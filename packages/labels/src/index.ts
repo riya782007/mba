@@ -11,3 +11,4 @@ export { escpos } from './escpos';
 export * from './rackLabel';
 export * from './commands';
 export * from './counts';
+export { qrSvg } from './qr';

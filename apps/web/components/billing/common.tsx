@@ -1,0 +1,181 @@
+import type { BillingView, DocumentRow } from '@mba/billing';
+import type { BillInput } from '@mba/contracts';
+import { qrSvg } from '@mba/labels';
+import { format, parse } from '@mba/money';
+import { useTranslations } from 'next-intl';
+
+export type T = (key: string) => string;
+export type Run = (
+  x: Record<string, unknown>,
+  onDone?: (id: string, view: BillingView) => void,
+) => Promise<void>;
+export type Line = BillInput['lines'][number];
+export const blank = (): BillInput => ({
+  counter: 'Main',
+  salesperson: '',
+  tax: 'inclusive',
+  tier: 'retail',
+  lines: [],
+  discount: 0,
+  fixed: 0,
+  packing: 0,
+  courier: 0,
+  adjustment: 0,
+  tcs: 0,
+});
+export function rupees(n: number) {
+  return format({ amountMinor: BigInt(n), currency: 'INR' });
+}
+export function paise(raw: string) {
+  try {
+    return Number(parse(raw || '0', 'INR').amountMinor);
+  } catch {
+    return NaN;
+  }
+}
+export function decimal(n: number) {
+  if (!Number.isSafeInteger(n)) return '';
+  return (
+    (n < 0 ? '-' : '') +
+    String(Math.floor(Math.abs(n) / 100)) +
+    '.' +
+    String(Math.abs(n) % 100).padStart(2, '0')
+  );
+}
+export const ref = (d: DocumentRow) => ({ id: d.id, version: d.version });
+export const label = (d: DocumentRow) => d.snapshot.buyer?.name;
+export function Amount({
+  name,
+  value,
+  set,
+  disabled = false,
+}: {
+  name: string;
+  value: number;
+  set: (n: number) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label>
+      {name}
+      <input
+        type="text"
+        inputMode="decimal"
+        disabled={disabled}
+        placeholder="0.00"
+        defaultValue={value ? decimal(value) : ''}
+        onChange={(e) => set(paise(e.target.value))}
+        aria-invalid={!Number.isSafeInteger(value)}
+      />
+    </label>
+  );
+}
+export function PayQR({
+  upi,
+  amount,
+  name,
+}: {
+  upi?: string;
+  amount: number;
+  name: string;
+}) {
+  if (!upi || !Number.isSafeInteger(amount) || amount <= 0) return null;
+  const url =
+    'upi://pay?' +
+    new URLSearchParams({ pa: upi, pn: name, am: decimal(amount), cu: 'INR' })
+      .toString()
+      .replaceAll('+', '%20');
+  return (
+    <figure>
+      <img
+        width={144}
+        height={144}
+        alt="UPI QR"
+        src={
+          'data:image/svg+xml;charset=utf-8,' +
+          encodeURIComponent(qrSvg(url).svg)
+        }
+      />
+      <figcaption>
+        {upi} · {rupees(amount)}
+      </figcaption>
+    </figure>
+  );
+}
+export function Customer({
+  v,
+  value,
+  set,
+}: {
+  v: BillingView;
+  value?: string;
+  set: (s: string) => void;
+}) {
+  const t = useTranslations('pos');
+  return (
+    <label>
+      {t('customer')}
+      <select
+        aria-label={t('customer')}
+        id="buyer"
+        value={value ?? ''}
+        onChange={(e) => set(e.target.value)}
+      >
+        <option value="">{t('walk')}</option>
+        {v.customers.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+            {c.phone ? ' · ' + c.phone : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+export function methodOptions(v: BillingView) {
+  return v.config.methods.map((m) => <option key={m.name}>{m.name}</option>);
+}
+export function details(f: FormData) {
+  return Object.fromEntries(f.entries());
+}
+export function PartyFields({
+  party,
+}: {
+  party?: BillingView['config']['seller'];
+}) {
+  const t = useTranslations('pos');
+  return (
+    <>
+      {(['name', 'phone', 'address', 'state', 'gstin'] as const).map((k) => (
+        <label key={k}>
+          {t(k)}
+          <input name={k} required={k === 'name'} defaultValue={party?.[k]} />
+        </label>
+      ))}
+    </>
+  );
+}
+export function BuyerForm({
+  run,
+  onDone,
+}: {
+  run: Run;
+  onDone: (id: string) => void;
+}) {
+  const t = useTranslations('pos');
+  return (
+    <form
+      className="box fields"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(
+          { action: 'customer', ...details(new FormData(e.currentTarget)) },
+          onDone,
+        );
+      }}
+    >
+      <PartyFields />
+      <button className="primary">{t('addCustomer')}</button>
+    </form>
+  );
+}

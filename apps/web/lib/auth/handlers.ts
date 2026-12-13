@@ -66,6 +66,7 @@ function api(
       ...(method === 'POST' &&
         (path === '/console' ||
           path === '/checkout' ||
+          path.startsWith('/billing/') ||
           path.startsWith('/labels/')) && {
           'idempotency-key': req.headers.get('idempotency-key') ?? '',
         }),
@@ -210,7 +211,8 @@ export async function logout(req: NextRequest) {
   }
 }
 function supported(method: string, path: string) {
-  if (/^\/labels\/[0-9a-f-]{36}$/i.test(path)) return method === 'POST';
+  if (/^\/(?:labels|billing)\/[0-9a-f-]{36}$/i.test(path))
+    return method === 'POST';
   if (path === '/console') return method === 'GET' || method === 'POST';
   if (path === '/checkout') return method === 'POST';
   if (path === '/access') return method === 'GET';

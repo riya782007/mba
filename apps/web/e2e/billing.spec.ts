@@ -76,6 +76,7 @@ async function fixture(page: Page) {
   await page
     .getByRole('heading', { name: 'New bill' })
     .waitFor({ timeout: 60000 });
+  await page.getByLabel('Salesperson', { exact: true }).fill('Operator');
   await page
     .getByLabel('Customer', { exact: true })
     .selectOption({ label: 'Demo Customer' });
