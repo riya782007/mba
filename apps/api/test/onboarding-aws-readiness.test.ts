@@ -15,10 +15,17 @@ import {
   parseCsvRows,
 } from '../../web/components/catalogue/migration';
 import { media } from '../src/catalogue-media';
-import { configuration, photos } from '../src/vision';
+import {
+  configuration,
+  dispatch,
+  parseAiJson,
+  photos,
+  resolveVisionOrder,
+} from '../src/vision';
 import { isPreviewMode } from '../src/website-catalogue';
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -322,5 +329,99 @@ describe('Vyapar / Busy / Excel migration auto-mapper', () => {
       },
     ]);
     expect(designs.errors).toHaveLength(2);
+  });
+});
+
+describe('Rungnna AI vision configuration & multi-image dispatch', () => {
+  it('supports GEMINI_API_KEY, OPENAI_API_KEY, GROQ_API_KEY defaults, GROQ_VISION_MODEL=off, and AI_PHOTO_ORDER', () => {
+    vi.stubEnv('AI_ALLOW_CROSS_REGION', 'true');
+    vi.stubEnv('LABEL_EXTERNAL_AI', 'true');
+    vi.stubEnv('LABEL_PROCESSING_APPROVED', 'true');
+    vi.stubEnv('GEMINI_API_KEY', 'gem-k');
+    vi.stubEnv('OPENAI_API_KEY', 'oa-k');
+    vi.stubEnv('GROQ_API_KEY', 'gq-k');
+
+    expect(configuration('gemini')).toEqual({
+      key: 'gem-k',
+      model: 'auto',
+      price: 3000,
+    });
+    expect(configuration('openai')).toEqual({
+      key: 'oa-k',
+      model: 'gpt-5.4-mini',
+      price: 10000,
+    });
+    expect(configuration('groq')).toEqual({
+      key: 'gq-k',
+      model: 'qwen/qwen3.8-27b',
+      price: 5000,
+    });
+
+    vi.stubEnv('GROQ_VISION_MODEL', 'off');
+    expect(configuration('groq')).toBeUndefined();
+
+    vi.stubEnv('AI_PHOTO_ORDER', 'gemini,openai,groq');
+    expect(resolveVisionOrder()).toEqual(['gemini', 'openai', 'groq']);
+    vi.stubEnv('AI_PROVIDER', 'bedrock');
+    expect(resolveVisionOrder()).toEqual([
+      'bedrock',
+      'gemini',
+      'openai',
+      'groq',
+    ]);
+  });
+
+  it('strips <think> blocks and dispatches contextImage, reasoning_format, and reasoning_effort', async () => {
+    expect(
+      parseAiJson('<think>hidden</think>\n{"lines":[{"name":"Ring"}]}'),
+    ).toEqual({
+      lines: [{ name: 'Ring' }],
+    });
+
+    const payloads: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL, init?: RequestInit) => {
+        payloads.push({
+          url: String(url),
+          body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+        });
+        return Response.json({
+          usage: { total_tokens: 15 },
+          choices: [{ message: { content: '{"lines":[{"name":"Ring"}]}' } }],
+        });
+      }),
+    );
+
+    await dispatch(
+      {
+        provider: 'groq',
+        image: 'strip-b64',
+        contextImage: 'whole-b64',
+        prompt: 'read strip',
+        json: true,
+      },
+      { key: 'gq', model: 'qwen/qwen3.8-27b', price: 5000 },
+      AbortSignal.timeout(500),
+    );
+    expect(payloads[0]?.body.reasoning_format).toBe('hidden');
+    expect(
+      (
+        (payloads[0]?.body.messages as Array<{ content: unknown[] }>)[0]
+          ?.content ?? []
+      ).length,
+    ).toBe(3);
+
+    await dispatch(
+      {
+        provider: 'openai',
+        image: 'whole-b64',
+        prompt: 'read bill',
+        json: true,
+      },
+      { key: 'oa', model: 'gpt-5.4-mini', price: 10000 },
+      AbortSignal.timeout(500),
+    );
+    expect(payloads[1]?.body.reasoning_effort).toBe('low');
   });
 });

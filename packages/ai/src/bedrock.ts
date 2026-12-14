@@ -194,6 +194,7 @@ export class BedrockProvider implements AiProvider {
 
 export async function invokeBedrockVision(input: {
   imageBase64: string;
+  contextImageBase64?: string;
   prompt: string;
   signal?: AbortSignal;
   config?: AiConfig;
@@ -203,6 +204,9 @@ export async function invokeBedrockVision(input: {
     throw new AiError('AI_PROVIDER_UNAVAILABLE');
   }
   const client = createBedrockClient(cfg);
+  const images = [input.contextImageBase64, input.imageBase64].filter(
+    (x): x is string => Boolean(x),
+  );
   let output: ConverseCommandOutput;
   try {
     output = await client.send(
@@ -213,12 +217,12 @@ export async function invokeBedrockVision(input: {
             role: 'user',
             content: [
               { text: input.prompt },
-              {
+              ...images.map((b64) => ({
                 image: {
-                  format: 'jpeg',
-                  source: { bytes: Buffer.from(input.imageBase64, 'base64') },
+                  format: 'jpeg' as const,
+                  source: { bytes: Buffer.from(b64, 'base64') },
                 },
-              },
+              })),
             ],
           },
         ],

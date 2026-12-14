@@ -10,6 +10,7 @@ export type Vision = (typeof allVisionProviders)[number];
 export type Attempt = {
   provider: Vision;
   image: string;
+  contextImage?: string;
   prompt: string;
   json: boolean;
 };
@@ -56,8 +57,15 @@ async function attempt(
   send: Send,
   image: string,
   prompt: string,
+  contextImage?: string,
 ) {
-  const request = { provider, image, prompt, json: true };
+  const request = {
+    provider,
+    image,
+    ...(contextImage ? { contextImage } : {}),
+    prompt,
+    json: true,
+  };
   let answer = await send(request);
   if (provider === 'groq' && answer === 'unsupported')
     answer = await send({ ...request, json: false });
@@ -85,9 +93,15 @@ export async function readBill(
   enabled: readonly Vision[],
   send: Send,
 ) {
-  async function pass(image: string, prompt: string) {
+  async function pass(image: string, prompt: string, contextImage?: string) {
     for (const p of enabled) {
-      const draft = await attempt(p, send, image, instructions + prompt);
+      const draft = await attempt(
+        p,
+        send,
+        image,
+        instructions + prompt,
+        contextImage,
+      );
       if (draft) return draft;
     }
     return undefined;
@@ -107,7 +121,8 @@ export async function readBill(
     for (const image of photo.strips) {
       const part = await pass(
         image,
-        ' Read only complete item rows visible in this strip.',
+        ' Image 1 is the whole page for column headings and layout; Image 2 is the strip to read. Read every value under its own column heading (Qty under Qty, Rate under Rate, Box under Box) and return only complete item rows visible in Image 2.',
+        photo.image,
       );
       if (part) {
         for (const l of part.lines) {

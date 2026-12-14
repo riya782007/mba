@@ -5,7 +5,6 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
-  allVisionProviders,
   type Attempt,
   billDraft,
   createVercelAwsCredentials,
@@ -41,6 +40,38 @@ const client = new S3Client({
 const fail = (code: string, status = 503): never => {
   throw new AccountProblem(status, code);
 };
+const rungnnaKey = {
+  openai: 'OPENAI_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  groq: 'GROQ_API_KEY',
+} as const;
+const rungnnaDefaultPrice = {
+  openai: 10000,
+  gemini: 3000,
+  groq: 5000,
+} as const;
+
+export function resolveVisionOrder(): Vision[] {
+  const custom = (process.env.AI_PHOTO_ORDER ?? '')
+    .toLowerCase()
+    .split(/[\s,>]+/)
+    .filter(
+      (x): x is 'openai' | 'gemini' | 'groq' =>
+        x === 'openai' || x === 'gemini' || x === 'groq',
+    );
+  const ordered = [
+    ...new Set([
+      ...(custom.length ? custom : (['openai', 'gemini', 'groq'] as const)),
+      'openai' as const,
+      'gemini' as const,
+      'groq' as const,
+    ]),
+  ];
+  return process.env.AI_PROVIDER === 'bedrock'
+    ? ['bedrock', ...ordered]
+    : ordered;
+}
+
 export function configuration(p: Vision): Config | undefined {
   if (p === 'bedrock') {
     if (process.env.AI_PROVIDER !== 'bedrock') return;
@@ -58,17 +89,36 @@ export function configuration(p: Vision): Config | undefined {
   )
     return;
   const prefix = 'LABEL_' + p.toUpperCase() + '_';
-  const key = process.env[prefix + 'KEY'],
-    model = p === 'gemini' ? 'auto' : process.env[prefix + 'MODEL'],
-    price = Number(process.env[prefix + 'PAISE_PER_MILLION']);
-  if (
-    !key ||
-    !model ||
-    !Number.isSafeInteger(price) ||
-    price < 1 ||
-    price > 1000000000
-  )
-    return;
+  const explicitKey = process.env[prefix + 'KEY']?.trim();
+  if (explicitKey) {
+    const model =
+      p === 'gemini' ? 'auto' : process.env[prefix + 'MODEL']?.trim();
+    const price = Number(process.env[prefix + 'PAISE_PER_MILLION']);
+    if (
+      !model ||
+      !Number.isSafeInteger(price) ||
+      price < 1 ||
+      price > 1000000000
+    )
+      return;
+    return { key: explicitKey, model, price };
+  }
+  const key = process.env[rungnnaKey[p]]?.trim();
+  if (!key) return;
+  let model: string;
+  if (p === 'gemini') {
+    model = process.env.GEMINI_MODEL?.trim() || 'auto';
+  } else if (p === 'openai') {
+    model = process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini';
+  } else {
+    const rawGroq = (process.env.GROQ_VISION_MODEL ?? '').trim();
+    if (rawGroq.toLowerCase() === 'off') return;
+    model = rawGroq || 'qwen/qwen3.8-27b';
+  }
+  const price = Number(
+    process.env[prefix + 'PAISE_PER_MILLION'] ?? rungnnaDefaultPrice[p],
+  );
+  if (!Number.isSafeInteger(price) || price < 1 || price > 1000000000) return;
   return { key, model, price };
 }
 export async function cleanPhoto(data: string) {
@@ -110,7 +160,7 @@ const response = z.object({
 });
 export function parseAiJson(text: string | null | undefined): unknown {
   if (!text) return null;
-  const trimmed = text.trim();
+  const trimmed = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   const candidate = (fenced?.[1] ?? trimmed).trim();
   try {
@@ -136,31 +186,35 @@ export function paidAllowance(configLimit: number) {
   return configLimit > 0 ? Math.min(configLimit, serverCap) : serverCap;
 }
 export async function dispatch(
-  { provider, image, prompt, json }: Attempt,
+  { provider, image, contextImage, prompt, json }: Attempt,
   c: Config,
   signal: AbortSignal,
 ) {
   if (provider === 'bedrock') {
     const out = await invokeBedrockVision({
       imageBase64: image,
+      contextImageBase64: contextImage,
       prompt,
       signal,
     });
     return { tokens: out.tokens, body: parseAiJson(out.text) };
   }
   const gem = provider === 'gemini';
+  const images = contextImage ? [contextImage, image] : [image];
   const url = gem
     ? google + '/' + c.model + ':generateContent'
     : (provider === 'openai'
         ? 'https://api.openai.com/v1'
         : 'https://api.groq.com/openai/v1') + '/chat/completions';
-  const body = gem
+  const body: Record<string, unknown> = gem
     ? {
         contents: [
           {
             parts: [
               { text: prompt },
-              { inlineData: { mimeType: 'image/jpeg', data: image } },
+              ...images.map((d) => ({
+                inlineData: { mimeType: 'image/jpeg', data: d },
+              })),
             ],
           },
         ],
@@ -172,15 +226,22 @@ export async function dispatch(
     : {
         model: c.model,
         ...(json ? { response_format: { type: 'json_object' } } : {}),
+        ...(provider === 'groq' ? { temperature: 0.2 } : {}),
+        ...(provider === 'groq' && json && /^qwen\//i.test(c.model)
+          ? { reasoning_format: 'hidden' }
+          : {}),
+        ...(provider === 'openai' && /^(gpt-5|o\d)/i.test(c.model)
+          ? { reasoning_effort: process.env.OPENAI_REASONING?.trim() || 'low' }
+          : {}),
         messages: [
           {
             role: 'user',
             content: [
               { type: 'text', text: prompt },
-              {
+              ...images.map((d) => ({
                 type: 'image_url',
-                image_url: { url: 'data:image/jpeg;base64,' + image },
-              },
+                image_url: { url: 'data:image/jpeg;base64,' + d },
+              })),
             ],
           },
         ],
@@ -191,23 +252,38 @@ export async function dispatch(
   };
   if (gem) headers['x-goog-api-key'] = c.key;
   else headers.authorization = 'Bearer ' + c.key;
-  const res = await fetch(url, {
-    method: 'POST',
-    redirect: 'error',
-    signal,
-    headers,
-    body: JSON.stringify(body),
-  });
-  if (!res.ok)
-    return {
-      tokens: 0,
-      body:
-        provider === 'groq' &&
-        res.status === 400 &&
-        /response_format|json_object/i.test(await res.text())
-          ? 'unsupported'
-          : null,
-    };
+  const post = (payload: Record<string, unknown>) =>
+    fetch(url, {
+      method: 'POST',
+      redirect: 'error',
+      signal,
+      headers,
+      body: JSON.stringify(payload),
+    });
+  let res = await post(body);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    if (
+      provider === 'groq' &&
+      res.status === 400 &&
+      /reasoning_format|reasoning_effort|response_format|json/i.test(errText)
+    ) {
+      return { tokens: 0, body: 'unsupported' };
+    }
+    if (
+      provider === 'openai' &&
+      res.status === 400 &&
+      /reasoning_effort|response_format/i.test(errText)
+    ) {
+      const stripped = { ...body };
+      delete stripped.reasoning_effort;
+      delete stripped.response_format;
+      res = await post(stripped);
+      if (!res.ok) return { tokens: 0, body: null };
+    } else {
+      return { tokens: 0, body: null };
+    }
+  }
   const value = response.parse(await res.json()),
     tokens =
       value.usageMetadata?.totalTokenCount ?? value.usage?.total_tokens ?? 0;
@@ -248,7 +324,7 @@ async function vision(
   expected: number,
   test: boolean,
 ) {
-  const enabled = allVisionProviders.filter((p) => configuration(p)),
+  const enabled = resolveVisionOrder().filter((p) => configuration(p)),
     signal = AbortSignal.timeout(45000);
   let model: string | undefined;
   const send = async (a: Attempt) => {
@@ -300,9 +376,11 @@ async function vision(
       return body;
     };
     if (a.provider === 'gemini') {
-      if (!model) await call(true);
-      if (!model) return null;
-      cfg.model = model;
+      if (cfg.model === 'auto') {
+        if (!model) await call(true);
+        model ??= process.env.GEMINI_MODEL?.trim() || 'gemini-flash-latest';
+        cfg.model = model;
+      }
     }
     return call(false);
   };
