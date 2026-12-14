@@ -146,6 +146,13 @@ export async function administer(
           if (x.version !== (s?.version ?? 0))
             return fail('VERSION_CONFLICT', 409);
           if (s && s.slug !== b.slug) return fail('SLUG_LOCKED', 409);
+          if (b.logo) {
+            const exists = await first<{ id: string }>(
+              tx,
+              sql`select id from product where id=${b.logo}`,
+            );
+            if (!exists) return fail('NOT_FOUND', 404);
+          }
           const host = hostName.safeParse(
             b.slug + '.' + (process.env.STOREFRONT_BASE_DOMAIN ?? ''),
           );

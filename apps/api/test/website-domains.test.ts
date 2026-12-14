@@ -1,6 +1,6 @@
-import { afterEach,expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
-import { domainApi,domainStatus } from '../src/website-domains';
+import { checkDomain, domainApi, domainStatus } from '../src/website-domains';
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -59,4 +59,38 @@ it('scopes domain add, verify, config and remove to the configured project and t
   }
   mock.mockResolvedValueOnce(new Response('', { status: 429 }));
   await expect(domainApi('add', 'shop.example.in')).rejects.toThrow();
+});
+it('returns 503 on malformed Vercel /config reply and supports non-TXT verification records', async () => {
+  vi.stubEnv('STOREFRONT_VERCEL_TEAM', 'fixture-team');
+  vi.stubEnv('STOREFRONT_VERCEL_PROJECT', 'fixture-project');
+  vi.stubEnv('STOREFRONT_VERCEL_TOKEN', 'test-only');
+  vi.stubEnv('WEBSITE_ENCRYPTION_KEY', Buffer.alloc(32, 3).toString('base64'));
+  const mock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    if (String(url).includes('/config')) {
+      return Response.json({ invalid: true });
+    }
+    return Response.json({
+      name: 'trade.example.in',
+      verified: true,
+      verification: [
+        {
+          type: 'CNAME',
+          domain: 'trade.example.in',
+          value: 'cname.vercel-dns.com',
+        },
+      ],
+    });
+  });
+  const tx = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
+  await expect(
+    checkDomain(tx as never, '00000000-0000-7000-8000-000000000001', {
+      id: '00000000-0000-7000-8000-000000000002',
+      hostname: 'trade.example.in',
+      state: 'waiting',
+      expired: false,
+      expected: [],
+      observed: {},
+    }),
+  ).rejects.toMatchObject({ status: 503 });
+  expect(mock).toHaveBeenCalled();
 });

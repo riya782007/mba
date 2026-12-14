@@ -40,11 +40,12 @@ import {
   first,
   live,
   lock,
+  logoUrl,
   rows,
   settings,
 } from './website-catalogue';
 import { equal, hash, seal, sign, tradeRequest, unseal } from './website-core';
-import { checkDomain, type Host,ticket } from './website-domains';
+import { checkDomain, type Host, ticket } from './website-domains';
 import { retailQuote } from './website-orders';
 import { prepareCheckout, track, webhook } from './website-razorpay';
 
@@ -65,6 +66,9 @@ const dealerEntry = z.strictObject({
   host: hostName,
   application: storefrontCommand.options[2].optional(),
 });
+const ticketAction = z
+  .strictObject({ action: z.literal('close'), id: z.uuid() })
+  .optional();
 @Controller('me')
 @UseGuards(AccountGuard)
 export class Website {
@@ -95,9 +99,20 @@ export class Website {
   }
   @Post('website-tickets')
   @HttpCode(200)
-  tickets(@Req() req: AccountRequest) {
+  tickets(
+    @Req() req: AccountRequest,
+    @Body(new ZodValidationPipe(ticketAction))
+    body?: z.infer<typeof ticketAction>,
+  ) {
     return this.run(req, async (c) => {
       await staff(c);
+      if (body?.action === 'close') {
+        const closed = await c.tx.execute(
+          sql`update website_ticket set closed_at=now(),updated_at=now(),updated_by=${c.user} where id=${body.id} and closed_at is null`,
+        );
+        if (!closed.rowCount) return fail('NOT_FOUND', 404);
+        return { ok: true };
+      }
       return rows(
         c.tx,
         sql`select t.id,h.hostname,h.shop_id,t.diagnostics,t.created_at from website_ticket t join website_host h on h.id=t.host_id where closed_at is null order by t.created_at`,
@@ -256,7 +271,8 @@ export class Storefront {
               s.trade &&
               active.some((f) => f.feature === 'website_trade');
             if (!retail && !trade) return fail('NOT_FOUND', 404);
-            return { ...branding(s), retail, trade };
+            const logo = s.logo ? await logoUrl(tx, org, s.logo) : undefined;
+            return { ...branding(s), ...(logo ? { logo } : {}), retail, trade };
           }
           const trade =
             x.action === 'catalogue'

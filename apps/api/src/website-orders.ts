@@ -147,6 +147,8 @@ export async function decide(
       const saved = snapshot.totals;
       if (
         totals.grand !== saved.grand ||
+        totals.base !== saved.base ||
+        totals.round !== saved.round ||
         totals.cgst !== saved.cgst ||
         totals.igst !== saved.igst ||
         totals.sgst !== saved.sgst

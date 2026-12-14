@@ -1,4 +1,5 @@
 import {
+  type SiteCard,
   type SiteSettings,
   siteSettings,
   type StorefrontCommand,
@@ -99,6 +100,13 @@ async function loadCatalogue(tx: Tx, org: string) {
  on conflict(org_id) do update set generation=excluded.generation,items=excluded.items,updated_at=now()`);
   return { items, expires: Date.now() + 600000 };
 }
+export async function logoUrl(tx: Tx, org: string, productId: string) {
+  const row = await first<{ photo: string }>(
+    tx,
+    sql`select v.photo from variant v join product p on p.id=v.product_id where p.id=${productId} and p.visible and v.photo is not null order by v.sku limit 1`,
+  );
+  return row ? thumbnail(org, row.photo) : undefined;
+}
 export function branding(s: SiteSettings) {
   return {
     name: s.name,
@@ -109,6 +117,44 @@ export function branding(s: SiteSettings) {
     minimum: s.minimum,
   };
 }
+export function buildLineSheet(
+  cards: Array<SiteCard & { photo: string | null }>,
+) {
+  const grouped = new Map<
+    string,
+    {
+      lead: SiteCard & { photo: string | null };
+      colours: Array<{
+        variant: string;
+        sku: string;
+        colour: string;
+        price: number;
+      }>;
+    }
+  >();
+  for (const card of cards) {
+    let entry = grouped.get(card.product);
+    if (!entry) {
+      entry = { lead: card, colours: [] };
+      grouped.set(card.product, entry);
+    } else if (!entry.lead.photo && card.photo) {
+      entry.lead = card;
+    }
+    entry.colours.push({
+      variant: card.variant,
+      sku: card.sku,
+      colour: card.colour,
+      price: card.price,
+    });
+  }
+  return [...grouped.values()]
+    .filter((entry) => !!entry.lead.photo)
+    .map((entry) => ({
+      ...entry.lead,
+      colours: entry.colours,
+      colors: entry.colours.map((c) => c.colour),
+    }));
+}
 export async function browse(
   tx: Tx,
   org: string,
@@ -118,13 +164,12 @@ export async function browse(
   const sheet = x.action === 'sheet',
     channel = sheet ? 'trade' : x.channel;
   const inventory = await catalogue(tx, org);
-  const cards = inventory.flatMap((i) => {
+  const projected = inventory.flatMap((i) => {
     if (selection && !selection.includes(i.product)) return [];
     const card = project(i, channel);
-    return card && (!sheet || i.photo)
-      ? [{ ...card, colors: [card.colour], photo: i.photo }]
-      : [];
+    return card ? [{ ...card, colors: [card.colour], photo: i.photo }] : [];
   });
+  const cards = sheet ? buildLineSheet(projected) : projected;
   const categories = [
     ...new Set(
       cards
@@ -138,13 +183,14 @@ export async function browse(
     : ranked.filter(
         (c) =>
           (!x.variant || x.variant === c.variant) &&
+          (!x.sku || x.sku.toLowerCase() === c.sku.toLowerCase()) &&
           (!x.category || x.category === c.category),
       );
   const page = sheet ? results : results.slice(x.page * 24, x.page * 24 + 24);
   const items = await Promise.all(
     page.map(async ({ photo, colors, ...item }) => ({
       ...item,
-      colour: colors[0] ?? item.colour,
+      colour: colors.join(', ') || item.colour,
       image: photo ? await thumbnail(org, photo) : null,
     })),
   );

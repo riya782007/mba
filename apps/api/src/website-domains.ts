@@ -16,7 +16,7 @@ const domain = z.object({
   verification: z
     .array(
       z.object({
-        type: z.literal('TXT'),
+        type: z.string().min(1).max(16),
         domain: z.string(),
         value: z.string(),
       }),
@@ -139,11 +139,15 @@ export async function checkDomain(
   const d = domain.safeParse(await domainApi(adding ? 'add' : 'get', host));
   if (!d.success || d.data.name !== host)
     return fail('DOMAIN_UNAVAILABLE', 503);
-  const verified =
+  const verifiedParsed =
     d.data.verified || adding
-      ? d.data
-      : domain.parse(await domainApi('verify', host));
-  const cfg = config.parse(await domainApi('config', host));
+      ? { success: true as const, data: d.data }
+      : domain.safeParse(await domainApi('verify', host));
+  if (!verifiedParsed.success) return fail('DOMAIN_UNAVAILABLE', 503);
+  const verified = verifiedParsed.data;
+  const cfgParsed = config.safeParse(await domainApi('config', host));
+  if (!cfgParsed.success) return fail('DOMAIN_UNAVAILABLE', 503);
+  const cfg = cfgParsed.data;
   const ips =
     cfg.recommendedIPv4.sort((a, b) => a.rank - b.rank)[0]?.value ?? [];
   const cname = cfg.recommendedCNAME.sort((a, b) => a.rank - b.rank)[0]?.value;
@@ -155,14 +159,17 @@ export async function checkDomain(
       ? [{ type: 'CNAME', domain: host, value: cname }]
       : ips.map((value) => ({ type: 'A', domain: host, value }))),
   ];
-  const [txt, a, aliases] = await Promise.all([
+  const [txt, a, aliases, cnameIps] = await Promise.all([
     resolveTxt('_nej.' + host).catch(() => []),
     resolve4(host).catch(() => []),
     resolveCname(host).catch(() => []),
+    !ips.length && cname
+      ? resolve4(cname.replace(/\.$/, '')).catch(() => [])
+      : Promise.resolve([]),
   ]);
   const bound = txt.some((row) => row.join('') === challenge);
   const observed = { bound, a, aliases };
-  const edge = ips[0];
+  const edge = ips[0] ?? cnameIps[0];
   const health =
     bound && verified.verified && !cfg.misconfigured && edge
       ? await probe(host, edge)

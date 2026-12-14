@@ -130,6 +130,7 @@ export const storefrontCommand = z.discriminatedUnion('action', [
     query: z.string().max(80).default(''),
     category: z.string().max(100).optional(),
     variant: id.optional(),
+    sku: z.string().trim().min(1).max(100).optional(),
     page: z.int().min(0).max(10000).default(0),
   }),
   z.strictObject({ action: z.literal('apply'), application: person }),
@@ -161,4 +162,10 @@ export type SiteCard = {
   savings: number;
   offerPct: number;
   hasOffer: boolean;
+  colours?: Array<{
+    variant: string;
+    sku: string;
+    colour: string;
+    price: number;
+  }>;
 };

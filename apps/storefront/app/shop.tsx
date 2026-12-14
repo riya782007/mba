@@ -1,6 +1,6 @@
 'use client';
 import type { SiteCard } from '@mba/contracts';
-import { type FormEvent,useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 export type Brand = {
   name: string;
   accent: string;
@@ -93,14 +93,20 @@ export function Shop({
   brand,
   path,
   dealerUrl,
+  initialItem,
 }: {
   brand: Brand;
   path: string[];
   dealerUrl: string;
+  initialItem?: SiteCard;
 }) {
   const trade = path[0] === 'trade' || (!brand.retail && brand.trade);
   const channel = trade ? 'trade' : 'retail';
   const storage = 'bag-' + channel;
+  const initialCategory =
+    path[0] === 'shop' && path[1] === 'c' && path[2]
+      ? decodeURIComponent(path[2])
+      : '';
   const [hi, language] = useState(false),
     [dark, night] = useState(false),
     [large, scale] = useState(false);
@@ -108,17 +114,21 @@ export function Shop({
   const [data, set] = useState<Page>(),
     [bag, cart] = useState<Line[]>([]),
     [query, search] = useState(''),
-    [category, filter] = useState(''),
+    [category, filter] = useState(initialCategory),
     [page, move] = useState(0);
-  const [view, go] = useState('home'),
-    [item, open] = useState<SiteCard>(),
+  const [view, go] = useState(
+      initialItem ? 'item' : path[0] === 'checkout' ? 'checkout' : 'home',
+    ),
+    [item, open] = useState<SiteCard | undefined>(initialItem),
     [error, warn] = useState(''),
     [busy, wait] = useState(false),
     [status, report] = useState(''),
     [retry, refresh] = useState(0);
   const [ready, start] = useState(false),
     [share, shareKey] = useState(''),
-    [sheet, printSheet] = useState(false);
+    [sheet, printSheet] = useState(
+      path[0] === 'trade' && path[1] === 'line-sheet',
+    );
   const [quote, price] = useState<{
     grand: number;
     goods: number;
@@ -151,7 +161,12 @@ export function Shop({
     if (order) {
       const token =
         params.get('token') ?? localStorage.getItem('track-' + order);
-      if (token) localStorage.setItem('track-' + order, token);
+      if (!token) {
+        go('track');
+        warn('NOT_FOUND');
+        return;
+      }
+      localStorage.setItem('track-' + order, token);
       go('track');
       void send<{ state: string }>({ action: 'track', order, token })
         .then((r) => report(r.state))
@@ -543,6 +558,13 @@ export function Shop({
                         <b>{amount(p.price)}</b>{' '}
                         {p.hasOffer && p.mrp && <s>{amount(p.mrp)}</s>}
                       </span>
+                      {sheet && p.colours && p.colours.length > 1 && (
+                        <small>
+                          {p.colours
+                            .map((c) => `${c.colour} (${amount(c.price)})`)
+                            .join(' · ')}
+                        </small>
+                      )}
                     </button>
                   ))}
                 </div>

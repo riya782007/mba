@@ -54,6 +54,44 @@ export function offer(mrp: number, price: number) {
   };
 }
 export const title = (name: string, sku: string) => name.trim() || sku;
+export function isGenericName(name: string, sku: string) {
+  const clean = name.trim();
+  if (!clean) return true;
+  const upper = clean.toUpperCase();
+  const code = sku.trim().toUpperCase();
+  if (upper === code) return true;
+  return /^(?:ITEM|PRODUCT|DESIGN|SKU|ARTICLE)?[\s#_-]*[A-Z]{0,4}\d{2,}$/.test(
+    upper,
+  );
+}
+export function productSeo(input: {
+  shopName: string;
+  name: string;
+  sku: string;
+  category: string;
+  colour: string;
+  description: string;
+}) {
+  const heading = title(input.name, input.sku);
+  const category =
+    input.category && !/^uncategorized$/i.test(input.category)
+      ? input.category.trim()
+      : 'Jewellery';
+  const fallbackDesc = [
+    heading,
+    input.colour.trim() ? `${input.colour.trim()} finish` : '',
+    category,
+    `Code ${input.sku}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const description = input.description.trim() || fallbackDesc;
+  return {
+    title: `${heading} · ${input.shopName}`,
+    description: description.slice(0, 160),
+    isGeneric: isGenericName(input.name, input.sku),
+  };
+}
 export type Item = Pick<
   SiteCard,
   | 'sku'
