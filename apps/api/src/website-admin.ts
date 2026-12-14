@@ -10,6 +10,12 @@ import { first, lock, rows, settings } from './website-catalogue';
 import { hash, seal, sign } from './website-core';
 import { manageDomain } from './website-domains';
 import { decide, inbox } from './website-orders';
+import {
+  attributionReport,
+  deletePage,
+  listPages,
+  savePage,
+} from './website-pages';
 
 export async function asPlatform<T>(
   c: Context,
@@ -107,14 +113,24 @@ export async function administer(
           tx,
           sql`select id,expires_at::text expiry from website_share where revoked_at is null and expires_at>now()`,
         ),
+        pages: await listPages(tx),
+        analytics: await attributionReport(tx),
       };
     }
     if (
-      !['accept', 'reject', 'revokeShare', 'remove', 'help'].includes(x.action)
+      ![
+        'accept',
+        'reject',
+        'revokeShare',
+        'remove',
+        'help',
+        'deletePage',
+      ].includes(x.action)
     ) {
       if (!active.length) await assertFeature(tx, 'website_retail');
       if (
         x.action === 'keys' ||
+        x.action === 'savePage' ||
         ((x.action === 'publish' || x.action === 'settings') &&
           (x.action === 'settings' ? x.settings : x).retail)
       )
@@ -214,6 +230,10 @@ export async function administer(
             sql`update website_share set revoked_at=now() where id=${x.id}`,
           );
           return { ok: true };
+        case 'savePage':
+          return savePage(tx, org, user, x.page);
+        case 'deletePage':
+          return deletePage(tx, x.id);
         default:
           if (x.action === 'domain')
             await assertFeature(

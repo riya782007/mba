@@ -115,7 +115,24 @@ export function branding(s: SiteSettings) {
     trade: s.trade,
     shipping: s.shipping,
     minimum: s.minimum,
+    ...(s.social ? { social: s.social } : {}),
   };
+}
+export function sortCards<
+  T extends Pick<SiteCard, 'price' | 'offerPct' | 'savings'>,
+>(
+  cards: T[],
+  sort?: 'featured' | 'new' | 'offers' | 'price_asc' | 'price_desc',
+) {
+  if (!sort || sort === 'featured' || sort === 'new') return cards;
+  const copy = [...cards];
+  if (sort === 'offers') {
+    return copy.sort(
+      (a, b) => b.offerPct - a.offerPct || b.savings - a.savings,
+    );
+  }
+  if (sort === 'price_asc') return copy.sort((a, b) => a.price - b.price);
+  return copy.sort((a, b) => b.price - a.price);
 }
 export function buildLineSheet(
   cards: Array<SiteCard & { photo: string | null }>,
@@ -178,14 +195,17 @@ export async function browse(
     ),
   ].sort();
   const ranked = !sheet && x.query.trim() ? rankSearch(cards, x.query) : cards;
-  const results = sheet
+  const filtered = sheet
     ? ranked
     : ranked.filter(
         (c) =>
           (!x.variant || x.variant === c.variant) &&
           (!x.sku || x.sku.toLowerCase() === c.sku.toLowerCase()) &&
-          (!x.category || x.category === c.category),
+          (!x.category ||
+            x.category.toLowerCase() === x.category.toLowerCase()),
       );
+  const results =
+    !sheet && !x.query.trim() ? sortCards(filtered, x.sort) : filtered;
   const page = sheet ? results : results.slice(x.page * 24, x.page * 24 + 24);
   const items = await Promise.all(
     page.map(async ({ photo, colors, ...item }) => ({

@@ -47,6 +47,11 @@ import {
 import { equal, hash, seal, sign, tradeRequest, unseal } from './website-core';
 import { checkDomain, type Host, ticket } from './website-domains';
 import { retailQuote } from './website-orders';
+import {
+  loadLinksHub,
+  loadPublicPage,
+  recordAttribution,
+} from './website-pages';
 import { prepareCheckout, track, webhook } from './website-razorpay';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -285,6 +290,10 @@ export class Storefront {
           )
             return fail('NOT_FOUND', 404);
           await assertFeature(tx, trade ? 'website_trade' : 'website_retail');
+          if (x.action === 'page') return loadPublicPage(tx, org, x.slug);
+          if (x.action === 'links') return loadLinksHub(tx, org, s);
+          if (x.action === 'trackEvent')
+            return recordAttribution(tx, org, x.event, x.attribution);
           if (x.action === 'price') return (await retailQuote(tx, s, x)).totals;
           if (x.action === 'checkout') return prepareCheckout(tx, org, s, x);
           if (x.action === 'apply') return fail('DEALER_REQUIRED', 403);

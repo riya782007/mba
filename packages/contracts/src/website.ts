@@ -35,6 +35,60 @@ export const hostName = z
   .toLowerCase()
   .max(253)
   .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/);
+export const socialPlatform = z.enum([
+  'instagram',
+  'facebook',
+  'youtube',
+  'pinterest',
+  'snapchat',
+  'google',
+  'x',
+  'linkedin',
+  'bio',
+]);
+export type SocialPlatform = z.infer<typeof socialPlatform>;
+const handle = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .regex(/^[a-zA-Z0-9._-]+$/);
+export const campaignSlug = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/);
+export const youtubeId = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{11}$/);
+const tagToken = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(64)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/);
+export const socialProfile = z.strictObject({
+  instagram: handle.optional(),
+  facebook: handle.optional(),
+  youtube: handle.optional(),
+  pinterest: handle.optional(),
+  x: handle.optional(),
+  linkedin: handle.optional(),
+  phone: z
+    .string()
+    .regex(/^[6-9]\d{9}$/)
+    .optional(),
+  email: z.email().max(100).optional(),
+  city: text.optional(),
+  story: z
+    .string()
+    .trim()
+    .max(500)
+    .regex(/^[^\p{Cc}]+$/u)
+    .optional(),
+});
+export type SocialProfile = z.infer<typeof socialProfile>;
 export const siteSettings = z.strictObject({
   slug,
   name: text,
@@ -48,8 +102,93 @@ export const siteSettings = z.strictObject({
     .default('#155749'),
   logo: id.optional(),
   account: text.default('Razorpay'),
+  social: socialProfile.optional(),
 });
 export type SiteSettings = z.infer<typeof siteSettings>;
+export const pageSort = z.enum([
+  'featured',
+  'new',
+  'offers',
+  'price_asc',
+  'price_desc',
+]);
+export const campaignPage = z.strictObject({
+  slug: campaignSlug,
+  platform: socialPlatform,
+  active: z.boolean().default(false),
+  eyebrow: text.optional(),
+  headline: text,
+  headlineHi: text.optional(),
+  subheadline: z
+    .string()
+    .trim()
+    .max(240)
+    .regex(/^[^\p{Cc}]+$/u)
+    .optional(),
+  subheadlineHi: z
+    .string()
+    .trim()
+    .max(240)
+    .regex(/^[^\p{Cc}]+$/u)
+    .optional(),
+  ctaLabel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[^\p{Cc}]+$/u)
+    .default('Shop now'),
+  ctaLabelHi: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[^\p{Cc}]+$/u)
+    .optional(),
+  badge: z
+    .string()
+    .trim()
+    .max(60)
+    .regex(/^[^\p{Cc}]+$/u)
+    .optional(),
+  heroProduct: id.optional(),
+  videoId: youtubeId.optional(),
+  products: z.array(id).max(60).default([]),
+  category: z.string().trim().max(100).optional(),
+  sort: pageSort.default('featured'),
+  bundleCta: z.boolean().default(false),
+  showTrust: z.boolean().default(true),
+  links: z
+    .array(
+      z.strictObject({
+        label: text,
+        href: z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .regex(/^\/[a-zA-Z0-9/_-]*$/),
+      }),
+    )
+    .max(8)
+    .default([]),
+});
+export type CampaignPage = z.infer<typeof campaignPage>;
+export const attributionTag = z.strictObject({
+  page: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(64)
+    .regex(/^[a-z0-9_-]+$/)
+    .default('home'),
+  source: tagToken.default('direct'),
+  medium: tagToken.default('none'),
+  campaign: tagToken.default('none'),
+  content: tagToken.optional(),
+  term: tagToken.optional(),
+});
+export type AttributionTag = z.infer<typeof attributionTag>;
 const person = z.strictObject({
   name: text,
   phone: z.string().regex(/^[6-9]\d{9}$/),
@@ -67,6 +206,7 @@ export const websiteCheckout = z.strictObject({
   lines: basket,
   buyer: person,
   amount: amount.positive(),
+  attribution: attributionTag.optional(),
 });
 export type CheckoutRequest = z.infer<typeof websiteCheckout>;
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -119,6 +259,12 @@ export const websiteCommand = z.discriminatedUnion('action', [
     products: selection,
     hours: z.int().min(1).max(168),
   }),
+  z.strictObject({
+    action: z.literal('savePage'),
+    page: campaignPage,
+    version: z.int().nonnegative().optional(),
+  }),
+  z.strictObject({ action: z.literal('deletePage'), id }),
 ]);
 export type WebsiteCommand = z.infer<typeof websiteCommand>;
 export const storefrontCommand = z.discriminatedUnion('action', [
@@ -131,6 +277,7 @@ export const storefrontCommand = z.discriminatedUnion('action', [
     category: z.string().max(100).optional(),
     variant: id.optional(),
     sku: z.string().trim().min(1).max(100).optional(),
+    sort: pageSort.optional(),
     page: z.int().min(0).max(10000).default(0),
   }),
   z.strictObject({ action: z.literal('apply'), application: person }),
@@ -145,6 +292,13 @@ export const storefrontCommand = z.discriminatedUnion('action', [
     token,
     payment: reference,
     signature: z.string().regex(/^[a-f\d]{64}$/),
+  }),
+  z.strictObject({ action: z.literal('page'), slug: campaignSlug }),
+  z.strictObject({ action: z.literal('links') }),
+  z.strictObject({
+    action: z.literal('trackEvent'),
+    event: z.enum(['view', 'bag', 'checkout']),
+    attribution: attributionTag,
   }),
 ]);
 export type StorefrontCommand = z.infer<typeof storefrontCommand>;

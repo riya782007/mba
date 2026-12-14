@@ -21,7 +21,7 @@ async function racks(tx: Tx, ids: string[]) {
 export async function retailQuote(
   tx: Tx,
   s: SiteSettings,
-  x: Pick<CheckoutRequest, 'lines' | 'buyer'>,
+  x: Pick<CheckoutRequest, 'lines' | 'buyer' | 'attribution'>,
 ) {
   const ids = x.lines.map((l) => l.variant);
   const products = await live(tx, ids);
@@ -80,7 +80,11 @@ export async function retailQuote(
     tcs: 0,
     courier: s.shipping,
   };
-  return { ...snapshot, account: s.account };
+  return {
+    ...snapshot,
+    account: s.account,
+    ...(x.attribution ? { attribution: x.attribution } : {}),
+  };
 }
 type Order = {
   id: string;
