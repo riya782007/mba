@@ -5,11 +5,14 @@ import './website.css';
 
 import {
   type CampaignPage,
+  type CatalogLayout,
   hostName,
+  type ShareConfig,
   type SiteSettings,
   type SocialPlatform,
   websiteCommand,
 } from '@mba/contracts';
+import { qrSvg } from '@mba/labels';
 import { parse } from '@mba/money';
 import { formatPaise as money } from '@mba/pricing';
 import { useLocale } from 'next-intl';
@@ -23,6 +26,7 @@ type Design = {
   id: string;
   name: string;
   article: string;
+  category?: string;
   visible: boolean;
   trade: boolean;
   retail: boolean;
@@ -87,7 +91,13 @@ type View = {
     state: string;
     snapshot: { total: number; lines: { sku: string; pieces: number }[] };
   }[];
-  shares: { id: string; expiry: string }[];
+  shares: {
+    id: string;
+    expiry: string;
+    count?: number;
+    config?: Partial<ShareConfig>;
+    views?: number;
+  }[];
   pages?: StoredPage[];
   analytics?: FunnelRow[];
 };
@@ -382,7 +392,14 @@ export function Website({ org, api }: { org: string; api: string }) {
     [editingPage, setEditingPage] = useState<StoredPage | null>(null),
     [pageProducts, setPageProducts] = useState<string[]>([]),
     [utmPlatform, setUtmPlatform] = useState<SocialPlatform>('instagram'),
-    [utmContent, setUtmContent] = useState('');
+    [utmContent, setUtmContent] = useState(''),
+    [shareMode, setShareMode] = useState<'retail' | 'trade' | 'lookbook'>(
+      'retail',
+    ),
+    [shareLayout, setShareLayout] = useState<CatalogLayout>('lookbook'),
+    [shareCategory, setShareCategory] = useState(''),
+    [shareSearch, setShareSearch] = useState(''),
+    [sharePicked, setSharePicked] = useState<string[]>([]);
   const lock = useRef(false);
   const refresh = useCallback(async () => {
     if (support)
@@ -420,7 +437,7 @@ export function Website({ org, api }: { org: string; api: string }) {
         token?: string;
         state?: string;
       };
-      if (r.token && free) link('https://' + free + '/trade#share=' + r.token);
+      if (r.token && free) link('https://' + free + '/catalog/' + r.token);
       await refresh();
       select([]);
       say(
@@ -441,11 +458,14 @@ export function Website({ org, api }: { org: string; api: string }) {
   const labels: Record<string, string> = {
     orders: t('Orders', 'ऑर्डर'),
     designs: t('Designs', 'डिज़ाइन'),
+    share: t('Share catalogue', 'कैटलॉग शेयर'),
     pages: t('Social & Pages', 'सोशल और पेज'),
     trade: t('Dealers & quotes', 'डीलर और भाव'),
     settings: t('Settings', 'सेटिंग'),
     domains: t('Domains', 'डोमेन'),
   };
+  const qrDataUri = (url: string) =>
+    'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(url).svg);
   const matches = (value: string) =>
     value.toLowerCase().includes(query.toLowerCase().trim());
   const orders = data?.orders ?? [],
@@ -809,6 +829,374 @@ export function Website({ org, api }: { org: string; api: string }) {
                 </div>
               ))}
             </section>
+          )}
+          {settings === 'share' && (
+            <div className="cols">
+              <form
+                className="box"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const g = fields(e.currentTarget);
+                  const chosenChannel: 'retail' | 'trade' =
+                    shareMode === 'trade'
+                      ? 'trade'
+                      : shareMode === 'lookbook'
+                        ? s?.retail
+                          ? 'retail'
+                          : 'trade'
+                        : 'retail';
+                  void run({
+                    action: 'share',
+                    products: sharePicked,
+                    hours: Number(g('hours')) || 168,
+                    title: g('title') || undefined,
+                    titleHi: g('titleHi') || undefined,
+                    note: g('note') || undefined,
+                    channel: chosenChannel,
+                    layout: shareLayout,
+                    showPrices: shareMode !== 'lookbook',
+                  });
+                }}
+              >
+                <h2>
+                  {t('Create shareable catalogue', 'शेयर करने योग्य कैटलॉग बनाएँ')}
+                </h2>
+                <label>
+                  {t('Catalogue title', 'कैटलॉग शीर्षक')}
+                  <input
+                    name="title"
+                    maxLength={100}
+                    defaultValue={t('Curated Jewellery Edit', 'विशेष आभूषण संग्रह')}
+                    placeholder="Bridal Festive Edit"
+                  />
+                </label>
+                <label>
+                  {t('Hindi title (optional)', 'हिंदी शीर्षक (वैकल्पिक)')}
+                  <input
+                    name="titleHi"
+                    maxLength={100}
+                    placeholder="त्योहारी आभूषण संग्रह"
+                  />
+                </label>
+                <label>
+                  {t('Customer note (optional)', 'ग्राहक संदेश (वैकल्पिक)')}
+                  <input
+                    name="note"
+                    maxLength={240}
+                    placeholder="Handpicked lightweight pieces ready for dispatch."
+                  />
+                </label>
+                <div className="tools">
+                  <label>
+                    {t('Audience & pricing', 'ग्राहक प्रकार और मूल्य')}
+                    <select
+                      value={shareMode}
+                      onChange={(e) => {
+                        setShareMode(
+                          e.target.value as 'retail' | 'trade' | 'lookbook',
+                        );
+                        setSharePicked([]);
+                      }}
+                    >
+                      {s?.retail && (
+                        <option value="retail">
+                          {t('Retail catalogue', 'खुदरा कैटलॉग')}
+                        </option>
+                      )}
+                      {s?.trade && (
+                        <option value="trade">
+                          {t('Wholesale catalogue', 'थोक कैटलॉग')}
+                        </option>
+                      )}
+                      <option value="lookbook">
+                        {t('VIP Lookbook (hide prices)', 'VIP लुकबुक (दाम छुपाएँ)')}
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    {t('Default layout', 'डिफ़ॉल्ट लेआउट')}
+                    <select
+                      value={shareLayout}
+                      onChange={(e) =>
+                        setShareLayout(e.target.value as CatalogLayout)
+                      }
+                    >
+                      <option value="lookbook">
+                        {t('Editorial lookbook', 'एडिटोरियल लुकबुक')}
+                      </option>
+                      <option value="grid">
+                        {t('Compact grid', 'कॉम्पैक्ट ग्रिड')}
+                      </option>
+                      <option value="linesheet">
+                        {t('Line sheet', 'रेट सूची')}
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    {t('Link validity', 'लिंक वैधता')}
+                    <select name="hours" defaultValue="168">
+                      <option value="24">{t('24 hours', '24 घंटे')}</option>
+                      <option value="72">{t('3 days', '3 दिन')}</option>
+                      <option value="168">{t('7 days', '7 दिन')}</option>
+                      <option value="720">{t('30 days', '30 दिन')}</option>
+                    </select>
+                  </label>
+                </div>
+                {(() => {
+                  const targetChannel =
+                    shareMode === 'trade'
+                      ? 'trade'
+                      : shareMode === 'lookbook'
+                        ? s?.retail
+                          ? 'retail'
+                          : 'trade'
+                        : 'retail';
+                  const eligible = data.designs.filter(
+                    (d) =>
+                      d.visible &&
+                      (targetChannel === 'trade' ? d.trade : d.retail),
+                  );
+                  const cats = [
+                    ...new Set(
+                      eligible.map((d) => d.category ?? '').filter(Boolean),
+                    ),
+                  ].sort();
+                  const filtered = eligible.filter(
+                    (d) =>
+                      (!shareCategory || d.category === shareCategory) &&
+                      (d.name + ' ' + d.article)
+                        .toLowerCase()
+                        .includes(shareSearch.toLowerCase().trim()),
+                  );
+                  return (
+                    <>
+                      <div className="tools">
+                        <input
+                          type="search"
+                          value={shareSearch}
+                          onChange={(e) => setShareSearch(e.target.value)}
+                          placeholder={t(
+                            'Filter designs by name or article',
+                            'नाम या कोड से खोजें',
+                          )}
+                        />
+                        <button
+                          type="button"
+                          disabled={!filtered.length}
+                          onClick={() =>
+                            setSharePicked(
+                              [
+                                ...new Set([
+                                  ...sharePicked,
+                                  ...filtered.slice(0, 250).map((d) => d.id),
+                                ]),
+                              ].slice(0, 250),
+                            )
+                          }
+                        >
+                          {t('Select visible', 'दिखने वाले चुनें')} (
+                          {filtered.length})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!sharePicked.length}
+                          onClick={() => setSharePicked([])}
+                        >
+                          {t('Clear', 'साफ़ करें')}
+                        </button>
+                      </div>
+                      {cats.length > 0 && (
+                        <nav>
+                          {['', ...cats].map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              aria-pressed={c === shareCategory}
+                              onClick={() => setShareCategory(c)}
+                            >
+                              {c || t('All', 'सभी')}
+                            </button>
+                          ))}
+                        </nav>
+                      )}
+                      <small>
+                        {sharePicked.length}{' '}
+                        {t('of 250 max selected', 'अधिकतम 250 में से चुने')}
+                      </small>
+                      <div className="pick-scroll">
+                        {filtered.slice(0, 100).map((d) => (
+                          <label className="line pick" key={d.id}>
+                            <input
+                              type="checkbox"
+                              checked={sharePicked.includes(d.id)}
+                              onChange={(e) =>
+                                setSharePicked(
+                                  e.target.checked
+                                    ? [...sharePicked, d.id].slice(0, 250)
+                                    : sharePicked.filter((id) => id !== d.id),
+                                )
+                              }
+                            />
+                            <span>
+                              <b>{d.name}</b>
+                              <small>
+                                {d.category ? `${d.category} · ` : ''}
+                                {d.article}
+                              </small>
+                            </span>
+                          </label>
+                        ))}
+                        {!filtered.length && (
+                          <p>
+                            {t(
+                              'No published designs match this channel yet. Publish designs in the Designs tab first.',
+                              'इस चैनल के लिए अभी कोई प्रकाशित डिज़ाइन नहीं है। पहले डिज़ाइन टैब में प्रकाशित करें।',
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+                <button className="prime" disabled={!sharePicked.length}>
+                  {t(
+                    `Create share link & QR (${sharePicked.length})`,
+                    `शेयर लिंक और QR बनाएँ (${sharePicked.length})`,
+                  )}
+                </button>
+              </form>
+              <div>
+                {share && (
+                  <section className="box">
+                    <h2>{t('Ready to share', 'शेयर करने के लिए तैयार')}</h2>
+                    <code>{share}</code>
+                    <div className="tools">
+                      <Copy text={share} />
+                      <a target="_blank" rel="noreferrer" href={share}>
+                        {t('Open preview', 'प्रीव्यू खोलें')} ↗
+                      </a>
+                      {typeof navigator !== 'undefined' &&
+                        'share' in navigator && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void navigator
+                                .share({
+                                  title: s?.name ?? 'Catalogue',
+                                  url: share,
+                                })
+                                .catch(() => undefined)
+                            }
+                          >
+                            {t('Share', 'शेयर करें')}
+                          </button>
+                        )}
+                    </div>
+                    <div className="qr-box">
+                      <img
+                        src={qrDataUri(share)}
+                        width={148}
+                        height={148}
+                        alt={t('Catalogue QR code', 'कैटलॉग QR कोड')}
+                      />
+                      <a
+                        href={qrDataUri(share)}
+                        download="curated-catalogue-qr.svg"
+                      >
+                        {t('Download QR SVG', 'QR डाउनलोड करें')}
+                      </a>
+                    </div>
+                  </section>
+                )}
+                {free && s?.retail && (
+                  <section className="box">
+                    <h2>
+                      {t(
+                        'Public catalogue & counter QR',
+                        'सार्वजनिक कैटलॉग और QR',
+                      )}
+                    </h2>
+                    <p>
+                      {t(
+                        'Shoppers and counter visitors can filter, shortlist, print A4 PDF lookbooks, or share selected pieces.',
+                        'ग्राहक डिज़ाइन फ़िल्टर कर सकते हैं, PDF प्रिंट कर सकते हैं या चुने हुए डिज़ाइन शेयर कर सकते हैं।',
+                      )}
+                    </p>
+                    <div className="line">
+                      <code>{'https://' + free + '/catalog'}</code>
+                      <Copy text={'https://' + free + '/catalog'} />
+                    </div>
+                    <div className="qr-box">
+                      <img
+                        src={qrDataUri('https://' + free + '/catalog')}
+                        width={128}
+                        height={128}
+                        alt={t('Public catalogue QR', 'सार्वजनिक कैटलॉग QR')}
+                      />
+                      <div className="tools">
+                        <a
+                          target="_blank"
+                          rel="noreferrer"
+                          href={'https://' + free + '/catalog'}
+                        >
+                          {t('Open catalogue', 'कैटलॉग खोलें')} ↗
+                        </a>
+                        <a
+                          href={qrDataUri('https://' + free + '/catalog')}
+                          download="store-catalogue-qr.svg"
+                        >
+                          {t('Download QR SVG', 'QR डाउनलोड करें')}
+                        </a>
+                      </div>
+                    </div>
+                  </section>
+                )}
+                <section className="box">
+                  <h2>{t('Active shared links', 'सक्रिय शेयर किए गए लिंक')}</h2>
+                  {!data.shares.length && (
+                    <p>
+                      {t(
+                        'Created catalogue links and their view counts appear here.',
+                        'बनाए गए कैटलॉग लिंक और व्यू संख्या यहाँ दिखेंगी।',
+                      )}
+                    </p>
+                  )}
+                  {data.shares.map((h) => (
+                    <article key={h.id}>
+                      <div className="line">
+                        <b>
+                          {h.config?.title ?? t('Curated Catalogue', 'कैटलॉग')}
+                        </b>
+                        <span className="badge">
+                          {h.config?.showPrices === false
+                            ? t('VIP Lookbook', 'VIP लुकबुक')
+                            : h.config?.channel === 'retail'
+                              ? t('Retail', 'खुदरा')
+                              : t('Trade', 'थोक')}{' '}
+                          · {h.config?.layout ?? 'lookbook'}
+                        </span>
+                      </div>
+                      <small>
+                        {h.count ?? 0} {t('designs', 'डिज़ाइन')} · {h.views ?? 0}{' '}
+                        {t('opens', 'बार खुला')} · {t('Expires', 'समाप्ति')}{' '}
+                        {new Date(h.expiry).toLocaleDateString()}
+                      </small>
+                      <div className="tools">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            link('');
+                            void run({ action: 'revokeShare', id: h.id });
+                          }}
+                        >
+                          {t('Revoke link', 'लिंक बंद करें')}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </section>
+              </div>
+            </div>
           )}
           {settings === 'pages' && (
             <div className="cols">

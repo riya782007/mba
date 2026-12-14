@@ -201,6 +201,26 @@
 .studio .utility svg {
   width: 20px;
 }
+.studio .pick-scroll {
+  max-height: 22rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0 0.75em;
+  margin: 0.75em 0;
+}
+.studio .qr-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1em;
+  margin-top: 0.75em;
+}
+.studio .qr-box img {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
 @media (max-width: 700px) {
   .studio .cols {
     display: block;

@@ -42,6 +42,33 @@ export function safeJsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, '\\u003c');
 }
 
+function collectionSchema(opts: {
+  name: string;
+  description: string;
+  url: string;
+  origin: string;
+  brandName: string;
+  items: SiteCard[];
+}) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: opts.name,
+    description: opts.description,
+    url: opts.url,
+    isPartOf: { '@type': 'WebSite', name: opts.brandName, url: opts.origin },
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: opts.items.slice(0, 12).map((card, idx) => ({
+        '@type': 'ListItem',
+        position: idx + 1,
+        url: `${opts.origin}/shop/${encodeURIComponent(card.category || 'all')}/${encodeURIComponent(card.sku)}`,
+        name: card.name,
+      })),
+    },
+  };
+}
+
 export function buildStorefrontJsonLd(opts: {
   brand: BrandSummary;
   host: string;
@@ -49,6 +76,7 @@ export function buildStorefrontJsonLd(opts: {
   item?: SiteCard;
   page?: CampaignPage;
   items?: SiteCard[];
+  catalog?: { title: string; description?: string; items: SiteCard[] };
 }) {
   const origin = opts.host ? 'https://' + opts.host : '';
   const url = origin + (opts.path.length ? '/' + opts.path.join('/') : '/');
@@ -76,23 +104,24 @@ export function buildStorefrontJsonLd(opts: {
     };
   }
   if (opts.page && opts.items) {
-    return {
-      '@context': 'https://schema.org',
-      '@type': 'CollectionPage',
+    return collectionSchema({
       name: opts.page.headline,
       description: opts.page.subheadline || opts.page.headline,
       url,
-      isPartOf: { '@type': 'WebSite', name: opts.brand.name, url: origin },
-      mainEntity: {
-        '@type': 'ItemList',
-        itemListElement: opts.items.slice(0, 12).map((card, idx) => ({
-          '@type': 'ListItem',
-          position: idx + 1,
-          url: `${origin}/shop/${encodeURIComponent(card.category || 'all')}/${encodeURIComponent(card.sku)}`,
-          name: card.name,
-        })),
-      },
-    };
+      origin,
+      brandName: opts.brand.name,
+      items: opts.items,
+    });
+  }
+  if (opts.catalog) {
+    return collectionSchema({
+      name: opts.catalog.title,
+      description: opts.catalog.description || opts.catalog.title,
+      url,
+      origin,
+      brandName: opts.brand.name,
+      items: opts.catalog.items,
+    });
   }
   return {
     '@context': 'https://schema.org',

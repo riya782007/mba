@@ -1,8 +1,18 @@
 'use client';
-import type { AttributionTag, SiteCard, SocialProfile } from '@mba/contracts';
+import type {
+  AttributionTag,
+  CatalogLayout,
+  SiteCard,
+  SocialProfile,
+} from '@mba/contracts';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
-import type { LinksHubPayload, PublicPagePayload } from './[[...path]]/page';
+import type {
+  InitialCatalogFilters,
+  LinksHubPayload,
+  PublicPagePayload,
+  SharedCatalogPayload,
+} from './[[...path]]/page';
 import { infoPageContent, isInfoSlug } from './seo';
 export type Brand = {
   name: string;
@@ -94,7 +104,89 @@ function socialLinks(social?: SocialProfile) {
     },
   ].filter((x): x is { label: string; href: string } => Boolean(x));
 }
-type Page = { items: SiteCard[]; categories: string[]; total: number };
+type Facets = {
+  subcategories: string[];
+  styles: string[];
+  colours: string[];
+  priceRange: { min: number; max: number };
+};
+type Page = {
+  items: SiteCard[];
+  categories: string[];
+  facets?: Facets;
+  total: number;
+};
+type SortOption = 'featured' | 'new' | 'offers' | 'price_asc' | 'price_desc';
+const PRICE_BANDS = [
+  {
+    id: 'all',
+    label: 'All prices',
+    labelHi: 'सभी दाम',
+    min: undefined,
+    max: undefined,
+  },
+  {
+    id: 'u500',
+    label: 'Under ₹500',
+    labelHi: '₹500 से कम',
+    min: undefined,
+    max: 50000,
+  },
+  {
+    id: '500-1500',
+    label: '₹500 – ₹1,500',
+    labelHi: '₹500 – ₹1,500',
+    min: 50000,
+    max: 150000,
+  },
+  {
+    id: '1500-3000',
+    label: '₹1,500 – ₹3,000',
+    labelHi: '₹1,500 – ₹3,000',
+    min: 150000,
+    max: 300000,
+  },
+  {
+    id: '3000p',
+    label: '₹3,000+',
+    labelHi: '₹3,000+',
+    min: 300000,
+    max: undefined,
+  },
+] as const;
+type PriceBandId = (typeof PRICE_BANDS)[number]['id'];
+function swatchTone(name: string): string {
+  const s = name.toLowerCase();
+  if (s.includes('rose')) return '#c88a78';
+  if (s.includes('gold') || s.includes('antique')) return '#c99b42';
+  if (s.includes('silver') || s.includes('rhodium') || s.includes('white'))
+    return '#c4c7ce';
+  if (s.includes('oxid') || s.includes('black') || s.includes('gun'))
+    return '#4b5563';
+  if (
+    s.includes('emerald') ||
+    s.includes('green') ||
+    s.includes('mint') ||
+    s.includes('mehendi')
+  )
+    return '#1e7858';
+  if (
+    s.includes('ruby') ||
+    s.includes('maroon') ||
+    s.includes('red') ||
+    s.includes('wine')
+  )
+    return '#a22c3c';
+  if (s.includes('pink') || s.includes('rani') || s.includes('magenta'))
+    return '#c9537e';
+  if (s.includes('blue') || s.includes('teal') || s.includes('peacock'))
+    return '#26618a';
+  if (s.includes('pearl') || s.includes('cream') || s.includes('ivory'))
+    return '#efe6d5';
+  if (s.includes('kundan') || s.includes('multi'))
+    return 'linear-gradient(135deg,#c99b42,#a22c3c,#1e7858)';
+  return '#b89f72';
+}
 type Line = SiteCard & { pieces: number };
 type Intent = {
   keyId: string;
@@ -180,6 +272,8 @@ export function Shop({
   initialItem,
   campaignData,
   linksHub,
+  sharedCatalog,
+  initialFilters,
 }: {
   brand: Brand;
   path: string[];
@@ -187,45 +281,76 @@ export function Shop({
   initialItem?: SiteCard;
   campaignData?: PublicPagePayload;
   linksHub?: LinksHubPayload;
+  sharedCatalog?: SharedCatalogPayload;
+  initialFilters?: InitialCatalogFilters;
 }) {
-  const trade = path[0] === 'trade' || (!brand.retail && brand.trade);
+  const trade =
+    path[0] === 'trade' ||
+    sharedCatalog?.share.channel === 'trade' ||
+    (!brand.retail && brand.trade);
   const channel = trade ? 'trade' : 'retail';
   const storage = 'bag-' + channel;
+  const savedStorage = 'saved-' + channel;
   const infoSlug =
     path.length === 1 && isInfoSlug(path[0] ?? '') ? path[0] : '';
-  const initialSort =
-    path[0] === 'shop' && path[1] === 'bestsellers'
-      ? ('offers' as const)
+  const initialSort: SortOption | undefined =
+    initialFilters?.sort ??
+    (path[0] === 'shop' && path[1] === 'bestsellers'
+      ? 'offers'
       : path[0] === 'shop' && path[1] === 'new'
-        ? ('new' as const)
-        : undefined;
+        ? 'new'
+        : undefined);
   const initialCategory =
-    path[0] === 'shop' && path[1] === 'c' && path[2]
+    initialFilters?.category ??
+    (path[0] === 'shop' && path[1] === 'c' && path[2]
       ? decodeURIComponent(path[2])
-      : '';
+      : '');
   const initialView = initialItem
     ? 'item'
     : campaignData
       ? 'campaign'
       : linksHub
         ? 'links'
-        : infoSlug
-          ? 'info'
-          : path[0] === 'checkout'
-            ? 'checkout'
-            : 'home';
+        : sharedCatalog
+          ? 'shared'
+          : path[0] === 'catalog'
+            ? 'catalog'
+            : infoSlug
+              ? 'info'
+              : path[0] === 'checkout'
+                ? 'checkout'
+                : 'home';
   const [hi, language] = useState(false),
     [dark, night] = useState(false),
     [large, scale] = useState(false);
   const t = (a: string, b: string) => (hi ? b : a);
   const [data, set] = useState<Page>(),
     [bag, cart] = useState<Line[]>([]),
-    [query, search] = useState(''),
+    [saved, setSaved] = useState<SiteCard[]>([]),
+    [query, search] = useState(initialFilters?.q ?? ''),
     [category, filter] = useState(initialCategory),
-    [sort, setSort] = useState<'new' | 'offers' | undefined>(initialSort),
+    [subcategory, setSubcategory] = useState(initialFilters?.subcategory ?? ''),
+    [styleFilter, setStyleFilter] = useState(initialFilters?.style ?? ''),
+    [colourFilter, setColourFilter] = useState(initialFilters?.colour ?? ''),
+    [skuFilter, setSkuFilter] = useState<string[]>(initialFilters?.skus ?? []),
+    [priceBand, setPriceBand] = useState<PriceBandId>('all'),
+    [offersOnly, setOffersOnly] = useState(false),
+    [filtersOpen, setFiltersOpen] = useState(false),
+    [layout, setLayout] = useState<CatalogLayout>(
+      sharedCatalog?.share.layout ?? initialFilters?.layout ?? 'grid',
+    ),
+    [sort, setSort] = useState<SortOption | undefined>(initialSort),
     [page, move] = useState(0);
   const [view, go] = useState(initialView),
     [item, open] = useState<SiteCard | undefined>(initialItem),
+    [quickView, setQuickView] = useState<SiteCard | undefined>(undefined),
+    [quickVariant, setQuickVariant] = useState<string | undefined>(undefined),
+    [cardVariants, setCardVariants] = useState<Record<string, string>>({}),
+    [savedOpen, setSavedOpen] = useState(false),
+    [picking, setPicking] = useState(false),
+    [pickedSkus, setPickedSkus] = useState<string[]>([]),
+    [showQr, setShowQr] = useState(false),
+    [sharedCategory, setSharedCategory] = useState(''),
     [error, warn] = useState(''),
     [busy, wait] = useState(false),
     [status, report] = useState(''),
@@ -271,9 +396,24 @@ export function Shop({
     } catch {
       cart([]);
     }
+    try {
+      setSaved(
+        JSON.parse(localStorage.getItem(savedStorage) ?? '[]') as SiteCard[],
+      );
+    } catch {
+      setSaved([]);
+    }
     const pageSlug =
       campaignData?.page.slug ??
-      (linksHub ? 'links' : initialItem ? 'product' : 'home');
+      (linksHub
+        ? 'links'
+        : sharedCatalog
+          ? 'shared-catalog'
+          : path[0] === 'catalog'
+            ? 'catalog'
+            : initialItem
+              ? 'product'
+              : 'home');
     const captured = captureAttribution(pageSlug);
     setAttribution(captured);
     if (
@@ -313,22 +453,41 @@ export function Shop({
     document.documentElement.lang = hi ? 'hi-IN' : 'en-IN';
   }, [hi]);
   useEffect(() => {
-    if (!ready || view !== 'home') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setQuickView(undefined);
+        setSavedOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (!ready || (view !== 'home' && view !== 'catalog')) return;
     let active = true;
+    const band = PRICE_BANDS.find((b) => b.id === priceBand);
     const timer = setTimeout(
       () => {
         warn('');
-        const cmd = sheet
-          ? { action: 'sheet' }
-          : {
-              action: 'catalogue',
-              channel,
-              query,
-              category: category || undefined,
-              sort,
-              page,
-              share: share || undefined,
-            };
+        const cmd =
+          view === 'home' && sheet
+            ? { action: 'sheet' }
+            : {
+                action: 'catalogue',
+                channel,
+                query,
+                category: category || undefined,
+                subcategory: subcategory || undefined,
+                style: styleFilter || undefined,
+                colour: colourFilter || undefined,
+                skus: skuFilter.length ? skuFilter : undefined,
+                offersOnly: offersOnly || undefined,
+                minPrice: band?.min,
+                maxPrice: band?.max,
+                sort,
+                page,
+                share: share || undefined,
+              };
         void send<Page>(cmd)
           .then((result) => {
             if (active) set(result);
@@ -346,7 +505,24 @@ export function Shop({
       active = false;
       clearTimeout(timer);
     };
-  }, [ready, view, page, channel, query, category, sort, retry, share, sheet]);
+  }, [
+    ready,
+    view,
+    page,
+    channel,
+    query,
+    category,
+    subcategory,
+    styleFilter,
+    colourFilter,
+    skuFilter,
+    priceBand,
+    offersOnly,
+    sort,
+    retry,
+    share,
+    sheet,
+  ]);
   function navigate(target: string) {
     go(target);
     warn('');
@@ -400,7 +576,548 @@ export function Shop({
       );
     }
     update(next);
+    setSavedOpen(false);
     navigate('bag');
+  }
+  function isSaved(p: SiteCard) {
+    return saved.some((s) => s.variant === p.variant);
+  }
+  function toggleSave(p: SiteCard) {
+    const exists = isSaved(p);
+    const next = exists
+      ? saved.filter((s) => s.variant !== p.variant)
+      : [...saved, p];
+    setSaved(next);
+    try {
+      localStorage.setItem(savedStorage, JSON.stringify(next));
+    } catch {
+      /* ignore quota */
+    }
+  }
+  function resolveCard(p: SiteCard): SiteCard {
+    const activeSku = cardVariants[p.product];
+    const picked = activeSku
+      ? p.colours?.find((c) => c.sku === activeSku)
+      : undefined;
+    if (!picked) return p;
+    return {
+      ...p,
+      variant: picked.variant,
+      sku: picked.sku,
+      colour: picked.colour,
+      price: p.hidePrice ? 0 : picked.price,
+      image: picked.image ?? p.image,
+      polish: picked.polish ?? p.polish,
+      size: picked.size ?? p.size,
+    };
+  }
+  function buildCatalogHref(selectedSkus: string[]) {
+    const u = new URL('/catalog', location.origin);
+    if (selectedSkus.length) {
+      u.searchParams.set('skus', selectedSkus.join(','));
+    } else {
+      if (category) u.searchParams.set('category', category);
+      if (subcategory) u.searchParams.set('subcategory', subcategory);
+      if (styleFilter) u.searchParams.set('style', styleFilter);
+      if (colourFilter) u.searchParams.set('colour', colourFilter);
+      if (query.trim()) u.searchParams.set('q', query.trim());
+      if (sort && sort !== 'featured') u.searchParams.set('sort', sort);
+      if (skuFilter.length) u.searchParams.set('skus', skuFilter.join(','));
+    }
+    if (layout !== 'grid') u.searchParams.set('layout', layout);
+    return u.toString();
+  }
+  function shareLink(url: string, label: string) {
+    if (navigator.share) {
+      void navigator.share({ title: label, url }).catch(() => undefined);
+    } else {
+      void navigator.clipboard
+        ?.writeText(url)
+        .then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1800);
+        })
+        .catch(() => undefined);
+    }
+  }
+  function copyText(url: string) {
+    void navigator.clipboard
+      ?.writeText(url)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      })
+      .catch(() => undefined);
+  }
+  function togglePick(sku: string) {
+    setPickedSkus((prev) =>
+      prev.includes(sku) ? prev.filter((s) => s !== sku) : [...prev, sku],
+    );
+  }
+  function clearAllFilters() {
+    filter('');
+    setSubcategory('');
+    setStyleFilter('');
+    setColourFilter('');
+    setSkuFilter([]);
+    setPriceBand('all');
+    setOffersOnly(false);
+    search('');
+    setSort(undefined);
+    move(0);
+  }
+  const activeFilterCount =
+    (category ? 1 : 0) +
+    (subcategory ? 1 : 0) +
+    (styleFilter ? 1 : 0) +
+    (colourFilter ? 1 : 0) +
+    (skuFilter.length ? 1 : 0) +
+    (priceBand !== 'all' ? 1 : 0) +
+    (offersOnly ? 1 : 0);
+  const gridClass = (mode: CatalogLayout) =>
+    mode === 'linesheet'
+      ? 'grid sheet'
+      : mode === 'lookbook'
+        ? 'grid lookbook'
+        : 'grid';
+  function openDetail(p: SiteCard) {
+    open(p);
+    navigate('item');
+  }
+  function renderFacetToolbar(allowLayoutSheet: boolean) {
+    if (!data) return null;
+    const facets = data.facets;
+    const subList = facets?.subcategories ?? [];
+    const styleList = facets?.styles ?? [];
+    const colourList = facets?.colours ?? [];
+    return (
+      <>
+        <div className="catalog-toolbar no-print">
+          <div className="actions">
+            <button
+              type="button"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((o) => !o)}
+            >
+              {t('Filters', 'फ़िल्टर')}
+              {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </button>
+            <button type="button" onClick={() => setSavedOpen(true)}>
+              ♡ {t('Saved', 'पसंदीदा')} ({saved.length})
+            </button>
+            {!trade && view === 'home' && (
+              <a href="/catalog">{t('Share catalogue', 'कैटलॉग शेयर करें')} ↗</a>
+            )}
+          </div>
+          <div className="actions">
+            <select
+              aria-label={t('Sort designs', 'क्रम चुनें')}
+              value={sort ?? 'featured'}
+              onChange={(e) => {
+                setSort(e.target.value as SortOption);
+                move(0);
+              }}
+            >
+              <option value="featured">{t('Featured', 'प्रमुख')}</option>
+              <option value="new">{t('New arrivals', 'नए डिज़ाइन')}</option>
+              <option value="offers">{t('Best offers', 'बेस्ट ऑफ़र')}</option>
+              <option value="price_asc">
+                {t('Price: Low to high', 'कम से अधिक दाम')}
+              </option>
+              <option value="price_desc">
+                {t('Price: High to low', 'अधिक से कम दाम')}
+              </option>
+            </select>
+            <div
+              className="layout-switch"
+              role="group"
+              aria-label={t('View mode', 'दृश्य मोड')}
+            >
+              <button
+                type="button"
+                aria-pressed={layout === 'lookbook'}
+                onClick={() => setLayout('lookbook')}
+              >
+                {t('Lookbook', 'लुकबुक')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={layout === 'grid'}
+                onClick={() => setLayout('grid')}
+              >
+                {t('Grid', 'ग्रिड')}
+              </button>
+              {allowLayoutSheet && (
+                <button
+                  type="button"
+                  aria-pressed={layout === 'linesheet'}
+                  onClick={() => setLayout('linesheet')}
+                >
+                  {t('Sheet', 'शीट')}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        {activeFilterCount > 0 && (
+          <div className="active-chips no-print">
+            {category && (
+              <button
+                type="button"
+                onClick={() => {
+                  filter('');
+                  setSubcategory('');
+                  setStyleFilter('');
+                  move(0);
+                }}
+              >
+                {category} ✕
+              </button>
+            )}
+            {subcategory && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSubcategory('');
+                  move(0);
+                }}
+              >
+                {subcategory} ✕
+              </button>
+            )}
+            {styleFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStyleFilter('');
+                  move(0);
+                }}
+              >
+                {styleFilter} ✕
+              </button>
+            )}
+            {colourFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setColourFilter('');
+                  move(0);
+                }}
+              >
+                {colourFilter} ✕
+              </button>
+            )}
+            {priceBand !== 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPriceBand('all');
+                  move(0);
+                }}
+              >
+                {
+                  PRICE_BANDS.find((b) => b.id === priceBand)?.[
+                    hi ? 'labelHi' : 'label'
+                  ]
+                }{' '}
+                ✕
+              </button>
+            )}
+            {offersOnly && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOffersOnly(false);
+                  move(0);
+                }}
+              >
+                {t('Offers only', 'केवल ऑफ़र')} ✕
+              </button>
+            )}
+            {skuFilter.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSkuFilter([]);
+                  move(0);
+                }}
+              >
+                {skuFilter.length} {t('selected SKUs', 'चुने SKU')} ✕
+              </button>
+            )}
+            <button type="button" onClick={clearAllFilters}>
+              {t('Clear all', 'सभी हटाएँ')}
+            </button>
+          </div>
+        )}
+        {filtersOpen && (
+          <div className="filter-panel no-print">
+            <div>
+              <small>{t('Category', 'श्रेणी')}</small>
+              <nav>
+                {['', ...data.categories].map((c) => (
+                  <button
+                    type="button"
+                    key={c}
+                    aria-pressed={c === category}
+                    onClick={() => {
+                      filter(c);
+                      setSubcategory('');
+                      setStyleFilter('');
+                      move(0);
+                    }}
+                  >
+                    {c || t('All', 'सभी')}
+                  </button>
+                ))}
+              </nav>
+            </div>
+            {subList.length > 0 && (
+              <div>
+                <small>{t('Type', 'प्रकार')}</small>
+                <nav>
+                  {['', ...subList].map((s) => (
+                    <button
+                      type="button"
+                      key={s}
+                      aria-pressed={s === subcategory}
+                      onClick={() => {
+                        setSubcategory(s);
+                        move(0);
+                      }}
+                    >
+                      {s || t('All types', 'सभी प्रकार')}
+                    </button>
+                  ))}
+                </nav>
+              </div>
+            )}
+            {styleList.length > 0 && (
+              <div>
+                <small>{t('Style & craft', 'शैली')}</small>
+                <nav>
+                  {['', ...styleList].map((s) => (
+                    <button
+                      type="button"
+                      key={s}
+                      aria-pressed={s === styleFilter}
+                      onClick={() => {
+                        setStyleFilter(s);
+                        move(0);
+                      }}
+                    >
+                      {s || t('All styles', 'सभी शैली')}
+                    </button>
+                  ))}
+                </nav>
+              </div>
+            )}
+            {colourList.length > 0 && (
+              <div>
+                <small>{t('Finish & colour', 'रंग और फ़िनिश')}</small>
+                <nav>
+                  <button
+                    type="button"
+                    aria-pressed={colourFilter === ''}
+                    onClick={() => {
+                      setColourFilter('');
+                      move(0);
+                    }}
+                  >
+                    {t('All colours', 'सभी रंग')}
+                  </button>
+                  {colourList.map((col) => (
+                    <button
+                      type="button"
+                      key={col}
+                      aria-pressed={col === colourFilter}
+                      onClick={() => {
+                        setColourFilter(col === colourFilter ? '' : col);
+                        move(0);
+                      }}
+                    >
+                      <span
+                        className="tone-dot"
+                        style={{ background: swatchTone(col) }}
+                        aria-hidden="true"
+                      />
+                      {col}
+                    </button>
+                  ))}
+                </nav>
+              </div>
+            )}
+            <div>
+              <small>{t('Price band', 'कीमत सीमा')}</small>
+              <nav>
+                {PRICE_BANDS.map((band) => (
+                  <button
+                    type="button"
+                    key={band.id}
+                    aria-pressed={priceBand === band.id}
+                    onClick={() => {
+                      setPriceBand(band.id);
+                      move(0);
+                    }}
+                  >
+                    {hi ? band.labelHi : band.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  aria-pressed={offersOnly}
+                  onClick={() => {
+                    setOffersOnly((v) => !v);
+                    move(0);
+                  }}
+                >
+                  {t('Special offers', 'विशेष ऑफ़र')}
+                </button>
+              </nav>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+  function renderTile(
+    raw: SiteCard,
+    opts?: {
+      selectable?: boolean;
+      lineMode?: boolean;
+      hideShopActions?: boolean;
+    },
+  ) {
+    const p = resolveCard(raw);
+    const picked = opts?.selectable && pickedSkus.includes(p.sku);
+    const hideUnselected = opts?.selectable && pickedSkus.length > 0 && !picked;
+    const savedOn = isSaved(p);
+    const showQuickAdd =
+      !share && !p.hidePrice && !opts?.hideShopActions && !trade;
+    const onCardClick = () => {
+      if (opts?.selectable && picking) togglePick(p.sku);
+      else openDetail(p);
+    };
+    return (
+      <article
+        key={p.variant}
+        className={
+          'piece' +
+          (picked ? ' picked' : '') +
+          (hideUnselected ? ' unselected-print' : '')
+        }
+      >
+        <div className="piece-media">
+          <button
+            type="button"
+            className="piece-thumb"
+            onClick={onCardClick}
+            aria-label={p.name}
+          >
+            <Photo item={p} />
+          </button>
+          {p.hasOffer && p.offerPct > 0 && !p.hidePrice && (
+            <span className="tile-badge offer">{p.offerPct}% OFF</span>
+          )}
+          {p.lowStock && (
+            <span className="tile-badge stock">{t('Few left', 'कम स्टॉक')}</span>
+          )}
+          {opts?.selectable && picking ? (
+            <button
+              type="button"
+              className="tile-action no-print"
+              aria-pressed={picked}
+              aria-label={(picked ? 'Unselect ' : 'Select ') + p.name}
+              onClick={() => togglePick(p.sku)}
+            >
+              {picked ? '✓' : '+'}
+            </button>
+          ) : (
+            !opts?.hideShopActions && (
+              <button
+                type="button"
+                className="tile-action no-print"
+                aria-pressed={savedOn}
+                aria-label={(savedOn ? 'Remove saved ' : 'Save ') + p.name}
+                onClick={() => toggleSave(p)}
+              >
+                {savedOn ? '♥' : '♡'}
+              </button>
+            )
+          )}
+        </div>
+        <button type="button" className="piece-meta" onClick={onCardClick}>
+          <span className="caption">{p.name}</span>
+          <small>
+            {p.subcategory ? `${p.subcategory} · ` : ''}
+            {p.colour} · {p.sku}
+          </small>
+          <span>
+            {p.hidePrice ? (
+              <b className="muted-price">
+                {t('Price on request', 'भाव के लिए संपर्क करें')}
+              </b>
+            ) : (
+              <>
+                <b>{amount(p.price)}</b>{' '}
+                {p.hasOffer && p.mrp && <s>{amount(p.mrp)}</s>}
+              </>
+            )}
+          </span>
+          {opts?.lineMode && p.colours && p.colours.length > 1 && (
+            <small>
+              {p.colours
+                .map((c) =>
+                  p.hidePrice ? c.colour : `${c.colour} (${amount(c.price)})`,
+                )
+                .join(' · ')}
+            </small>
+          )}
+        </button>
+        {!opts?.lineMode && p.colours && p.colours.length > 1 && (
+          <div className="swatches no-print" aria-label={t('Colours', 'रंग')}>
+            {p.colours.slice(0, 5).map((c) => (
+              <button
+                key={c.variant}
+                type="button"
+                className="swatch"
+                title={c.colour}
+                aria-label={c.colour}
+                aria-pressed={p.sku === c.sku}
+                style={{ background: swatchTone(c.colour) }}
+                onClick={() =>
+                  setCardVariants((prev) => ({ ...prev, [p.product]: c.sku }))
+                }
+              />
+            ))}
+          </div>
+        )}
+        {!opts?.lineMode && !opts?.hideShopActions && (
+          <div className="piece-actions no-print">
+            <button
+              type="button"
+              onClick={() => {
+                setQuickView(p);
+                setQuickVariant(p.sku);
+              }}
+            >
+              {t('Quick view', 'झलक')}
+            </button>
+            {showQuickAdd && (
+              <button
+                type="button"
+                onClick={() => {
+                  change(p, 1);
+                  navigate('bag');
+                }}
+              >
+                + {t('Bag', 'बैग')}
+              </button>
+            )}
+          </div>
+        )}
+      </article>
+    );
   }
   const labels: Record<string, string> = {
     paid: t(
@@ -892,7 +1609,7 @@ export function Shop({
               )}
             </div>
             {trade && !share && data && (
-              <div className="bar">
+              <div className="bar no-print">
                 <span>
                   {t('Minimum order', 'न्यूनतम ऑर्डर')} {amount(brand.minimum)}
                 </span>
@@ -919,22 +1636,27 @@ export function Shop({
             {data && (
               <>
                 {!sheet && !trade && (
-                  <nav>
+                  <nav className="no-print">
                     <a href="/shop/new">{t('New arrivals', 'नए डिज़ाइन')}</a>
                     <a href="/shop/bestsellers">
                       {t('Best offers', 'बेस्ट ऑफ़र')}
+                    </a>
+                    <a href="/catalog">
+                      {t('Catalogue & PDF', 'कैटलॉग और PDF')}
                     </a>
                     <a href="/links">{t('Social links', 'सोशल लिंक')}</a>
                   </nav>
                 )}
                 {!sheet && (
-                  <nav>
+                  <nav className="no-print">
                     {['', ...data.categories].map((c) => (
                       <button
                         key={c}
                         aria-pressed={c === category}
                         onClick={() => {
                           filter(c);
+                          setSubcategory('');
+                          setStyleFilter('');
                           setSort(undefined);
                           move(0);
                         }}
@@ -944,45 +1666,44 @@ export function Shop({
                     ))}
                   </nav>
                 )}
+                {!sheet && renderFacetToolbar(false)}
                 {!data.items.length && (
-                  <p>
-                    {t(
-                      'No designs found. Try another search.',
-                      'डिज़ाइन नहीं मिला। फिर खोजें।',
+                  <div className="empty-state">
+                    <p>
+                      {subcategory && category
+                        ? t(
+                            `No in-stock designs tagged under ${subcategory} yet.`,
+                            `${subcategory} में अभी कोई स्टॉक डिज़ाइन उपलब्ध नहीं है।`,
+                          )
+                        : t(
+                            'No designs found. Try another search or filter.',
+                            'डिज़ाइन नहीं मिला। फ़िल्टर या खोज बदलें।',
+                          )}
+                    </p>
+                    {(subcategory || activeFilterCount > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (subcategory) {
+                            setSubcategory('');
+                            move(0);
+                          } else {
+                            clearAllFilters();
+                          }
+                        }}
+                      >
+                        {subcategory && category
+                          ? t(`See all ${category}`, `${category} के सभी देखें`)
+                          : t('Reset filters', 'फ़िल्टर साफ़ करें')}
+                      </button>
                     )}
-                  </p>
+                  </div>
                 )}
-                <div className={sheet ? 'grid sheet' : 'grid'}>
-                  {data.items.map((p) => (
-                    <button
-                      className="piece"
-                      key={p.variant}
-                      onClick={() => {
-                        open(p);
-                        navigate('item');
-                      }}
-                    >
-                      <Photo item={p} />
-                      <span className="caption">{p.name}</span>
-                      <small>
-                        {p.colour} · {p.sku}
-                      </small>
-                      <span>
-                        <b>{amount(p.price)}</b>{' '}
-                        {p.hasOffer && p.mrp && <s>{amount(p.mrp)}</s>}
-                      </span>
-                      {sheet && p.colours && p.colours.length > 1 && (
-                        <small>
-                          {p.colours
-                            .map((c) => `${c.colour} (${amount(c.price)})`)
-                            .join(' · ')}
-                        </small>
-                      )}
-                    </button>
-                  ))}
+                <div className={sheet ? 'grid sheet' : gridClass(layout)}>
+                  {data.items.map((p) => renderTile(p, { lineMode: sheet }))}
                 </div>
                 {!sheet && data.total > 24 && (
-                  <div className="bar">
+                  <div className="bar no-print">
                     <button disabled={!page} onClick={() => move(page - 1)}>
                       ← {t('Previous', 'पिछला')}
                     </button>
@@ -998,34 +1719,364 @@ export function Shop({
               </>
             )}
           </>
+        ) : view === 'catalog' ? (
+          <section className="catalogue-view">
+            <div className="catalogue-cover">
+              <div>
+                <span className="eyebrow">
+                  {brand.name} · {t('Curated Catalogue', 'विशेष कैटलॉग')}
+                </span>
+                <h1 ref={heading} tabIndex={-1}>
+                  {pickedSkus.length
+                    ? `${pickedSkus.length} ${t('Selected Designs', 'चुने हुए डिज़ाइन')}`
+                    : subcategory ||
+                      category ||
+                      t('Full Collection', 'पूरा संग्रह')}
+                </h1>
+                <p>
+                  {data
+                    ? `${pickedSkus.length || data.total} ${t('designs', 'डिज़ाइन')}`
+                    : ''}
+                  {brand.social?.city ? ` · ${brand.social.city}` : ''}
+                  {brand.social?.phone ? ` · +91 ${brand.social.phone}` : ''}
+                </p>
+              </div>
+              <div className="no-print cover-search">
+                <input
+                  type="search"
+                  placeholder={t(
+                    'Search designs, colours or codes',
+                    'डिज़ाइन, रंग या कोड खोजें',
+                  )}
+                  aria-label={t('Search', 'खोजें')}
+                  value={query}
+                  onChange={(e) => {
+                    search(e.target.value);
+                    move(0);
+                  }}
+                />
+              </div>
+            </div>
+            <div className="share-bar no-print">
+              <button
+                type="button"
+                className={picking ? 'solid' : ''}
+                aria-pressed={picking}
+                onClick={() => {
+                  setPicking((v) => !v);
+                  if (picking) setPickedSkus([]);
+                }}
+              >
+                {picking
+                  ? t('✓ Selecting — tap pieces', '✓ चुनें — डिज़ाइन टैप करें')
+                  : t('Select pieces to share', 'शेयर करने के लिए डिज़ाइन चुनें')}
+              </button>
+              {picking && data && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPickedSkus(
+                        pickedSkus.length === data.items.length
+                          ? []
+                          : data.items.map((i) => i.sku),
+                      )
+                    }
+                  >
+                    {pickedSkus.length === data.items.length
+                      ? t('Clear all', 'सभी हटाएँ')
+                      : t('Select page', 'सभी चुनें') + ` (${data.items.length})`}
+                  </button>
+                  <small>
+                    {pickedSkus.length} {t('selected', 'चुने')}
+                  </small>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => copyText(buildCatalogHref(pickedSkus))}
+              >
+                {copied
+                  ? t('Link copied ✓', 'लिंक कॉपी हुआ ✓')
+                  : pickedSkus.length
+                    ? t(
+                        `Copy link (${pickedSkus.length})`,
+                        `लिंक कॉपी (${pickedSkus.length})`,
+                      )
+                    : t('Copy link', 'लिंक कॉपी करें')}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  shareLink(
+                    buildCatalogHref(pickedSkus),
+                    `${brand.name} · ${t('Catalogue', 'कैटलॉग')}`,
+                  )
+                }
+              >
+                {t('Share', 'शेयर करें')}
+              </button>
+              <button
+                type="button"
+                className="solid"
+                disabled={!data?.items.length}
+                onClick={() => window.print()}
+              >
+                {t('Print / Save PDF', 'प्रिंट / PDF सेव करें')}
+                {pickedSkus.length ? ` (${pickedSkus.length})` : ''}
+              </button>
+            </div>
+            {!data && !error && (
+              <p role="status">
+                {t('Loading catalogue…', 'कैटलॉग लोड हो रहा है…')}
+              </p>
+            )}
+            {data && (
+              <>
+                {renderFacetToolbar(true)}
+                <div className={gridClass(layout)}>
+                  {data.items.map((p) =>
+                    renderTile(p, {
+                      selectable: true,
+                      lineMode: layout === 'linesheet',
+                    }),
+                  )}
+                </div>
+                {data.total > 24 && (
+                  <div className="bar no-print">
+                    <button disabled={!page} onClick={() => move(page - 1)}>
+                      ← {t('Previous', 'पिछला')}
+                    </button>
+                    {page + 1} / {Math.ceil(data.total / 24)}
+                    <button
+                      disabled={(page + 1) * 24 >= data.total}
+                      onClick={() => move(page + 1)}
+                    >
+                      {t('Next', 'अगला')} →
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        ) : view === 'shared' && sharedCatalog ? (
+          (() => {
+            const visibleShared = sharedCategory
+              ? sharedCatalog.items.filter((i) => i.category === sharedCategory)
+              : sharedCatalog.items;
+            const shareTitle =
+              hi && sharedCatalog.share.titleHi
+                ? sharedCatalog.share.titleHi
+                : sharedCatalog.share.title;
+            return (
+              <section className="catalogue-view">
+                <div className="catalogue-cover">
+                  <div>
+                    <span className="eyebrow">
+                      {brand.name} ·{' '}
+                      {!sharedCatalog.share.showPrices
+                        ? t('VIP Lookbook', 'वीआईपी लुकबुक')
+                        : sharedCatalog.share.channel === 'trade'
+                          ? t('Wholesale Catalogue', 'थोक कैटलॉग')
+                          : t('Retail Catalogue', 'खुदरा कैटलॉग')}
+                    </span>
+                    <h1 ref={heading} tabIndex={-1}>
+                      {shareTitle}
+                    </h1>
+                    {sharedCatalog.share.note && (
+                      <p>{sharedCatalog.share.note}</p>
+                    )}
+                    <small>
+                      {visibleShared.length} {t('designs', 'डिज़ाइन')} ·{' '}
+                      {t('Valid until', 'मान्य')}{' '}
+                      {new Date(
+                        sharedCatalog.share.expiresAt,
+                      ).toLocaleDateString(hi ? 'hi-IN' : 'en-IN')}
+                    </small>
+                  </div>
+                </div>
+                <div className="share-bar no-print">
+                  <button type="button" onClick={() => copyText(location.href)}>
+                    {copied
+                      ? t('Link copied ✓', 'लिंक कॉपी हुआ ✓')
+                      : t('Copy link', 'लिंक कॉपी करें')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shareLink(location.href, shareTitle)}
+                  >
+                    {t('Share', 'शेयर करें')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showQr}
+                    onClick={() => setShowQr((q) => !q)}
+                  >
+                    {showQr ? t('Hide QR', 'QR छुपाएँ') : t('QR Code', 'QR कोड')}
+                  </button>
+                  <button
+                    type="button"
+                    className="solid"
+                    onClick={() => window.print()}
+                  >
+                    {t('Print / Save PDF', 'प्रिंट / PDF सेव करें')}
+                  </button>
+                  <div className="layout-switch">
+                    {(['lookbook', 'grid', 'linesheet'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={layout === m}
+                        onClick={() => setLayout(m)}
+                      >
+                        {m === 'lookbook'
+                          ? t('Lookbook', 'लुकबुक')
+                          : m === 'linesheet'
+                            ? t('Sheet', 'शीट')
+                            : t('Grid', 'ग्रिड')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {showQr && (
+                  <div className="qr-card no-print">
+                    <img
+                      src={sharedCatalog.qr}
+                      width={160}
+                      height={160}
+                      alt={t('Catalogue QR code', 'कैटलॉग QR कोड')}
+                    />
+                    <div>
+                      <strong>{shareTitle}</strong>
+                      <p>
+                        {t(
+                          'Scan on any phone camera to open this catalogue.',
+                          'फ़ोन कैमरे से स्कैन करके यह कैटलॉग खोलें।',
+                        )}
+                      </p>
+                      <a
+                        className="solid"
+                        href={sharedCatalog.qr}
+                        download={`${brand.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-catalogue-qr.svg`}
+                      >
+                        {t('Download QR SVG', 'QR डाउनलोड करें')}
+                      </a>
+                    </div>
+                  </div>
+                )}
+                {sharedCatalog.categories.length > 1 && (
+                  <nav className="no-print">
+                    {['', ...sharedCatalog.categories].map((c) => (
+                      <button
+                        type="button"
+                        key={c}
+                        aria-pressed={c === sharedCategory}
+                        onClick={() => setSharedCategory(c)}
+                      >
+                        {c || t('All', 'सभी')}
+                      </button>
+                    ))}
+                  </nav>
+                )}
+                <div className={gridClass(layout)}>
+                  {visibleShared.map((p) =>
+                    renderTile(p, {
+                      lineMode: layout === 'linesheet',
+                      hideShopActions: !sharedCatalog.share.showPrices,
+                    }),
+                  )}
+                </div>
+              </section>
+            );
+          })()
         ) : view === 'item' && item ? (
           <section className="detail">
             <Photo item={item} />
             <div>
               <span className="eyebrow">
-                {item.category} · {item.sku}
+                {item.category}
+                {item.subcategory ? ` › ${item.subcategory}` : ''} · {item.sku}
               </span>
               <h1 ref={heading} tabIndex={-1}>
                 {item.name}
               </h1>
               <p>
-                {item.description} · {item.colour}
+                {[item.description, item.colour, item.polish, item.size]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
               <h2>
-                {amount(item.price)}{' '}
-                {item.hasOffer && item.mrp && <s>{amount(item.mrp)}</s>}
+                {item.hidePrice ? (
+                  t('Price on request', 'भाव के लिए संपर्क करें')
+                ) : (
+                  <>
+                    {amount(item.price)}{' '}
+                    {item.hasOffer && item.mrp && <s>{amount(item.mrp)}</s>}
+                  </>
+                )}
               </h2>
-              {!share && (
-                <button
-                  className="solid"
-                  onClick={() => {
-                    change(item, 1);
-                    navigate('bag');
-                  }}
-                >
-                  {t('Add to bag', 'बैग में जोड़ें')}
-                </button>
+              {item.colours && item.colours.length > 1 && (
+                <div className="no-print">
+                  <small>{t('Finish options', 'अन्य रंग')}</small>
+                  <nav>
+                    {item.colours.map((c) => (
+                      <button
+                        key={c.variant}
+                        type="button"
+                        aria-pressed={item.sku === c.sku}
+                        onClick={() =>
+                          open({
+                            ...item,
+                            variant: c.variant,
+                            sku: c.sku,
+                            colour: c.colour,
+                            price: item.hidePrice ? 0 : c.price,
+                            image: c.image ?? item.image,
+                          })
+                        }
+                      >
+                        <span
+                          className="tone-dot"
+                          style={{ background: swatchTone(c.colour) }}
+                          aria-hidden="true"
+                        />
+                        {c.colour}
+                      </button>
+                    ))}
+                  </nav>
+                </div>
               )}
+              <div className="actions no-print">
+                {!share && !item.hidePrice && (
+                  <button
+                    className="solid"
+                    onClick={() => {
+                      change(item, 1);
+                      navigate('bag');
+                    }}
+                  >
+                    {t('Add to bag', 'बैग में जोड़ें')}
+                  </button>
+                )}
+                <button type="button" onClick={() => toggleSave(item)}>
+                  {isSaved(item)
+                    ? t('Saved ♥', 'पसंदीदा ♥')
+                    : t('Save ♡', 'सहेजें ♡')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    shareLink(
+                      `${location.origin}/shop/${encodeURIComponent(item.category || 'all')}/${encodeURIComponent(item.sku)}`,
+                      item.name,
+                    )
+                  }
+                >
+                  {copied
+                    ? t('Copied ✓', 'कॉपी हुआ ✓')
+                    : t('Share design', 'डिज़ाइन शेयर करें')}
+                </button>
+              </div>
             </div>
           </section>
         ) : view === 'bag' ? (
@@ -1215,6 +2266,7 @@ export function Shop({
             <a href="/shop">{t('All designs', 'सभी डिज़ाइन')}</a>
             <a href="/shop/new">{t('New arrivals', 'नए डिज़ाइन')}</a>
             <a href="/shop/bestsellers">{t('Best offers', 'बेस्ट ऑफ़र')}</a>
+            <a href="/catalog">{t('Share catalogue', 'कैटलॉग शेयर करें')}</a>
             <a href="/links">{t('Social links', 'सोशल लिंक')}</a>
             {brand.trade && (
               <a href="/trade">{t('Wholesale trade', 'थोक व्यापार')}</a>
@@ -1233,6 +2285,223 @@ export function Shop({
           </div>
         </div>
       </footer>
+      {quickView && (
+        <div
+          className="drawer-backdrop no-print"
+          onClick={() => setQuickView(undefined)}
+        >
+          <aside
+            className="drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={quickView.name}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const selectedColour = quickVariant
+                ? quickView.colours?.find((c) => c.sku === quickVariant)
+                : undefined;
+              const activeQuick: SiteCard = selectedColour
+                ? {
+                    ...quickView,
+                    variant: selectedColour.variant,
+                    sku: selectedColour.sku,
+                    colour: selectedColour.colour,
+                    price: quickView.hidePrice ? 0 : selectedColour.price,
+                    image: selectedColour.image ?? quickView.image,
+                    polish: selectedColour.polish ?? quickView.polish,
+                    size: selectedColour.size ?? quickView.size,
+                  }
+                : quickView;
+              return (
+                <>
+                  <div className="bar">
+                    <span className="eyebrow">
+                      {activeQuick.category} · {activeQuick.sku}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuickView(undefined)}
+                    >
+                      ✕ {t('Close', 'बंद करें')}
+                    </button>
+                  </div>
+                  <Photo item={activeQuick} />
+                  <h2>{activeQuick.name}</h2>
+                  <p>
+                    {[
+                      activeQuick.subcategory,
+                      activeQuick.style,
+                      activeQuick.colour,
+                      activeQuick.polish,
+                      activeQuick.size,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  {activeQuick.hidePrice ? (
+                    <p>
+                      <b>{t('Price on request', 'भाव के लिए संपर्क करें')}</b>
+                    </p>
+                  ) : (
+                    <p>
+                      <b>{amount(activeQuick.price)}</b>{' '}
+                      {activeQuick.hasOffer && activeQuick.mrp && (
+                        <>
+                          <s>{amount(activeQuick.mrp)}</s>{' '}
+                          <small>
+                            {t('Save', 'बचत')} {amount(activeQuick.savings)} (
+                            {activeQuick.offerPct}%)
+                          </small>
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {quickView.colours && quickView.colours.length > 1 && (
+                    <nav aria-label={t('Colours', 'रंग')}>
+                      {quickView.colours.map((c) => (
+                        <button
+                          key={c.variant}
+                          type="button"
+                          aria-pressed={activeQuick.sku === c.sku}
+                          onClick={() => setQuickVariant(c.sku)}
+                        >
+                          <span
+                            className="tone-dot"
+                            style={{ background: swatchTone(c.colour) }}
+                            aria-hidden="true"
+                          />
+                          {c.colour}
+                        </button>
+                      ))}
+                    </nav>
+                  )}
+                  <div className="actions">
+                    {!share && !activeQuick.hidePrice && (
+                      <button
+                        type="button"
+                        className="solid"
+                        onClick={() => {
+                          change(activeQuick, 1);
+                          setQuickView(undefined);
+                          navigate('bag');
+                        }}
+                      >
+                        {t('Add to bag', 'बैग में जोड़ें')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleSave(activeQuick)}
+                    >
+                      {isSaved(activeQuick)
+                        ? t('Saved ♥', 'पसंदीदा ♥')
+                        : t('Save ♡', 'सहेजें ♡')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickView(undefined);
+                        openDetail(activeQuick);
+                      }}
+                    >
+                      {t('Full details', 'पूरी जानकारी')} →
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </aside>
+        </div>
+      )}
+      {savedOpen && (
+        <div
+          className="drawer-backdrop no-print"
+          onClick={() => setSavedOpen(false)}
+        >
+          <aside
+            className="drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Saved designs', 'पसंदीदा डिज़ाइन')}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bar">
+              <h2>
+                {t('Saved designs', 'पसंदीदा डिज़ाइन')} ({saved.length})
+              </h2>
+              <button type="button" onClick={() => setSavedOpen(false)}>
+                ✕ {t('Close', 'बंद करें')}
+              </button>
+            </div>
+            {!saved.length ? (
+              <p>
+                {t(
+                  'Tap ♡ on any design to shortlist pieces and build a custom shareable catalogue.',
+                  'किसी भी डिज़ाइन पर ♡ दबाएँ और अपनी पसंद की सूची बनाएँ।',
+                )}
+              </p>
+            ) : (
+              <>
+                {saved.map((p) => (
+                  <div className="row" key={p.variant}>
+                    <div>
+                      <b>{p.name}</b>
+                      <small>
+                        {p.colour} · {p.sku} ·{' '}
+                        {p.hidePrice ? t('On request', 'पूछें') : amount(p.price)}
+                      </small>
+                    </div>
+                    <div className="actions">
+                      {!share && !p.hidePrice && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            change(p, 1);
+                            setSavedOpen(false);
+                            navigate('bag');
+                          }}
+                        >
+                          + {t('Bag', 'बैग')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={'Remove ' + p.name}
+                        onClick={() => toggleSave(p)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <div className="actions">
+                  {!share && !trade && (
+                    <button
+                      type="button"
+                      className="solid"
+                      onClick={() => addLook(saved.filter((s) => !s.hidePrice))}
+                    >
+                      {t('Add all to bag', 'सभी बैग में जोड़ें')}
+                    </button>
+                  )}
+                  {!trade && (
+                    <a
+                      href={
+                        '/catalog?skus=' +
+                        encodeURIComponent(saved.map((s) => s.sku).join(','))
+                      }
+                      onClick={() => setSavedOpen(false)}
+                    >
+                      {t('Open as catalogue', 'कैटलॉग के रूप में खोलें')} →
+                    </a>
+                  )}
+                </div>
+              </>
+            )}
+          </aside>
+        </div>
+      )}
     </main>
   );
 }
