@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { draftPayload, labelCommand } from '../src/commands';
 import { applyDefaults, bulkPacks, review } from '../src/review';
 const line = {
   name: 'Ring',
@@ -39,8 +40,7 @@ it('applies a whole column atomically and keeps edits on recovery', () => {
   );
   expect(applyDefaults(rows, { ring: 6 })[0]?.pack).toBe(12);
 });
-it('rejects an unstructured draft or arbitrary remote photo', async () => {
-  const { labelCommand } = await import('../src/commands');
+it('rejects an unstructured draft or arbitrary remote photo', () => {
   for (const payload of [
     { lines: 'broken' },
     { lines: [], photo: 'https://example.invalid/sample' },
@@ -49,8 +49,7 @@ it('rejects an unstructured draft or arbitrary remote photo', async () => {
       labelCommand.safeParse({ action: 'draft', payload, version: 0 }).success,
     ).toBe(false);
 });
-it('keeps expected row count in incomplete drafts and bounds it to the bill limit', async () => {
-  const { draftPayload } = await import('../src/commands');
+it('keeps expected row count in incomplete drafts and bounds it to the bill limit', () => {
   const data = {
     supplier: '',
     bill: '',

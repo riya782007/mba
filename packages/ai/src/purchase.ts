@@ -96,13 +96,24 @@ export async function readBill(
   let draft = base;
   const count = photo.expected || base.lineCount || 0;
   if (base.lines.length < count) {
-    const lines = [];
+    const lines: z.infer<typeof billDraft>['lines'] = [];
+    const seenSr = new Set<string>();
     for (const image of photo.strips) {
       const part = await pass(
         image,
         ' Read only complete item rows visible in this strip.',
       );
-      if (part) lines.push(...part.lines);
+      if (part) {
+        for (const l of part.lines) {
+          const sr = l.sr?.trim();
+          if (sr) {
+            const key = `${sr.toLowerCase()}|${l.name.toLowerCase()}|${l.cost ?? ''}`;
+            if (seenSr.has(key)) continue;
+            seenSr.add(key);
+          }
+          lines.push(l);
+        }
+      }
     }
     if (lines.length > base.lines.length && lines.length <= 250)
       draft = { ...base, lines };

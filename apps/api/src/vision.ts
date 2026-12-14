@@ -93,6 +93,33 @@ const response = z.object({
     .array(z.object({ message: z.object({ content: z.string().nullable() }) }))
     .optional(),
 });
+export function parseAiJson(text: string | null | undefined): unknown {
+  if (!text) return null;
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = (fenced?.[1] ?? trimmed).trim();
+  try {
+    return JSON.parse(candidate) as unknown;
+  } catch {
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(candidate.slice(start, end + 1)) as unknown;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+export function paidAllowance(configLimit: number) {
+  const serverCap = Math.max(
+    1,
+    Math.min(10000, Number(process.env.AI_PAID_MONTHLY_LIMIT ?? 300) || 300),
+  );
+  return configLimit > 0 ? Math.min(configLimit, serverCap) : serverCap;
+}
 export async function dispatch(
   { provider, image, prompt, json }: Attempt,
   c: Config,
@@ -164,11 +191,7 @@ export async function dispatch(
   const text = gem
     ? value.candidates?.[0]?.content?.parts[0]?.text
     : value.choices?.[0]?.message.content;
-  try {
-    return { tokens, body: JSON.parse(text ?? 'null') as unknown };
-  } catch {
-    return { tokens, body: null };
-  }
+  return { tokens, body: parseAiJson(text) };
 }
 function consent(s: Shop) {
   if (s.level !== 'full' || !s.config.consent)
@@ -182,7 +205,10 @@ async function reserve(s: Shop, p: Vision, model: string) {
  with entitlement as (select source,starts_at from shop_entitlement where feature='ai_labels' and revoked_at is null and starts_at<=now() and ends_at>now() order by (source='trial'),starts_at limit 1)
  select source='trial' as trial,(select count(*)::int from ai_call where created_at>=case when source='trial' then starts_at else date_trunc('month',now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' end) as used from entitlement`)
   ).rows[0];
-  if (!period || period.used >= (period.trial ? 30 : s.config.paidLimit))
+  if (
+    !period ||
+    period.used >= (period.trial ? 30 : paidAllowance(s.config.paidLimit))
+  )
     return fail('AI_ALLOWANCE_EXHAUSTED', 429);
   const id = v7();
   await tx.execute(
@@ -261,19 +287,27 @@ async function vision(
   const data = image.toString('base64');
   if (test) return probe(enabled, send, data);
   const { width, height } = await sharp(image).metadata();
+  const stripCount = height > width * 1.8 ? 3 : 2;
+  const overlap = Math.floor(height * 0.15);
+  const step = Math.floor(height / stripCount);
   const strips = await Promise.all(
-    [0, 1].map((i) =>
-      sharp(image)
+    Array.from({ length: stripCount }, (_, i) => {
+      const top = Math.max(0, i * step - (i > 0 ? overlap : 0));
+      const bottom =
+        i === stripCount - 1
+          ? height
+          : Math.min(height, (i + 1) * step + overlap);
+      return sharp(image)
         .extract({
           width,
-          height: Math.floor(height / 2),
+          height: Math.max(1, bottom - top),
           left: 0,
-          top: i * Math.floor(height / 2),
+          top,
         })
         .jpeg()
         .toBuffer()
-        .then((b) => b.toString('base64')),
-    ),
+        .then((b) => b.toString('base64'));
+    }),
   );
   try {
     return await readBill({ image: data, strips, expected }, enabled, send);

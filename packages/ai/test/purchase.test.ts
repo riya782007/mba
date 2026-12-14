@@ -89,3 +89,26 @@ it('does not let proofreading fabricate a selling price or conversion', async ()
   expect(result.lines[0]?.rate).toBeUndefined();
   expect(result.lines[0]?.pack).toBeUndefined();
 });
+it('deduplicates overlapping serial rows across strips without losing distinct lines', async () => {
+  const s1 = {
+    lines: [
+      { sr: '1', name: 'Ring', quantity: 2, cost: 10000, amount: 20000 },
+      { sr: '2', name: 'Drop', quantity: 3, cost: 15000, amount: 45000 },
+    ],
+  };
+  const s2 = {
+    lines: [
+      { sr: '2', name: 'Drop', quantity: 3, cost: 15000, amount: 45000 },
+      { sr: '3', name: 'Stud', quantity: 4, cost: 12000, amount: 48000 },
+    ],
+  };
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce({ lineCount: 3, lines: [s1.lines[0]] })
+    .mockResolvedValueOnce(s1)
+    .mockResolvedValueOnce(s2)
+    .mockResolvedValueOnce({ lines: [...s1.lines, s2.lines[1]] });
+  const result = await readBill({ ...photo, expected: 3 }, ['openai'], invoke);
+  expect(result.lines).toHaveLength(3);
+  expect(result.lines.map((l) => l.sr)).toEqual(['1', '2', '3']);
+});

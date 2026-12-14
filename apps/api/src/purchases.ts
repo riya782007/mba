@@ -449,7 +449,7 @@ async function local(s: Shop, x: LabelCommand) {
       if (x.action === 'confirm') {
         if (job.state !== 'sending') return conflict();
         await tx.execute(
-          sql`update counter_printer set verified=${signature} where counter=${job.counter}`,
+          sql`insert into counter_printer(id,org_id,created_by,counter,profile,verified) values(${v7()},${org},${user},${job.counter},${JSON.stringify(d.profile)}::jsonb,${signature}) on conflict(org_id,counter) do update set verified=excluded.verified,updated_at=now(),updated_by=${user},version=counter_printer.version+1`,
         );
       }
       await tx.execute(
