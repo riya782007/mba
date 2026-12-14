@@ -1,4 +1,4 @@
-import { type NextRequest,NextResponse } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
 export function middleware(req: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const headers = new Headers(req.headers);
@@ -13,7 +13,7 @@ export function middleware(req: NextRequest) {
       (process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''),
     "style-src 'self' 'unsafe-inline'",
     "connect-src 'self' https://*.razorpay.com",
-    'frame-src https://*.razorpay.com',
+    'frame-src https://*.razorpay.com https://www.youtube-nocookie.com',
     "img-src 'self' data: https://*.s3.ap-south-1.amazonaws.com https://*.r2.cloudflarestorage.com",
     "object-src 'none'",
     "frame-ancestors 'none'",

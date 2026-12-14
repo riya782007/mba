@@ -1,6 +1,9 @@
 'use client';
-import type { SiteCard } from '@mba/contracts';
+import type { AttributionTag, SiteCard, SocialProfile } from '@mba/contracts';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+
+import type { LinksHubPayload, PublicPagePayload } from './[[...path]]/page';
+import { infoPageContent, isInfoSlug } from './seo';
 export type Brand = {
   name: string;
   accent: string;
@@ -9,7 +12,88 @@ export type Brand = {
   minimum: number;
   shipping: number;
   logo?: string;
+  social?: SocialProfile;
 };
+const cleanTag = (raw: string | null | undefined, fallback: string) => {
+  const v = (raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return v || fallback;
+};
+function captureAttribution(pageSlug: string): AttributionTag {
+  const params = new URLSearchParams(location.search);
+  const clicks: Array<[string, string, string]> = [
+    ['fbclid', 'facebook', 'paid-social'],
+    ['gclid', 'google', 'cpc'],
+    ['ttclid', 'tiktok', 'paid-social'],
+    ['epik', 'pinterest', 'discovery'],
+    ['ScCid', 'snapchat', 'paid-social'],
+  ];
+  const hit = clicks.find(([k]) => params.has(k));
+  const hasNew =
+    params.has('utm_source') || params.has('utm_campaign') || !!hit;
+  if (!hasNew) {
+    try {
+      const saved = sessionStorage.getItem('nej-attr');
+      if (saved) {
+        return { ...(JSON.parse(saved) as AttributionTag), page: pageSlug };
+      }
+    } catch {
+      /* ignore malformed storage */
+    }
+  }
+  const tag: AttributionTag = {
+    page: cleanTag(pageSlug, 'home'),
+    source: cleanTag(params.get('utm_source') ?? hit?.[1], 'direct'),
+    medium: cleanTag(params.get('utm_medium') ?? hit?.[2], 'none'),
+    campaign: cleanTag(params.get('utm_campaign'), pageSlug || 'none'),
+    ...(params.get('utm_content')
+      ? { content: cleanTag(params.get('utm_content'), '') }
+      : {}),
+    ...(params.get('utm_term')
+      ? { term: cleanTag(params.get('utm_term'), '') }
+      : {}),
+  };
+  try {
+    sessionStorage.setItem('nej-attr', JSON.stringify(tag));
+  } catch {
+    /* ignore storage quota */
+  }
+  return tag;
+}
+function socialLinks(social?: SocialProfile) {
+  if (!social) return [];
+  return [
+    social.instagram && {
+      label: 'Instagram',
+      href: 'https://instagram.com/' + encodeURIComponent(social.instagram),
+    },
+    social.facebook && {
+      label: 'Facebook',
+      href: 'https://facebook.com/' + encodeURIComponent(social.facebook),
+    },
+    social.youtube && {
+      label: 'YouTube',
+      href: 'https://youtube.com/@' + encodeURIComponent(social.youtube),
+    },
+    social.pinterest && {
+      label: 'Pinterest',
+      href: 'https://pinterest.com/' + encodeURIComponent(social.pinterest),
+    },
+    social.x && {
+      label: 'X',
+      href: 'https://x.com/' + encodeURIComponent(social.x),
+    },
+    social.linkedin && {
+      label: 'LinkedIn',
+      href:
+        'https://linkedin.com/company/' + encodeURIComponent(social.linkedin),
+    },
+  ].filter((x): x is { label: string; href: string } => Boolean(x));
+}
 type Page = { items: SiteCard[]; categories: string[]; total: number };
 type Line = SiteCard & { pieces: number };
 type Intent = {
@@ -94,19 +178,42 @@ export function Shop({
   path,
   dealerUrl,
   initialItem,
+  campaignData,
+  linksHub,
 }: {
   brand: Brand;
   path: string[];
   dealerUrl: string;
   initialItem?: SiteCard;
+  campaignData?: PublicPagePayload;
+  linksHub?: LinksHubPayload;
 }) {
   const trade = path[0] === 'trade' || (!brand.retail && brand.trade);
   const channel = trade ? 'trade' : 'retail';
   const storage = 'bag-' + channel;
+  const infoSlug =
+    path.length === 1 && isInfoSlug(path[0] ?? '') ? path[0] : '';
+  const initialSort =
+    path[0] === 'shop' && path[1] === 'bestsellers'
+      ? ('offers' as const)
+      : path[0] === 'shop' && path[1] === 'new'
+        ? ('new' as const)
+        : undefined;
   const initialCategory =
     path[0] === 'shop' && path[1] === 'c' && path[2]
       ? decodeURIComponent(path[2])
       : '';
+  const initialView = initialItem
+    ? 'item'
+    : campaignData
+      ? 'campaign'
+      : linksHub
+        ? 'links'
+        : infoSlug
+          ? 'info'
+          : path[0] === 'checkout'
+            ? 'checkout'
+            : 'home';
   const [hi, language] = useState(false),
     [dark, night] = useState(false),
     [large, scale] = useState(false);
@@ -115,10 +222,9 @@ export function Shop({
     [bag, cart] = useState<Line[]>([]),
     [query, search] = useState(''),
     [category, filter] = useState(initialCategory),
+    [sort, setSort] = useState<'new' | 'offers' | undefined>(initialSort),
     [page, move] = useState(0);
-  const [view, go] = useState(
-      initialItem ? 'item' : path[0] === 'checkout' ? 'checkout' : 'home',
-    ),
+  const [view, go] = useState(initialView),
     [item, open] = useState<SiteCard | undefined>(initialItem),
     [error, warn] = useState(''),
     [busy, wait] = useState(false),
@@ -126,9 +232,16 @@ export function Shop({
     [retry, refresh] = useState(0);
   const [ready, start] = useState(false),
     [share, shareKey] = useState(''),
+    [copied, setCopied] = useState(false),
     [sheet, printSheet] = useState(
       path[0] === 'trade' && path[1] === 'line-sheet',
     );
+  const [attribution, setAttribution] = useState<AttributionTag>({
+    page: campaignData?.page.slug ?? (linksHub ? 'links' : 'home'),
+    source: 'direct',
+    medium: 'none',
+    campaign: 'none',
+  });
   const [quote, price] = useState<{
     grand: number;
     goods: number;
@@ -158,6 +271,23 @@ export function Shop({
     } catch {
       cart([]);
     }
+    const pageSlug =
+      campaignData?.page.slug ??
+      (linksHub ? 'links' : initialItem ? 'product' : 'home');
+    const captured = captureAttribution(pageSlug);
+    setAttribution(captured);
+    if (
+      !trade &&
+      brand.retail &&
+      !order &&
+      (campaignData || linksHub || captured.source !== 'direct')
+    ) {
+      void send({
+        action: 'trackEvent',
+        event: 'view',
+        attribution: captured,
+      }).catch(() => undefined);
+    }
     if (order) {
       const token =
         params.get('token') ?? localStorage.getItem('track-' + order);
@@ -183,7 +313,7 @@ export function Shop({
     document.documentElement.lang = hi ? 'hi-IN' : 'en-IN';
   }, [hi]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || view !== 'home') return;
     let active = true;
     const timer = setTimeout(
       () => {
@@ -195,6 +325,7 @@ export function Shop({
               channel,
               query,
               category: category || undefined,
+              sort,
               page,
               share: share || undefined,
             };
@@ -215,7 +346,7 @@ export function Shop({
       active = false;
       clearTimeout(timer);
     };
-  }, [ready, page, channel, query, category, retry, share, sheet]);
+  }, [ready, view, page, channel, query, category, sort, retry, share, sheet]);
   function navigate(target: string) {
     go(target);
     warn('');
@@ -236,6 +367,11 @@ export function Shop({
   }
   function change(p: SiteCard, delta: number) {
     const exists = bag.find((l) => l.variant === p.variant);
+    if (delta > 0 && !trade && brand.retail) {
+      void send({ action: 'trackEvent', event: 'bag', attribution }).catch(
+        () => undefined,
+      );
+    }
     update(
       exists
         ? bag
@@ -245,6 +381,26 @@ export function Shop({
             .filter((l) => l.pieces > 0)
         : [...bag, { ...p, pieces: 1 }],
     );
+  }
+  function addLook(cards: SiteCard[]) {
+    if (!cards.length) return;
+    const next = [...bag];
+    for (const p of cards) {
+      const idx = next.findIndex((l) => l.variant === p.variant);
+      if (idx >= 0) {
+        const current = next[idx];
+        if (current) next[idx] = { ...p, pieces: current.pieces + 1 };
+      } else {
+        next.push({ ...p, pieces: 1 });
+      }
+    }
+    if (!trade && brand.retail) {
+      void send({ action: 'trackEvent', event: 'bag', attribution }).catch(
+        () => undefined,
+      );
+    }
+    update(next);
+    navigate('bag');
   }
   const labels: Record<string, string> = {
     paid: t(
@@ -292,12 +448,20 @@ export function Shop({
         return;
       }
       requestKey.current ||= crypto.randomUUID();
+      if (!trade && brand.retail) {
+        void send({
+          action: 'trackEvent',
+          event: 'checkout',
+          attribution,
+        }).catch(() => undefined);
+      }
       const intent = await send<Intent>({
         action: 'checkout',
         lines,
         buyer,
         key: requestKey.current,
         amount: quote.grand,
+        attribution,
       });
       localStorage.setItem('track-' + intent.order, intent.token);
       localStorage.setItem('latest', intent.order);
@@ -410,12 +574,18 @@ export function Shop({
           </a>
         )}
         {view !== 'home' && !order && (
-          <button
+          <a
             className="back"
-            onClick={() => navigate(view === 'checkout' ? 'bag' : 'home')}
+            href={trade ? '/trade' : '/'}
+            onClick={(e) => {
+              if (view === 'checkout' || view === 'bag' || view === 'item') {
+                e.preventDefault();
+                navigate(view === 'checkout' ? 'bag' : 'home');
+              }
+            }}
           >
             ← {view === 'checkout' ? t('Bag', 'बैग') : t('Collection', 'संग्रह')}
-          </button>
+          </a>
         )}
         {error && !gated && (
           <p role="alert">
@@ -457,6 +627,239 @@ export function Shop({
               {t('Continue', 'आगे बढ़ें')} →
             </a>
           </section>
+        ) : view === 'campaign' && campaignData ? (
+          <section className="campaign">
+            <div className="hero-card">
+              <div className="hero-copy">
+                <span className="eyebrow">
+                  {campaignData.page.eyebrow ||
+                    t('Curated collection', 'विशेष संग्रह')}
+                </span>
+                <h1 ref={heading} tabIndex={-1}>
+                  {hi && campaignData.page.headlineHi
+                    ? campaignData.page.headlineHi
+                    : campaignData.page.headline}
+                </h1>
+                {(campaignData.page.subheadline ||
+                  campaignData.page.subheadlineHi) && (
+                  <p>
+                    {hi && campaignData.page.subheadlineHi
+                      ? campaignData.page.subheadlineHi
+                      : campaignData.page.subheadline}
+                  </p>
+                )}
+                {campaignData.page.badge && (
+                  <p className="pill">{campaignData.page.badge}</p>
+                )}
+                <div className="actions">
+                  {campaignData.page.bundleCta &&
+                  campaignData.items.length > 0 ? (
+                    <button
+                      className="solid"
+                      onClick={() => addLook(campaignData.items)}
+                    >
+                      {t('Shop the look · Add all', 'पूरा सेट बैग में जोड़ें')} (
+                      {campaignData.items.length})
+                    </button>
+                  ) : (
+                    <a className="solid" href="#campaign-grid">
+                      {hi && campaignData.page.ctaLabelHi
+                        ? campaignData.page.ctaLabelHi
+                        : campaignData.page.ctaLabel}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (navigator.share) {
+                        void navigator
+                          .share({ title: brand.name, url: location.href })
+                          .catch(() => undefined);
+                      } else {
+                        void navigator.clipboard
+                          ?.writeText(location.href)
+                          .then(() => setCopied(true))
+                          .catch(() => undefined);
+                      }
+                    }}
+                  >
+                    {copied
+                      ? t('Link copied', 'लिंक कॉपी हुआ')
+                      : t('Share', 'शेयर करें')}
+                  </button>
+                </div>
+              </div>
+              <div className="hero-media">
+                {campaignData.page.videoId ? (
+                  <iframe
+                    className="video"
+                    src={`https://www.youtube-nocookie.com/embed/${campaignData.page.videoId}`}
+                    title={campaignData.page.headline}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : campaignData.heroImage ? (
+                  <img
+                    className="photo"
+                    src={campaignData.heroImage}
+                    alt={campaignData.page.headline}
+                  />
+                ) : null}
+              </div>
+            </div>
+            {campaignData.page.showTrust && (
+              <div className="trust">
+                <span>
+                  {t('Flat shipping', 'डिलीवरी शुल्क')} {amount(brand.shipping)}
+                </span>
+                <span>{t('Live rack stock check', 'लाइव स्टॉक पुष्टि')}</span>
+                <span>
+                  {t('Encrypted Razorpay checkout', 'सुरक्षित Razorpay भुगतान')}
+                </span>
+                <a href="/size-guide">{t('Size guide', 'साइज़ गाइड')}</a>
+              </div>
+            )}
+            <div id="campaign-grid" className="grid">
+              {campaignData.items.map((p) => (
+                <div className="piece" key={p.variant}>
+                  <a
+                    href={`/shop/${encodeURIComponent(p.category || 'all')}/${encodeURIComponent(p.sku)}`}
+                  >
+                    <Photo item={p} />
+                    <span className="caption">{p.name}</span>
+                    <small>
+                      {p.colour} · {p.sku}
+                    </small>
+                    <span>
+                      <b>{amount(p.price)}</b>{' '}
+                      {p.hasOffer && p.mrp && <s>{amount(p.mrp)}</s>}
+                    </span>
+                  </a>
+                  <button
+                    className="solid"
+                    onClick={() => {
+                      change(p, 1);
+                      navigate('bag');
+                    }}
+                  >
+                    {t('Add to bag', 'बैग में जोड़ें')}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <nav>
+              <a href="/shop">{t('All designs', 'सभी डिज़ाइन')}</a>
+              <a href="/shop/new">{t('New arrivals', 'नए डिज़ाइन')}</a>
+              <a href="/shop/bestsellers">{t('Best offers', 'बेस्ट ऑफ़र')}</a>
+              <a href="/links">{t('Social links', 'सोशल लिंक')}</a>
+              {campaignData.page.links.map((l) => (
+                <a key={l.href + l.label} href={l.href}>
+                  {l.label}
+                </a>
+              ))}
+            </nav>
+          </section>
+        ) : view === 'links' && linksHub ? (
+          <section className="panel bio">
+            <span className="eyebrow">
+              {t('Official links', 'आधिकारिक लिंक')}
+            </span>
+            <h1 ref={heading} tabIndex={-1}>
+              {brand.name}
+            </h1>
+            {brand.social?.story && <p>{brand.social.story}</p>}
+            {socialLinks(linksHub.social).length > 0 && (
+              <div className="actions">
+                {socialLinks(linksHub.social).map((s) => (
+                  <a
+                    key={s.label}
+                    href={s.href}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {s.label} ↗
+                  </a>
+                ))}
+              </div>
+            )}
+            <div className="bio-links">
+              <a className="solid" href="/shop">
+                {t('Shop full collection', 'पूरा संग्रह देखें')} →
+              </a>
+              <a className="bio-link" href="/shop/new">
+                {t('New arrivals', 'नए डिज़ाइन')} →
+              </a>
+              <a className="bio-link" href="/shop/bestsellers">
+                {t('Best offers', 'बेस्ट ऑफ़र')} →
+              </a>
+              {linksHub.pages.map((p) => (
+                <a className="bio-link" key={p.slug} href={'/p/' + p.slug}>
+                  <span>
+                    <small>{p.eyebrow || p.platform}</small>
+                    <strong>
+                      {hi && p.headlineHi ? p.headlineHi : p.headline}
+                    </strong>
+                  </span>
+                  <span>→</span>
+                </a>
+              ))}
+              {brand.trade && (
+                <a className="bio-link" href="/trade">
+                  {t('Wholesale trade portal', 'थोक व्यापार पोर्टल')} →
+                </a>
+              )}
+              <a className="bio-link" href="/size-guide">
+                {t('Size & length guide', 'साइज़ गाइड')} →
+              </a>
+            </div>
+            {linksHub.categories.length > 0 && (
+              <nav>
+                {linksHub.categories.map((c) => (
+                  <a key={c} href={'/shop/c/' + encodeURIComponent(c)}>
+                    {c}
+                  </a>
+                ))}
+              </nav>
+            )}
+            {linksHub.items.length > 0 && (
+              <div className="grid">
+                {linksHub.items.map((p) => (
+                  <a
+                    className="piece"
+                    key={p.variant}
+                    href={`/shop/${encodeURIComponent(p.category || 'all')}/${encodeURIComponent(p.sku)}`}
+                  >
+                    <Photo item={p} />
+                    <span className="caption">{p.name}</span>
+                    <span>
+                      <b>{amount(p.price)}</b>
+                    </span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : view === 'info' && infoSlug && isInfoSlug(infoSlug) ? (
+          (() => {
+            const doc = infoPageContent(infoSlug, brand);
+            return (
+              <article className="panel">
+                <h1 ref={heading} tabIndex={-1}>
+                  {hi ? doc.titleHi : doc.title}
+                </h1>
+                <p>{hi ? doc.introHi : doc.intro}</p>
+                {doc.sections.map((sec) => (
+                  <section key={sec.h}>
+                    <h2>{hi ? sec.hHi : sec.h}</h2>
+                    <p>{hi ? sec.pHi : sec.p}</p>
+                  </section>
+                ))}
+                <a className="solid" href="/shop">
+                  {t('Browse collection', 'संग्रह देखें')} →
+                </a>
+              </article>
+            );
+          })()
         ) : view === 'home' ? (
           <>
             <div className="intro">
@@ -515,6 +918,15 @@ export function Shop({
             )}
             {data && (
               <>
+                {!sheet && !trade && (
+                  <nav>
+                    <a href="/shop/new">{t('New arrivals', 'नए डिज़ाइन')}</a>
+                    <a href="/shop/bestsellers">
+                      {t('Best offers', 'बेस्ट ऑफ़र')}
+                    </a>
+                    <a href="/links">{t('Social links', 'सोशल लिंक')}</a>
+                  </nav>
+                )}
                 {!sheet && (
                   <nav>
                     {['', ...data.categories].map((c) => (
@@ -523,6 +935,7 @@ export function Shop({
                         aria-pressed={c === category}
                         onClick={() => {
                           filter(c);
+                          setSort(undefined);
                           move(0);
                         }}
                       >
@@ -771,6 +1184,55 @@ export function Shop({
           </form>
         )}
       </section>
+      <footer className="site-footer">
+        <div className="wrap footer-grid">
+          <div>
+            <strong>{brand.name}</strong>
+            <p>
+              {brand.social?.story ||
+                t(
+                  'Verified jewellery storefront powered by New Era Jewels.',
+                  'न्यू एरा ज्वेल्स द्वारा संचालित सत्यापित आभूषण स्टोर।',
+                )}
+            </p>
+            {socialLinks(brand.social).length > 0 && (
+              <div className="actions">
+                {socialLinks(brand.social).map((s) => (
+                  <a
+                    key={s.label}
+                    href={s.href}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {s.label}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+          <div>
+            <small>{t('Shop', 'खरीदारी')}</small>
+            <a href="/shop">{t('All designs', 'सभी डिज़ाइन')}</a>
+            <a href="/shop/new">{t('New arrivals', 'नए डिज़ाइन')}</a>
+            <a href="/shop/bestsellers">{t('Best offers', 'बेस्ट ऑफ़र')}</a>
+            <a href="/links">{t('Social links', 'सोशल लिंक')}</a>
+            {brand.trade && (
+              <a href="/trade">{t('Wholesale trade', 'थोक व्यापार')}</a>
+            )}
+          </div>
+          <div>
+            <small>{t('Information', 'जानकारी')}</small>
+            <a href="/about">{t('About us', 'हमारे बारे में')}</a>
+            <a href="/shipping">{t('Shipping policy', 'डिलीवरी नीति')}</a>
+            <a href="/returns">{t('Returns & refunds', 'रिटर्न और रिफ़ंड')}</a>
+            <a href="/size-guide">{t('Size guide', 'साइज़ गाइड')}</a>
+            <a href="/faq">{t('FAQ', 'सवाल-जवाब')}</a>
+            <a href="/contact">{t('Contact', 'संपर्क')}</a>
+            <a href="/privacy">{t('Privacy', 'गोपनीयता')}</a>
+            <a href="/terms">{t('Terms', 'नियम')}</a>
+          </div>
+        </div>
+      </footer>
     </main>
   );
 }

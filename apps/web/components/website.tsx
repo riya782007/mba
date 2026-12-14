@@ -3,7 +3,13 @@ import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/noto-sans-devanagari/wght.css';
 import './website.css';
 
-import { hostName, type SiteSettings, websiteCommand } from '@mba/contracts';
+import {
+  type CampaignPage,
+  hostName,
+  type SiteSettings,
+  type SocialPlatform,
+  websiteCommand,
+} from '@mba/contracts';
 import { parse } from '@mba/money';
 import { formatPaise as money } from '@mba/pricing';
 import { useLocale } from 'next-intl';
@@ -50,6 +56,22 @@ type Order = {
     lines: { sku: string; pieces: number; name: string; colour: string }[];
   };
 };
+type StoredPage = CampaignPage & {
+  id: string;
+  version: number;
+  updated: string;
+};
+type FunnelRow = {
+  page: string;
+  source: string;
+  medium: string;
+  campaign: string;
+  views: number;
+  bags: number;
+  checkouts: number;
+  orders: number;
+  revenue: number;
+};
 type View = {
   settings: (SiteSettings & { version: number }) | null;
   accounts?: string[];
@@ -66,7 +88,54 @@ type View = {
     snapshot: { total: number; lines: { sku: string; pieces: number }[] };
   }[];
   shares: { id: string; expiry: string }[];
+  pages?: StoredPage[];
+  analytics?: FunnelRow[];
 };
+const PLATFORMS: Array<[SocialPlatform, string, string]> = [
+  ['instagram', 'Instagram / Reels', 'paid-social'],
+  ['facebook', 'Facebook / Meta Ads', 'paid-social'],
+  ['youtube', 'YouTube / Shorts', 'video'],
+  ['pinterest', 'Pinterest', 'discovery'],
+  ['snapchat', 'Snapchat', 'paid-social'],
+  ['google', 'Google Ads', 'cpc'],
+  ['x', 'X (Twitter)', 'social'],
+  ['linkedin', 'LinkedIn', 'social'],
+  ['bio', 'Link-in-Bio Hub', 'bio'],
+];
+function parseYoutubeInput(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  try {
+    const u = new URL(trimmed);
+    const v = u.searchParams.get('v');
+    if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+    const parts = u.pathname.split('/').filter(Boolean);
+    const id = u.hostname.toLowerCase() === 'youtu.be' ? parts[0] : parts[1];
+    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function utmLink(
+  host: string,
+  slug: string,
+  platform: SocialPlatform,
+  content: string,
+) {
+  const med = PLATFORMS.find(([p]) => p === platform)?.[2] ?? 'social';
+  const url = new URL('https://' + host + '/p/' + encodeURIComponent(slug));
+  url.searchParams.set('utm_source', platform);
+  url.searchParams.set('utm_medium', med);
+  url.searchParams.set('utm_campaign', slug);
+  const c = content
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (c) url.searchParams.set('utm_content', c);
+  return url.toString();
+}
 type Text = (en: string, hi: string) => string;
 function useCopy(): Text {
   const hi = useLocale() === 'hi';
@@ -309,7 +378,11 @@ export function Website({ org, api }: { org: string; api: string }) {
     [tab, go] = useState('orders'),
     [selected, select] = useState<string[]>([]),
     [share, link] = useState(''),
-    [tickets, list] = useState<Ticket[]>([]);
+    [tickets, list] = useState<Ticket[]>([]),
+    [editingPage, setEditingPage] = useState<StoredPage | null>(null),
+    [pageProducts, setPageProducts] = useState<string[]>([]),
+    [utmPlatform, setUtmPlatform] = useState<SocialPlatform>('instagram'),
+    [utmContent, setUtmContent] = useState('');
   const lock = useRef(false);
   const refresh = useCallback(async () => {
     if (support)
@@ -368,6 +441,7 @@ export function Website({ org, api }: { org: string; api: string }) {
   const labels: Record<string, string> = {
     orders: t('Orders', 'ऑर्डर'),
     designs: t('Designs', 'डिज़ाइन'),
+    pages: t('Social & Pages', 'सोशल और पेज'),
     trade: t('Dealers & quotes', 'डीलर और भाव'),
     settings: t('Settings', 'सेटिंग'),
     domains: t('Domains', 'डोमेन'),
@@ -736,6 +810,405 @@ export function Website({ org, api }: { org: string; api: string }) {
               ))}
             </section>
           )}
+          {settings === 'pages' && (
+            <div className="cols">
+              <form
+                className="box"
+                key={editingPage?.id ?? 'new-page'}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const g = fields(e.currentTarget);
+                  const rawVideo = g('videoId');
+                  const videoId = parseYoutubeInput(rawVideo);
+                  if (rawVideo && !videoId) {
+                    warn(
+                      t(
+                        'Enter a valid YouTube video URL or 11-character video ID.',
+                        'सही YouTube वीडियो लिंक या 11-अक्षर का ID डालें।',
+                      ),
+                    );
+                    return;
+                  }
+                  void run({
+                    action: 'savePage',
+                    page: {
+                      slug: g('slug'),
+                      platform: g('platform') as SocialPlatform,
+                      active: !!g('active'),
+                      eyebrow: g('eyebrow') || undefined,
+                      headline: g('headline'),
+                      headlineHi: g('headlineHi') || undefined,
+                      subheadline: g('subheadline') || undefined,
+                      subheadlineHi: g('subheadlineHi') || undefined,
+                      ctaLabel: g('ctaLabel') || 'Shop now',
+                      badge: g('badge') || undefined,
+                      heroProduct: g('heroProduct') || undefined,
+                      videoId,
+                      products: pageProducts,
+                      sort: g('sort') as CampaignPage['sort'],
+                      bundleCta: !!g('bundleCta'),
+                      showTrust: true,
+                      links: [],
+                    },
+                  }).then(() => {
+                    setEditingPage(null);
+                    setPageProducts([]);
+                  });
+                }}
+              >
+                <h2>
+                  {editingPage
+                    ? t('Edit social campaign page', 'सोशल पेज बदलें')
+                    : t('New social campaign page', 'नया सोशल कैंपेन पेज')}
+                </h2>
+                <label>
+                  {t('Target social channel', 'लक्षित सोशल मीडिया')}
+                  <select
+                    name="platform"
+                    defaultValue={editingPage?.platform ?? 'instagram'}
+                  >
+                    {PLATFORMS.map(([val, name]) => (
+                      <option key={val} value={val}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t(
+                    'Page URL slug (e.g. bridal-reels)',
+                    'पेज पता (जैसे bridal-reels)',
+                  )}
+                  <input
+                    name="slug"
+                    required
+                    defaultValue={editingPage?.slug}
+                    placeholder="bridal-reels"
+                    pattern="[a-z0-9][a-z0-9\-]{1,48}[a-z0-9]"
+                  />
+                </label>
+                <div className="tools">
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="active"
+                      defaultChecked={editingPage?.active ?? true}
+                    />{' '}
+                    {t('Publish live', 'लाइव प्रकाशित करें')}
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="bundleCta"
+                      defaultChecked={editingPage?.bundleCta ?? false}
+                    />{' '}
+                    {t(
+                      'Shop-the-look (add all to bag)',
+                      'पूरा सेट एक क्लिक में जोड़ें',
+                    )}
+                  </label>
+                </div>
+                <label>
+                  {t('Headline (English)', 'शीर्षक (English)')}
+                  <input
+                    name="headline"
+                    required
+                    maxLength={100}
+                    defaultValue={editingPage?.headline}
+                    placeholder="Bridal Kundan Edit"
+                  />
+                </label>
+                <label>
+                  {t('Headline (Hindi, optional)', 'शीर्षक (हिंदी, वैकल्पिक)')}
+                  <input
+                    name="headlineHi"
+                    maxLength={100}
+                    defaultValue={editingPage?.headlineHi}
+                    placeholder="ब्राइडल कुंदन कलेक्शन"
+                  />
+                </label>
+                <label>
+                  {t('Subheadline', 'उप-शीर्षक')}
+                  <input
+                    name="subheadline"
+                    maxLength={240}
+                    defaultValue={editingPage?.subheadline}
+                    placeholder="Lightweight gold-plated sets ready for dispatch."
+                  />
+                </label>
+                <div className="tools">
+                  <label>
+                    {t('Eyebrow tag', 'छोटा टैग')}
+                    <input
+                      name="eyebrow"
+                      maxLength={100}
+                      defaultValue={editingPage?.eyebrow}
+                      placeholder="AS SEEN ON REELS"
+                    />
+                  </label>
+                  <label>
+                    {t('Trust badge', 'विश्वास बैज')}
+                    <input
+                      name="badge"
+                      maxLength={60}
+                      defaultValue={editingPage?.badge}
+                      placeholder="Anti-tarnish finish"
+                    />
+                  </label>
+                </div>
+                <label>
+                  {t('CTA button label', 'बटन का नाम')}
+                  <input
+                    name="ctaLabel"
+                    maxLength={40}
+                    defaultValue={editingPage?.ctaLabel ?? 'Shop now'}
+                  />
+                </label>
+                <label>
+                  {t('Hero design photo', 'मुख्य डिज़ाइन फ़ोटो')}
+                  <select
+                    name="heroProduct"
+                    defaultValue={editingPage?.heroProduct ?? ''}
+                  >
+                    <option value="">
+                      {t('First featured design', 'पहला डिज़ाइन')}
+                    </option>
+                    {data.designs
+                      .filter((d) => d.visible && d.retail)
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  {t(
+                    'YouTube / Shorts video URL or ID (optional)',
+                    'YouTube वीडियो लिंक या ID',
+                  )}
+                  <input
+                    name="videoId"
+                    defaultValue={editingPage?.videoId}
+                    placeholder="https://youtube.com/shorts/..."
+                  />
+                </label>
+                <label>
+                  {t('Product sort order', 'डिज़ाइन क्रम')}
+                  <select
+                    name="sort"
+                    defaultValue={editingPage?.sort ?? 'featured'}
+                  >
+                    <option value="featured">{t('Featured', 'प्रमुख')}</option>
+                    <option value="new">
+                      {t('New arrivals', 'नए डिज़ाइन')}
+                    </option>
+                    <option value="offers">
+                      {t('Best offers', 'बेस्ट ऑफ़र')}
+                    </option>
+                    <option value="price_asc">
+                      {t('Price low to high', 'कम से अधिक दाम')}
+                    </option>
+                    <option value="price_desc">
+                      {t('Price high to low', 'अधिक से कम दाम')}
+                    </option>
+                  </select>
+                </label>
+                <small>
+                  {t(
+                    `Featured designs (${pageProducts.length} selected; leave empty to show all published retail designs)`,
+                    `चुने गए डिज़ाइन (${pageProducts.length}; खाली छोड़ने पर सभी खुदरा डिज़ाइन दिखेंगे)`,
+                  )}
+                </small>
+                {data.designs
+                  .filter((d) => d.visible && d.retail)
+                  .slice(0, 40)
+                  .map((d) => (
+                    <label className="line pick" key={d.id}>
+                      <input
+                        type="checkbox"
+                        checked={pageProducts.includes(d.id)}
+                        onChange={(e) =>
+                          setPageProducts(
+                            e.target.checked
+                              ? [...pageProducts, d.id]
+                              : pageProducts.filter((id) => id !== d.id),
+                          )
+                        }
+                      />
+                      <span>
+                        <b>{d.name}</b>
+                        <small>{d.article}</small>
+                      </span>
+                    </label>
+                  ))}
+                <div className="tools">
+                  <button className="prime">
+                    {t('Save campaign page', 'पेज सेव करें')}
+                  </button>
+                  {editingPage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPage(null);
+                        setPageProducts([]);
+                      }}
+                    >
+                      {t('Cancel edit', 'रद्द करें')}
+                    </button>
+                  )}
+                </div>
+              </form>
+              <div>
+                <section className="box">
+                  <h2>{t('Link-in-Bio Hub', 'बायो लिंक हब')}</h2>
+                  <p>
+                    {t(
+                      'Put this link in your Instagram, YouTube, Facebook, and Pinterest profiles to showcase all active drops and categories.',
+                      'अपने सभी सोशल प्रोफ़ाइल बायो में यह लिंक लगाएँ।',
+                    )}
+                  </p>
+                  {free && (
+                    <div className="line">
+                      <code>{'https://' + free + '/links'}</code>
+                      <Copy text={'https://' + free + '/links'} />
+                    </div>
+                  )}
+                </section>
+                <section className="box">
+                  <h2>
+                    {t('Campaign pages & UTM builder', 'कैंपेन पेज और UTM लिंक')}
+                  </h2>
+                  <div className="tools">
+                    <label>
+                      {t('Copy link for platform', 'प्लेटफ़ॉर्म चुनें')}
+                      <select
+                        value={utmPlatform}
+                        onChange={(e) =>
+                          setUtmPlatform(e.target.value as SocialPlatform)
+                        }
+                      >
+                        {PLATFORMS.map(([val, name]) => (
+                          <option key={val} value={val}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {t(
+                        'Ad / Reel tag (utm_content)',
+                        'विज्ञापन टैग (utm_content)',
+                      )}
+                      <input
+                        value={utmContent}
+                        onChange={(e) => setUtmContent(e.target.value)}
+                        placeholder="reel-hook-1"
+                      />
+                    </label>
+                  </div>
+                  {!(data.pages ?? []).length && (
+                    <p>
+                      {t(
+                        'Create your first targeted landing page on the left.',
+                        'बाएँ फॉर्म से अपना पहला सोशल लैंडिंग पेज बनाएँ।',
+                      )}
+                    </p>
+                  )}
+                  {(data.pages ?? []).map((p) => (
+                    <article key={p.id}>
+                      <div className="line">
+                        <b>{p.headline}</b>
+                        <span className="badge">
+                          {p.active ? t('Live', 'लाइव') : t('Draft', 'ड्राफ्ट')} ·{' '}
+                          {p.platform}
+                        </span>
+                      </div>
+                      <small>/p/{p.slug}</small>
+                      {free && (
+                        <div className="line">
+                          <code>
+                            {utmLink(free, p.slug, utmPlatform, utmContent)}
+                          </code>
+                          <Copy
+                            text={utmLink(
+                              free,
+                              p.slug,
+                              utmPlatform,
+                              utmContent,
+                            )}
+                          />
+                        </div>
+                      )}
+                      <div className="tools">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPage(p);
+                            setPageProducts(p.products);
+                          }}
+                        >
+                          {t('Edit', 'बदलें')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void run({
+                              action: 'savePage',
+                              page: { ...p, active: !p.active },
+                            })
+                          }
+                        >
+                          {p.active
+                            ? t('Pause', 'रोकें')
+                            : t('Publish', 'प्रकाशित करें')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(t('Delete ', 'हटाएँ ') + p.slug + '?'))
+                              void run({ action: 'deletePage', id: p.id });
+                          }}
+                        >
+                          {t('Delete', 'हटाएँ')}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </section>
+                <section className="box">
+                  <h2>
+                    {t('30-day social attribution', '30 दिन का सोशल प्रदर्शन')}
+                  </h2>
+                  {!(data.analytics ?? []).length ? (
+                    <p>
+                      {t(
+                        'Visits, bag adds, checkouts, and paid orders from social links appear here.',
+                        'सोशल लिंक से आने वाले विज़िट, बैग और ऑर्डर यहाँ दिखेंगे।',
+                      )}
+                    </p>
+                  ) : (
+                    (data.analytics ?? []).map((a, idx) => (
+                      <article key={idx}>
+                        <div className="line">
+                          <b>
+                            /p/{a.page} · {a.source}
+                          </b>
+                          <strong>{money(a.revenue)}</strong>
+                        </div>
+                        <small>
+                          {a.medium} / {a.campaign} · {a.views}{' '}
+                          {t('views', 'विज़िट')} · {a.bags} {t('bags', 'बैग')} ·{' '}
+                          {a.checkouts} {t('checkouts', 'चेकआउट')} · {a.orders}{' '}
+                          {t('orders', 'ऑर्डर')}
+                        </small>
+                      </article>
+                    ))
+                  )}
+                </section>
+              </div>
+            </div>
+          )}
           {settings === 'trade' && (
             <div className="cols">
               <section className="box">
@@ -836,6 +1309,30 @@ export function Website({ org, api }: { org: string; api: string }) {
                         minimum: paise(g('minimum')),
                         account: g('account'),
                         logo: g('logo') || undefined,
+                        social: {
+                          ...(g('socialInstagram')
+                            ? { instagram: g('socialInstagram') }
+                            : {}),
+                          ...(g('socialFacebook')
+                            ? { facebook: g('socialFacebook') }
+                            : {}),
+                          ...(g('socialYoutube')
+                            ? { youtube: g('socialYoutube') }
+                            : {}),
+                          ...(g('socialPinterest')
+                            ? { pinterest: g('socialPinterest') }
+                            : {}),
+                          ...(g('socialPhone')
+                            ? { phone: g('socialPhone') }
+                            : {}),
+                          ...(g('socialEmail')
+                            ? { email: g('socialEmail') }
+                            : {}),
+                          ...(g('socialCity') ? { city: g('socialCity') } : {}),
+                          ...(g('socialStory')
+                            ? { story: g('socialStory') }
+                            : {}),
+                        },
                       },
                     });
                   } catch {
@@ -940,6 +1437,74 @@ export function Website({ org, api }: { org: string; api: string }) {
                     ))}
                   </datalist>
                 </label>
+                <details>
+                  <summary>
+                    {t(
+                      'Social handles & brand story (optional)',
+                      'सोशल हैंडल और ब्रांड परिचय (वैकल्पिक)',
+                    )}
+                  </summary>
+                  <label>
+                    Instagram
+                    <input
+                      name="socialInstagram"
+                      defaultValue={s?.social?.instagram}
+                      placeholder="yourshop"
+                    />
+                  </label>
+                  <label>
+                    Facebook
+                    <input
+                      name="socialFacebook"
+                      defaultValue={s?.social?.facebook}
+                      placeholder="yourshop"
+                    />
+                  </label>
+                  <label>
+                    YouTube handle
+                    <input
+                      name="socialYoutube"
+                      defaultValue={s?.social?.youtube}
+                      placeholder="yourshop"
+                    />
+                  </label>
+                  <label>
+                    Pinterest
+                    <input
+                      name="socialPinterest"
+                      defaultValue={s?.social?.pinterest}
+                      placeholder="yourshop"
+                    />
+                  </label>
+                  <label>
+                    {t('Support phone', 'संपर्क फ़ोन')}
+                    <input
+                      name="socialPhone"
+                      pattern="[6-9][0-9]{9}"
+                      defaultValue={s?.social?.phone}
+                    />
+                  </label>
+                  <label>
+                    {t('Support email', 'संपर्क ईमेल')}
+                    <input
+                      name="socialEmail"
+                      type="email"
+                      defaultValue={s?.social?.email}
+                    />
+                  </label>
+                  <label>
+                    {t('City', 'शहर')}
+                    <input name="socialCity" defaultValue={s?.social?.city} />
+                  </label>
+                  <label>
+                    {t('Short brand story', 'संक्षिप्त ब्रांड परिचय')}
+                    <input
+                      name="socialStory"
+                      maxLength={500}
+                      defaultValue={s?.social?.story}
+                    />
+                  </label>
+                </details>
                 <button className="prime">
                   {t('Save settings', 'सेटिंग सेव करें')}
                 </button>
