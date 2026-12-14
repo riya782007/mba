@@ -215,7 +215,7 @@ function Access({ shop }: { shop: View }) {
       {shop.features.includes('ai_labels') && (
         <a href={'/labels?shop=' + shop.id}>{t('ai_labels')} →</a>
       )}
-      {[1, 3].includes(shop.days) && shop.status === 'trial' && (
+      {shop.days >= 1 && shop.days <= 3 && shop.status === 'trial' && (
         <p>{t('reminder', { days: shop.days })}</p>
       )}
       <div className="nejChips">

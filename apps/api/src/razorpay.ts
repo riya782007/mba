@@ -331,7 +331,16 @@ export async function receive(
     const tier = code.parse(changing ? row.next_code : row.code);
     const amount = Number(changing ? row.next_amount : row.amount);
     const charge = payload.payment?.entity;
-    if (status === 'charged' && charge?.amount !== amount) conflict();
+    const proratedUpgrade = !changing && row.status === 'active';
+    if (
+      status === 'charged' &&
+      !(
+        charge &&
+        (charge.amount === amount ||
+          (proratedUpgrade && charge.amount > 0 && charge.amount <= amount))
+      )
+    )
+      conflict();
     const prior = row.period_end
       ? z.coerce.date().parse(row.period_end).getTime() / 1000
       : 0;
@@ -348,7 +357,7 @@ export async function receive(
         : accessUntil(status, period, at);
     const end = new Date(until * 1000);
     await tx.execute(
-      sql`update subscription set status=${status},event_at=${at},period_end=to_timestamp(${period}),access_end=${end},invoice_id=coalesce(${charge?.invoice_id ?? null},invoice_id),updated_at=now(),version=version+1 where id=${id}`,
+      sql`update subscription set status=${status},event_at=${at},period_end=case when ${period > 0} then to_timestamp(${period}) else period_end end,access_end=${end},invoice_id=coalesce(${charge?.invoice_id ?? null},invoice_id),updated_at=now(),version=version+1 where id=${id}`,
     );
     if (changing)
       await tx.execute(

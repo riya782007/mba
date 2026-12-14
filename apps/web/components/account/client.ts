@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 const problemSchema = z.object({
   code: z.string(),
+  plan: z.string().optional(),
   organizations: z
     .array(z.object({ slug: z.string(), name: z.string() }))
     .optional(),
@@ -12,6 +13,7 @@ export class AccountRequestError extends Error {
     readonly status: number,
     readonly code: string,
     readonly organizations: { slug: string; name: string }[] = [],
+    readonly plan?: string,
   ) {
     super(code);
   }
@@ -67,6 +69,7 @@ export async function accountResponse(
     response.status,
     code,
     parsed.success ? parsed.data.organizations : undefined,
+    parsed.success ? parsed.data.plan : undefined,
   );
 }
 
