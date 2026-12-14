@@ -1,4 +1,4 @@
-import { quote,type Snapshot } from '@mba/billing';
+import { quote, type Snapshot } from '@mba/billing';
 import {
   billingSettings,
   type CheckoutRequest,
@@ -155,6 +155,13 @@ export async function decide(
       const buyer = JSON.parse(
         unseal(o.destination, org + id),
       ) as CheckoutRequest['buyer'];
+      const billingRow = await first<{ config: unknown; version: number }>(
+        tx,
+        sql`select config,version from billing_settings`,
+      );
+      const config = billingRow
+        ? billingSettings.parse(billingRow.config)
+        : initial(snapshot.seller.name);
       const book = new BillingBook({
         tx,
         org,
@@ -162,9 +169,9 @@ export async function decide(
         shop: snapshot.seller.name,
         owner: true,
         actions: [],
-        config: initial(snapshot.seller.name),
+        config,
         key: id,
-        version: 0,
+        version: billingRow?.version ?? 0,
       });
       bill = await book.acceptWebsite(
         id,
@@ -186,13 +193,31 @@ export async function decide(
 }
 export async function inbox(tx: Tx, org: string) {
   const orders = await rows<
-    Order & { amount: number; provider: string; created: string }
+    Order & {
+      amount: number;
+      provider: string;
+      created: string;
+      captured: number;
+      refunded: number;
+      captures: number;
+    }
   >(
     tx,
-    sql`select id,state,amount_paise::float8 amount,provider_order provider,created_at::text created,destination,snapshot from website_order where state not in ('unpaid','creating') order by state in ('paid','shortage','refund_due','review') desc,created_at desc limit 250`,
+    sql`select o.id,o.state,o.amount_paise::float8 amount,o.provider_order provider,o.created_at::text created,o.destination,o.snapshot,
+      coalesce((select sum(e.amount_paise)::float8 from website_event e where e.order_id=o.id and e.kind='captured'),0) captured,
+      coalesce((select sum(e.amount_paise)::float8 from website_event e where e.order_id=o.id and e.kind='refunded'),0) refunded,
+      coalesce((select count(*)::int from website_event e where e.order_id=o.id and e.kind='captured'),0) captures
+      from website_order o where o.state not in ('unpaid','creating')
+      order by o.state in ('paid','shortage','refund_due','review') desc,o.created_at desc limit 250`,
   );
-  return orders.map(({ destination, ...o }) => ({
+  return orders.map(({ destination, captures, ...o }) => ({
     ...o,
+    reconciliation:
+      o.state === 'review' ||
+      captures > 1 ||
+      (captures > 0 && o.captured !== o.amount) ||
+      (o.refunded > 0 && o.state !== 'refunded') ||
+      o.refunded > o.amount,
     buyer: JSON.parse(
       unseal(destination, org + o.id),
     ) as CheckoutRequest['buyer'],

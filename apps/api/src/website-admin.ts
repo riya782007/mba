@@ -1,5 +1,5 @@
 import { assertCan } from '@mba/authz';
-import { hostName, type WebsiteCommand } from '@mba/contracts';
+import { billingSettings, hostName, type WebsiteCommand } from '@mba/contracts';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
@@ -66,8 +66,24 @@ export async function administer(
             sql`select p.id,p.name,p.visible,coalesce(l.retail,false) retail,coalesce(l.trade,false) trade,p.article from product p left join website_listing l on p.id=l.product_id order by p.name,p.id`,
           )
         : [];
+      const billingRow = await first<{ config: unknown }>(
+        tx,
+        sql`select config from billing_settings`,
+      );
+      const parsedBilling = billingRow
+        ? billingSettings.safeParse(billingRow.config)
+        : null;
+      const accounts = [
+        ...new Set([
+          'Razorpay',
+          ...(parsedBilling?.success
+            ? parsedBilling.data.methods.map((m) => m.name)
+            : []),
+        ]),
+      ];
       return {
         settings: s,
+        accounts,
         active: active.map((a) => a.feature),
         orders: await inbox(tx, org),
         designs,

@@ -136,12 +136,6 @@ export async function checkDomain(
   adding = false,
 ) {
   const host = h.hostname;
-  if (h.expired && !adding) {
-    await ticket(tx, platform, h);
-    await tx.execute(
-      sql`update website_host set check_at=null where id=${h.id}`,
-    );
-  }
   const d = domain.safeParse(await domainApi(adding ? 'add' : 'get', host));
   if (!d.success || d.data.name !== host)
     return fail('DOMAIN_UNAVAILABLE', 503);
@@ -177,10 +171,13 @@ export async function checkDomain(
   await tx.execute(
     sql`update website_host set state=${state},expected=${JSON.stringify(expected)}::jsonb,observed=${JSON.stringify(observed)}::jsonb,updated_at=now(),check_at=case when ${state === 'live' || h.expired} then null else least(deadline,now()+interval '10 minutes') end where id=${h.id}`,
   );
-  if (state === 'live')
+  if (state === 'live') {
     await tx.execute(
       sql`update website_ticket set closed_at=now() where host_id=${h.id} and closed_at is null`,
     );
+  } else if (h.expired && !adding) {
+    await ticket(tx, platform, { ...h, expected, observed });
+  }
   return { state };
 }
 export async function manageDomain(

@@ -165,6 +165,40 @@ type RecordRow = {
   expired: boolean;
   key_id: string;
 };
+export function nextOrderState(input: {
+  currentState: string;
+  orderAmount: number;
+  expired: boolean;
+  kind: 'captured' | 'refunded';
+  eventAmount: number;
+  totalRefundedAfter: number;
+}): { state: string; reconciliation: boolean } {
+  const {
+    currentState,
+    orderAmount,
+    expired,
+    kind,
+    eventAmount,
+    totalRefundedAfter,
+  } = input;
+  if (kind === 'captured') {
+    if (currentState === 'unpaid' && !expired && eventAmount === orderAmount) {
+      return { state: 'paid', reconciliation: false };
+    }
+    if (currentState === 'unpaid' || currentState === 'creating') {
+      return { state: 'review', reconciliation: true };
+    }
+    // Never overwrite paid, shortage, accepted, refund_due or refunded with review.
+    return { state: currentState, reconciliation: true };
+  }
+  if (currentState === 'refund_due') {
+    if (totalRefundedAfter === orderAmount) {
+      return { state: 'refunded', reconciliation: false };
+    }
+    return { state: 'refund_due', reconciliation: true };
+  }
+  return { state: currentState, reconciliation: true };
+}
 async function record(
   tx: Tx,
   org: string,
@@ -198,24 +232,26 @@ async function record(
   await tx.execute(
     sql`insert into website_event(id,org_id,order_id,event_key,provider_ref,amount_paise,kind,digest) values(${v7()},${org},${order.id},${eventKey},${ref},${entity.amount},${kind},${digest})`,
   );
-  let state = 'review';
-  if (
-    capture &&
-    order.state === 'unpaid' &&
-    !order.expired &&
-    entity.amount === order.amount
-  )
-    state = 'paid';
-  if (
-    !capture &&
-    order.state === 'refund_due' &&
-    entity.amount === order.amount
-  )
-    state = 'refunded';
-  await tx.execute(
-    sql`update website_order set state=${state},updated_at=now(),version=version+1 where id=${order.id}`,
-  );
-  return { state };
+  const refundedRow = capture
+    ? null
+    : await first<{ total: number }>(
+        tx,
+        sql`select coalesce(sum(amount_paise),0)::float8 total from website_event where order_id=${order.id} and kind='refunded'`,
+      );
+  const next = nextOrderState({
+    currentState: order.state,
+    orderAmount: order.amount,
+    expired: order.expired,
+    kind,
+    eventAmount: entity.amount,
+    totalRefundedAfter: refundedRow?.total ?? 0,
+  });
+  if (next.state !== order.state) {
+    await tx.execute(
+      sql`update website_order set state=${next.state},updated_at=now(),version=version+1 where id=${order.id}`,
+    );
+  }
+  return { state: next.state, reconciliation: next.reconciliation };
 }
 // https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/
 // https://razorpay.com/docs/webhooks/validate-test/
@@ -235,7 +271,13 @@ export async function webhook(
       !verifyEvent(raw, signature, m.webhookSecret)
     )
       return fail('INVALID_SIGNATURE', 401);
-    const parsed = event.safeParse(JSON.parse(raw.toString()));
+    let rawJson: unknown;
+    try {
+      rawJson = JSON.parse(raw.toString());
+    } catch {
+      return fail('INVALID_EVENT', 400);
+    }
+    const parsed = event.safeParse(rawJson);
     if (!parsed.success) return fail('INVALID_EVENT', 400);
     await record(tx, org, key, parsed.data);
     return { ok: true };
@@ -252,6 +294,7 @@ export async function track(
   );
   if (!order) return fail('NOT_FOUND', 404);
   if (x.action === 'track') return { state: order.state, amount: order.amount };
+  if (!order.provider_order) return fail('INVALID_STATE', 409);
   const { m } = await credentials(tx, org, order.key_id);
   if (
     !verifyEvent(
