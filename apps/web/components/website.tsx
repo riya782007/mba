@@ -3,11 +3,11 @@ import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/noto-sans-devanagari/wght.css';
 import './website.css';
 
-import { hostName,type SiteSettings, websiteCommand } from '@mba/contracts';
+import { hostName, type SiteSettings, websiteCommand } from '@mba/contracts';
 import { parse } from '@mba/money';
 import { formatPaise as money } from '@mba/pricing';
 import { useLocale } from 'next-intl';
-import { useCallback, useEffect, useRef,useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
 import { ThemeToggle } from './theme-toggle';
@@ -41,6 +41,9 @@ type Order = {
   state: string;
   buyer: Person;
   amount: number;
+  captured?: number;
+  refunded?: number;
+  reconciliation?: boolean;
   provider: string;
   created: string;
   snapshot: {
@@ -49,6 +52,7 @@ type Order = {
 };
 type View = {
   settings: (SiteSettings & { version: number }) | null;
+  accounts?: string[];
   active: string[];
   orders: Order[];
   designs: Design[];
@@ -325,8 +329,10 @@ export function Website({ org, api }: { org: string; api: string }) {
   const matches = (value: string) =>
     value.toLowerCase().includes(query.toLowerCase().trim());
   const orders = data?.orders ?? [],
-    attention = orders.filter((o) =>
-      ['paid', 'shortage', 'review', 'refund_due'].includes(o.state),
+    attention = orders.filter(
+      (o) =>
+        ['paid', 'shortage', 'review', 'refund_due'].includes(o.state) ||
+        o.reconciliation,
     ).length;
   const settings = !s ? 'settings' : tab;
   const label = states(t);
@@ -481,7 +487,20 @@ export function Website({ org, api }: { org: string; api: string }) {
                       <h2>{o.buyer.name}</h2>
                       <strong>{money(o.amount)}</strong>
                     </div>
-                    <span className="badge">{label[o.state]}</span>
+                    <div className="tools">
+                      <span className="badge">{label[o.state]}</span>
+                      {o.reconciliation && (
+                        <span className="badge">
+                          {t('Needs reconciliation', 'मिलान जाँचें')}
+                        </span>
+                      )}
+                    </div>
+                    {!!o.refunded && o.refunded > 0 && (
+                      <p>
+                        {t('Verified refund', 'सत्यापित रिफ़ंड')}:{' '}
+                        {money(o.refunded)} / {money(o.amount)}
+                      </p>
+                    )}
                     <p>
                       {o.buyer.phone} · {o.buyer.address}
                     </p>
@@ -850,9 +869,15 @@ export function Website({ org, api }: { org: string; api: string }) {
                   {t('Razorpay receipt account', 'Razorpay भुगतान खाता')}
                   <input
                     name="account"
+                    list="payment-accounts"
                     required
                     defaultValue={s?.account ?? 'Razorpay'}
                   />
+                  <datalist id="payment-accounts">
+                    {(data.accounts ?? ['Razorpay']).map((a) => (
+                      <option key={a} value={a} />
+                    ))}
+                  </datalist>
                 </label>
                 <button className="prime">
                   {t('Save settings', 'सेटिंग सेव करें')}
@@ -1043,12 +1068,39 @@ export function Website({ org, api }: { org: string; api: string }) {
                   )}
                 </p>
                 {[
-                  'GoDaddy · DNS → Manage DNS',
-                  'Hostinger · hPanel → DNS / Nameservers',
-                  'BigRock · Manage Orders → DNS Management',
-                  'Namecheap · Domain List → Advanced DNS',
-                ].map((text) => (
-                  <p key={text}>{text}</p>
+                  [
+                    'GoDaddy',
+                    t(
+                      'My Products → Domain → DNS → Manage DNS → Add New Record (choose A, CNAME or TXT and paste the exact host and value above).',
+                      'My Products → Domain → DNS → Manage DNS → Add New Record (ऊपर दिया A, CNAME या TXT चुनें और मान पेस्ट करें)।',
+                    ),
+                  ],
+                  [
+                    'Hostinger',
+                    t(
+                      'hPanel → Domains → Manage → DNS / Nameservers → Manage DNS records → add each A, CNAME and TXT record above.',
+                      'hPanel → Domains → Manage → DNS / Nameservers → Manage DNS records → ऊपर दिए सभी A, CNAME और TXT रिकॉर्ड जोड़ें।',
+                    ),
+                  ],
+                  [
+                    'BigRock',
+                    t(
+                      'Manage Orders → List/Search Orders → your domain → DNS Management → Manage DNS → Add Record for each entry above.',
+                      'Manage Orders → अपना डोमेन → DNS Management → Manage DNS → Add Record से हर रिकॉर्ड जोड़ें।',
+                    ),
+                  ],
+                  [
+                    'Namecheap',
+                    t(
+                      'Domain List → Manage → Advanced DNS → Host Records → Add New Record for each A, CNAME and TXT entry above.',
+                      'Domain List → Manage → Advanced DNS → Host Records → Add New Record से हर A, CNAME और TXT रिकॉर्ड जोड़ें।',
+                    ),
+                  ],
+                ].map(([registrar, guide]) => (
+                  <details key={registrar}>
+                    <summary>{registrar}</summary>
+                    <p>{guide}</p>
+                  </details>
                 ))}
               </section>
             </div>
