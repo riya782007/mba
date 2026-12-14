@@ -27,7 +27,8 @@ CREATE TABLE website_quote (
   dealer_id uuid NOT NULL, snapshot jsonb NOT NULL, state text NOT NULL
 );
 CREATE TABLE website_share (
-  token_hash bytea NOT NULL, selection jsonb NOT NULL, expires_at timestamptz NOT NULL, revoked_at timestamptz
+  token_hash bytea NOT NULL, selection jsonb NOT NULL, expires_at timestamptz NOT NULL, revoked_at timestamptz,
+  config jsonb NOT NULL DEFAULT '{}', views bigint NOT NULL DEFAULT 0 CHECK(views>=0)
 );
 CREATE TABLE website_order (
   request_key uuid NOT NULL, request_hash bytea NOT NULL, tracking_hash bytea NOT NULL,
@@ -115,7 +116,7 @@ GRANT UPDATE(retail,trade,version,updated_at,updated_by) ON website_listing TO m
 GRANT UPDATE(state,check_at,expected,observed,deadline,channel,updated_at,version) ON website_host TO mba_app;
 GRANT UPDATE(closed_at) ON website_ticket TO mba_app;
 GRANT UPDATE(state,version,updated_at,updated_by) ON website_dealer,website_quote TO mba_app;
-GRANT UPDATE(revoked_at) ON website_share TO mba_app;
+GRANT UPDATE(revoked_at, views) ON website_share TO mba_app;
 GRANT UPDATE(state,version,bill_id,provider_order,updated_at,updated_by) ON website_order TO mba_app;
 GRANT UPDATE(generation,items,updated_at) ON website_cache TO mba_app;
 ALTER TABLE website_page ADD UNIQUE(org_id,slug);

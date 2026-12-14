@@ -103,6 +103,11 @@ export type Item = Pick<
   | 'category'
   | 'mrp'
 > & {
+  subcategory?: string;
+  style?: string;
+  polish?: string;
+  size?: string;
+  tags?: string;
   available: number;
   rate: number;
   wholesale: number | null;
@@ -113,6 +118,18 @@ export type Item = Pick<
 export function project(x: Item, channel: 'retail' | 'trade'): SiteCard | null {
   const price = channel === 'retail' ? x.rate : x.wholesale;
   if (!x[channel] || x.available <= 0 || !price || price < 1) return null;
+  const tags = [
+    ...new Set(
+      (x.tags ?? '')
+        .split(/[,;]+/)
+        .map((t) => t.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, 6);
+  const subcategory = x.subcategory?.trim() || undefined;
+  const style = x.style?.trim() || undefined;
+  const polish = x.polish?.trim() || undefined;
+  const size = x.size?.trim() || undefined;
   return {
     variant: x.variant,
     product: x.product,
@@ -120,6 +137,12 @@ export function project(x: Item, channel: 'retail' | 'trade'): SiteCard | null {
     sku: x.sku,
     description: x.description,
     category: x.category,
+    ...(subcategory ? { subcategory } : {}),
+    ...(style ? { style } : {}),
+    ...(polish ? { polish } : {}),
+    ...(size ? { size } : {}),
+    ...(tags.length ? { tags } : {}),
+    ...(x.available <= 3 ? { lowStock: true } : {}),
     colour: x.colour,
     price,
     mrp: x.mrp,

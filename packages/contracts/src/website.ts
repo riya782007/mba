@@ -112,6 +112,22 @@ export const pageSort = z.enum([
   'price_asc',
   'price_desc',
 ]);
+export const catalogLayout = z.enum(['lookbook', 'grid', 'linesheet']);
+export type CatalogLayout = z.infer<typeof catalogLayout>;
+export const shareConfig = z.strictObject({
+  title: text.default('Curated Catalogue'),
+  titleHi: text.optional(),
+  note: z
+    .string()
+    .trim()
+    .max(240)
+    .regex(/^[^\p{Cc}]+$/u)
+    .optional(),
+  channel: z.enum(['retail', 'trade']).default('trade'),
+  layout: catalogLayout.default('lookbook'),
+  showPrices: z.boolean().default(true),
+});
+export type ShareConfig = z.infer<typeof shareConfig>;
 export const campaignPage = z.strictObject({
   slug: campaignSlug,
   platform: socialPlatform,
@@ -257,7 +273,18 @@ export const websiteCommand = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('share'),
     products: selection,
-    hours: z.int().min(1).max(168),
+    hours: z.int().min(1).max(720),
+    title: text.optional(),
+    titleHi: text.optional(),
+    note: z
+      .string()
+      .trim()
+      .max(240)
+      .regex(/^[^\p{Cc}]+$/u)
+      .optional(),
+    channel: channel.default('trade'),
+    layout: catalogLayout.default('lookbook'),
+    showPrices: z.boolean().default(true),
   }),
   z.strictObject({
     action: z.literal('savePage'),
@@ -275,6 +302,13 @@ export const storefrontCommand = z.discriminatedUnion('action', [
     share: token.optional(),
     query: z.string().max(80).default(''),
     category: z.string().max(100).optional(),
+    subcategory: z.string().trim().max(100).optional(),
+    style: z.string().trim().max(100).optional(),
+    colour: z.string().trim().max(100).optional(),
+    skus: z.array(z.string().trim().min(1).max(100)).max(250).optional(),
+    offersOnly: z.boolean().optional(),
+    minPrice: amount.optional(),
+    maxPrice: amount.optional(),
     variant: id.optional(),
     sku: z.string().trim().min(1).max(100).optional(),
     sort: pageSort.optional(),
@@ -300,6 +334,7 @@ export const storefrontCommand = z.discriminatedUnion('action', [
     event: z.enum(['view', 'bag', 'checkout']),
     attribution: attributionTag,
   }),
+  z.strictObject({ action: z.literal('sharedCatalog'), share: token }),
 ]);
 export type StorefrontCommand = z.infer<typeof storefrontCommand>;
 export type SiteCard = {
@@ -310,6 +345,13 @@ export type SiteCard = {
   description: string;
   colour: string;
   category: string;
+  subcategory?: string;
+  style?: string;
+  polish?: string;
+  size?: string;
+  tags?: string[];
+  lowStock?: boolean;
+  hidePrice?: boolean;
   price: number;
   mrp: number | null;
   image: string | null;
@@ -321,5 +363,8 @@ export type SiteCard = {
     sku: string;
     colour: string;
     price: number;
+    image?: string | null;
+    polish?: string;
+    size?: string;
   }>;
 };

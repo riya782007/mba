@@ -7,7 +7,7 @@ import { fail } from './billing-book';
 import { assertFeature } from './plans';
 import { audit, type Context, inShop } from './shop';
 import { first, lock, rows, settings } from './website-catalogue';
-import { hash, seal, sign } from './website-core';
+import { seal, sign } from './website-core';
 import { manageDomain } from './website-domains';
 import { decide, inbox } from './website-orders';
 import {
@@ -16,6 +16,7 @@ import {
   listPages,
   savePage,
 } from './website-pages';
+import { createShare } from './website-share';
 
 export async function asPlatform<T>(
   c: Context,
@@ -69,7 +70,7 @@ export async function administer(
       const designs = active.length
         ? await rows(
             tx,
-            sql`select p.id,p.name,p.visible,coalesce(l.retail,false) retail,coalesce(l.trade,false) trade,p.article from product p left join website_listing l on p.id=l.product_id order by p.name,p.id`,
+            sql`select p.id,p.name,p.visible,coalesce(l.retail,false) retail,coalesce(l.trade,false) trade,p.article,coalesce(p.details->>'category','') category from product p left join website_listing l on p.id=l.product_id order by p.name,p.id`,
           )
         : [];
       const billingRow = await first<{ config: unknown }>(
@@ -111,7 +112,7 @@ export async function administer(
         ),
         shares: await rows(
           tx,
-          sql`select id,expires_at::text expiry from website_share where revoked_at is null and expires_at>now()`,
+          sql`select id,expires_at::text expiry,coalesce(jsonb_array_length(selection),0)::int count,config,views::int views from website_share where revoked_at is null and expires_at>now() order by created_at desc`,
         ),
         pages: await listPages(tx),
         analytics: await attributionReport(tx),
@@ -136,11 +137,14 @@ export async function administer(
       )
         await assertFeature(tx, 'website_retail');
       if (
-        ['dealer', 'share', 'quote'].includes(x.action) ||
+        ['dealer', 'quote'].includes(x.action) ||
+        (x.action === 'share' && x.channel === 'trade') ||
         ((x.action === 'publish' || x.action === 'settings') &&
           (x.action === 'settings' ? x.settings : x).trade)
       )
         await assertFeature(tx, 'website_trade');
+      if (x.action === 'share' && x.channel === 'retail')
+        await assertFeature(tx, 'website_retail');
     }
     const digest = sign('operation:' + org + JSON.stringify(x));
     const saved = await first<{
@@ -218,13 +222,8 @@ export async function administer(
           if (!r.rowCount) return fail('NOT_FOUND', 404);
           return { ok: true };
         }
-        case 'share': {
-          const token = sign('share:' + org + id);
-          await tx.execute(
-            sql`insert into website_share(id,org_id,token_hash,selection,expires_at,created_by) values(${id},${org},${hash(token)},${JSON.stringify(x.products)}::jsonb,now()+make_interval(hours=>${x.hours}),${user})`,
-          );
-          return { id };
-        }
+        case 'share':
+          return createShare(tx, org, user, id, x);
         case 'revokeShare':
           await tx.execute(
             sql`update website_share set revoked_at=now() where id=${x.id}`,

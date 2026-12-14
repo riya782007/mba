@@ -4557,13 +4557,54 @@
               "hours": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 168
+                "maximum": 720
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]+$"
+              },
+              "titleHi": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[^\\p{Cc}]+$"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 240,
+                "pattern": "^[^\\p{Cc}]+$"
+              },
+              "channel": {
+                "default": "trade",
+                "type": "string",
+                "enum": [
+                  "retail",
+                  "trade"
+                ]
+              },
+              "layout": {
+                "default": "lookbook",
+                "type": "string",
+                "enum": [
+                  "lookbook",
+                  "grid",
+                  "linesheet"
+                ]
+              },
+              "showPrices": {
+                "default": true,
+                "type": "boolean"
               }
             },
             "required": [
               "action",
               "products",
-              "hours"
+              "hours",
+              "channel",
+              "layout",
+              "showPrices"
             ],
             "additionalProperties": false
           },
@@ -4804,6 +4845,40 @@
               "category": {
                 "type": "string",
                 "maxLength": 100
+              },
+              "subcategory": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "style": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "colour": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "skus": {
+                "maxItems": 250,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "offersOnly": {
+                "type": "boolean"
+              },
+              "minPrice": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 99999999999
+              },
+              "maxPrice": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 99999999999
               },
               "variant": {
                 "type": "string",
@@ -5301,6 +5376,24 @@
               "action",
               "event",
               "attribution"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "sharedCatalog"
+              },
+              "share": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              }
+            },
+            "required": [
+              "action",
+              "share"
             ],
             "additionalProperties": false
           }

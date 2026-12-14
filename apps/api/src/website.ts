@@ -53,6 +53,7 @@ import {
   recordAttribution,
 } from './website-pages';
 import { prepareCheckout, track, webhook } from './website-razorpay';
+import { loadSharedCatalog, parseShareConfig } from './website-share';
 
 type Database = ReturnType<typeof createDatabase>;
 const idPipe = new ZodValidationPipe(z.uuid());
@@ -279,6 +280,9 @@ export class Storefront {
             const logo = s.logo ? await logoUrl(tx, org, s.logo) : undefined;
             return { ...branding(s), ...(logo ? { logo } : {}), retail, trade };
           }
+          if (x.action === 'sharedCatalog') {
+            return loadSharedCatalog(tx, org, host.data, channel, s, x.share);
+          }
           const trade =
             x.action === 'catalogue'
               ? x.channel === 'trade'
@@ -299,11 +303,12 @@ export class Storefront {
           if (x.action === 'apply') return fail('DEALER_REQUIRED', 403);
           if (!trade && x.action === 'catalogue') return browse(tx, org, x);
           if (x.action === 'catalogue' && x.share) {
-            const share = await first<{ selection: string[] }>(
+            const share = await first<{ selection: string[]; config: unknown }>(
               tx,
-              sql`select selection from website_share where token_hash=${hash(x.share)} and revoked_at is null and expires_at>now()`,
+              sql`select selection,config from website_share where token_hash=${hash(x.share)} and revoked_at is null and expires_at>now()`,
             );
-            if (!share) return fail('NOT_FOUND', 404);
+            if (!share || parseShareConfig(share.config).channel !== 'trade')
+              return fail('NOT_FOUND', 404);
             return browse(tx, org, x, share.selection);
           }
           const pass = dealerPass(

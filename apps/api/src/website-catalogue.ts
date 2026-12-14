@@ -45,6 +45,8 @@ export async function live(tx: Tx, variants?: string[]) {
   return rows<Item>(
     tx,
     sql`select v.id variant,p.id product,v.sku,p.name,v.colour,coalesce(p.details->>'category','') category,
+ coalesce(p.details->>'subcategory','') subcategory,coalesce(p.details->>'style','') style,
+ coalesce(p.details->>'tags','') tags,coalesce(v.polish,'') polish,coalesce(v.size,'') size,
  coalesce(p.details->>'style','') description,v.photo,l.trade,l.retail,
  coalesce((v.pricing->>'rate')::int,v.rate_paise::int) rate,
  coalesce((b.config->'prices'->>v.id::text)::bigint,(v.pricing->>'wholesale')::bigint)::float8 wholesale,
@@ -172,6 +174,68 @@ export function buildLineSheet(
       colors: entry.colours.map((c) => c.colour),
     }));
 }
+export type SiblingMap = Map<
+  string,
+  Array<{
+    variant: string;
+    sku: string;
+    colour: string;
+    price: number;
+    photo: string | null;
+    polish?: string;
+    size?: string;
+  }>
+>;
+
+export function groupProductVariants<
+  T extends SiteCard & { photo: string | null },
+>(cards: T[]): SiblingMap {
+  const byProduct: SiblingMap = new Map();
+  for (const card of cards) {
+    const list = byProduct.get(card.product) ?? [];
+    list.push({
+      variant: card.variant,
+      sku: card.sku,
+      colour: card.colour,
+      price: card.price,
+      photo: card.photo,
+      ...(card.polish ? { polish: card.polish } : {}),
+      ...(card.size ? { size: card.size } : {}),
+    });
+    byProduct.set(card.product, list);
+  }
+  return byProduct;
+}
+
+export async function hydrateCards<
+  T extends SiteCard & { photo: string | null; colors?: string[] },
+>(org: string, page: T[], siblings?: SiblingMap): Promise<SiteCard[]> {
+  return Promise.all(
+    page.map(async ({ photo, colors, ...item }) => {
+      const siblingList = siblings?.get(item.product);
+      const colours = siblingList
+        ? await Promise.all(
+            siblingList.map(async (s) => ({
+              variant: s.variant,
+              sku: s.sku,
+              colour: s.colour,
+              price: s.price,
+              image: s.photo ? await thumbnail(org, s.photo) : null,
+              ...(s.polish ? { polish: s.polish } : {}),
+              ...(s.size ? { size: s.size } : {}),
+            })),
+          )
+        : item.colours;
+      return {
+        ...item,
+        ...(colours ? { colours } : {}),
+        colour: colors?.join(', ') || item.colour,
+        image: photo ? await thumbnail(org, photo) : null,
+      };
+    }),
+  );
+}
+
 export async function browse(
   tx: Tx,
   org: string,
@@ -184,35 +248,78 @@ export async function browse(
   const projected = inventory.flatMap((i) => {
     if (selection && !selection.includes(i.product)) return [];
     const card = project(i, channel);
-    return card ? [{ ...card, colors: [card.colour], photo: i.photo }] : [];
+    return card ? [{ ...card, photo: i.photo }] : [];
   });
-  const cards = sheet ? buildLineSheet(projected) : projected;
   const categories = [
     ...new Set(
-      cards
+      projected
         .map((c) => c.category)
         .filter((c) => c && !/^uncategorized$/i.test(c)),
     ),
   ].sort();
-  const ranked = !sheet && x.query.trim() ? rankSearch(cards, x.query) : cards;
-  const filtered = sheet
-    ? ranked
-    : ranked.filter(
-        (c) =>
-          (!x.variant || x.variant === c.variant) &&
-          (!x.sku || x.sku.toLowerCase() === c.sku.toLowerCase()) &&
-          (!x.category ||
-            x.category.toLowerCase() === x.category.toLowerCase()),
-      );
-  const results =
-    !sheet && !x.query.trim() ? sortCards(filtered, x.sort) : filtered;
-  const page = sheet ? results : results.slice(x.page * 24, x.page * 24 + 24);
-  const items = await Promise.all(
-    page.map(async ({ photo, colors, ...item }) => ({
-      ...item,
-      colour: colors.join(', ') || item.colour,
-      image: photo ? await thumbnail(org, photo) : null,
-    })),
+
+  if (sheet) {
+    const lineSheet = buildLineSheet(projected);
+    const items = await hydrateCards(org, lineSheet);
+    return {
+      categories,
+      facets: {
+        subcategories: [] as string[],
+        styles: [] as string[],
+        colours: [] as string[],
+        priceRange: { min: 0, max: 0 },
+      },
+      items,
+      total: lineSheet.length,
+    };
+  }
+
+  const siblings = groupProductVariants(projected);
+  const activeCategory = x.category?.trim();
+  const facetPool = activeCategory
+    ? projected.filter(
+        (c) => c.category.toLowerCase() === activeCategory.toLowerCase(),
+      )
+    : projected;
+  const subcategories = [
+    ...new Set(facetPool.map((c) => c.subcategory ?? '').filter(Boolean)),
+  ].sort();
+  const styles = [
+    ...new Set(facetPool.map((c) => c.style ?? '').filter(Boolean)),
+  ].sort();
+  const colours = [
+    ...new Set(facetPool.map((c) => c.colour.trim()).filter(Boolean)),
+  ].sort();
+  const prices = facetPool.map((c) => c.price);
+  const priceRange = prices.length
+    ? { min: Math.min(...prices), max: Math.max(...prices) }
+    : { min: 0, max: 0 };
+
+  const ranked = x.query.trim() ? rankSearch(projected, x.query) : projected;
+  const wantSkus = x.skus?.length
+    ? new Set(x.skus.map((s) => s.trim().toLowerCase()).filter(Boolean))
+    : null;
+  const filtered = ranked.filter(
+    (c) =>
+      (!x.variant || x.variant === c.variant) &&
+      (!x.sku || x.sku.toLowerCase() === c.sku.toLowerCase()) &&
+      (!wantSkus || wantSkus.has(c.sku.toLowerCase())) &&
+      (!x.category || x.category.toLowerCase() === c.category.toLowerCase()) &&
+      (!x.subcategory ||
+        x.subcategory.toLowerCase() === (c.subcategory ?? '').toLowerCase()) &&
+      (!x.style || x.style.toLowerCase() === (c.style ?? '').toLowerCase()) &&
+      (!x.colour || x.colour.toLowerCase() === c.colour.toLowerCase()) &&
+      (!x.offersOnly || c.hasOffer) &&
+      (x.minPrice === undefined || c.price >= x.minPrice) &&
+      (x.maxPrice === undefined || c.price <= x.maxPrice),
   );
-  return { categories, items, total: results.length };
+  const results = !x.query.trim() ? sortCards(filtered, x.sort) : filtered;
+  const page = results.slice(x.page * 24, x.page * 24 + 24);
+  const items = await hydrateCards(org, page, siblings);
+  return {
+    categories,
+    facets: { subcategories, styles, colours, priceRange },
+    items,
+    total: results.length,
+  };
 }
