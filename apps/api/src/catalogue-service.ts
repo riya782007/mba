@@ -193,8 +193,8 @@ export async function runCatalogue(s: CatalogueSession, x: CatalogueCommand) {
         sku: x.sku.toUpperCase(),
         colourKey: [x.colour, x.size, x.polish]
           .map(normalize)
-          .join(' / ')
-          .replace(/( \/ )+$/, ''),
+          .filter(Boolean)
+          .join(' / '),
       });
     }
   }

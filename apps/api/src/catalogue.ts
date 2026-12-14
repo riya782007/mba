@@ -122,7 +122,16 @@ export class Catalogue {
           if (!actor) return fail('FORBIDDEN', 403);
           assertCan({ platformAdmin: false, role: actor.role }, 'access');
           await trial({ tx, user, platform, request: req.id }, org);
-          await assertFeature(tx, 'catalogue_stock');
+          if (x.action === 'ledger') {
+            const everHad = (
+              await tx.execute(
+                sql`select 1 from shop_entitlement where feature='catalogue_stock' and revoked_at is null and starts_at<=now() limit 1`,
+              )
+            ).rowCount;
+            if (!everHad) await assertFeature(tx, 'catalogue_stock');
+          } else {
+            await assertFeature(tx, 'catalogue_stock');
+          }
           const config = catalogueSettings.parse(
             actor.config ?? {
               formula: DEFAULT_FORMULA,

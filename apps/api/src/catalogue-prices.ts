@@ -83,7 +83,11 @@ export async function prices(
         row.fixed &&
         edited.overrides.wholesale !== row.fixed) ||
       (Math.min(wholesale ?? rate, rate) < row.cost &&
-        !(edited?.approveBelowCost && s.actions.includes('settings')))
+        !(
+          x.action === 'price' &&
+          x.approveBelowCost &&
+          s.actions.includes('settings')
+        ))
     ) {
       errors.push(row.sku);
       continue;

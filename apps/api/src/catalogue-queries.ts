@@ -5,19 +5,26 @@ import { sql } from 'drizzle-orm';
 import { type CatalogueSession } from './catalogue';
 import { thumbnail } from './catalogue-media';
 
+function escapeLike(s: string) {
+  return s.replace(/[\\%_]/g, '\\$&');
+}
 export async function view(
   s: CatalogueSession,
   x: Extract<CatalogueCommand, { action: 'view' }>,
 ) {
   const { config, version, actions, shop } = s;
   const tokens = queryTokens(x.query);
-  const filters = tokens.map(
-    (group) =>
-      sql`lower(concat_ws(' ',p.name,v.sku,p.article,v.colour,v.aliases::text,p.details::text)) like any(ARRAY[${sql.join(
-        group.map((t) => sql`${'%' + t + '%'}::text`),
-        sql`,`,
-      )}])`,
-  );
+  const filters = tokens.map((group) => {
+    const hay = sql`lower(concat_ws(' ',p.name,v.sku,p.article,v.colour,v.aliases::text,p.details::text))`;
+    return sql`(${sql.join(
+      group.map((t) =>
+        t.length < 4 && /^[a-z0-9]+$/i.test(t)
+          ? sql`${hay} ~* ${'\\m' + t.toLowerCase() + '\\M'}`
+          : sql`${hay} like ${'%' + escapeLike(t) + '%'} escape '\\'`,
+      ),
+      sql` or `,
+    )})`;
+  });
   const racks = await s.rows(sql`select id,code from rack order by code`);
   const items = await s.rows<{
     id: string;
@@ -47,6 +54,24 @@ export async function view(
         )
       )[0]?.methods ?? [{ name: 'Cash', kind: 'cash' }])
     : [];
+  const summary =
+    !x.query && !x.after && !x.variant
+      ? ((
+          await s.rows<{
+            healthy: number;
+            low: number;
+            dead: number;
+            inactive: number;
+          }>(sql`select
+            count(*) filter (where c.classification='healthy')::int healthy,
+            count(*) filter (where c.classification='low')::int low,
+            count(*) filter (where c.classification='dead')::int dead,
+            count(*) filter (where c.classification='inactive')::int inactive
+            from variant v
+            cross join lateral (select coalesce(sum(pieces),0) available,max(last_move) last_move from catalogue_positions where variant_id=v.id) a
+            cross join lateral (select case when a.last_move is null then 'inactive' when a.last_move<=now()-make_interval(days=>${config.deadDays}) then 'dead' when a.available<=${config.lowQty} then 'low' else 'healthy' end classification) c`)
+        )[0] ?? { healthy: 0, low: 0, dead: 0, inactive: 0 })
+      : undefined;
   return {
     version,
     shop,
@@ -54,6 +79,7 @@ export async function view(
     racks,
     methods,
     next,
+    ...(summary ? { summary } : {}),
     config: actions.includes('settings') ? config : { ...config, grants: {} },
     items: await Promise.all(
       items.slice(0, 24).map(async (i) => ({

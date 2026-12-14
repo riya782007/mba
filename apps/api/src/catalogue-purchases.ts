@@ -170,7 +170,18 @@ export async function supplier(
   if (doc.cancelled) return conflict();
   const stock = trace(
     await s.rows<Movement>(
-      sql`select ordinal::float8 seq,variant_id variant,rack_id rack,kind,line_id line,receipt_line receipt,bill_id bill,operation_id operation,delta from catalogue_stream order by ordinal`,
+      sql`with recursive related(variant_id) as (
+        select distinct variant_id from purchase_line where id in (${sql.join(
+          lines.map((l) => sql`${l.id}`),
+          sql`,`,
+        )})
+        union
+        select distinct m2.variant_id from related r
+        join stock_movement m1 on m1.variant_id=r.variant_id and m1.operation_id is not null
+        join stock_movement m2 on m2.operation_id=m1.operation_id
+      )
+      select m.ordinal::float8 seq,m.variant_id variant,m.rack_id rack,m.kind,m.line_id line,m.receipt_line receipt,m.bill_id bill,m.operation_id operation,m.delta
+      from catalogue_stream m where m.variant_id in (select variant_id from related) order by m.ordinal`,
     ),
   );
   const steps = [];
