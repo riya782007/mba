@@ -186,6 +186,16 @@ const p0Cases = [
     "'key','ref','captured',200,'digest'",
   ],
   ['website_cache', 'generation,items', "1,'[]'"],
+  [
+    'website_page',
+    'slug,platform,active,config',
+    "'bridal-drop','instagram',true,'{}'",
+  ],
+  [
+    'website_attribution',
+    'page_slug,source,medium,campaign,event_kind',
+    "'bridal-drop','instagram','paid-social','bridal-drop','view'",
+  ],
   ['usage_event', 'metric,units', "'stickers',3"],
 ].map(([name = '', fields, values]) => ({
   name,

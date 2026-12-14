@@ -47,12 +47,27 @@ CREATE TABLE website_event (
 CREATE TABLE website_cache (
   generation bigint NOT NULL, items jsonb NOT NULL
 );
+CREATE TABLE website_page (
+  slug text NOT NULL CHECK(slug=lower(slug)),
+  platform text NOT NULL CHECK(platform IN ('instagram','facebook','youtube','pinterest','snapchat','google','x','linkedin','bio')),
+  active boolean NOT NULL DEFAULT false,
+  config jsonb NOT NULL
+);
+CREATE TABLE website_attribution (
+  page_slug text NOT NULL,
+  source text NOT NULL,
+  medium text NOT NULL,
+  campaign text NOT NULL,
+  event_kind text NOT NULL CHECK(event_kind IN ('view','bag','checkout')),
+  day date NOT NULL DEFAULT CURRENT_DATE,
+  hits bigint NOT NULL DEFAULT 1 CHECK(hits>0)
+);
 DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['website','website_key','website_listing','website_host',
     'website_ticket','website_dealer','website_quote','website_share','website_order',
-    'website_line','website_event','website_cache'] LOOP
+    'website_line','website_event','website_cache','website_page','website_attribution'] LOOP
     EXECUTE format('ALTER TABLE %I ADD id uuid PRIMARY KEY, ADD org_id uuid NOT NULL REFERENCES organization(id),
       ADD created_at timestamptz NOT NULL DEFAULT now(), ADD created_by uuid REFERENCES app_user(id),
       ADD updated_at timestamptz NOT NULL DEFAULT now(), ADD updated_by uuid REFERENCES app_user(id),
@@ -103,6 +118,11 @@ GRANT UPDATE(state,version,updated_at,updated_by) ON website_dealer,website_quot
 GRANT UPDATE(revoked_at) ON website_share TO mba_app;
 GRANT UPDATE(state,version,bill_id,provider_order,updated_at,updated_by) ON website_order TO mba_app;
 GRANT UPDATE(generation,items,updated_at) ON website_cache TO mba_app;
+ALTER TABLE website_page ADD UNIQUE(org_id,slug);
+ALTER TABLE website_attribution ADD UNIQUE(org_id,page_slug,source,medium,campaign,event_kind,day);
+CREATE INDEX website_attribution_day ON website_attribution(org_id,day DESC);
+GRANT UPDATE(platform,active,config,updated_at,updated_by,version),DELETE ON website_page TO mba_app;
+GRANT UPDATE(hits,updated_at) ON website_attribution TO mba_app;
 
 -- Invalidate on design edits, independently of the ten-minute stock refresh.
 CREATE FUNCTION invalidate_website() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
