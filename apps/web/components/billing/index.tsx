@@ -122,8 +122,14 @@ export function Counter({ org }: { org: string }) {
         try {
           await accountRequest(url, 'POST', p.command, p.key);
           list(await pending(scope, p.key));
-        } catch {
+        } catch (err) {
           failed = true;
+          if (
+            err instanceof AccountRequestError &&
+            err.status >= 400 &&
+            err.status < 500
+          )
+            continue;
           break;
         }
       }
@@ -396,7 +402,9 @@ export function Counter({ org }: { org: string }) {
         {
           ...input,
           tax: taxed ? input.tax : 'none',
-          interstate: (input.place || client?.state) !== cfg.seller.state,
+          interstate:
+            !!(input.place || client?.state) &&
+            (input.place || client?.state) !== cfg.seller.state,
           trade: mode === 'trade',
         },
       );
@@ -794,7 +802,11 @@ export function Counter({ org }: { org: string }) {
                           <Amount
                             name={t('discount')}
                             value={l.discount ?? 0}
-                            set={(discount) => change(i, { discount })}
+                            set={(discount) =>
+                              change(i, {
+                                discount: discount || undefined,
+                              })
+                            }
                           />
                           <Amount
                             name={t('off')}

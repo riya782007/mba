@@ -41,6 +41,7 @@ export type DocumentRow = {
   returned: Record<string, number>;
   due: number;
   reason: string | null;
+  websiteOrder?: string | null;
   dispatch?: { tracking: string; carrier: string; delivered: boolean };
 };
 export type Entry = {

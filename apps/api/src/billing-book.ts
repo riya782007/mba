@@ -42,7 +42,7 @@ type Session = {
 type Tender = { method: string; amount: number };
 const stockSql = sql`select v.id variant,r.id rack,r.code location,p.name,v.sku,p.article,v.colour,s.pieces::float8 pieces,coalesce((v.pricing->>'rate')::int,v.rate_paise::int) rate,(v.pricing->>'wholesale')::int wholesale
 from stock s join rack r on r.id=s.rack_id join variant v on v.id=s.variant_id join product p on p.id=v.product_id`;
-const docsSql = sql`select b.id,b.version,b.number,b.kind,b.state,b.snapshot,b.total::float8 total,b.created_at::text date,b.source_id as source,b.returned,b.reason,b.dispatch,
+const docsSql = sql`select b.id,b.version,b.number,b.kind,b.state,b.snapshot,b.total::float8 total,b.created_at::text date,b.source_id as source,b.returned,b.reason,b.website_order_id as "websiteOrder",b.dispatch,
 coalesce((select sum(amount) from billing_entry where bill_id=b.id),0)::float8 due from bill b`;
 const problem = () => fail('VERSION_CONFLICT', 409);
 export class BillingBook {
@@ -141,6 +141,7 @@ export class BillingBook {
     input: BillInput,
     kind: BillKind,
     mode?: string,
+    preserveRates = false,
   ): Promise<Snapshot> {
     const { tx, config, owner } = this.s;
     const buyer = await this.party(input.customer);
@@ -171,6 +172,7 @@ export class BillingBook {
       )
     ).rows;
     const lines = [];
+    const listRates: number[] = [];
     for (const l of input.lines) {
       const product = stock.find(
         (v) => v.variant === l.variant && v.rack === l.rack,
@@ -193,19 +195,26 @@ export class BillingBook {
           if (tag.code !== sku || tag.pieces !== l.pack || tag.rate !== l.rate)
             fail('LABEL_MISMATCH');
           const issued = await tx.execute(
-            sql`select 1 from print_job j cross join lateral jsonb_array_elements(j.snapshot) p where purchase_id is not null and p#>>'{p,id}'=${l.variant} and (p#>>'{p,rate}')::bigint=${l.rate} and (p->>'qtyOnLabel')::int=${tag.pieces} union all select 1 from catalogue_operation c where action='print' and payload->>'variant'=${l.variant} and (payload#>>'{job,p,rate}')::bigint=${l.rate} and (payload->>'pack')::int=${tag.pieces} limit 1`,
+            sql`select 1 from print_job j cross join lateral jsonb_array_elements(j.snapshot) p where p#>>'{p,id}'=${l.variant} and (p#>>'{p,rate}')::bigint=${l.rate} and (p->>'qtyOnLabel')::int=${tag.pieces} union all select 1 from catalogue_operation c where action='print' and payload->>'variant'=${l.variant} and (payload#>>'{job,p,rate}')::bigint=${l.rate} and (payload->>'pack')::int=${tag.pieces} limit 1`,
           );
           if (!issued.rowCount) fail('LABEL_MISMATCH');
         }
         if (!l.pack || l.pieces % l.pack) fail('INVALID_PACK');
       } else if (
+        !preserveRates &&
         l.rate !==
-        (input.tier === 'wholesale'
-          ? (config.prices[l.variant] ?? product.wholesale)
-          : product.rate)
+          (input.tier === 'wholesale'
+            ? (config.prices[l.variant] ?? product.wholesale)
+            : product.rate)
       )
         this.need('override');
       if (l.off || l.discount) this.need('discount');
+      const listRate = l.scan
+        ? l.rate
+        : input.tier === 'wholesale'
+          ? (config.prices[l.variant] ?? product.wholesale ?? product.rate)
+          : product.rate;
+      listRates.push(listRate);
       lines.push({
         ...l,
         location,
@@ -225,10 +234,12 @@ export class BillingBook {
     });
     if (
       !owner &&
+      !preserveRates &&
       lines.some((l, i) => {
         const cost = stock.find((v) => v.variant === l.variant)?.cost ?? 0;
         const net = totals.lines[i]?.net ?? 0;
-        const floor = ratio(l.rate * l.pieces, 10000 - config.limit, 10000);
+        const listRate = listRates[i] ?? l.rate;
+        const floor = ratio(listRate * l.pieces, 10000 - config.limit, 10000);
         return (
           net + Math.min(0, totals.lines[i]?.fee ?? 0) <
           Math.max(cost * l.pieces, floor)
@@ -236,7 +247,15 @@ export class BillingBook {
       })
     )
       fail('OWNER_REQUIRED', 403);
-    return { ...input, seller, buyer, lines, tax, mode, totals };
+    return {
+      ...input,
+      seller,
+      buyer,
+      lines,
+      tax,
+      mode,
+      totals,
+    };
   }
   private async create(
     kind: BillKind,
@@ -281,6 +300,11 @@ export class BillingBook {
     await tx.execute(
       sql`insert into bill(id,org_id,created_by,number,kind,state,snapshot,total,customer_id,source_id,reason,website_order_id,expires_at) values(${id},${org},${user},${number},${kind},${state},${JSON.stringify(snapshot)}::jsonb,${total},${snapshot.customer ?? null},${source ?? null},${reason ?? null},${websiteOrder ?? null},case when ${state === 'held' && kind === 'estimate'} then now()+make_interval(days=>${config.holdDays}) end)`,
     );
+    if (state === 'final' && ['cash', 'gst'].includes(kind)) {
+      await tx.execute(
+        sql`insert into usage_event(id,org_id,created_by,metric,units) values(${v7()},${org},${user},'bills',1)`,
+      );
+    }
     return { id, version: 1 };
   }
   // The stock trigger also checks the owner, verified capture, amounts and exact variant quantities.
@@ -432,6 +456,7 @@ export class BillingBook {
   ) {
     const active = d.state === 'final';
     if (
+      d.websiteOrder ||
       !['cash', 'gst', 'order', 'estimate'].includes(d.kind) ||
       !['draft', 'held', 'backorder', 'final'].includes(d.state) ||
       d.dispatch?.delivered
@@ -496,7 +521,13 @@ export class BillingBook {
     const credit =
       last && !a.packing && !a.courier && !a.tcs && !a.adjustment
         ? limit
-        : Math.min(amount, limit);
+        : Math.min(
+            Math.max(
+              0,
+              amount + (last && !a.tcs && !a.adjustment ? a.totals.round : 0),
+            ),
+            limit,
+          );
     if (credit <= 0) return fail('RETURN_LIMIT');
     const gst = part(
       value.refundable > value.net
@@ -595,6 +626,12 @@ export class BillingBook {
         return { id: org, version: version + 1 };
       }
       case 'customer': {
+        if (
+          !(['sell', 'estimate', 'receive'] as const).some((a) =>
+            this.s.actions.includes(a),
+          )
+        )
+          fail('FORBIDDEN', 403);
         const id = v7();
         if (x.gstin && (!x.state || !x.gstin.startsWith(x.state)))
           fail('GST_DETAILS');
@@ -668,7 +705,12 @@ export class BillingBook {
       case 'return':
         return this.credit(d, x);
       case 'writeOff':
-        if (x.amount > d.due || state !== 'final') return problem();
+        if (
+          !['cash', 'gst'].includes(kind) ||
+          x.amount > d.due ||
+          state !== 'final'
+        )
+          return problem();
         await this.post(
           'writeOff',
           -x.amount,
@@ -690,7 +732,7 @@ export class BillingBook {
         if (
           state !== 'final' ||
           !['cash', 'gst'].includes(kind) ||
-          x.input.customer !== a.customer
+          (a.customer && x.input.customer !== a.customer)
         )
           return problem();
         const carry = await this.correct(d, x.reason, undefined, true);
@@ -753,14 +795,18 @@ export class BillingBook {
       }
       case 'confirm':
       case 'convert': {
-        this.need('sell');
         if (
           x.action === 'confirm'
             ? kind !== 'order' || !['held', 'backorder'].includes(state)
             : kind !== 'estimate' || !['draft', 'held'].includes(state)
         )
           return problem();
-        if (x.kind === 'order') this.need('hold');
+        if (x.action === 'confirm') {
+          this.need('confirm');
+        } else {
+          this.need('convert');
+          this.need(x.kind === 'order' ? 'hold' : 'sell');
+        }
         const input =
           x.action === 'confirm'
             ? {
@@ -771,7 +817,12 @@ export class BillingBook {
                     : ('inclusive' as const),
               }
             : x.input;
-        const snapshot = await this.snapshot(input, x.kind, a.mode);
+        const snapshot = await this.snapshot(
+          input,
+          x.kind,
+          a.mode,
+          x.action === 'confirm',
+        );
         if (
           a.mode === 'online' &&
           -d.due + x.payments.reduce((n, p) => n + p.amount, 0) <

@@ -73,3 +73,19 @@ it('rejects over-returns and malformed scans', () => {
   });
   expect(() => scan('RJ2-ABCD12-0-11501')).toThrow();
 });
+it('caps partial return credit when a negative bill adjustment was applied and parses tilde stickers', () => {
+  const q = quote([{ ...item, rate: 5000, pieces: 2, bps: 0 }], {
+    tax: 'none',
+    adjustment: -5000,
+  });
+  expect(q.grand).toBe(5000);
+  const line = q.lines[0];
+  expect(line?.refundable).toBe(5000);
+  expect(returnValue(line?.refundable ?? 0, 2, 0, 1)).toBe(2500);
+
+  expect(scan('202~24~12~183~~K5208/K-LT~W/LP/B')).toMatchObject({
+    code: '202',
+    pieces: 12,
+    rate: 2400,
+  });
+});

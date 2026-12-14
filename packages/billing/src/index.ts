@@ -53,14 +53,19 @@ export function quote(items: Priced[], x: Charges) {
     bounded(x.packing ?? 0) +
     bounded(x.courier ?? 0) +
     bounded(x.adjustment ?? 0, -goods);
+  const negAdj = Math.min(0, bounded(x.adjustment ?? 0, -goods));
   const fees = distribute(extras, net);
+  const negAdjustments =
+    negAdj < 0 ? distribute(negAdj, net) : net.map(() => 0);
   let base = 0,
     cgst = 0,
     sgst = 0,
     igst = 0;
   const lines = items.map((l, i) => {
     const fee = fees[i] ?? 0,
+      negShare = negAdjustments[i] ?? 0,
       amount = net[i] ?? 0;
+    const refundableBase = Math.max(0, amount + negShare);
     const bps = x.tax === 'none' ? 0 : l.bps;
     const inclusive = x.tax === 'inclusive';
     const taxOf = (n: number) =>
@@ -86,7 +91,7 @@ export function quote(items: Priced[], x: Charges) {
       sgst: state,
       igst: tax - central - state,
       gross,
-      refundable: amount + (inclusive ? 0 : taxOf(amount)),
+      refundable: refundableBase + (inclusive ? 0 : taxOf(refundableBase)),
     };
   });
   const payable = bounded(base + cgst + sgst + igst + bounded(x.tcs ?? 0), 1);
@@ -121,7 +126,11 @@ export function scan(raw: string) {
   const rate = parsed.rate
     ? bounded(Number(parse(parsed.rate, 'INR').amountMinor), 1)
     : undefined;
-  return { code: (parsed.code ?? raw).toUpperCase(), pieces, rate };
+  return {
+    code: (parsed.code ?? parsed.icode ?? parsed.style ?? raw).toUpperCase(),
+    pieces,
+    rate,
+  };
 }
 export type * from './types';
 export { ratio } from './orderBill';

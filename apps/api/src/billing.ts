@@ -97,7 +97,7 @@ async function session(
 }
 function permission(
   x: Exclude<BillingCommand, { action: 'view' }>,
-): BillingAction {
+): BillingAction | null {
   switch (x.action) {
     case 'save':
       return x.kind === 'estimate'
@@ -107,7 +107,9 @@ function permission(
           : 'sell';
     case 'edit':
     case 'customer':
-      return 'sell';
+    case 'convert':
+    case 'confirm':
+      return null;
     case 'resume':
     case 'deny':
       return 'hold';
@@ -145,7 +147,8 @@ export class Billing {
           const book = await session(tx, user, org, req.id, key);
           if (x.action === 'view') return book.view(x);
           await assertFeature(tx, 'billing');
-          book.need(permission(x));
+          const required = permission(x);
+          if (required) book.need(required);
           const hash = createHash('sha256')
             .update(JSON.stringify(x))
             .digest('hex');
@@ -179,9 +182,15 @@ export class Billing {
       );
     } catch (e) {
       if (e instanceof AccountProblem) throw e;
-      if (e instanceof RangeError) return fail('INVALID_TOTAL');
+      if (e instanceof RangeError) {
+        if (e.message === 'ADVANCE_CONFIRMATION')
+          return fail('ADVANCE_CONFIRMATION');
+        return fail('INVALID_TOTAL');
+      }
       const cause = e instanceof Error ? e.cause : null;
       if (cause instanceof Error) {
+        if (cause.message === 'INVALID_QUANTITY')
+          return fail('INVALID_QUANTITY');
         if (['STOCK_SHORT', 'IMMUTABLE_BILL'].includes(cause.message))
           return fail(cause.message, 409);
         if ('code' in cause && cause.code === '23505')
