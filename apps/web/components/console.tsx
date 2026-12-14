@@ -27,6 +27,7 @@ import {
 import type { z } from 'zod';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { PlansShowcase } from './plans-showcase';
 
 const money = (value: number) =>
   format({ currency: 'INR', amountMinor: BigInt(value) });
@@ -301,6 +302,16 @@ export function ShopPlans() {
       .then((r) => set(membership.parse(r)))
       .catch(() => fail(true));
   }, []);
+  if (!error && data && data.shops.length) {
+    return (
+      <PlansShowcase
+        data={data}
+        busy={a.busy}
+        notice={a.notice}
+        send={a.send}
+      />
+    );
+  }
   return (
     <main className="nej standalone">
       <Logo />
@@ -310,19 +321,8 @@ export function ShopPlans() {
         <button onClick={() => location.reload()}>{t('retry')}</button>
       ) : !data ? (
         <div className="nejSkeleton" />
-      ) : !data.shops.length ? (
-        <a href="/orgs">{t('back')}</a>
       ) : (
-        data.shops.map((s) => (
-          <fieldset key={s.id} disabled={a.busy}>
-            <Access shop={s} />
-            <Prices
-              prices={data.prices}
-              shop={s.id}
-              send={s.owner ? a.send : undefined}
-            />
-          </fieldset>
-        ))
+        <a href="/orgs">{t('back')}</a>
       )}
     </main>
   );

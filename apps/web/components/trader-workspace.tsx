@@ -1,0 +1,185 @@
+'use client';
+
+import { membership } from '@mba/contracts';
+import { useLocale, useTranslations } from 'next-intl';
+import { useEffect, useState } from 'react';
+import type { z } from 'zod';
+
+import { playSfx } from '../lib/sfx';
+import { accountRequest } from './account/client';
+import { CUSTOM_AUTOMATIONS, NEWVORA_CONTACT } from './trader-model';
+
+type AccessData = z.infer<typeof membership>;
+
+const MODULES = [
+  {
+    key: 'ai_labels',
+    href: '/labels',
+    tier: '₹2,000/mo',
+    titleEn: 'AI Labels',
+    titleHi: 'AI लेबल',
+    descEn: 'Bill photo -> barcode tags in 60s',
+    descHi: 'बिल फोटो से 60 सेकंड में स्टिकर',
+  },
+  {
+    key: 'billing',
+    href: '/billing',
+    tier: '₹5,000/mo',
+    titleEn: 'Counter Billing POS',
+    titleHi: 'काउंटर बिलिंग POS',
+    descEn: '1-scan GST, estimates & staff leak guard',
+    descHi: '1-स्कैन GST बिल व स्टाफ छूट सुरक्षा',
+  },
+  {
+    key: 'catalogue_stock',
+    href: '/catalogue',
+    tier: '₹8,000/mo',
+    titleEn: 'Catalogue & Stock',
+    titleHi: 'कैटलॉग व स्टॉक',
+    descEn: 'Live rack ledger + Vyapar/Excel import',
+    descHi: 'लाइव रैक स्टॉक व Vyapar इम्पोर्ट',
+  },
+  {
+    key: 'website_retail',
+    href: '/website',
+    tier: '₹15k + ₹2k/mo',
+    titleEn: 'Online Storefront',
+    titleHi: 'ऑनलाइन वेबसाइट',
+    descEn: 'Live preview + shareable jewellery lookbook',
+    descHi: 'लाइव प्रीव्यू व शेयर योग्य कैटलॉग',
+  },
+] as const;
+
+export function TraderWorkspace() {
+  const t = useTranslations('nej');
+  const locale = useLocale();
+  const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
+  const [access, setAccess] = useState<AccessData>();
+
+  useEffect(() => {
+    void accountRequest('/api/me/access')
+      .then((res) => setAccess(membership.parse(res)))
+      .catch(() => {
+        /* Fallback cleanly to org cards when membership preview is unavailable */
+      });
+  }, []);
+
+  if (!access || access.shops.length === 0) return null;
+
+  return (
+    <section
+      className="traderHub"
+      aria-label={bi('Shop command center', 'दुकान कमांड सेंटर')}
+    >
+      {access.shops.map((shop) => (
+        <div key={shop.id} className="traderShopCard">
+          <div className="traderShopHead">
+            <div>
+              <p className="traderEyebrow">
+                {shop.status === 'trial'
+                  ? bi(
+                      `Trial · ${shop.days} days left`,
+                      `ट्रायल · ${shop.days} दिन शेष`,
+                    )
+                  : shop.status === 'active'
+                    ? bi('Active Plan', 'सक्रिय प्लान')
+                    : bi('Ready to Activate', 'सक्रियण के लिए तैयार')}
+              </p>
+              <h2>{shop.name}</h2>
+            </div>
+            <div className="traderHeadActions">
+              <a
+                className="action-primary"
+                href="/plans"
+                onClick={() => playSfx('tap')}
+              >
+                {bi(
+                  'ROI & Plans (₹2k / ₹5k / ₹8k)',
+                  'ROI व प्लान (₹2k / ₹5k / ₹8k)',
+                )}
+              </a>
+            </div>
+          </div>
+
+          <div className="traderModuleGrid">
+            {MODULES.map((m) => {
+              const unlocked =
+                m.key === 'website_retail'
+                  ? shop.features.includes('website_retail') ||
+                    shop.features.includes('website_trade')
+                  : shop.features.includes(m.key);
+              const canOpen =
+                unlocked || m.key === 'billing' || m.key === 'website_retail';
+              return (
+                <a
+                  key={m.key}
+                  href={
+                    canOpen
+                      ? `${m.href}?shop=${encodeURIComponent(shop.id)}`
+                      : '/plans'
+                  }
+                  className={'traderTile' + (unlocked ? ' activeTile' : '')}
+                  onClick={() => playSfx('tap')}
+                >
+                  <div className="traderTileTop">
+                    <strong>{bi(m.titleEn, m.titleHi)}</strong>
+                    <span>
+                      {unlocked
+                        ? bi('Active ✓', 'सक्रिय ✓')
+                        : `${t('unlock')} · ${m.tier}`}
+                    </span>
+                  </div>
+                  <p>{bi(m.descEn, m.descHi)}</p>
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+
+      <div className="traderConciergeBanner">
+        <div>
+          <p className="traderEyebrow">
+            {bi('Newvora Custom AI & Automation', 'Newvora कस्टम AI व ऑटोमेशन')}
+          </p>
+          <h3>
+            {bi(
+              'Need Tally/Busy sync, AI buyer follow-ups, or daily owner reports?',
+              'Tally/Busy सिंक, AI फॉलो-अप या रोज़ाना मालिक रिपोर्ट चाहिए?',
+            )}
+          </h3>
+          <p>
+            {CUSTOM_AUTOMATIONS.map((a) => bi(a.titleEn, a.titleHi)).join(
+              ' · ',
+            )}
+          </p>
+        </div>
+        <div className="traderConciergeLinks">
+          <a
+            className="action-primary"
+            href={NEWVORA_CONTACT.phoneHref}
+            onClick={() => playSfx('tap')}
+          >
+            {bi('Call Riya', 'रिया को कॉल करें')} · {NEWVORA_CONTACT.phoneDisplay}
+          </a>
+          <a
+            className="action-secondary"
+            href={NEWVORA_CONTACT.bookingHref}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => playSfx('tap')}
+          >
+            {bi('Book 30-min call', '30-मिनट कॉल')}
+          </a>
+          <a
+            className="action-secondary"
+            href={NEWVORA_CONTACT.emailHref}
+            onClick={() => playSfx('tap')}
+          >
+            {NEWVORA_CONTACT.email}
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}

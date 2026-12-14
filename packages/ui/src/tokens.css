@@ -9,6 +9,10 @@
   --accent-ink: #fff;
   --surface: #e4e9da;
   --image-ground: #26342b;
+  --emerald-deep: #0f3f35;
+  --gold: #8a6418;
+  --gold-soft: #f7eed6;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 [data-theme='dark'] {
@@ -21,4 +25,8 @@
   --accent-ink: #20291b;
   --surface: #202b23;
   --image-ground: #26342b;
+  --emerald-deep: #ade6d4;
+  --gold: #e6c67c;
+  --gold-soft: #2c2516;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }

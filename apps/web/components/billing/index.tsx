@@ -13,6 +13,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 
+import { playSfx } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ThemeToggle } from '../theme-toggle';
 import {
@@ -362,10 +363,16 @@ export function Counter({ org }: { org: string }) {
       );
       const match = hit[0];
       if (hit.length === 1 && match) {
-        if (alias || tag.rate)
+        if (alias || tag.rate) {
           add(match, key, alias?.pieces ?? tag.pieces, alias?.rate ?? tag.rate);
-        else if (tag.pieces === 1) add(match);
-        else say(t('mismatch'));
+          playSfx('scan');
+        } else if (tag.pieces === 1) {
+          add(match);
+          playSfx('scan');
+        } else {
+          say(t('mismatch'));
+          playSfx('warn');
+        }
       } else if (
         !hit.length &&
         matches.length === 1 &&
@@ -373,9 +380,10 @@ export function Counter({ org }: { org: string }) {
         raw === q &&
         !key.includes('~') &&
         !key.startsWith('RJ')
-      )
+      ) {
         add(matches[0]);
-      else {
+        playSfx('scan');
+      } else {
         if (match && (alias || tag.rate))
           chooseRack({
             sku: match.sku,
@@ -385,9 +393,11 @@ export function Counter({ org }: { org: string }) {
           });
         search(match?.sku ?? raw);
         say(t(match ? 'rack' : 'mismatch'));
+        playSfx('warn');
       }
     } catch {
       say(t('mismatch'));
+      playSfx('warn');
     }
   }
   const client = v.customers.find((c) => c.id === input.customer);
@@ -451,6 +461,7 @@ export function Counter({ org }: { org: string }) {
           settingsVersion: v.version,
         };
     void run(command, (id, next) => {
+      playSfx('success');
       reset();
       if (next.documents.some((d) => d.id === id)) show(id);
     });

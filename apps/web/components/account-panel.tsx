@@ -8,6 +8,7 @@ import { accountRequest } from './account/client';
 import { Profile } from './account/profile';
 import { Security } from './account/security';
 import { Icon } from './icon';
+import { TraderWorkspace } from './trader-workspace';
 
 export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
   const t = useTranslations('account');
@@ -116,9 +117,12 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
         ) : (
           <div className="org-overview">
             {account.memberships.length > 0 && (
-              <a className="action-secondary" href="/plans">
-                {t('shopPlans')}
-              </a>
+              <>
+                <a className="action-secondary" href="/plans">
+                  {t('shopPlans')}
+                </a>
+                <TraderWorkspace />
+              </>
             )}
             {account.memberships.length === 0 ? (
               <section className="org-empty">

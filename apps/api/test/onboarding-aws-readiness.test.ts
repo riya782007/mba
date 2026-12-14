@@ -14,6 +14,13 @@ import {
   detectMigrationPreset,
   parseCsvRows,
 } from '../../web/components/catalogue/migration';
+import {
+  computeTraderRoi,
+  CUSTOM_AUTOMATIONS,
+  NEWVORA_CONTACT,
+  PACKAGE_TIERS,
+  WORKFLOW_CHAIN,
+} from '../../web/components/trader-model';
 import { media } from '../src/catalogue-media';
 import {
   configuration,
@@ -423,5 +430,61 @@ describe('Rungnna AI vision configuration & multi-image dispatch', () => {
       AbortSignal.timeout(500),
     );
     expect(payloads[1]?.body.reasoning_effort).toBe('low');
+  });
+});
+
+describe('Trader ROI, ₹2k/₹5k/₹8k tier progression & Newvora contact metadata', () => {
+  it('computes ROI payback and recommends labels -> labels_billing -> combo', () => {
+    const starter = computeTraderRoi({
+      weeklyPurchaseBills: 4,
+      dailyCounterBills: 2,
+      dailyCounterSalesInr: 6000,
+    });
+    expect(starter.recommendedTier).toBe('labels');
+    expect(starter.hoursSavedPerMonth).toBeGreaterThan(5);
+
+    const mid = computeTraderRoi({
+      weeklyPurchaseBills: 6,
+      dailyCounterBills: 8,
+      dailyCounterSalesInr: 20000,
+    });
+    expect(mid.recommendedTier).toBe('labels_billing');
+    expect(mid.paybackMultiple5k).toBeGreaterThanOrEqual(1);
+
+    const high = computeTraderRoi({
+      weeklyPurchaseBills: 10,
+      dailyCounterBills: 25,
+      dailyCounterSalesInr: 60000,
+    });
+    expect(high.recommendedTier).toBe('combo');
+    expect(high.totalMonthlyValueInr).toBeGreaterThan(8000);
+  });
+
+  it('defines 2k/5k/8k plans, 4 connected workflow stages, and verified Newvora contact without WhatsApp', () => {
+    expect(PACKAGE_TIERS.map((p) => [p.code, p.priceNetInr])).toEqual([
+      ['labels', 2000],
+      ['labels_billing', 5000],
+      ['combo', 8000],
+    ]);
+    expect(WORKFLOW_CHAIN.map((w) => w.feature)).toEqual([
+      'ai_labels',
+      'billing',
+      'catalogue_stock',
+      'website_retail',
+    ]);
+    expect(CUSTOM_AUTOMATIONS).toHaveLength(5);
+    expect(NEWVORA_CONTACT.phoneDisplay).toBe('+91 83770 62790');
+    expect(NEWVORA_CONTACT.email).toBe('riya@newvora.in');
+    expect(NEWVORA_CONTACT.bookingHref).toBe(
+      'https://calendly.com/ry342315/30min',
+    );
+    const serialized = JSON.stringify({
+      NEWVORA_CONTACT,
+      PACKAGE_TIERS,
+      WORKFLOW_CHAIN,
+      CUSTOM_AUTOMATIONS,
+    }).toLowerCase();
+    expect(serialized).not.toContain('whatsapp');
+    expect(serialized).not.toContain('wa.me');
   });
 });

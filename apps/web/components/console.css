@@ -349,3 +349,376 @@
     font-size: 0.9em;
   }
 }
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.plansHub {
+  display: grid;
+  gap: 1.5rem;
+}
+.plansTopBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  border-bottom: 1px solid var(--line);
+  padding: 1rem 0;
+}
+.plansUtilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+.plansShopPick select {
+  margin-top: 0;
+  min-width: 180px;
+}
+.plansHero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: center;
+}
+.plansEyebrow {
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--gold, var(--gem));
+  margin: 0 0 0.4rem;
+}
+.plansLead {
+  max-width: 62ch;
+  font-size: 1.02rem;
+  line-height: 1.55;
+}
+.plansStatusCard {
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  border-radius: 16px;
+  padding: 1.15rem;
+  display: grid;
+  gap: 0.65rem;
+}
+.plansStatusCard strong {
+  margin-top: 0;
+  font-size: 1.2rem;
+}
+.chainBand,
+.roiCard,
+.conciergeCard {
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  border-radius: 18px;
+  padding: 1.4rem;
+}
+.sectionHead h2,
+.roiInputs h2,
+.conciergeHead h2 {
+  font-family: 'Instrument Serif', 'Noto Sans Devanagari Variable', serif;
+  font-size: 1.85rem;
+  font-weight: 400;
+  line-height: 1.15;
+}
+.chainGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+.nej .chainNode {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  text-align: left;
+  gap: 0.35rem;
+  padding: 1rem;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 500;
+  transition:
+    transform 0.25s var(--ease-out-expo, ease),
+    border-color 0.25s ease,
+    background 0.25s ease;
+}
+.nej .chainNode:hover {
+  transform: translateY(-2px);
+  border-color: var(--gem);
+}
+.nej .chainNode.unlocked {
+  background: var(--tint);
+  border-color: var(--gem);
+}
+.chainStep {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--gold, var(--gem));
+}
+.chainNode strong {
+  font-size: 1.02rem;
+  margin-top: 0;
+}
+.chainNode small {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.chainState {
+  margin-top: 0.25rem;
+  font-style: normal;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--gem);
+}
+.roiCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1.4rem;
+  align-items: center;
+}
+.roiSliders {
+  display: grid;
+  gap: 0.8rem;
+  margin-top: 0.85rem;
+}
+.roiSliders label {
+  margin-bottom: 0;
+}
+.roiSliders input[type='range'] {
+  padding: 0;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  accent-color: var(--gem);
+}
+.roiMetrics {
+  display: grid;
+  gap: 0.8rem;
+}
+.roiPrimaryMetric {
+  background: #11493f;
+  color: #fff;
+  border-radius: 14px;
+  padding: 1.2rem;
+}
+.roiPrimaryMetric strong {
+  font-size: 2.15rem;
+  margin-top: 0.15rem;
+}
+.roiPrimaryMetric small {
+  color: #d7efe5;
+  display: block;
+  margin-top: 0.35rem;
+}
+.roiSubGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.roiSubGrid > div {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  background: var(--background);
+}
+.roiSubGrid strong {
+  font-size: 1.35rem;
+}
+.plansFieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 1.25rem;
+}
+.tierGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.1rem;
+  align-items: stretch;
+}
+.tierCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  transition:
+    transform 0.25s var(--ease-out-expo, ease),
+    box-shadow 0.25s ease;
+}
+.tierCard:hover {
+  transform: translateY(-2px);
+}
+.tierFeatured {
+  border: 2px solid var(--gem);
+  box-shadow: 0 12px 28px rgb(17 73 63 / 0.1);
+}
+.tierRecommended:not(.tierFeatured) {
+  border: 2px solid var(--gold, var(--gem));
+}
+.tierTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.tierBadge,
+.tierMatch {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.tierBadge {
+  background: var(--tint);
+  color: var(--gem);
+}
+.tierMatch {
+  background: var(--gold-soft, var(--surface));
+  color: var(--gold, var(--foreground));
+}
+.tierPriceBlock strong {
+  font-size: 2rem;
+}
+.tierPriceBlock span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 0.15rem;
+}
+.tierChainNote {
+  font-size: 0.86rem;
+  color: var(--gem) !important;
+  font-weight: 600;
+}
+.tierRatio {
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  border-top: 1px dashed var(--line);
+  padding-top: 0.5rem;
+}
+.tierList {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0 0.75rem;
+  display: grid;
+  gap: 0.42rem;
+  font-size: 0.9rem;
+}
+.tierActions {
+  margin-top: auto;
+  display: grid;
+  gap: 0.55rem;
+}
+.nej .zeroMdrLink {
+  background: transparent;
+  font-size: 0.82rem;
+  padding: 0.4rem 0.6rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.websiteUpsell {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 1.2rem;
+  align-items: center;
+}
+.upsellNums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-top: 0.75rem;
+  font-size: 0.94rem;
+}
+.upsellButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: flex-end;
+}
+.conciergeHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: center;
+}
+.conciergeCtas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  justify-content: flex-end;
+}
+.nej .primaryCallBtn {
+  background: var(--gem);
+  color: var(--background);
+}
+.nej .secondaryBtn {
+  background: var(--tint);
+  color: var(--gem);
+}
+.automationGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 1.15rem;
+}
+.automationItem {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem;
+  background: var(--background);
+}
+.automationItem h3 {
+  font-size: 0.96rem;
+  margin-bottom: 0.25rem;
+}
+.automationItem p {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.45;
+}
+@media (max-width: 950px) {
+  .plansHero,
+  .roiCard,
+  .websiteUpsell,
+  .conciergeHead,
+  .tierGrid {
+    grid-template-columns: 1fr;
+  }
+  .chainGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .automationGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .upsellButtons,
+  .conciergeCtas {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 560px) {
+  .chainGrid,
+  .automationGrid,
+  .roiSubGrid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nej .chainNode,
+  .tierCard {
+    transition: none;
+  }
+}
