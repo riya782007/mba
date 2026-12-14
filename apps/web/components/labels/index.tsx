@@ -3,8 +3,10 @@ import './workspace.css';
 
 import {
   actions,
+  blankProduct,
   buildLabelBitmapJob,
   expandJobs,
+  isWebSerialSupported,
   type Job,
   type LabelCommand,
   LabelView,
@@ -14,6 +16,7 @@ import {
   printDocument,
   printQzTSPL,
   PrintSheet,
+  printWebSerialTSPL,
   profile,
   rackCode,
   roles,
@@ -38,6 +41,7 @@ import {
   id,
   money,
   rupees,
+  sampleDemoBill,
   type State,
   summary,
 } from './model';
@@ -49,6 +53,7 @@ const frame = () =>
 export function Workspace({ org }: { org: string }) {
   const t = useTranslations('labels'),
     locale = useLocale();
+  const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
   const [tab, go] = useState<Tab>('purchase'),
     [state, set] = useState<State>(),
     [busy, wait] = useState(false),
@@ -400,6 +405,24 @@ export function Workspace({ org }: { org: string }) {
             <div className="billContent">
               <div className="flexLine">
                 <h2>{t('lines')}</h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    edit(sampleDemoBill(state.racks[0]?.code ?? ''));
+                    show('');
+                    paste('');
+                    book(undefined);
+                    count('4');
+                    say(
+                      bi(
+                        'Sample jewellery bill loaded — inspect sticker previews, change markup, or save.',
+                        'सैंपल ज्वेलरी बिल लोड हुआ — स्टिकर प्रीव्यू और मार्जिन देखें।',
+                      ),
+                    );
+                  }}
+                >
+                  {bi('Load sample bill (60s demo)', 'सैंपल बिल लोड करें (डेमो)')}
+                </button>
                 <button
                   onClick={() => {
                     if (
@@ -870,6 +893,140 @@ export function Workspace({ org }: { org: string }) {
               </label>
               <button>{t('addRack')}</button>
             </form>
+            <section className="setupWizard">
+              <h3>{bi('Zero-friction printer setup', 'आसान प्रिंटर सेटअप')}</h3>
+              <div className="flexLine">
+                <span className="pillReady">
+                  ✓{' '}
+                  {bi('Browser / PDF Print: Ready', 'ब्राउज़र / PDF प्रिंट: तैयार')}
+                </span>
+                <span className="pillInfo">
+                  {printers.length
+                    ? bi(
+                        `QZ Tray: ${printers.length} found`,
+                        `QZ Tray: ${printers.length} प्रिंटर मिले`,
+                      )
+                    : bi(
+                        'QZ Tray: Not checked yet',
+                        'QZ Tray: अभी जाँचा नहीं गया',
+                      )}
+                </span>
+                <span className="pillInfo">
+                  {isWebSerialSupported()
+                    ? bi('USB Serial: Available', 'USB सीरियल: उपलब्ध')
+                    : bi(
+                        'USB Serial: Desktop Chrome/Edge',
+                        'USB सीरियल: Chrome/Edge',
+                      )}
+                </span>
+              </div>
+              {(() => {
+                const sampleTestJob = {
+                  p: {
+                    ...blankProduct(),
+                    id: '00000000-0000-7000-8000-000000000001',
+                    item: shop || 'Sample Kundan Ring',
+                    code: 'TEST-01',
+                    rate: 99900,
+                    color: 'Gold',
+                    style: 'Demo',
+                    pack: 1,
+                  },
+                  qtyOnLabel: 1,
+                  copies: 1,
+                  labelIndex: 0,
+                };
+                return (
+                  <div className="flexLine">
+                    <button
+                      type="button"
+                      className="strong"
+                      onClick={() =>
+                        void work(async () => {
+                          if (cfg.qzPrinter) {
+                            await printQzTSPL(
+                              cfg.qzPrinter,
+                              await buildLabelBitmapJob(cfg, [sampleTestJob]),
+                            );
+                            say(
+                              bi(
+                                `Test sticker sent to ${cfg.qzPrinter}.`,
+                                `टेस्ट स्टिकर ${cfg.qzPrinter} पर भेजा गया।`,
+                              ),
+                            );
+                          } else {
+                            flushSync(() =>
+                              spool({ cfg, jobs: [sampleTestJob] }),
+                            );
+                            try {
+                              await printDocument(document, frame);
+                            } finally {
+                              spool(undefined);
+                            }
+                          }
+                        })
+                      }
+                    >
+                      {bi('Print 1 test sticker', '1 टेस्ट स्टिकर प्रिंट करें')}
+                    </button>
+                    {isWebSerialSupported() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void work(async () => {
+                            await printWebSerialTSPL(
+                              await buildLabelBitmapJob(cfg, [sampleTestJob]),
+                            );
+                            say(
+                              bi(
+                                'Test sticker sent over direct USB Serial.',
+                                'USB सीरियल से टेस्ट स्टिकर भेजा गया।',
+                              ),
+                            );
+                          })
+                        }
+                      >
+                        {bi('Test direct USB Serial', 'USB सीरियल से टेस्ट करें')}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+              <details>
+                <summary>
+                  {bi(
+                    '1-page store visit printer checklist (TSC / TVS / Xprinter)',
+                    'दुकान सेटअप चेकलिस्ट (TSC / TVS / Xprinter)',
+                  )}
+                </summary>
+                <ol>
+                  <li>
+                    {bi(
+                      'No QZ Tray yet? Choose "Browser / Save as PDF" below and click "Print 1 test sticker" to test immediately with standard Windows driver or PDF.',
+                      'QZ Tray नहीं है? "Browser / Save as PDF" चुनें और तुरंत टेस्ट करें।',
+                    )}
+                  </li>
+                  <li>
+                    {bi(
+                      'For 1-click silent thermal stickers: open QZ Tray on the billing PC, click "Find QZ printers", select your printer, and click "Allow" + remember this site in QZ Tray.',
+                      'एक-क्लिक साइलेंट प्रिंटिंग के लिए QZ Tray खोलें, "Find QZ printers" दबाएँ और "Allow" चुनें।',
+                    )}
+                  </li>
+                  <li>
+                    {bi(
+                      'Using Chrome/Edge with a COM/USB thermal printer? Use "Test direct USB Serial" without installing QZ Tray.',
+                      'Chrome/Edge में बिना QZ Tray के "Test direct USB Serial" आज़माएँ।',
+                    )}
+                  </li>
+                  <li>
+                    {bi(
+                      'Pick sticker roll preset (3×33×15 mm, 50×20 mm, 2×38 mm, or 50×25 mm), adjust X/Y mm offsets by ±1 mm after checking 1 test sticker, and save.',
+                      'सही स्टिकर रोल आकार चुनें, 1 टेस्ट स्टिकर देखकर X/Y mm सेट करें और सेव करें।',
+                    )}
+                  </li>
+                </ol>
+              </details>
+            </section>
             <form
               key={device.version}
               onSubmit={form(async (f) => {

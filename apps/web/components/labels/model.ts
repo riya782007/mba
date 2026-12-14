@@ -49,6 +49,75 @@ export function fresh() {
     lines: [empty],
   };
 }
+export function sampleDemoBill(rack = ''): ReturnType<typeof fresh> {
+  const date = new Date().toLocaleDateString('sv-SE', {
+    timeZone: 'Asia/Kolkata',
+  });
+  return {
+    supplier: 'Sample Kundan Palace',
+    bill: 'DEMO-01',
+    date,
+    rack,
+    tax: '0',
+    freight: '0',
+    total: '3400',
+    photo: undefined,
+    lines: [
+      {
+        sr: '1',
+        name: 'Kundan Bridal Choker',
+        article: 'KND-101',
+        colour: 'Gold',
+        unit: 'piece',
+        quantity: '10',
+        pack: '1',
+        cost: '120',
+        amount: '1200',
+        rate: '299',
+        stickers: '10',
+      },
+      {
+        sr: '2',
+        name: 'Pearl Chandbali Drop',
+        article: 'ER-204',
+        colour: 'Pearl',
+        unit: 'packet',
+        quantity: '10',
+        pack: '1',
+        cost: '80',
+        amount: '800',
+        rate: '199',
+        stickers: '10',
+      },
+      {
+        sr: '3',
+        name: 'Meenakari Bangle Pair',
+        article: 'BG-309',
+        colour: 'Ruby',
+        unit: 'box',
+        quantity: '5',
+        pack: '2',
+        cost: '140',
+        amount: '700',
+        rate: '189',
+        stickers: '10',
+      },
+      {
+        sr: '4',
+        name: 'Antique Brass Jhumka',
+        article: 'JH-412',
+        colour: 'Antique',
+        unit: 'piece',
+        quantity: '10',
+        pack: '1',
+        cost: '70',
+        amount: '700',
+        rate: '179',
+        stickers: '10',
+      },
+    ],
+  };
+}
 export type Draft = ReturnType<typeof fresh>;
 export type Batch = {
   id: string;

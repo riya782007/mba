@@ -38,6 +38,7 @@ import {
   branding,
   browse,
   first,
+  isPreviewMode,
   live,
   lock,
   logoUrl,
@@ -278,7 +279,14 @@ export class Storefront {
               active.some((f) => f.feature === 'website_trade');
             if (!retail && !trade) return fail('NOT_FOUND', 404);
             const logo = s.logo ? await logoUrl(tx, org, s.logo) : undefined;
-            return { ...branding(s), ...(logo ? { logo } : {}), retail, trade };
+            const preview = await isPreviewMode(tx);
+            return {
+              ...branding(s),
+              ...(logo ? { logo } : {}),
+              retail,
+              trade,
+              preview,
+            };
           }
           if (x.action === 'sharedCatalog') {
             return loadSharedCatalog(tx, org, host.data, channel, s, x.share);
@@ -299,7 +307,11 @@ export class Storefront {
           if (x.action === 'trackEvent')
             return recordAttribution(tx, org, x.event, x.attribution);
           if (x.action === 'price') return (await retailQuote(tx, s, x)).totals;
-          if (x.action === 'checkout') return prepareCheckout(tx, org, s, x);
+          if (x.action === 'checkout') {
+            if (await isPreviewMode(tx))
+              return fail('WEBSITE_BUILD_REQUIRED', 402);
+            return prepareCheckout(tx, org, s, x);
+          }
           if (x.action === 'apply') return fail('DEALER_REQUIRED', 403);
           if (!trade && x.action === 'catalogue') return browse(tx, org, x);
           if (x.action === 'catalogue' && x.share) {

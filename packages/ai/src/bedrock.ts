@@ -7,6 +7,7 @@ import {
 import { awsCredentialsProvider } from '@vercel/oidc-aws-credentials-provider';
 
 import type { AiConfig } from './config';
+import { loadAiConfig } from './config';
 import { assertAiAllowed, validateEmbedTexts, validateMessages } from './guard';
 import {
   AiError,
@@ -179,4 +180,53 @@ export class BedrockProvider implements AiProvider {
       usage: { model: this.config.embedModelId, inputTokens, outputTokens: 0 },
     };
   }
+}
+
+export async function invokeBedrockVision(input: {
+  imageBase64: string;
+  prompt: string;
+  signal?: AbortSignal;
+  config?: AiConfig;
+}): Promise<{ tokens: number; text: string }> {
+  const cfg = input.config ?? loadAiConfig();
+  if (cfg.provider !== 'bedrock') {
+    throw new AiError('AI_PROVIDER_UNAVAILABLE');
+  }
+  const client = createBedrockClient(cfg);
+  let output: ConverseCommandOutput;
+  try {
+    output = await client.send(
+      new ConverseCommand({
+        modelId: cfg.textModelId,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { text: input.prompt },
+              {
+                image: {
+                  format: 'jpeg',
+                  source: { bytes: Buffer.from(input.imageBase64, 'base64') },
+                },
+              },
+            ],
+          },
+        ],
+        inferenceConfig: {
+          maxTokens: Math.max(cfg.maxOutputTokens, 4096),
+          temperature: 0,
+        },
+      }),
+      { abortSignal: withTimeout(cfg.timeoutMs, input.signal) },
+    );
+  } catch (error) {
+    throw mapError(error);
+  }
+  const text = (output.output?.message?.content ?? [])
+    .map((block) => block.text ?? '')
+    .join('')
+    .trim();
+  const tokens =
+    (output.usage?.inputTokens ?? 0) + (output.usage?.outputTokens ?? 0);
+  return { tokens, text };
 }

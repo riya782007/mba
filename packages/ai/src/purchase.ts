@@ -1,6 +1,12 @@
 import { z } from 'zod';
 export const providers = ['openai', 'gemini', 'groq'] as const;
-export type Vision = (typeof providers)[number];
+export const allVisionProviders = [
+  'bedrock',
+  'openai',
+  'gemini',
+  'groq',
+] as const;
+export type Vision = (typeof allVisionProviders)[number];
 export type Attempt = {
   provider: Vision;
   image: string;

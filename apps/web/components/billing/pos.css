@@ -322,6 +322,35 @@
 .pos .prefs legend {
   font-weight: bold;
 }
+.pos .auditGuard {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.75em 1em;
+  margin-bottom: 1em;
+  background: var(--surface);
+}
+.pos .auditGuard summary {
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+}
+.pos .auditChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+  margin: 0.75em 0;
+}
+.pos .auditChips button[aria-pressed='true'],
+.pos .auditGuard td button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
 @media (max-width: 1150px) {
   .pos .row {
     grid-template-columns: 1fr 1fr 1fr;

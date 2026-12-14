@@ -78,6 +78,7 @@ type FunnelRow = {
 };
 type View = {
   settings: (SiteSettings & { version: number }) | null;
+  preview?: boolean;
   accounts?: string[];
   active: string[];
   orders: Order[];
@@ -157,6 +158,11 @@ function message(t: Text, e: unknown) {
     return t(
       'Activate the website add-on in Plans.',
       'प्लान में वेबसाइट ऐड-ऑन चालू करें।',
+    );
+  if (code === 'WEBSITE_BUILD_REQUIRED')
+    return t(
+      'Website is in 7-day preview mode. Pay the one-time website setup in Plans to unlock custom domains and live Razorpay checkout.',
+      'वेबसाइट 7-दिन के प्रीव्यू मोड में है। कस्टम डोमेन और ऑनलाइन भुगतान चालू करने के लिए प्लान में वेबसाइट सेटअप पूरा करें।',
     );
   if (code === 'FORBIDDEN')
     return t(
@@ -568,6 +574,25 @@ export function Website({ org, api }: { org: string; api: string }) {
                 'वेबसाइट की अवधि पूरी हो गई। पुराने भुगतान वाले ऑर्डर अभी देख सकते हैं।',
               )}
             </p>
+          )}
+          {data.preview && (
+            <div className="box">
+              <strong>
+                {t(
+                  '7-day store-visit preview active on your Newvora subdomain',
+                  'आपके Newvora सबडोमेन पर 7-दिन का प्रीव्यू चालू है',
+                )}
+              </strong>
+              <p>
+                {t(
+                  'Custom domains and live Razorpay checkout unlock automatically after completing the website setup plan.',
+                  'वेबसाइट सेटअप प्लान पूरा करने के बाद कस्टम डोमेन और लाइव Razorpay भुगतान अपने आप चालू हो जाएँगे।',
+                )}
+              </p>
+              <a className="prime" href="/plans">
+                {t('Complete website setup', 'वेबसाइट सेटअप पूरा करें')} →
+              </a>
+            </div>
           )}
           {['orders', 'designs', 'trade'].includes(settings) && (
             <div className="tools">

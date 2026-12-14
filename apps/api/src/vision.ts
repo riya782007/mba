@@ -5,11 +5,12 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
+  allVisionProviders,
   type Attempt,
   billDraft,
   flash,
+  invokeBedrockVision,
   probe,
-  providers,
   readBill,
   type Vision,
 } from '@mba/ai';
@@ -36,6 +37,15 @@ const fail = (code: string, status = 503): never => {
   throw new AccountProblem(status, code);
 };
 export function configuration(p: Vision): Config | undefined {
+  if (p === 'bedrock') {
+    if (process.env.AI_PROVIDER !== 'bedrock') return;
+    const model =
+      process.env.AI_TEXT_MODEL_ID?.trim() ||
+      'in.anthropic.claude-haiku-4-5-20251001-v1:0';
+    const price = Number(process.env.LABEL_BEDROCK_PAISE_PER_MILLION ?? 12000);
+    if (!Number.isSafeInteger(price) || price < 1 || price > 1000000000) return;
+    return { key: 'oidc', model, price };
+  }
   if (
     process.env.AI_ALLOW_CROSS_REGION !== 'true' ||
     process.env.LABEL_EXTERNAL_AI !== 'true' ||
@@ -125,6 +135,14 @@ export async function dispatch(
   c: Config,
   signal: AbortSignal,
 ) {
+  if (provider === 'bedrock') {
+    const out = await invokeBedrockVision({
+      imageBase64: image,
+      prompt,
+      signal,
+    });
+    return { tokens: out.tokens, body: parseAiJson(out.text) };
+  }
   const gem = provider === 'gemini';
   const url = gem
     ? google + '/' + c.model + ':generateContent'
@@ -225,7 +243,7 @@ async function vision(
   expected: number,
   test: boolean,
 ) {
-  const enabled = providers.filter((p) => configuration(p)),
+  const enabled = allVisionProviders.filter((p) => configuration(p)),
     signal = AbortSignal.timeout(45000);
   let model: string | undefined;
   const send = async (a: Attempt) => {
@@ -333,14 +351,15 @@ export async function photos(
     x.action === 'probe' ||
     x.action === 'keep'
   ) {
-    const bucket = process.env.LABEL_PRIVATE_BUCKET;
+    const bucket =
+      process.env.LABEL_PRIVATE_BUCKET ?? process.env.MBA_FILES_BUCKET;
     const id = x.action === 'upload' || x.action === 'probe' ? v7() : x.id;
     let kept = false;
     const ref = await run(async (s) => {
       const { org, user, tx } = s;
       if (x.action === 'read' || x.action === 'probe') consent(s);
       if (x.action !== 'probe' && !bucket) return fail('STORAGE_UNAVAILABLE');
-      const object = org.toLowerCase() + '/bills/' + id + '.jpg';
+      const object = 'org/' + org.toLowerCase() + '/bills/' + id + '.jpg';
       if (x.action !== 'photo') {
         if (
           !(

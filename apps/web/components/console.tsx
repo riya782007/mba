@@ -350,6 +350,22 @@ function Details({
         <button onClick={() => void send({ action: 'view', shop })}>
           {t('view')}
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            void send({
+              action: 'grant',
+              shop,
+              feature: 'website_retail',
+              end: new Date(Date.now() + 7 * 86400000).toISOString(),
+              note: 'preview: store visit',
+            })
+          }
+        >
+          {locale === 'hi'
+            ? '7-दिन वेबसाइट प्रीव्यू चालू करें'
+            : 'Start 7-day website preview'}
+        </button>
       </div>
       <div className="nejGrid">
         <Form

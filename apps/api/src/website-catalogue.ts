@@ -27,6 +27,16 @@ export const lock = async (tx: Tx, org: string) => {
     sql`select pg_advisory_xact_lock(hashtextextended(${org}::uuid::text,1))`,
   );
 };
+export async function isPreviewMode(tx: Tx): Promise<boolean> {
+  const grants = await rows<{ preview: boolean }>(
+    tx,
+    sql`select (source='grant' and lower(coalesce(note,'')) like 'preview%') preview
+      from shop_entitlement
+      where feature in ('website_retail','website_trade')
+        and starts_at<=now() and ends_at>now() and revoked_at is null`,
+  );
+  return grants.length > 0 && grants.every((g) => g.preview);
+}
 export async function settings(tx: Tx) {
   const data = await first<{
     theme: unknown;

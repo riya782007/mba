@@ -216,12 +216,50 @@
 .labels .reviewRow,
 .labels .batch,
 .labels .single form,
-.labels form.single section {
+.labels form.single section,
+.labels .setupWizard {
   padding: 1.15rem;
   border: 1px solid var(--line);
   border-radius: 1rem;
   margin: 1rem 0;
   background: color-mix(in srgb, var(--surface) 34%, transparent);
+}
+.labels .setupWizard .flexLine {
+  margin: 0.65rem 0;
+  justify-content: flex-start;
+  align-items: center;
+}
+.labels .pillReady,
+.labels .pillInfo {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+}
+.labels .pillReady {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.labels .setupWizard details {
+  margin-top: 0.75rem;
+}
+.labels .setupWizard summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.labels .setupWizard ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+.labels .setupWizard li {
+  margin: 0.35rem 0;
 }
 .labels .reviewRow p {
   margin-bottom: 0;

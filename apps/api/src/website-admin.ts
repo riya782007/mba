@@ -6,7 +6,13 @@ import { v7 } from 'uuid';
 import { fail } from './billing-book';
 import { assertFeature } from './plans';
 import { audit, type Context, inShop } from './shop';
-import { first, lock, rows, settings } from './website-catalogue';
+import {
+  first,
+  isPreviewMode,
+  lock,
+  rows,
+  settings,
+} from './website-catalogue';
 import { seal, sign } from './website-core';
 import { manageDomain } from './website-domains';
 import { decide, inbox } from './website-orders';
@@ -90,6 +96,7 @@ export async function administer(
       ];
       return {
         settings: s,
+        preview: await isPreviewMode(tx),
         accounts,
         active: active.map((a) => a.feature),
         orders: await inbox(tx, org),
@@ -234,11 +241,14 @@ export async function administer(
         case 'deletePage':
           return deletePage(tx, x.id);
         default:
-          if (x.action === 'domain')
+          if (x.action === 'domain') {
             await assertFeature(
               tx,
               x.channel === 'trade' ? 'website_trade' : 'website_retail',
             );
+            if (await isPreviewMode(tx))
+              return fail('WEBSITE_BUILD_REQUIRED', 402);
+          }
           return asPlatform(c, org, () => manageDomain(tx, c.platform, org, x));
       }
     };

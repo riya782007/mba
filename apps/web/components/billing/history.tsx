@@ -1,5 +1,5 @@
 import { type BillingView, type DocumentRow } from '@mba/billing';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 
 import {
@@ -19,7 +19,7 @@ import { Paper } from './paper';
 const day = (date: string) =>
   new Date(date).toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
 type Page = { v: BillingView; show: (id: string) => void };
-function download(rows: string[][]) {
+function download(rows: string[][], filename = 'sales.csv') {
   const csv = rows
     .map((row) =>
       row
@@ -35,10 +35,120 @@ function download(rows: string[][]) {
     .join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv' }));
-  a.download = 'sales.csv';
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+export type DocException = {
+  id: string;
+  discountPaise: number;
+  discountPct: number;
+  isDiscounted: boolean;
+  isHighDiscount: boolean;
+  isVoid: boolean;
+  isReturn: boolean;
+};
+
+export type StaffAuditRow = {
+  staff: string;
+  bills: number;
+  salesPaise: number;
+  discountPaise: number;
+  highDiscounts: number;
+  voids: number;
+  returns: number;
+};
+
+export function classifyDocument(d: DocumentRow): DocException {
+  const listTotal = d.snapshot.lines.reduce((s, l) => s + l.rate * l.pieces, 0);
+  const actualGoods = d.snapshot.totals?.goods ?? listTotal;
+  const negAdj =
+    d.snapshot.adjustment < 0 ? Math.abs(d.snapshot.adjustment) : 0;
+  const discountPaise = Math.max(0, listTotal - actualGoods) + negAdj;
+  const discountPct =
+    listTotal > 0 ? Math.round((discountPaise * 1000) / listTotal) / 10 : 0;
+  return {
+    id: d.id,
+    discountPaise,
+    discountPct,
+    isDiscounted: discountPaise > 0,
+    isHighDiscount: discountPct >= 10 || negAdj > 0,
+    isVoid: d.state === 'void',
+    isReturn: d.kind === 'return' || d.kind === 'openReturn',
+  };
+}
+
+export function summarizeExceptions(docs: DocumentRow[]) {
+  const byDoc = new Map<string, DocException>();
+  const staffMap = new Map<string, StaffAuditRow>();
+  let discountedCount = 0;
+  let highDiscountCount = 0;
+  let totalDiscountPaise = 0;
+  let voidCount = 0;
+  let voidPaise = 0;
+  let returnCount = 0;
+  let returnPaise = 0;
+
+  for (const d of docs) {
+    const ex = classifyDocument(d);
+    byDoc.set(d.id, ex);
+    const staff = (d.snapshot.salesperson || 'Staff').trim();
+    const row = staffMap.get(staff) ?? {
+      staff,
+      bills: 0,
+      salesPaise: 0,
+      discountPaise: 0,
+      highDiscounts: 0,
+      voids: 0,
+      returns: 0,
+    };
+    row.bills += 1;
+    if (!ex.isVoid && !ex.isReturn) {
+      row.salesPaise += d.total;
+      if (ex.isDiscounted) {
+        discountedCount += 1;
+        totalDiscountPaise += ex.discountPaise;
+        row.discountPaise += ex.discountPaise;
+      }
+      if (ex.isHighDiscount) {
+        highDiscountCount += 1;
+        row.highDiscounts += 1;
+      }
+    }
+    if (ex.isVoid) {
+      voidCount += 1;
+      voidPaise += d.total;
+      row.voids += 1;
+    }
+    if (ex.isReturn) {
+      returnCount += 1;
+      returnPaise += d.total;
+      row.returns += 1;
+    }
+    staffMap.set(staff, row);
+  }
+
+  return {
+    byDoc,
+    discountedCount,
+    highDiscountCount,
+    totalDiscountPaise,
+    voidCount,
+    voidPaise,
+    returnCount,
+    returnPaise,
+    staff: [...staffMap.values()].sort(
+      (a, b) =>
+        b.discountPaise - a.discountPaise ||
+        b.voids - a.voids ||
+        b.salesPaise - a.salesPaise,
+    ),
+  };
+}
+
+type AuditFilter = 'all' | 'discounted' | 'high' | 'void' | 'return';
+
 export function History({
   v,
   orders,
@@ -49,17 +159,35 @@ export function History({
   refresh: (q?: string, before?: string) => Promise<BillingView>;
 }) {
   const t = useTranslations('pos'),
+    locale = useLocale(),
+    bi = (en: string, hi: string) => (locale === 'hi' ? hi : en),
     [q, query] = useState(''),
     [kind, filter] = useState(''),
     [from, since] = useState(''),
     [to, until] = useState(''),
+    [auditFilter, setAuditFilter] = useState<AuditFilter>('all'),
+    [staffFilter, setStaffFilter] = useState(''),
     [failed, error] = useState(false);
-  const docs = v.documents.filter(
+  const baseDocs = v.documents.filter(
     (d) =>
       (orders ? d.kind === 'order' : !kind || d.kind === kind) &&
       day(d.date) >= from &&
       (!to || day(d.date) <= to),
   );
+  const auditSummary = summarizeExceptions(baseDocs);
+  const docs = baseDocs.filter((d) => {
+    const ex = auditSummary.byDoc.get(d.id);
+    if (
+      staffFilter &&
+      (d.snapshot.salesperson || 'Staff').trim() !== staffFilter
+    )
+      return false;
+    if (!ex || auditFilter === 'all') return true;
+    if (auditFilter === 'discounted') return ex.isDiscounted;
+    if (auditFilter === 'high') return ex.isHighDiscount;
+    if (auditFilter === 'void') return ex.isVoid;
+    return ex.isReturn;
+  });
   const fields = [
     'date',
     'type',
@@ -132,6 +260,159 @@ export function History({
         </label>
         <button>{t('find')}</button>
       </form>
+      {!orders && baseDocs.length > 0 && (
+        <details className="auditGuard">
+          <summary>
+            <span>
+              {bi(
+                'Owner audit & discount-leak guard',
+                'मालिक ऑडिट और छूट नियंत्रण',
+              )}
+            </span>
+            <small>
+              {bi(
+                `${auditSummary.discountedCount} discounted (${rupees(auditSummary.totalDiscountPaise)}) · ${auditSummary.highDiscountCount} high ≥10% · ${auditSummary.voidCount} void · ${auditSummary.returnCount} returns`,
+                `${auditSummary.discountedCount} छूट (${rupees(auditSummary.totalDiscountPaise)}) · ${auditSummary.highDiscountCount} अधिक ≥10% · ${auditSummary.voidCount} रद्द · ${auditSummary.returnCount} वापसी`,
+              )}
+            </small>
+          </summary>
+          <div className="auditChips">
+            {(
+              [
+                [
+                  'all',
+                  bi(`All (${baseDocs.length})`, `सभी (${baseDocs.length})`),
+                ],
+                [
+                  'discounted',
+                  bi(
+                    `Discounted (${auditSummary.discountedCount})`,
+                    `छूट वाले (${auditSummary.discountedCount})`,
+                  ),
+                ],
+                [
+                  'high',
+                  bi(
+                    `High discount ≥10% (${auditSummary.highDiscountCount})`,
+                    `10%+ छूट (${auditSummary.highDiscountCount})`,
+                  ),
+                ],
+                [
+                  'void',
+                  bi(
+                    `Voided (${auditSummary.voidCount})`,
+                    `रद्द (${auditSummary.voidCount})`,
+                  ),
+                ],
+                [
+                  'return',
+                  bi(
+                    `Returns (${auditSummary.returnCount})`,
+                    `वापसी (${auditSummary.returnCount})`,
+                  ),
+                ],
+              ] as const
+            ).map(([k, labelText]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={auditFilter === k}
+                onClick={() => setAuditFilter(k)}
+              >
+                {labelText}
+              </button>
+            ))}
+            {staffFilter && (
+              <button type="button" onClick={() => setStaffFilter('')}>
+                {staffFilter} ✕
+              </button>
+            )}
+            {v.actions.includes('export') && (
+              <button
+                type="button"
+                onClick={() => {
+                  const exceptionRows = baseDocs
+                    .map((d) => ({ d, ex: auditSummary.byDoc.get(d.id) }))
+                    .filter(
+                      ({ ex }) =>
+                        ex && (ex.isDiscounted || ex.isVoid || ex.isReturn),
+                    )
+                    .map(({ d, ex }) => [
+                      day(d.date),
+                      d.number,
+                      t(d.kind),
+                      t(d.state),
+                      d.snapshot.salesperson,
+                      decimal(d.total),
+                      decimal(ex?.discountPaise ?? 0),
+                      `${ex?.discountPct ?? 0}%`,
+                      d.reason ?? '',
+                    ]);
+                  download(
+                    [
+                      [
+                        'Date',
+                        'Number',
+                        'Type',
+                        'State',
+                        'Staff',
+                        'Total',
+                        'Discount ₹',
+                        'Discount %',
+                        'Reason',
+                      ],
+                      ...exceptionRows,
+                    ],
+                    'audit-exceptions.csv',
+                  );
+                }}
+              >
+                {bi('Download audit CSV', 'ऑडिट CSV डाउनलोड')}
+              </button>
+            )}
+          </div>
+          {auditSummary.staff.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>{bi('Staff', 'स्टाफ')}</th>
+                  <th>{bi('Bills', 'बिल')}</th>
+                  <th>{bi('Sales', 'बिक्री')}</th>
+                  <th>{bi('Discounts', 'कुल छूट')}</th>
+                  <th>{bi('≥10%', '≥10%')}</th>
+                  <th>{bi('Void / Return', 'रद्द / वापसी')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditSummary.staff.map((st) => (
+                  <tr key={st.staff}>
+                    <td>
+                      <button
+                        type="button"
+                        aria-pressed={staffFilter === st.staff}
+                        onClick={() =>
+                          setStaffFilter(
+                            staffFilter === st.staff ? '' : st.staff,
+                          )
+                        }
+                      >
+                        {st.staff}
+                      </button>
+                    </td>
+                    <td>{st.bills}</td>
+                    <td>{rupees(st.salesPaise)}</td>
+                    <td>{rupees(st.discountPaise)}</td>
+                    <td>{st.highDiscounts}</td>
+                    <td>
+                      {st.voids} / {st.returns}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </details>
+      )}
       {failed && <p role="alert">{t('unsure')}</p>}
       {!docs.length && <p className="empty">{t('noDocs')}</p>}
       {docs.map((d) => (
@@ -149,6 +430,12 @@ export function History({
           <span>
             {t(d.state)}{' '}
             {d.dispatch && t(d.dispatch.delivered ? 'delivered' : 'dispatch')}
+            {(() => {
+              const ex = auditSummary.byDoc.get(d.id);
+              return ex && ex.discountPaise > 0
+                ? ` · -${rupees(ex.discountPaise)}`
+                : '';
+            })()}
           </span>
           <strong>
             {rupees(d.total)}

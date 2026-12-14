@@ -15,7 +15,9 @@ const client = new S3Client({ region: 'ap-south-1' });
 function object(key: string) {
   return {
     Bucket:
-      process.env.LABEL_PRIVATE_BUCKET ?? fail('STORAGE_UNAVAILABLE', 503),
+      process.env.LABEL_PRIVATE_BUCKET ??
+      process.env.MBA_FILES_BUCKET ??
+      fail('STORAGE_UNAVAILABLE', 503),
     Key: key,
   };
 }
@@ -91,7 +93,8 @@ export async function media(
         ...object(key + (size === 240 ? '.thumb.webp' : '.webp')),
         Body,
         ContentType: 'image/webp',
-        ServerSideEncryption: 'aws:kms',
+        ServerSideEncryption:
+          process.env.LABEL_S3_KMS === 'true' ? 'aws:kms' : 'AES256',
       }),
     );
   }

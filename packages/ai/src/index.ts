@@ -7,6 +7,7 @@ export {
   BedrockProvider,
   type BedrockSender,
   EMBEDDING_DIMENSIONS,
+  invokeBedrockVision,
 } from './bedrock';
 export { type AiConfig, loadAiConfig } from './config';
 export { FakeProvider } from './fake';

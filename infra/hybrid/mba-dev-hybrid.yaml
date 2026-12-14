@@ -38,7 +38,7 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: mba-dev-vercel
-      Description: Assumed by the mba-web Vercel project (production and preview) only.
+      Description: Assumed by the mba-web and mba-api Vercel projects (production and preview).
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
@@ -55,6 +55,8 @@ Resources:
                 oidc.vercel.com/rungnna:sub:
                   - !Sub owner:${VercelTeamSlug}:project:${VercelProject}:environment:production
                   - !Sub owner:${VercelTeamSlug}:project:${VercelProject}:environment:preview
+                  - !Sub owner:${VercelTeamSlug}:project:mba-api:environment:production
+                  - !Sub owner:${VercelTeamSlug}:project:mba-api:environment:preview
       Policies:
         - PolicyName: bedrock-india-models
           PolicyDocument:

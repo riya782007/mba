@@ -191,3 +191,61 @@ export async function printQzTSPL(
     throw qzError(error, 'print');
   }
 }
+
+type SerialPortLike = {
+  open(options: { baudRate: number }): Promise<void>;
+  close(): Promise<void>;
+  writable?: {
+    getWriter(): {
+      write(chunk: Uint8Array): Promise<void>;
+      releaseLock(): void;
+    };
+  };
+};
+
+type NavigatorSerial = {
+  requestPort(): Promise<SerialPortLike>;
+  getPorts(): Promise<SerialPortLike[]>;
+};
+
+function serialApi(): NavigatorSerial | undefined {
+  if (typeof navigator === 'undefined') return undefined;
+  return (navigator as Navigator & { serial?: NavigatorSerial }).serial;
+}
+
+export function isWebSerialSupported(): boolean {
+  return Boolean(serialApi());
+}
+
+/**
+ * Direct Chrome/Edge USB Serial TSPL transport (zero-install alternative when a
+ * thermal printer exposes a virtual COM port without QZ Tray).
+ */
+export async function printWebSerialTSPL(
+  bytes: Uint8Array,
+  baudRate = 9600,
+): Promise<void> {
+  const api = serialApi();
+  if (!api) {
+    throw new Error(
+      'Direct USB Serial printing is only available in desktop Chrome or Edge. Use QZ Tray or Browser / PDF print instead.',
+    );
+  }
+  if (!(bytes instanceof Uint8Array) || !bytes.length) {
+    throw new Error('There are no stickers to print.');
+  }
+  const existing = await api.getPorts().catch(() => []);
+  const port = existing[0] ?? (await api.requestPort());
+  await port.open({ baudRate });
+  const writer = port.writable?.getWriter();
+  if (!writer) {
+    await port.close().catch(() => undefined);
+    throw new Error('Selected USB printer port is not writable.');
+  }
+  try {
+    await writer.write(bytes);
+  } finally {
+    writer.releaseLock();
+    await port.close().catch(() => undefined);
+  }
+}
