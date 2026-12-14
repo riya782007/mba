@@ -1,0 +1,238 @@
+.studio {
+  max-width: 1200px;
+  width: 93%;
+  margin: auto;
+  padding: 1.25em 0 5em;
+  font:
+    400 1rem/1.55 'Inter Variable',
+    'Noto Sans Devanagari Variable',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  --paper: color-mix(in srgb, var(--background) 32%, white);
+  overflow-wrap: anywhere;
+}
+[data-theme='dark'] .studio {
+  --paper: #17221d;
+}
+.studio.big {
+  font-size: 1.25rem;
+}
+.studio fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.studio header,
+.studio .line,
+.studio .tools,
+.studio .headline,
+.studio nav,
+.studio header div {
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  flex-wrap: wrap;
+}
+.studio header,
+.studio .headline,
+.studio .line {
+  justify-content: space-between;
+}
+.studio header {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1em;
+}
+.studio .headline {
+  margin: 1.8em 0;
+}
+.studio h1 {
+  font:
+    400 clamp(2.5em, 5vw, 4em)/1.12 'Instrument Serif',
+    'Noto Sans Devanagari Variable',
+    serif;
+}
+.studio h2 {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-size: 1.3em;
+}
+.studio :is(button, a, input, select) {
+  font: inherit;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 0.58em 1em;
+  color: inherit;
+  background: var(--paper);
+}
+.studio :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-weight: 500;
+}
+.studio :is(button, a):hover {
+  border-color: var(--accent);
+}
+.studio .prime,
+.studio [aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.studio :disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.studio input:not([type='checkbox']),
+.studio select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 0.3em;
+}
+.studio input[type='checkbox'] {
+  width: 1.3em;
+  height: 1.3em;
+  min-height: 0;
+  accent-color: var(--accent);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.studio label {
+  display: block;
+  margin: 0.85em 0;
+}
+.studio nav {
+  margin-bottom: 1.1em;
+}
+.studio .tools {
+  margin: 1em 0;
+}
+.studio .tools input[type='search'] {
+  max-width: 26em;
+  margin: 0;
+}
+.studio .box,
+.studio .numbers > div {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(1em, 2.5vw, 2em);
+  margin-bottom: 1em;
+  min-width: 0;
+}
+.studio .numbers,
+.studio .cols {
+  display: grid;
+  gap: 1em;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.studio .cols {
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+}
+.studio .numbers strong {
+  display: block;
+  font-size: 1.85em;
+  margin-top: 0.25em;
+}
+.studio p,
+.studio small {
+  color: var(--muted);
+}
+.studio p {
+  margin: 1em 0;
+}
+.studio small {
+  display: block;
+  font-size: 0.88em;
+}
+.studio .headline small {
+  letter-spacing: 0.13em;
+  font-weight: 600;
+}
+.studio .blank {
+  text-align: center;
+  padding: 4em 1em;
+}
+.studio .narrow {
+  max-width: 550px;
+  margin: 2em auto;
+}
+.studio .line {
+  padding: 0.8em 0;
+}
+.studio .pick,
+.studio article {
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 1em 0;
+}
+.studio .pick {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 1em;
+  cursor: pointer;
+}
+.studio .badge,
+.studio [role='status'],
+.studio [role='alert'] {
+  background: var(--surface);
+  padding: 0.45em 0.8em;
+  border-radius: 12px;
+  color: var(--foreground);
+}
+.studio .badge {
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.studio [role='alert'] {
+  border-inline-start: 4px solid #b14f28;
+}
+.studio code,
+.studio pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: block;
+}
+.studio .utility svg {
+  width: 20px;
+}
+@media (max-width: 700px) {
+  .studio .cols {
+    display: block;
+  }
+  .studio .numbers {
+    gap: 0.4em;
+  }
+  .studio .numbers > div {
+    padding: 0.6em;
+  }
+  .studio .numbers strong {
+    font-size: 1.16em;
+  }
+  .studio .numbers small {
+    font-size: 0.8em;
+  }
+  .studio nav {
+    gap: 0.4em;
+  }
+  .studio nav button {
+    padding: 0.5em 0.7em;
+  }
+  .studio .pick {
+    gap: 0.65em;
+  }
+  .studio .headline {
+    margin: 1em 0;
+  }
+  .studio .badge {
+    max-width: 8em;
+  }
+  .studio .tools {
+    gap: 0.4em;
+  }
+}

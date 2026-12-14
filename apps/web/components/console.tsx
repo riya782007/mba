@@ -208,6 +208,7 @@ function Access({ shop }: { shop: View }) {
     <section className="nejCard">
       <h2>{shop.name}</h2>
       <a href={'/billing?shop=' + shop.id}>{t('billing')} →</a>
+      {shop.owner && <a href={'/website?shop=' + shop.id}>{t('website')} →</a>}
       {shop.features.includes('catalogue_stock') && (
         <a href={'/catalogue?shop=' + shop.id}>{t('catalogue_stock')} →</a>
       )}
@@ -543,6 +544,7 @@ export function Console({ data }: { data: Dashboard }) {
           <button aria-pressed={large} onClick={() => scale(!large)}>
             {t('large')}
           </button>
+          <a href="/website?shop=support">{t('website')} · DNS</a>
           <a href="/account">{t('account')}</a>
         </div>
       </header>

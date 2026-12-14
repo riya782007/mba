@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page,test } from '@playwright/test';
+
 import { signIn } from './sign-in';
 
 async function seed(page: Page, slug: string, name: string) {

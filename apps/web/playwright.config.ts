@@ -31,6 +31,17 @@ export default defineConfig({
   ],
   webServer: [
     {
+      command:
+        'pnpm --filter @mba/storefront exec next start --hostname 127.0.0.1 --port 3102',
+      env: {
+        API_ORIGIN: 'http://127.0.0.1:3101',
+        WEB_ORIGIN: baseURL,
+        STOREFRONT_SERVICE_SECRET: 'loopback-only-storefront-test-service',
+      },
+      url: 'http://127.0.0.1:3102/site-health',
+      reuseExistingServer: false,
+    },
+    {
       command: 'node e2e/fixtures/identity-server.mjs',
       url: 'http://127.0.0.1:3101/health',
       reuseExistingServer: false,

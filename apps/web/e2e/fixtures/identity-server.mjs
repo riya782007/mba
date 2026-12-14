@@ -222,6 +222,15 @@ async function route(req, res) {
     res.writeHead(303, { location: web + '/' });
     return res.end();
   }
+  if (path === '/v1/storefront') {
+    const { default: labels } =
+      await import('../../../api/test/label-browser.cjs');
+    const [status, payload] = await labels.public(
+      req.headers,
+      JSON.parse(await body(req)),
+    );
+    return json(res, status, payload);
+  }
   if (path === '/v1/me' || path.startsWith('/v1/me/')) {
     const grant = accessTokens.get(
       req.headers.authorization?.replace(/^Bearer /, ''),
@@ -230,6 +239,7 @@ async function route(req, res) {
       return json(res, 401, { status: 401, code: 'LOGIN_REQUIRED' });
     const actor = grant.actor;
     if (
+      path.startsWith('/v1/me/website/') ||
       path.startsWith('/v1/me/catalogue/') ||
       path.startsWith('/v1/me/labels/') ||
       path.startsWith('/v1/me/billing/')

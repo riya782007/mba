@@ -18,7 +18,9 @@ export class AccountRequestError extends Error {
 }
 
 export function loginUrl(stepUp = false) {
-  const params = new URLSearchParams({ returnTo: window.location.pathname });
+  const params = new URLSearchParams({
+    returnTo: window.location.pathname + window.location.search,
+  });
   if (stepUp) params.set('prompt', 'login');
   return '/auth/login?' + params.toString();
 }
@@ -33,6 +35,7 @@ export async function accountResponse(
   if (
     method === 'POST' &&
     (['/api/me/console', '/api/me/checkout'].includes(path) ||
+      path.startsWith('/api/me/website/') ||
       path.startsWith('/api/me/catalogue/') ||
       path.startsWith('/api/me/labels/') ||
       path.startsWith('/api/me/billing/'))

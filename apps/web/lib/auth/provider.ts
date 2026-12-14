@@ -49,6 +49,8 @@ export function safeReturnTo(input: string | null, web: string) {
   const allowed = [
     '/console',
     '/plans',
+    '/website',
+    '/dealer',
     '/en/console',
     '/hi/console',
     '/en/plans',

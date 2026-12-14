@@ -1,0 +1,1060 @@
+'use client';
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/noto-sans-devanagari/wght.css';
+import './website.css';
+
+import { hostName,type SiteSettings, websiteCommand } from '@mba/contracts';
+import { parse } from '@mba/money';
+import { formatPaise as money } from '@mba/pricing';
+import { useLocale } from 'next-intl';
+import { useCallback, useEffect, useRef,useState } from 'react';
+
+import { accountRequest, AccountRequestError } from './account/client';
+import { ThemeToggle } from './theme-toggle';
+
+type Person = { name: string; address: string; phone: string; state: string };
+type Design = {
+  id: string;
+  name: string;
+  article: string;
+  visible: boolean;
+  trade: boolean;
+  retail: boolean;
+};
+type RecordData = { type: string; domain: string; value: string };
+type Address = {
+  id: string;
+  hostname: string;
+  channel: string;
+  managed: boolean;
+  expected: RecordData[] | null;
+  state: string;
+};
+type Ticket = {
+  id: string;
+  hostname: string;
+  shop_id: string;
+  diagnostics: { expected: RecordData[]; observed: unknown };
+};
+type Order = {
+  id: string;
+  state: string;
+  buyer: Person;
+  amount: number;
+  provider: string;
+  created: string;
+  snapshot: {
+    lines: { sku: string; pieces: number; name: string; colour: string }[];
+  };
+};
+type View = {
+  settings: (SiteSettings & { version: number }) | null;
+  active: string[];
+  orders: Order[];
+  designs: Design[];
+  hosts: Address[];
+  key: string | null;
+  dealers: { id: string; state: string; application: Person }[];
+  quotes: {
+    id: string;
+    buyer: string;
+    state: string;
+    snapshot: { total: number; lines: { sku: string; pieces: number }[] };
+  }[];
+  shares: { id: string; expiry: string }[];
+};
+type Text = (en: string, hi: string) => string;
+function useCopy(): Text {
+  const hi = useLocale() === 'hi';
+  return (en, h) => (hi ? h : en);
+}
+function message(t: Text, e: unknown) {
+  const code = e instanceof AccountRequestError ? e.code : '';
+  if (code === 'feature_locked')
+    return t(
+      'Activate the website add-on in Plans.',
+      'प्लान में वेबसाइट ऐड-ऑन चालू करें।',
+    );
+  if (code === 'FORBIDDEN')
+    return t(
+      'Only the shop owner can manage this site.',
+      'केवल मालिक वेबसाइट संभाल सकते हैं।',
+    );
+  if (code === 'DOMAIN_TAKEN')
+    return t(
+      'This address is taken. Choose another.',
+      'यह पता पहले से लिया गया है। दूसरा चुनें।',
+    );
+  if (code === 'VERSION_CONFLICT')
+    return t(
+      'Another change was saved. Reload first.',
+      'बदलाव पहले ही हो गया है। फिर लोड करें।',
+    );
+  if (code === 'DOMAIN_UNAVAILABLE')
+    return t(
+      'Domain service unavailable. Check the configuration before retrying.',
+      'डोमेन सेवा उपलब्ध नहीं है। सेटिंग जाँचें।',
+    );
+  if (code === 'INVALID_STATE')
+    return t(
+      'This order has changed. Refresh the order list.',
+      'ऑर्डर बदल गया है। सूची फिर लोड करें।',
+    );
+  return t(
+    'Could not save. Check the details and try again.',
+    'सेव नहीं हुआ। जानकारी जाँचकर फिर कोशिश करें।',
+  );
+}
+function fields(form: HTMLFormElement) {
+  const d = new FormData(form);
+  return (key: string) => String(d.get(key) ?? '').trim();
+}
+function paise(x: string) {
+  return Number(parse(x, 'INR').amountMinor);
+}
+function Copy({ text }: { text: string }) {
+  const t = useCopy(),
+    [status, set] = useState('');
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        void navigator.clipboard
+          .writeText(text)
+          .then(() => set(t('Copied', 'कॉपी हुआ')))
+          .catch(() => set(t('Select text to copy', 'टेक्स्ट चुनें')))
+      }
+    >
+      {status || t('Copy', 'कॉपी')}
+    </button>
+  );
+}
+function states(t: Text): Record<string, string> {
+  return {
+    waiting: t('Waiting for DNS', 'DNS का इंतज़ार'),
+    verified: t('Verified', 'सत्यापित'),
+    ssl: t('SSL issued', 'SSL जारी हुआ'),
+    live: t('Live', 'लाइव'),
+    pending: t('Waiting', 'लंबित'),
+    approved: t('Approved', 'स्वीकृत'),
+    declined: t('Declined', 'अस्वीकृत'),
+    revoked: t('Access removed', 'पहुँच हटाई'),
+    paid: t('Paid · accept or reject', 'भुगतान मिला · निर्णय लें'),
+    shortage: t('Short of stock', 'स्टॉक कम है'),
+    accepted: t('Accepted', 'स्वीकार किया'),
+    review: t('Check payment', 'भुगतान जाँचें'),
+    refund_due: t('Refund due', 'रिफ़ंड बाकी'),
+    refunded: t('Refunded', 'रिफ़ंड हो गया'),
+    new: t('New', 'नया'),
+    answered: t('Answered', 'जवाब दिया'),
+    closed: t('Closed', 'बंद'),
+  };
+}
+export function Dealer({ host }: { host: string }) {
+  const t = useCopy();
+  const [view, set] = useState<{
+      name: string;
+      state: string;
+      pass?: string;
+    }>(),
+    [error, warn] = useState('');
+  const load = useCallback(
+    async (application?: unknown) => {
+      if (!hostName.safeParse(host).success) {
+        warn('Invalid host');
+        return;
+      }
+      try {
+        set(
+          (await accountRequest('/api/me/dealer', 'POST', {
+            host,
+            application,
+          })) as typeof view,
+        );
+        warn('');
+      } catch {
+        warn('Access unavailable · प्रवेश उपलब्ध नहीं है');
+      }
+    },
+    [host],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+  return (
+    <main className="studio">
+      <section className="box narrow">
+        <span>{host}</span>
+        <h1>{view?.name ?? t('Dealer access', 'डीलर प्रवेश')}</h1>
+        {error && <p role="alert">{error}</p>}
+        {view?.state === 'new' ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const get = fields(e.currentTarget);
+              void load({
+                action: 'apply',
+                application: {
+                  name: get('name'),
+                  address: get('address'),
+                  phone: get('phone'),
+                  state: get('state'),
+                },
+              });
+            }}
+          >
+            <label>
+              {t('Business name', 'व्यापार का नाम')}
+              <input required name="name" maxLength={100} />
+            </label>
+            <label>
+              {t('Mobile number', 'मोबाइल नंबर')}
+              <input required name="phone" pattern="[6-9][0-9]{9}" />
+            </label>
+            <label>
+              {t('Business address', 'दुकान का पता')}
+              <input required name="address" minLength={6} maxLength={100} />
+            </label>
+            <label>
+              {t('GST state code', 'GST राज्य कोड')}
+              <input required name="state" pattern="[0-9]{2}" />
+            </label>
+            <button className="prime">
+              {t('Request approval', 'स्वीकृति माँगें')}
+            </button>
+          </form>
+        ) : (
+          view && (
+            <>
+              <p>{states(t)[view.state]}</p>
+              {view.pass ? (
+                <a
+                  className="prime"
+                  href={'https://' + host + '/trade#pass=' + view.pass}
+                >
+                  {t('See wholesale rates', 'थोक भाव देखें')} →
+                </a>
+              ) : (
+                <button onClick={() => void load()}>
+                  {t('Check again', 'फिर जाँचें')}
+                </button>
+              )}
+            </>
+          )
+        )}
+      </section>
+    </main>
+  );
+}
+export function Website({ org, api }: { org: string; api: string }) {
+  const t = useCopy(),
+    support = org === 'support',
+    uri = '/api/me/website/' + org;
+  const [data, set] = useState<View>(),
+    [error, warn] = useState(''),
+    [notice, say] = useState(''),
+    [busy, wait] = useState(false),
+    [query, search] = useState(''),
+    [large, scale] = useState(false),
+    [tab, go] = useState('orders'),
+    [selected, select] = useState<string[]>([]),
+    [share, link] = useState(''),
+    [tickets, list] = useState<Ticket[]>([]);
+  const lock = useRef(false);
+  const refresh = useCallback(async () => {
+    if (support)
+      list(
+        (await accountRequest(
+          '/api/me/website-tickets',
+          'POST',
+          {},
+        )) as Ticket[],
+      );
+    else set((await accountRequest(uri, 'POST', { action: 'view' })) as View);
+  }, [support, uri]);
+  useEffect(() => {
+    void refresh().catch((e: unknown) => warn(message(t, e)));
+  }, [refresh]);
+  const free = data?.hosts.find((h) => h.managed)?.hostname;
+  const run = async (input: unknown) => {
+    if (lock.current) return;
+    const command = websiteCommand.safeParse(input);
+    say('');
+    warn('');
+    if (!command.success) {
+      warn(
+        t(
+          'Check the highlighted details. Use a unique address with letters, digits or hyphens.',
+          'जानकारी जाँचें। पते में अक्षर, अंक या हाइफ़न रखें।',
+        ),
+      );
+      return;
+    }
+    lock.current = true;
+    wait(true);
+    try {
+      const r = (await accountRequest(uri, 'POST', command.data)) as {
+        token?: string;
+        state?: string;
+      };
+      if (r.token && free) link('https://' + free + '/trade#share=' + r.token);
+      await refresh();
+      select([]);
+      say(
+        r.state
+          ? (states(t)[r.state] ?? r.state)
+          : command.data.action === 'help'
+            ? t('Our technician will call you', 'हमारे तकनीशियन आपको कॉल करेंगे')
+            : t('Saved', 'सेव हुआ'),
+      );
+    } catch (e) {
+      warn(message(t, e));
+    } finally {
+      wait(false);
+      lock.current = false;
+    }
+  };
+  const s = data?.settings;
+  const labels: Record<string, string> = {
+    orders: t('Orders', 'ऑर्डर'),
+    designs: t('Designs', 'डिज़ाइन'),
+    trade: t('Dealers & quotes', 'डीलर और भाव'),
+    settings: t('Settings', 'सेटिंग'),
+    domains: t('Domains', 'डोमेन'),
+  };
+  const matches = (value: string) =>
+    value.toLowerCase().includes(query.toLowerCase().trim());
+  const orders = data?.orders ?? [],
+    attention = orders.filter((o) =>
+      ['paid', 'shortage', 'review', 'refund_due'].includes(o.state),
+    ).length;
+  const settings = !s ? 'settings' : tab;
+  const label = states(t);
+  const buttons = (x: Design) =>
+    [x.retail ? t('Retail', 'खुदरा') : '', x.trade ? t('Trade', 'थोक') : '']
+      .filter(Boolean)
+      .join(' · ') || t('Private', 'निजी');
+  return (
+    <main className={'studio' + (large ? ' big' : '')}>
+      <header>
+        <a href={support ? '/console' : '/plans'}>
+          ← {support ? 'Newvora' : t('Plans', 'प्लान')}
+        </a>
+        <div>
+          <button aria-pressed={large} onClick={() => scale(!large)}>
+            A+
+          </button>
+          <ThemeToggle initialTheme="light" />
+        </div>
+      </header>
+      <div className="headline">
+        <div>
+          <small>{t('WEBSITE', 'वेबसाइट')}</small>
+          <h1>
+            {support
+              ? t('Domain support', 'डोमेन सहायता')
+              : (s?.name ?? t('Set up your website', 'वेबसाइट बनाएँ'))}
+          </h1>
+        </div>
+        {free && (
+          <a target="_blank" rel="noreferrer" href={'https://' + free}>
+            {free} ↗
+          </a>
+        )}
+      </div>
+      {support &&
+        (!tickets.length ? (
+          <p>{t('No open requests', 'कोई अनुरोध बाकी नहीं है')}</p>
+        ) : (
+          tickets.map((r) => (
+            <section className="box" key={r.id}>
+              <h2>{r.hostname}</h2>
+              <p>{r.shop_id}</p>
+              <pre>{JSON.stringify(r.diagnostics, null, 2)}</pre>
+            </section>
+          ))
+        ))}
+      {!support && s && (
+        <nav>
+          {Object.entries(labels).map(([key, name]) => (
+            <button
+              key={key}
+              aria-pressed={settings === key}
+              onClick={() => {
+                go(key);
+                search('');
+                warn('');
+                say('');
+              }}
+            >
+              {name}
+              {key === 'orders' && attention > 0 ? ' · ' + attention : ''}
+            </button>
+          ))}
+        </nav>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {!support && !data && !error && (
+        <p role="status">{t('Loading…', 'लोड हो रहा है…')}</p>
+      )}
+      {data && (
+        <fieldset disabled={busy}>
+          {!data.active.length && (
+            <p>
+              {t(
+                'Website access has ended. Existing paid orders are still available.',
+                'वेबसाइट की अवधि पूरी हो गई। पुराने भुगतान वाले ऑर्डर अभी देख सकते हैं।',
+              )}
+            </p>
+          )}
+          {['orders', 'designs', 'trade'].includes(settings) && (
+            <div className="tools">
+              <input
+                type="search"
+                aria-label={t('Search', 'खोजें')}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+                placeholder={t('Search by name or code', 'नाम या कोड से खोजें')}
+              />
+              <button
+                onClick={() => void refresh().catch((e) => warn(message(t, e)))}
+              >
+                {t('Refresh', 'फिर लोड करें')} ↻
+              </button>
+            </div>
+          )}
+          {settings === 'orders' && (
+            <>
+              <div className="numbers">
+                <div>
+                  <small>{t('Needs attention', 'ध्यान दें')}</small>
+                  <strong>{attention}</strong>
+                </div>
+                <div>
+                  <small>{t('Accepted', 'स्वीकृत')}</small>
+                  <strong>
+                    {orders.filter((o) => o.state === 'accepted').length}
+                  </strong>
+                </div>
+                <div>
+                  <small>{t('Refund due', 'रिफ़ंड बाकी')}</small>
+                  <strong>
+                    {money(
+                      orders
+                        .filter((o) => o.state === 'refund_due')
+                        .reduce((a, b) => a + b.amount, 0),
+                    )}
+                  </strong>
+                </div>
+              </div>
+              {!orders.length && (
+                <section className="box blank">
+                  <h2>
+                    {t('No paid orders yet', 'अभी कोई भुगतान वाला ऑर्डर नहीं है')}
+                  </h2>
+                  <p>
+                    {t(
+                      'Publish designs to start taking orders. Stock moves when you accept.',
+                      'ऑर्डर लेने के लिए डिज़ाइन प्रकाशित करें। स्वीकार करने पर ही स्टॉक घटेगा।',
+                    )}
+                  </p>
+                  <button className="prime" onClick={() => go('designs')}>
+                    {t('Choose designs', 'डिज़ाइन चुनें')}
+                  </button>
+                </section>
+              )}
+              {orders
+                .filter((o) =>
+                  matches(
+                    [
+                      o.buyer.name,
+                      o.provider,
+                      o.buyer.phone,
+                      ...o.snapshot.lines.map((l) => l.sku),
+                    ].join(' '),
+                  ),
+                )
+                .map((o) => (
+                  <section className="box" key={o.id}>
+                    <div className="line">
+                      <h2>{o.buyer.name}</h2>
+                      <strong>{money(o.amount)}</strong>
+                    </div>
+                    <span className="badge">{label[o.state]}</span>
+                    <p>
+                      {o.buyer.phone} · {o.buyer.address}
+                    </p>
+                    <small>
+                      {o.provider} ·{' '}
+                      {new Date(o.created).toLocaleString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
+                      })}
+                    </small>
+                    {o.snapshot.lines.map((l, i) => (
+                      <div className="line" key={i}>
+                        <span>
+                          {l.name} · {l.colour} · {l.sku}
+                        </span>
+                        <b>× {l.pieces}</b>
+                      </div>
+                    ))}
+                    {['paid', 'shortage'].includes(o.state) && (
+                      <div className="tools">
+                        <button
+                          className="prime"
+                          onClick={() => {
+                            if (
+                              confirm(
+                                t(
+                                  'Accept and deduct stock for ',
+                                  'स्वीकार करके स्टॉक घटाएँ ',
+                                ) +
+                                  money(o.amount) +
+                                  '?',
+                              )
+                            )
+                              void run({ action: 'accept', id: o.id });
+                          }}
+                        >
+                          {t('Accept & bill', 'स्वीकार कर बिल बनाएँ')}
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (
+                              confirm(
+                                t(
+                                  'Reject and mark refund due for ',
+                                  'अस्वीकार करें और रिफ़ंड बाकी रखें ',
+                                ) +
+                                  money(o.amount) +
+                                  '?',
+                              )
+                            )
+                              void run({ action: 'reject', id: o.id });
+                          }}
+                        >
+                          {t('Reject', 'अस्वीकार करें')}
+                        </button>
+                      </div>
+                    )}
+                    {o.state === 'refund_due' && (
+                      <p>
+                        {t(
+                          'Issue the refund in your Razorpay dashboard. The verified refund will update here.',
+                          'Razorpay डैशबोर्ड से रिफ़ंड करें। पुष्टि के बाद यहाँ अपडेट होगा।',
+                        )}
+                      </p>
+                    )}
+                  </section>
+                ))}
+            </>
+          )}
+          {settings === 'designs' && (
+            <section className="box">
+              <div className="line">
+                <h2>{t('Publish designs', 'डिज़ाइन प्रकाशित करें')}</h2>
+                <span>
+                  {selected.length} {t('selected', 'चुने')}
+                </span>
+              </div>
+              <div className="tools">
+                {[
+                  [true, false],
+                  [false, true],
+                  [true, true],
+                  [false, false],
+                ].map(([retail, trade], i) => (
+                  <button
+                    key={i}
+                    disabled={!selected.length}
+                    onClick={() =>
+                      void run({
+                        action: 'publish',
+                        products: selected,
+                        retail,
+                        trade,
+                      })
+                    }
+                  >
+                    {
+                      [
+                        t('Retail only', 'केवल खुदरा'),
+                        t('Trade only', 'केवल थोक'),
+                        t('Both', 'दोनों'),
+                        t('Unpublish', 'हटाएँ'),
+                      ][i]
+                    }
+                  </button>
+                ))}
+                <button
+                  className="prime"
+                  disabled={!selected.length || !s?.trade}
+                  onClick={() =>
+                    void run({ action: 'share', products: selected, hours: 24 })
+                  }
+                >
+                  {t('Share rates · 24h', 'भाव लिंक · 24 घंटे')}
+                </button>
+              </div>
+              {share && (
+                <div className="line">
+                  <code>{share}</code>
+                  <Copy text={share} />
+                </div>
+              )}
+              <p>
+                {t(
+                  'Only visible, in-stock designs appear. Trade links include published trade designs only.',
+                  'केवल दिखने वाले और स्टॉक में मौजूद डिज़ाइन दिखेंगे। थोक लिंक में केवल प्रकाशित थोक डिज़ाइन होंगे।',
+                )}
+              </p>
+              {!data.designs.length && (
+                <a href={'/catalogue?shop=' + org}>
+                  {t('Go to catalogue', 'कैटलॉग खोलें')} →
+                </a>
+              )}
+              {data.designs
+                .filter((d) => matches(d.name + ' ' + d.article))
+                .map((d) => (
+                  <label className="line pick" key={d.id}>
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(d.id)}
+                      onChange={(e) =>
+                        select(
+                          e.target.checked
+                            ? [...selected, d.id]
+                            : selected.filter((id) => id !== d.id),
+                        )
+                      }
+                    />
+                    <span>
+                      <b>{d.name}</b>
+                      <small>{d.article}</small>
+                    </span>
+                    <span className="badge">
+                      {d.visible ? buttons(d) : t('Hidden', 'छिपा हुआ')}
+                    </span>
+                  </label>
+                ))}
+              {data.shares.map((h) => (
+                <div className="line" key={h.id}>
+                  <small>
+                    {t('Expires', 'समाप्ति')} ·{' '}
+                    {new Date(h.expiry).toLocaleString()}
+                  </small>
+                  <button
+                    onClick={() => {
+                      link('');
+                      void run({ action: 'revokeShare', id: h.id });
+                    }}
+                  >
+                    {t('Revoke link', 'लिंक बंद करें')}
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+          {settings === 'trade' && (
+            <div className="cols">
+              <section className="box">
+                <h2>{t('Dealer applications', 'डीलर आवेदन')}</h2>
+                {!data.dealers.length && (
+                  <p>{t('Applications will appear here.', 'आवेदन यहाँ दिखेंगे।')}</p>
+                )}
+                {data.dealers
+                  .filter((d) =>
+                    matches(d.application.name + d.application.phone),
+                  )
+                  .map((d) => (
+                    <article key={d.id}>
+                      <b>{d.application.name}</b> · {label[d.state]}
+                      <p>
+                        {d.application.phone} · {d.application.address}
+                      </p>
+                      <div className="tools">
+                        {(d.state === 'approved'
+                          ? ['revoked']
+                          : ['approved', 'declined']
+                        ).map((state) => (
+                          <button
+                            key={state}
+                            onClick={() =>
+                              void run({ action: 'dealer', id: d.id, state })
+                            }
+                          >
+                            {state === 'approved'
+                              ? t('Approve', 'स्वीकारें')
+                              : state === 'declined'
+                                ? t('Decline', 'अस्वीकार करें')
+                                : t('Remove access', 'पहुँच हटाएँ')}
+                          </button>
+                        ))}
+                      </div>
+                    </article>
+                  ))}
+              </section>
+              <section className="box">
+                <h2>{t('Quote requests', 'भाव के अनुरोध')}</h2>
+                {!data.quotes.length && (
+                  <p>{t('No requests yet', 'अभी कोई अनुरोध नहीं है')}</p>
+                )}
+                {data.quotes
+                  .filter((q) => matches(q.buyer))
+                  .map((q) => (
+                    <article key={q.id}>
+                      <b>
+                        {q.buyer} · {money(q.snapshot.total)}
+                      </b>
+                      <p>
+                        {q.snapshot.lines
+                          .map((l) => l.sku + ' × ' + l.pieces)
+                          .join(', ')}
+                      </p>
+                      {label[q.state]}{' '}
+                      {q.state !== 'closed' && (
+                        <button
+                          onClick={() =>
+                            void run({
+                              action: 'quote',
+                              id: q.id,
+                              state: q.state === 'new' ? 'answered' : 'closed',
+                            })
+                          }
+                        >
+                          {q.state === 'new'
+                            ? t('Mark answered', 'जवाब दिया')
+                            : t('Close', 'बंद करें')}
+                        </button>
+                      )}
+                    </article>
+                  ))}
+              </section>
+            </div>
+          )}
+
+          {settings === 'settings' && (
+            <div className="cols">
+              <form
+                className="box"
+                key={s?.version}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const g = fields(e.currentTarget);
+                  try {
+                    void run({
+                      action: 'settings',
+                      version: s?.version ?? 0,
+                      settings: {
+                        name: g('name'),
+                        slug: g('slug'),
+                        retail: !!g('retail'),
+                        trade: !!g('trade'),
+                        accent: g('accent'),
+                        shipping: paise(g('shipping')),
+                        minimum: paise(g('minimum')),
+                        account: g('account'),
+                        logo: g('logo') || undefined,
+                      },
+                    });
+                  } catch {
+                    warn(
+                      t(
+                        'Enter amounts to two decimal places',
+                        'दो दशमलव तक राशि भरें',
+                      ),
+                    );
+                  }
+                }}
+              >
+                <h2>{t('Store details', 'दुकान की जानकारी')}</h2>
+                <label>
+                  {t('Shop name', 'दुकान का नाम')}
+                  <input
+                    name="name"
+                    defaultValue={s?.name}
+                    maxLength={100}
+                    required
+                  />
+                </label>
+                <label>
+                  {t('Free address · permanent', 'मुफ़्त पता · स्थायी')}
+                  <input
+                    name="slug"
+                    defaultValue={s?.slug}
+                    placeholder="pearl-house"
+                    readOnly={!!s}
+                    pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]"
+                    required
+                  />
+                </label>
+                <div className="tools">
+                  <label>
+                    <input
+                      name="retail"
+                      type="checkbox"
+                      defaultChecked={s?.retail}
+                    />{' '}
+                    {t('Retail shop', 'खुदरा दुकान')}
+                  </label>
+                  <label>
+                    <input
+                      name="trade"
+                      type="checkbox"
+                      defaultChecked={s?.trade}
+                    />{' '}
+                    {t('Trade portal', 'थोक पोर्टल')}
+                  </label>
+                </div>
+                <label>
+                  {t('Brand colour', 'ब्रांड का रंग')}
+                  <input
+                    name="accent"
+                    type="color"
+                    defaultValue={s?.accent ?? '#155749'}
+                  />
+                </label>
+                <label>
+                  {t('Logo from a published design', 'प्रकाशित डिज़ाइन से लोगो')}
+                  <select name="logo" defaultValue={s?.logo ?? ''}>
+                    <option value="">{t('Shop name only', 'केवल नाम')}</option>
+                    {data.designs
+                      .filter((d) => d.visible && (d.trade || d.retail))
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  {t('Retail shipping (₹)', 'खुदरा डिलीवरी (₹)')}
+                  <input
+                    name="shipping"
+                    required
+                    inputMode="decimal"
+                    defaultValue={((s?.shipping ?? 8000) / 100).toFixed(2)}
+                  />
+                </label>
+                <label>
+                  {t('Minimum trade order (₹)', 'थोक न्यूनतम ऑर्डर (₹)')}
+                  <input
+                    name="minimum"
+                    required
+                    inputMode="decimal"
+                    defaultValue={((s?.minimum ?? 300000) / 100).toFixed(2)}
+                  />
+                </label>
+                <label>
+                  {t('Razorpay receipt account', 'Razorpay भुगतान खाता')}
+                  <input
+                    name="account"
+                    required
+                    defaultValue={s?.account ?? 'Razorpay'}
+                  />
+                </label>
+                <button className="prime">
+                  {t('Save settings', 'सेटिंग सेव करें')}
+                </button>
+              </form>
+              <section className="box">
+                <h2>{t('Online payments', 'ऑनलाइन भुगतान')}</h2>
+                <p>
+                  {t(
+                    'Use this shop’s Razorpay account. Secret values are encrypted and never displayed after saving.',
+                    'इस दुकान का Razorpay खाता उपयोग करें। गुप्त जानकारी एन्क्रिप्ट होती है और सेव होने के बाद नहीं दिखाई जाती।',
+                  )}
+                </p>
+                {data.key && (
+                  <>
+                    <span className="badge">
+                      {t('Keys saved', 'कुंजियाँ सेव हैं')}
+                    </span>
+                    <p>
+                      {t(
+                        'Webhook for payment.captured and refund.processed',
+                        'payment.captured और refund.processed का वेबहुक',
+                      )}
+                    </p>
+                    <code>
+                      {api + '/v1/webhooks/website/' + org + '/' + data.key}
+                    </code>
+                    <Copy
+                      text={
+                        api + '/v1/webhooks/website/' + org + '/' + data.key
+                      }
+                    />
+                  </>
+                )}
+                <form
+                  autoComplete="off"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const g = fields(e.currentTarget);
+                    if (
+                      data.key &&
+                      !confirm(
+                        t(
+                          'Rotate these keys and update the webhook?',
+                          'कुंजियाँ बदलें और वेबहुक अपडेट करें?',
+                        ),
+                      )
+                    )
+                      return;
+                    void run({
+                      action: 'keys',
+                      merchant: {
+                        keyId: g('keyId'),
+                        keySecret: g('keySecret'),
+                        webhookSecret: g('webhookSecret'),
+                      },
+                    });
+                    e.currentTarget.reset();
+                  }}
+                >
+                  <label>
+                    Razorpay Key ID
+                    <input name="keyId" required />
+                  </label>
+                  <label>
+                    Key secret
+                    <input
+                      autoComplete="new-password"
+                      name="keySecret"
+                      type="password"
+                      minLength={12}
+                      required
+                    />
+                  </label>
+                  <label>
+                    Webhook secret
+                    <input
+                      name="webhookSecret"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={16}
+                      required
+                    />
+                  </label>
+                  <button>
+                    {data.key
+                      ? t('Replace keys', 'कुंजियाँ बदलें')
+                      : t('Save keys', 'कुंजियाँ सेव करें')}
+                  </button>
+                </form>
+              </section>
+            </div>
+          )}
+          {settings === 'domains' && (
+            <div className="cols">
+              <section className="box">
+                <h2>{t('Your domains', 'आपके डोमेन')}</h2>
+                {data.hosts.map((h) => (
+                  <article key={h.id}>
+                    <div className="line">
+                      <b>{h.hostname}</b>
+                      <span className="badge">{label[h.state]}</span>
+                    </div>
+                    {!h.managed && (
+                      <>
+                        <div className="tools">
+                          {['waiting', 'verified', 'ssl', 'live'].map((k) => (
+                            <small key={k}>
+                              {k === h.state ? '● ' : ''}
+                              {label[k]}
+                            </small>
+                          ))}
+                        </div>
+                        {h.expected?.map((r) => (
+                          <div key={r.domain + r.value}>
+                            <small>
+                              {r.type} · {r.domain}
+                            </small>
+                            <code>{r.value}</code>
+                            <Copy text={r.value} />
+                          </div>
+                        ))}
+                        <div className="tools">
+                          <button
+                            onClick={() =>
+                              void run({ action: 'check', id: h.id })
+                            }
+                          >
+                            {t('Check now', 'अभी जाँचें')}
+                          </button>
+                          <button
+                            onClick={() =>
+                              void run({ action: 'help', id: h.id })
+                            }
+                          >
+                            {t('I need help', 'सहायता चाहिए')}
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (
+                                confirm(
+                                  t('Disconnect ', 'हटाएँ ') + h.hostname + '?',
+                                )
+                              )
+                                void run({ action: 'remove', id: h.id });
+                            }}
+                          >
+                            {t('Disconnect', 'हटाएँ')}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </article>
+                ))}
+              </section>
+              <section className="box">
+                <h2>{t('Connect a domain', 'डोमेन जोड़ें')}</h2>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const g = fields(e.currentTarget);
+                    void run({
+                      action: 'domain',
+                      host: g('host'),
+                      channel: g('channel'),
+                    });
+                  }}
+                >
+                  <label>
+                    {t('Domain', 'डोमेन')}
+                    <input name="host" placeholder="shop.example.in" required />
+                  </label>
+                  <label>
+                    {t('Channel', 'चैनल')}
+                    <select name="channel">
+                      <option value="retail">{t('Retail', 'खुदरा')}</option>
+                      <option value="trade">{t('Trade', 'थोक')}</option>
+                    </select>
+                  </label>
+                  <button className="prime">
+                    {t('Get DNS records', 'DNS रिकॉर्ड देखें')}
+                  </button>
+                </form>
+                <p>
+                  {t(
+                    'Add the records at your registrar. Never share your password. We check every 10 minutes for 48 hours.',
+                    'अपने रजिस्ट्रार पर रिकॉर्ड जोड़ें। पासवर्ड न दें। 48 घंटे तक हर 10 मिनट पर जाँच होगी।',
+                  )}
+                </p>
+                {[
+                  'GoDaddy · DNS → Manage DNS',
+                  'Hostinger · hPanel → DNS / Nameservers',
+                  'BigRock · Manage Orders → DNS Management',
+                  'Namecheap · Domain List → Advanced DNS',
+                ].map((text) => (
+                  <p key={text}>{text}</p>
+                ))}
+              </section>
+            </div>
+          )}
+        </fieldset>
+      )}
+    </main>
+  );
+}

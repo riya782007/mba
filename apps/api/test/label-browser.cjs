@@ -20,6 +20,11 @@ async function start() {
   const db = createDatabase(postgres.appUrl);
   process.env.NEWVORA_ORG_ID = (await postgres.seedOrganization()).orgId;
   Object.assign(process.env, {
+    STOREFRONT_BASE_DOMAIN: 'localhost',
+    STOREFRONT_SERVICE_SECRET: 'loopback-only-storefront-test-service',
+    WEBSITE_ENCRYPTION_KEY: require('node:crypto')
+      .randomBytes(32)
+      .toString('base64'),
     LABEL_EXTERNAL_AI: 'true',
     LABEL_PROCESSING_APPROVED: 'true',
     AI_ALLOW_CROSS_REGION: 'true',
@@ -75,6 +80,39 @@ module.exports = async function (actor, org, input, key, path = 'labels') {
     actors.set(actor, postgres.seedOrganization({ orgId: org }));
   const { orgId, userId } = await actors.get(actor);
   if (org !== orgId) return [403, { code: 'FORBIDDEN' }];
+  if (path === 'website') {
+    const { Website } = require('../dist/website');
+    const { websiteCommand } = require('@mba/contracts');
+    const { sql } = require('drizzle-orm');
+    const service = new Website(db, {
+      accounts: { get: async () => ({ id: userId }) },
+    });
+    await db.withTenant({ orgId, userId }, async (tx) => {
+      for (const feature of ['website_retail', 'website_trade'])
+        await tx.execute(
+          sql`insert into shop_entitlement(org_id,id,feature,source,ends_at,origin) values(${org},${randomUUID()},${feature},'grant',now()+interval '1 day',${org}) on conflict do nothing`,
+        );
+    });
+    try {
+      return [
+        200,
+        await service.command(
+          {
+            headers: { 'idempotency-key': key },
+            id: randomUUID(),
+            principal: { identity: { sub: actor } },
+          },
+          org,
+          websiteCommand.parse(input),
+        ),
+      ];
+    } catch (e) {
+      return [
+        e.getStatus?.() ?? 500,
+        { code: e.problemCode ?? 'INTERNAL_ERROR' },
+      ];
+    }
+  }
   const Controller =
     path === 'catalogue' ? Catalogue : path === 'billing' ? Billing : Purchases;
   const service = new Controller(db, {
@@ -95,6 +133,25 @@ module.exports = async function (actor, org, input, key, path = 'labels') {
   if (!cmd.success) return [400, { code: 'INVALID_REQUEST' }];
   try {
     return [200, await service.submit(req, org, cmd.data)];
+  } catch (e) {
+    return [
+      e.getStatus?.() ?? 500,
+      { code: e.problemCode ?? 'INTERNAL_ERROR' },
+    ];
+  }
+};
+
+module.exports.public = async (headers, payload) => {
+  const { db } = await (ready ??= start());
+  const { Storefront } = require('../dist/website');
+  try {
+    return [
+      200,
+      await new Storefront(db).submit(
+        { id: randomUUID(), headers },
+        require('@mba/contracts').storefrontCommand.parse(payload),
+      ),
+    ];
   } catch (e) {
     return [
       e.getStatus?.() ?? 500,
