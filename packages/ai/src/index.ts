@@ -6,6 +6,7 @@ import type { AiProvider } from './types';
 export {
   BedrockProvider,
   type BedrockSender,
+  createVercelAwsCredentials,
   EMBEDDING_DIMENSIONS,
   invokeBedrockVision,
 } from './bedrock';

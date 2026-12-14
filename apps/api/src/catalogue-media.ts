@@ -4,6 +4,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createVercelAwsCredentials } from '@mba/ai';
 import type { CatalogueCommand } from '@mba/contracts';
 import { blankProduct } from '@mba/labels';
 import { sql } from 'drizzle-orm';
@@ -11,7 +12,11 @@ import sharp from 'sharp';
 
 import { fail } from './billing-book';
 import { type CatalogueSession, conflict } from './catalogue';
-const client = new S3Client({ region: 'ap-south-1' });
+const credentials = createVercelAwsCredentials();
+const client = new S3Client({
+  region: process.env.AWS_REGION || 'ap-south-1',
+  ...(credentials ? { credentials } : {}),
+});
 function object(key: string) {
   return {
     Bucket:

@@ -8,6 +8,7 @@ import {
   allVisionProviders,
   type Attempt,
   billDraft,
+  createVercelAwsCredentials,
   flash,
   invokeBedrockVision,
   probe,
@@ -32,7 +33,11 @@ type Config = { model: string; key: string; price: number };
 // https://console.groq.com/docs/vision
 const google = 'https://generativelanguage.googleapis.com/v1beta/models';
 // https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html
-const client = new S3Client({ region: 'ap-south-1' });
+const credentials = createVercelAwsCredentials();
+const client = new S3Client({
+  region: process.env.AWS_REGION || 'ap-south-1',
+  ...(credentials ? { credentials } : {}),
+});
 const fail = (code: string, status = 503): never => {
   throw new AccountProblem(status, code);
 };

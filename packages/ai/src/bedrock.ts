@@ -28,16 +28,26 @@ export interface BedrockSender {
   ): Promise<unknown>;
 }
 
+export function createVercelAwsCredentials(roleArn = process.env.AWS_ROLE_ARN):
+  | (() => Promise<{
+      accessKeyId: string;
+      secretAccessKey: string;
+      sessionToken?: string;
+      expiration?: Date;
+    }>)
+  | undefined {
+  return roleArn ? awsCredentialsProvider({ roleArn }) : undefined;
+}
+
 export function createBedrockClient(config: AiConfig): BedrockRuntimeClient {
+  const credentials = createVercelAwsCredentials(config.roleArn);
   return new BedrockRuntimeClient({
     region: config.region,
     maxAttempts: 3,
     // On Vercel, exchange the deployment's OIDC token for one-hour credentials
     // (no stored AWS keys). Elsewhere the SDK's default credential chain applies.
     // https://vercel.com/docs/oidc/aws
-    ...(config.roleArn && {
-      credentials: awsCredentialsProvider({ roleArn: config.roleArn }),
-    }),
+    ...(credentials ? { credentials } : {}),
   });
 }
 
