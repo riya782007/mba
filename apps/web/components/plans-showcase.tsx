@@ -199,7 +199,7 @@ export function PlansShowcase({
                 href={
                   shop
                     ? `${node.href}?shop=${encodeURIComponent(shop.id)}`
-                    : node.href
+                    : '/orgs'
                 }
                 className={'chainNode' + (unlocked ? ' unlocked' : '')}
                 onClick={() => playSfx('tap')}
@@ -364,6 +364,19 @@ export function PlansShowcase({
                       {bi(
                         `Save 2%+ gateway fee: Direct UPI/Bank (${NEWVORA_CONTACT.phoneDisplay})`,
                         `2%+ गेटवे शुल्क बचाएं: डायरेक्ट UPI/बैंक (${NEWVORA_CONTACT.phoneDisplay})`,
+                      )}
+                    </a>
+                  </div>
+                ) : !shop ? (
+                  <div className="tierActions">
+                    <a
+                      href="/orgs"
+                      className="primaryCallBtn"
+                      onClick={() => playSfx('tap')}
+                    >
+                      {bi(
+                        'Open Workspace to Activate →',
+                        'सक्रिय करने के लिए वर्कस्पेस खोलें →',
                       )}
                     </a>
                   </div>

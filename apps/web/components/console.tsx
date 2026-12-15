@@ -302,7 +302,7 @@ export function ShopPlans() {
       .then((r) => set(membership.parse(r)))
       .catch(() => fail(true));
   }, []);
-  if (!error && data && data.shops.length) {
+  if (!error && data) {
     return (
       <PlansShowcase
         data={data}
@@ -319,10 +319,8 @@ export function ShopPlans() {
       {a.notice}
       {error ? (
         <button onClick={() => location.reload()}>{t('retry')}</button>
-      ) : !data ? (
-        <div className="nejSkeleton" />
       ) : (
-        <a href="/orgs">{t('back')}</a>
+        <div className="nejSkeleton" />
       )}
     </main>
   );
