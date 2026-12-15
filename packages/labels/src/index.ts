@@ -1,3 +1,6 @@
+export * from './barcode1d';
+export * from './zpl';
+export * from './prn-template';
 export * from './review';
 export * from './layout';
 export * from './purchase-labels';
@@ -7,7 +10,14 @@ export * from './qz';
 export * from './printing';
 export * from './legacy-label-copy';
 export * from './bag-labels';
-export { escpos } from './escpos';
+export {
+  cutterTestJob,
+  escpos,
+  formatThermalReceipt,
+  sanitizeEscposText,
+  type ThermalReceiptData,
+  type ThermalReceiptItem,
+} from './escpos';
 export * from './rackLabel';
 export * from './commands';
 export * from './counts';

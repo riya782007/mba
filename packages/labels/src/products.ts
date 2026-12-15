@@ -16,6 +16,13 @@ export interface Product {
   entry_code?: string;
   material?: string;
   collection?: string;
+  mrp?: number;
+  gross_wt?: string;
+  net_wt?: string;
+  purity?: string;
+  huid?: string;
+  size?: string;
+  polish?: string;
   deleted?: boolean;
   created_by?: string;
   raw_scan?: string;

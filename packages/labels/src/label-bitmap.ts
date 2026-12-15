@@ -1,15 +1,20 @@
 import { bagLabelCfg, bagPayload } from './bag-labels';
 import {
-  LABEL_DOTS_PER_MM,
+  dotsPerMm,
+  formatDisguisedCostCode,
   labelArtworkGeometry,
+  labelPayloadText,
   renderLabelSvg,
 } from './label-artwork';
 import { labelHeat } from './label-darkness';
+import { labelRate, rateMark } from './label-tspl';
 import type { LabelCfg } from './layout';
 import { validateLegacyCopy } from './legacy-label-copy';
-import type { PurchaseLabelJob } from './purchase-labels';
+import { buildPrnJob } from './prn-template';
+import { productForLabel, type PurchaseLabelJob } from './purchase-labels';
+import { encodeZplBitmapRow } from './zpl';
 
-const dots = (mm: number) => Math.round(mm * LABEL_DOTS_PER_MM);
+const dotsAt = (mm: number, dpm: 8 | 12) => Math.round(mm * dpm);
 const encoder = new TextEncoder();
 const number = (n: number) => String(+n.toFixed(3));
 
@@ -80,13 +85,16 @@ export function validateLabelBitmapJob(
   )
     throw new Error('Check the sticker size, gaps and margins');
   const rows = labelBitmapRows(cfg, jobs);
-  if (labelRowWidth(cfg) > 104 || labelRowWidth(cfg) <= 0)
+  const maxW = cfg.maxWidthMm ?? 104;
+  if (labelRowWidth(cfg) > maxW || labelRowWidth(cfg) <= 0)
     throw new Error(
-      "The full row must fit the TSC printer's 104 mm print width",
+      maxW === 104
+        ? "The full row must fit the TSC printer's 104 mm print width"
+        : `The full row must fit the printer's ${maxW} mm print width`,
     );
   if (
     (cfg.edgeR !== undefined &&
-      (!Number.isFinite(cfg.edgeR) || cfg.edgeR <= 0 || cfg.edgeR > 104)) ||
+      (!Number.isFinite(cfg.edgeR) || cfg.edgeR <= 0 || cfg.edgeR > maxW)) ||
     (cfg.rateScale !== undefined &&
       (!Number.isFinite(cfg.rateScale) || cfg.rateScale <= 0))
   )
@@ -157,20 +165,31 @@ function concat(chunks: Uint8Array[]) {
   return out;
 }
 
+function tsplMediaCommand(cfg: LabelCfg): string {
+  if (cfg.mediaSensor === 'bline') {
+    return `BLINE ${number(cfg.gapY > 0 ? cfg.gapY : 2)} mm,0 mm`;
+  }
+  if (cfg.mediaSensor === 'continuous') {
+    return 'GAP 0 mm,0 mm';
+  }
+  return `GAP ${number(cfg.gapY)} mm,0 mm`;
+}
+
 /** Every row is one physical page. GAP is separate from SIZE, so it never feeds blank rows. */
 export function encodeLabelBitmapRow(
   cfg: LabelCfg,
   bitmap: Uint8Array,
 ): Uint8Array {
   const heat = labelHeat(cfg);
-  const width = dots(labelRowWidth(cfg)),
-    height = dots(cfg.h),
+  const dpm = dotsPerMm(cfg);
+  const width = dotsAt(labelRowWidth(cfg), dpm),
+    height = dotsAt(cfg.h, dpm),
     stride = Math.ceil(width / 8);
   if (bitmap.length !== stride * height)
     throw new Error('Label bitmap does not match the sticker row');
   return concat([
     encoder.encode(
-      `SIZE ${number(labelRowWidth(cfg))} mm,${number(cfg.h)} mm\r\nGAP ${number(cfg.gapY)} mm,0 mm\r\nREFERENCE 0,0\r\nSHIFT 0\r\nOFFSET 0 mm\r\nDIRECTION 1\r\nDENSITY ${heat.density}\r\nSPEED ${heat.speed}\r\nCLS\r\nBITMAP 0,0,${stride},${height},0,`,
+      `SIZE ${number(labelRowWidth(cfg))} mm,${number(cfg.h)} mm\r\n${tsplMediaCommand(cfg)}\r\nREFERENCE 0,0\r\nSHIFT 0\r\nOFFSET 0 mm\r\nDIRECTION 1\r\nDENSITY ${heat.density}\r\nSPEED ${heat.speed}\r\nCLS\r\nBITMAP 0,0,${stride},${height},0,`,
     ),
     bitmap,
     encoder.encode('\r\nPRINT 1,1\r\n'),
@@ -196,11 +215,23 @@ async function imageFromSvg(svg: string) {
   }
 }
 
-export async function buildLabelBitmapJob(
+export interface RasterizedLabelRow {
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: Uint8Array;
+}
+
+/**
+ * Shared SVG -> 1-bit monochrome row rasterizer for TSPL and ZPL thermal printers
+ * at 203 DPI (8 dots/mm) or 300 DPI (12 dots/mm).
+ */
+export async function rasterizeLabelRows(
   cfg: LabelCfg,
   jobs: PurchaseLabelJob[],
-): Promise<Uint8Array> {
+): Promise<RasterizedLabelRow[]> {
   validateLabelBitmapJob(cfg, jobs);
+  const dpm = dotsPerMm(cfg);
+  const dots = (mm: number) => dotsAt(mm, dpm);
   let labelIndex = 0;
   const rows = labelBitmapRows(cfg, jobs).map((row) =>
     row.map((job) => {
@@ -250,7 +281,7 @@ export async function buildLabelBitmapJob(
         sizes.set(w, picture);
       }
     }
-  const chunks: Uint8Array[] = [];
+  const rasterRows: RasterizedLabelRow[] = [];
   for (const row of rows) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, width, height);
@@ -269,16 +300,68 @@ export async function buildLabelBitmapJob(
       ctx.drawImage(picture, cellX, dots(cell.y), cellWidth, height);
       ctx.restore();
     });
-    chunks.push(
-      encodeLabelBitmapRow(
-        cfg,
-        rgbaToTsplBitmap(
-          ctx.getImageData(0, 0, width, height).data,
-          width,
-          height,
-        ),
+    rasterRows.push({
+      width,
+      height,
+      bytes: rgbaToTsplBitmap(
+        ctx.getImageData(0, 0, width, height).data,
+        width,
+        height,
       ),
-    );
+    });
   }
-  return concat(chunks);
+  return rasterRows;
+}
+
+export async function buildLabelBitmapJob(
+  cfg: LabelCfg,
+  jobs: PurchaseLabelJob[],
+): Promise<Uint8Array> {
+  const rasterRows = await rasterizeLabelRows(cfg, jobs);
+  return concat(rasterRows.map((r) => encodeLabelBitmapRow(cfg, r.bytes)));
+}
+
+export async function buildZplBitmapJob(
+  cfg: LabelCfg,
+  jobs: PurchaseLabelJob[],
+): Promise<Uint8Array> {
+  const rasterRows = await rasterizeLabelRows(cfg, jobs);
+  return concat(rasterRows.map((r) => encodeZplBitmapRow(cfg, r)));
+}
+
+/**
+ * Unified direct-print compiler routing between TSPL bitmap, ZPL II bitmap,
+ * or vendor `.PRN` template substitution.
+ */
+export async function buildDirectPrintJob(
+  cfg: LabelCfg,
+  jobs: PurchaseLabelJob[],
+): Promise<Uint8Array> {
+  const proto = cfg.protocol ?? 'tspl';
+  if (proto === 'zpl') return buildZplBitmapJob(cfg, jobs);
+  if (proto === 'prn') {
+    const items = [];
+    let labelIndex = 0;
+    for (const j of jobs) {
+      if (j.blank) continue;
+      for (let c = 0; c < Math.max(0, Math.min(5000, j.copies)); c++) {
+        const idx = labelIndex++;
+        const pp = productForLabel(j.p, j.qtyOnLabel);
+        const qrPayload = j.bag
+          ? bagPayload(j.bag)
+          : j.tag || validateLegacyCopy(j) || labelPayloadText(cfg, pp);
+        items.push({
+          product: { ...pp, rate: pp.rate },
+          qtyOnLabel: j.qtyOnLabel,
+          line: String(j.line ?? ''),
+          costCode: formatDisguisedCostCode(cfg, pp.cost_code, idx),
+          qrPayload,
+          shop: cfg.shop,
+          currency: rateMark(cfg) || labelRate(0) ? rateMark(cfg) : 'Rs.',
+        });
+      }
+    }
+    return buildPrnJob(cfg.prnTemplate ?? '', items);
+  }
+  return buildLabelBitmapJob(cfg, jobs);
 }

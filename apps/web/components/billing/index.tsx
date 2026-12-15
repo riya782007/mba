@@ -28,6 +28,7 @@ import {
   type Run,
   rupees,
 } from './common';
+import { useHidWedge } from './hid-wedge';
 import { History, Khata, Receipt } from './history';
 import { type Pending, pending } from './outbox';
 import { Camera } from './scanner';
@@ -73,9 +74,16 @@ export function Counter({ org }: { org: string }) {
     [payments, pay] = useState<{ method: string; amount: number }[]>([]),
     [epoch, bump] = useState(0);
   const [online, status] = useState(true),
-    [queue, list] = useState<Pending[]>([]);
+    [queue, list] = useState<Pending[]>([]),
+    [lastFailedScan, setLastFailedScan] = useState(''),
+    [aliasVariant, setAliasVariant] = useState('');
   const lock = useRef(false),
-    retry = useRef<{ data: string; key: string } | null>(null);
+    retry = useRef<{ data: string; key: string } | null>(null),
+    wedgeLookupRef = useRef<(raw: string) => void>(() => {});
+  useHidWedge(
+    (code) => wedgeLookupRef.current(code),
+    !!view?.active && tab === 'counter' && !camera,
+  );
   const refresh = useCallback(
     async (query = '', before?: string) => {
       const data = (await accountRequest(url, 'POST', {
@@ -353,23 +361,47 @@ export function Counter({ org }: { org: string }) {
     say('');
     document.getElementById('scan')?.focus();
   };
-  function lookup(raw: string) {
+  const priceOf = (p: RackStock) =>
+    input.tier === 'wholesale'
+      ? (cfg.prices[p.variant] ?? p.wholesale ?? p.rate)
+      : p.rate;
+  const lookup = (raw: string) => {
     try {
-      const key = raw.trim(),
-        alias = cfg.aliases[key],
-        tag = scan(key);
-      const hit = products.filter((p) =>
-        alias ? alias.variant === p.variant : p.sku === tag.code,
+      const key = raw.trim();
+      if (!key) return;
+      const alias = cfg.aliases[key];
+      const tag = scan(
+        key,
+        (cfg.scanPatterns ?? []) as Parameters<typeof scan>[1],
       );
+      const hit = products.filter((p) => {
+        if (alias) return alias.variant === p.variant;
+        if (p.sku.toUpperCase() === tag.code) return true;
+        return (p.aliases ?? []).some((a) => a.toUpperCase() === tag.code);
+      });
       const match = hit[0];
       if (hit.length === 1 && match) {
-        if (alias || tag.rate) {
-          add(match, key, alias?.pieces ?? tag.pieces, alias?.rate ?? tag.rate);
-          playSfx('scan');
-        } else if (tag.pieces === 1) {
-          add(match);
+        const aliasHit = (match.aliases ?? []).some(
+          (a) => a.toUpperCase() === tag.code,
+        );
+        const resolvedRate = alias?.rate ?? tag.rate ?? priceOf(match);
+        const resolvedPieces = alias?.pieces ?? tag.pieces;
+        if (
+          alias ||
+          tag.rate ||
+          tag.kind === 'box' ||
+          aliasHit ||
+          tag.pieces === 1
+        ) {
+          const carryScan =
+            alias || tag.rate || tag.kind === 'box' || aliasHit
+              ? key
+              : undefined;
+          add(match, carryScan, resolvedPieces, resolvedRate);
+          setLastFailedScan('');
           playSfx('scan');
         } else {
+          setLastFailedScan(key);
           say(t('mismatch'));
           playSfx('warn');
         }
@@ -382,24 +414,32 @@ export function Counter({ org }: { org: string }) {
         !key.startsWith('RJ')
       ) {
         add(matches[0]);
+        setLastFailedScan('');
         playSfx('scan');
+      } else if (match) {
+        chooseRack({
+          sku: match.sku,
+          raw: alias || tag.rate || tag.kind === 'box' ? key : '',
+          pieces: alias?.pieces ?? tag.pieces,
+          rate: alias?.rate ?? tag.rate ?? priceOf(match),
+        });
+        setLastFailedScan('');
+        search(match.sku);
+        say(t('rack'));
+        playSfx('warn');
       } else {
-        if (match && (alias || tag.rate))
-          chooseRack({
-            sku: match.sku,
-            raw: key,
-            pieces: alias?.pieces ?? tag.pieces,
-            rate: alias?.rate ?? tag.rate ?? 0,
-          });
-        search(match?.sku ?? raw);
-        say(t(match ? 'rack' : 'mismatch'));
+        search(raw);
+        setLastFailedScan(key);
+        say(t('mismatch'));
         playSfx('warn');
       }
     } catch {
+      setLastFailedScan(raw.trim());
       say(t('mismatch'));
       playSfx('warn');
     }
-  }
+  };
+  wedgeLookupRef.current = lookup;
   const client = v.customers.find((c) => c.id === input.customer);
   const taxed = kind === 'gst' || kind === 'order';
   const totals = (() => {
@@ -759,6 +799,62 @@ export function Counter({ org }: { org: string }) {
                   <kbd>F2</kbd>
                   <button onClick={() => video(!camera)}>{t('scan')}</button>
                 </div>
+                {lastFailedScan && can('settings') && (
+                  <div className="fields" style={{ marginTop: '6px' }}>
+                    <small>
+                      {locale === 'hi'
+                        ? `अज्ञात कोड "${lastFailedScan}" को आइटम से जोड़ें:`
+                        : `Unmatched barcode "${lastFailedScan}" — map as alias:`}
+                    </small>
+                    <select
+                      value={aliasVariant || products[0]?.variant || ''}
+                      onChange={(e) => setAliasVariant(e.target.value)}
+                    >
+                      {[
+                        ...new Map(
+                          products.map((p) => [p.variant, p]),
+                        ).values(),
+                      ].map((p) => (
+                        <option key={p.variant} value={p.variant}>
+                          {p.sku} · {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = aliasVariant || products[0]?.variant;
+                        const picked = products.find(
+                          (p) => p.variant === targetId,
+                        );
+                        if (!picked || !lastFailedScan) return;
+                        const rateVal = priceOf(picked);
+                        const nextAliases = {
+                          ...cfg.aliases,
+                          [lastFailedScan]: {
+                            variant: picked.variant,
+                            rate: rateVal,
+                            pieces: 1,
+                          },
+                        };
+                        void run(
+                          {
+                            action: 'settings',
+                            version: v.version,
+                            config: { ...cfg, aliases: nextAliases },
+                          },
+                          () => {
+                            add(picked, lastFailedScan, 1, rateVal);
+                            setLastFailedScan('');
+                            playSfx('scan');
+                          },
+                        );
+                      }}
+                    >
+                      {locale === 'hi' ? 'जोड़ें व बिल में डालें' : 'Save alias & add'}
+                    </button>
+                  </div>
+                )}
                 {camera && (
                   <Camera
                     done={(raw) => {
@@ -853,7 +949,12 @@ export function Counter({ org }: { org: string }) {
                     key={p.variant + p.rack}
                     onClick={() =>
                       bundle && p.sku === bundle.sku
-                        ? add(p, bundle.raw, bundle.pieces, bundle.rate)
+                        ? add(
+                            p,
+                            bundle.raw || undefined,
+                            bundle.pieces,
+                            bundle.rate,
+                          )
                         : add(p)
                     }
                   >

@@ -1,4 +1,9 @@
 import { type BillingView, type DocumentRow } from '@mba/billing';
+import {
+  formatThermalReceipt,
+  printQzRaw,
+  printWebSerialRaw,
+} from '@mba/labels';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 
@@ -485,13 +490,80 @@ export function Receipt({ v, d, run, start, show, back }: ReceiptProps) {
     next = v.documents[index - 1];
   const [line, pick] = useState(0),
     [value, amount] = useState(0),
-    [account, choose] = useState('');
+    [account, choose] = useState(''),
+    [thermalStatus, setThermalStatus] = useState('');
   const due = d.total + Math.min(0, d.due);
   const print = () => {
     window.print();
     if (!packing) {
       localStorage.setItem('printed:' + d.id, '1');
       reprint(true);
+    }
+  };
+  const thermalPrint = async () => {
+    setThermalStatus('');
+    const rCfg = v.config.receipt;
+    if (!rCfg || rCfg.transport === 'browser') {
+      const targetSize = rCfg?.widthCols === 32 ? '58mm' : '80mm';
+      paper(targetSize);
+      setTimeout(() => print(), 50);
+      return;
+    }
+    const upi = v.config.methods.find((m) => m.kind === 'upi' && m.upi)?.upi;
+    const upiUri =
+      upi && d.due > 0
+        ? `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(d.snapshot.seller.name)}&am=${(d.due / 100).toFixed(2)}&cu=INR`
+        : undefined;
+    const bytes = formatThermalReceipt(
+      {
+        shopName: d.snapshot.seller.name,
+        phone: d.snapshot.seller.phone || undefined,
+        address: d.snapshot.seller.address || undefined,
+        gstin: d.snapshot.seller.gstin || undefined,
+        billNumber: d.number,
+        dateText: day(d.date),
+        kindLabel: d.kind.toUpperCase(),
+        customerName: d.snapshot.buyer?.name,
+        salesperson: d.snapshot.salesperson || undefined,
+        items: d.snapshot.lines.map((l, i) => ({
+          name: l.name,
+          sku: l.sku,
+          pieces: l.pieces,
+          ratePaise: l.rate,
+          netPaise: d.snapshot.totals.lines[i]?.net ?? l.rate * l.pieces,
+        })),
+        goodsPaise: d.snapshot.totals.goods,
+        cgstPaise: d.snapshot.totals.cgst || undefined,
+        sgstPaise: d.snapshot.totals.sgst || undefined,
+        igstPaise: d.snapshot.totals.igst || undefined,
+        grandPaise: d.snapshot.totals.grand,
+        duePaise: d.due > 0 ? d.due : undefined,
+        upiUri,
+        duplicate,
+      },
+      {
+        widthCols: rCfg.widthCols,
+        dpi: rCfg.dpi,
+        cut: rCfg.cut,
+        footer: rCfg.footer,
+      },
+    );
+    try {
+      if (rCfg.transport === 'serial') {
+        await printWebSerialRaw(bytes, rCfg.baudRate ?? 9600);
+        setThermalStatus('Receipt printed over USB Serial.');
+      } else {
+        await printQzRaw(rCfg.printer, bytes, `Receipt ${d.number}`);
+        setThermalStatus(`Receipt sent to ${rCfg.printer}.`);
+      }
+      if (!packing) {
+        localStorage.setItem('printed:' + d.id, '1');
+        reprint(true);
+      }
+    } catch (err) {
+      setThermalStatus(
+        err instanceof Error ? err.message : 'Thermal print failed.',
+      );
     }
   };
   return (
@@ -534,7 +606,11 @@ export function Receipt({ v, d, run, start, show, back }: ReceiptProps) {
           >
             {t('print')}
           </button>
+          <button type="button" onClick={() => void thermalPrint()}>
+            Thermal Print
+          </button>
         </div>
+        {thermalStatus && <p className="sm">{thermalStatus}</p>}
         {!estimate && (
           <label>
             <input

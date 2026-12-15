@@ -12,11 +12,38 @@ import {
 import { labelTSPL } from './label-tspl';
 import { type LabelBatch, labelBatches, runsOf } from './labelBatches';
 import { validateLegacyCopy } from './legacy-label-copy';
+import { DEFAULT_PRN_TEMPLATE } from './prn-template';
 import { type Product } from './products';
 import { productForLabel, type PurchaseLabelJob } from './purchase-labels';
+import type { ZplMediaSensor } from './zpl';
+
+export type LabelProtocol = 'tspl' | 'zpl' | 'prn';
+export type LabelTransport = 'browser' | 'qz' | 'serial';
+export type LabelSymbology = 'qr' | 'code128' | 'ean13';
+export type LabelShape = 'rect' | 'rat-tail' | 'dumbbell';
+export type LabelPayloadMode = 'shop' | 'rungnna' | 'sku' | 'rj2';
+export type LabelDisguise = 'cipher' | 'wrap' | 'none';
+
 export type LabelCfg = {
   textVersion?: 1; // Item-name-only defaults, including existing saved printer setups.
   output?: 'browser' | 'tspl' | 'qz';
+  transport?: LabelTransport;
+  protocol?: LabelProtocol;
+  dpi?: 203 | 300;
+  baudRate?: number;
+  mediaSensor?: ZplMediaSensor;
+  shape?: LabelShape;
+  printableW?: number; // rat-tail adhesive-free printable head width (mm)
+  neckW?: number; // dumbbell folding bridge width (mm)
+  foldFlip?: boolean; // mirror/rotate right wing 180° for folding dumbbell jewellery tags
+  symbology?: LabelSymbology;
+  payloadMode?: LabelPayloadMode;
+  disguise?: LabelDisguise;
+  disguisePrefix?: string;
+  disguiseSuffix?: string;
+  startCell?: number; // 0-based skipped sticker count for partially used A4/sheet media
+  prnTemplate?: string;
+  maxWidthMm?: number; // printer hardware head width clamp (default 104mm for 4-in heads)
   qzPrinter?: string;
   density?: number;
   speed?: number;
@@ -56,6 +83,13 @@ export type LabelCfg = {
     ref?: boolean;
     collection?: boolean;
     material?: boolean;
+    mrp?: boolean;
+    gross_wt?: boolean;
+    net_wt?: boolean;
+    purity?: boolean;
+    huid?: boolean;
+    size?: boolean;
+    polish?: boolean;
   };
   order?: string[]; // the parts top to bottom (lib/label-order); missing = the usual order
   newRow?: boolean; // each bill line starts on a fresh row of the roll (default on; blanks fill the row)
@@ -118,6 +152,10 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: 'Label printer as set: 4 × 6 in page, 27 stickers of 33 × 15 mm',
       cfg: {
         mode: 'sheet',
+        driverPaper: false,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         sheetW: 101.6,
         sheetH: 152.4,
         w: 33,
@@ -141,6 +179,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: 'Label roll: 3 across, 33 × 15 mm',
       cfg: {
         mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 33,
         h: 15,
         cols: 3,
@@ -156,6 +199,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: '50 × 20 mm roll',
       cfg: {
         mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 50,
         h: 20,
         cols: 1,
@@ -171,6 +219,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: '50 × 25 mm roll (most common)',
       cfg: {
         mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 50,
         h: 25,
         cols: 1,
@@ -178,6 +231,27 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         gapY: 0,
         qr: 20,
         font: 6.5,
+        pad: 1.4,
+      },
+    },
+    {
+      key: '2up50',
+      name: '2-up 50 × 25 mm roll (104 mm liner)',
+      cfg: {
+        mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
+        w: 50,
+        h: 25,
+        cols: 2,
+        gapX: 2,
+        gapY: 0,
+        qr: 19,
+        font: 6.5,
+        pad: 1.4,
       },
     },
     {
@@ -185,6 +259,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: '38 × 25 mm roll',
       cfg: {
         mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 38,
         h: 25,
         cols: 1,
@@ -192,6 +271,7 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         gapY: 0,
         qr: 18,
         font: 6,
+        pad: 1.2,
       },
     },
     {
@@ -199,6 +279,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: '2-up 38 × 25 mm roll (80 mm wide)',
       cfg: {
         mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 38,
         h: 25,
         cols: 2,
@@ -206,6 +291,7 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         gapY: 0,
         qr: 18,
         font: 6,
+        pad: 1.2,
       },
     },
     {
@@ -213,6 +299,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: '40 × 30 mm roll',
       cfg: {
         mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 40,
         h: 30,
         cols: 1,
@@ -220,6 +311,7 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         gapY: 0,
         qr: 22,
         font: 7,
+        pad: 1.4,
       },
     },
     {
@@ -227,6 +319,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: '75 × 38 mm roll',
       cfg: {
         mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 75,
         h: 38,
         cols: 1,
@@ -234,6 +331,7 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         gapY: 0,
         qr: 32,
         font: 9,
+        pad: 1.8,
       },
     },
     {
@@ -241,13 +339,106 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: 'Jewellery tail tag 65 × 13 mm',
       cfg: {
         mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rat-tail',
+        printableW: 36,
+        offX: 0,
+        offY: 0,
         w: 65,
         h: 13,
         cols: 1,
         gapX: 0,
         gapY: 0,
-        qr: 11,
+        qr: 10,
         font: 5,
+        pad: 0.8,
+      },
+    },
+    {
+      key: 'rat-tail-81x12',
+      name: 'Jewellery rat-tail 81 × 12 mm (printable head 42 mm)',
+      cfg: {
+        mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rat-tail',
+        printableW: 42,
+        offX: 0,
+        offY: 0,
+        w: 81,
+        h: 12,
+        cols: 1,
+        gapX: 0,
+        gapY: 0,
+        qr: 9,
+        font: 4.8,
+        pad: 0.8,
+      },
+    },
+    {
+      key: 'rat-tail-90x12',
+      name: 'Jewellery rat-tail 90 × 12 mm (printable head 45 mm)',
+      cfg: {
+        mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rat-tail',
+        printableW: 45,
+        offX: 0,
+        offY: 0,
+        w: 90,
+        h: 12,
+        cols: 1,
+        gapX: 0,
+        gapY: 0,
+        qr: 9,
+        font: 5,
+        pad: 0.8,
+      },
+    },
+    {
+      key: 'dumbbell-50x12',
+      name: 'Jewellery dumbbell 50 × 12 mm (ring/chain folding)',
+      cfg: {
+        mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'dumbbell',
+        neckW: 6,
+        foldFlip: true,
+        offX: 0,
+        offY: 0,
+        w: 50,
+        h: 12,
+        cols: 1,
+        gapX: 0,
+        gapY: 0,
+        qr: 9,
+        font: 4.5,
+        pad: 0.7,
+      },
+    },
+    {
+      key: 'dumbbell-55x12',
+      name: 'Jewellery dumbbell 55 × 12 mm (bangle/necklace folding)',
+      cfg: {
+        mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'dumbbell',
+        neckW: 7,
+        foldFlip: true,
+        offX: 0,
+        offY: 0,
+        w: 55,
+        h: 12,
+        cols: 1,
+        gapX: 0,
+        gapY: 0,
+        qr: 9,
+        font: 4.8,
+        pad: 0.7,
       },
     },
     {
@@ -255,6 +446,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: 'A4 sheet, 65 labels (38.1 × 21.2)',
       cfg: {
         mode: 'sheet',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 38.1,
         h: 21.2,
         cols: 5,
@@ -267,6 +463,32 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         sheetH: 297,
         qr: 18,
         font: 5.5,
+        pad: 1.2,
+      },
+    },
+    {
+      key: 'a4-48',
+      name: 'A4 sheet, 48 labels (48 × 24)',
+      cfg: {
+        mode: 'sheet',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
+        w: 48,
+        h: 24,
+        cols: 4,
+        rows: 12,
+        gapX: 2,
+        gapY: 0,
+        top: 4.5,
+        left: 6,
+        sheetW: 210,
+        sheetH: 297,
+        qr: 18,
+        font: 6,
+        pad: 1.2,
       },
     },
     {
@@ -274,6 +496,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: 'A4 sheet, 40 labels (52.5 × 29.7)',
       cfg: {
         mode: 'sheet',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 52.5,
         h: 29.7,
         cols: 4,
@@ -286,6 +513,7 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         sheetH: 297,
         qr: 24,
         font: 7,
+        pad: 1.4,
       },
     },
     {
@@ -293,6 +521,11 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
       name: 'A4 sheet, 24 labels (70 × 37)',
       cfg: {
         mode: 'sheet',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
         w: 70,
         h: 37,
         cols: 3,
@@ -305,6 +538,27 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         sheetH: 297,
         qr: 30,
         font: 9,
+        pad: 1.6,
+      },
+    },
+    {
+      key: 'custom',
+      name: 'Custom label size & layout',
+      cfg: {
+        mode: 'roll',
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect',
+        offX: 0,
+        offY: 0,
+        w: 50,
+        h: 25,
+        cols: 1,
+        gapX: 2,
+        gapY: 2.5,
+        qr: 16,
+        font: 6.5,
+        pad: 1.4,
       },
     },
   ];
@@ -312,6 +566,20 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
 export const DEFAULT_CFG: LabelCfg = {
   textVersion: 1,
   output: 'browser',
+  transport: 'browser',
+  protocol: 'tspl',
+  dpi: 203,
+  baudRate: 9600,
+  mediaSensor: 'gap',
+  shape: 'rect',
+  symbology: 'qr',
+  payloadMode: 'shop',
+  disguise: 'cipher',
+  disguisePrefix: '',
+  disguiseSuffix: '',
+  startCell: 0,
+  prnTemplate: DEFAULT_PRN_TEMPLATE,
+  maxWidthMm: 104,
   compactCostCode: true,
   fakeLetters: 'Z',
   density: DEFAULT_LABEL_DENSITY,
@@ -350,6 +618,13 @@ export const DEFAULT_CFG: LabelCfg = {
     qty: false,
     cost_code: false,
     line: false,
+    mrp: false,
+    gross_wt: false,
+    net_wt: false,
+    purity: false,
+    huid: false,
+    size: false,
+    polish: false,
   },
   cur: '9',
 };
@@ -463,8 +738,19 @@ export function validateLabelPrint(cfg: LabelCfg, jobs: Job[]) {
         cfg.sheetH + 0.01)
   )
     throw new Error('Labels do not fit the selected sheet');
-  if (cfg.pad * 2 >= Math.min(cfg.w, cfg.h) || cfg.qr + cfg.pad * 2 >= cfg.w)
-    throw new Error('Leave room for the product name beside the QR');
+  const effectiveW =
+    cfg.shape === 'rat-tail' && cfg.printableW
+      ? Math.min(cfg.w, cfg.printableW)
+      : cfg.shape === 'dumbbell'
+        ? Math.max(8, (cfg.w - (cfg.neckW ?? 6)) / 2)
+        : cfg.w;
+  if (
+    cfg.pad * 2 >= Math.min(effectiveW, cfg.h) ||
+    (cfg.symbology === 'qr' || !cfg.symbology
+      ? cfg.qr + cfg.pad * 2 >= effectiveW
+      : cfg.pad * 2 + 8 >= effectiveW)
+  )
+    throw new Error('Leave room for the product name beside the code');
   if (
     !jobs.length ||
     jobs.some(
@@ -583,6 +869,20 @@ export const printerSig = (c: LabelCfg) =>
     c.output || 'browser',
     c.qzPrinter || '',
     c.preset,
+    c.protocol || 'tspl',
+    c.transport || c.output || 'browser',
+    c.dpi ?? 203,
+    c.mediaSensor || 'gap',
+    c.shape || 'rect',
+    c.printableW ?? '',
+    c.neckW ?? '',
+    c.foldFlip ? 1 : 0,
+    c.symbology || 'qr',
+    c.payloadMode || c.format || 'shop',
+    c.disguise || 'cipher',
+    c.disguisePrefix || '',
+    c.disguiseSuffix || '',
+    c.startCell ?? 0,
     c.mode,
     c.w,
     c.h,
@@ -694,9 +994,22 @@ export function PrintSheet({ cfg, jobs }: { cfg: LabelCfg; jobs: Job[] }) {
       </>
     );
   }
+  const startCell = Math.max(0, Math.min(200, Math.round(cfg.startCell ?? 0)));
+  const firstJob = jobs[0];
+  const sheetJobs: Job[] =
+    startCell > 0 && firstJob
+      ? [
+          ...Array.from({ length: startCell }, (): Job => ({
+            ...firstJob,
+            blank: true,
+          })),
+          ...jobs,
+        ]
+      : jobs;
   const per = cfg.cols * cfg.rows;
   const pages: Job[][] = [];
-  for (let i = 0; i < jobs.length; i += per) pages.push(jobs.slice(i, i + per));
+  for (let i = 0; i < sheetJobs.length; i += per)
+    pages.push(sheetJobs.slice(i, i + per));
   return (
     <>
       <style>{`@page{size:${cfg.sheetW}mm ${cfg.sheetH}mm;margin:0}`}</style>
@@ -739,4 +1052,42 @@ export function PrintSheet({ cfg, jobs }: { cfg: LabelCfg; jobs: Job[] }) {
       ))}
     </>
   );
+}
+
+/**
+ * Generate a 1:1 millimeter calibration ruler SVG matching one full row (`w * cols + gaps` × `h`)
+ * so merchants can inspect printer left/right/top drift and edge clipping before a bulk print run.
+ */
+export function buildAlignmentRulerSvg(cfg: LabelCfg): string {
+  const rowW =
+    cfg.driverPaper && cfg.edgeR
+      ? cfg.edgeR
+      : cfg.cols * cfg.w + Math.max(0, cfg.cols - 1) * cfg.gapX;
+  const h = cfg.h;
+  const ticks: string[] = [];
+  for (let x = 0; x <= rowW + 0.001; x += 1) {
+    const isTen = x % 10 === 0;
+    const isFive = x % 5 === 0;
+    const len = isTen ? 3.2 : isFive ? 2.2 : 1.3;
+    const stroke = isTen ? 0.35 : 0.2;
+    ticks.push(
+      `<line x1="${x}" y1="0" x2="${x}" y2="${len}" stroke="#000" stroke-width="${stroke}"/>`,
+    );
+    if (isTen && x > 0 && x < rowW - 3) {
+      ticks.push(
+        `<text x="${x}" y="5.6" font-family="Arial,sans-serif" font-size="2.3" font-weight="700" text-anchor="middle" fill="#000">${x}</text>`,
+      );
+    }
+  }
+  const boxes: string[] = [];
+  for (let c = 0; c < cfg.cols; c++) {
+    const cx = cfg.offX + c * (cfg.w + cfg.gapX);
+    const cw = Math.min(cfg.w, (cfg.edgeR ?? 1e9) - cx);
+    if (cw <= 0) continue;
+    boxes.push(
+      `<rect x="${cx.toFixed(2)}" y="${cfg.offY.toFixed(2)}" width="${cw.toFixed(2)}" height="${h.toFixed(2)}" fill="none" stroke="#000" stroke-width="0.3" stroke-dasharray="1 0.8"/>`,
+    );
+  }
+  const spec = `${rowW.toFixed(1)}x${h}mm | ${cfg.cols}up | ${cfg.dpi ?? 203}dpi | X${cfg.offX} Y${cfg.offY}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${rowW}mm" height="${h}mm" viewBox="0 0 ${rowW} ${h}"><rect width="${rowW}" height="${h}" fill="#fff"/>${boxes.join('')}${ticks.join('')}<text x="${(rowW / 2).toFixed(2)}" y="${Math.max(8, h - 1.5).toFixed(2)}" font-family="Arial,sans-serif" font-size="2.4" font-weight="700" text-anchor="middle" fill="#000">${spec}</text></svg>`;
 }

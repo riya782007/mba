@@ -1,5 +1,12 @@
 import type { BillingView } from '@mba/billing';
 import type { BillingSettings } from '@mba/contracts';
+import {
+  cutterTestJob,
+  isWebSerialSupported,
+  listQzPrinters,
+  printQzRaw,
+  printWebSerialRaw,
+} from '@mba/labels';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
@@ -11,13 +18,41 @@ import {
   PartyFields,
   type Run,
 } from './common';
+
+type ReceiptCfg = NonNullable<BillingSettings['receipt']>;
+
+const DEFAULT_RECEIPT: ReceiptCfg = {
+  transport: 'browser',
+  printer: '',
+  widthCols: 48,
+  dpi: 203,
+  cut: 'partial',
+  baudRate: 9600,
+  footer: '',
+};
+
 export function Settings({ v, run }: { v: BillingView; run: Run }) {
   const t = useTranslations('pos'),
     c = v.config;
   const [methods, edit] = useState(c.methods),
     [aliases, map] = useState(c.aliases),
     [prices, price] = useState(c.prices),
-    [taxes, tax] = useState(c.taxes);
+    [taxes, tax] = useState(c.taxes),
+    [strictIssuedLabels, setStrictIssuedLabels] = useState(
+      c.strictIssuedLabels !== false,
+    ),
+    [scanPatterns, setScanPatterns] = useState(c.scanPatterns ?? []),
+    [receipt, setReceipt] = useState<ReceiptCfg>(() => ({
+      ...DEFAULT_RECEIPT,
+      ...(c.receipt ?? {}),
+    })),
+    [qzPrinters, setQzPrinters] = useState<string[]>([]),
+    [receiptStatus, setReceiptStatus] = useState(''),
+    [patName, setPatName] = useState(''),
+    [patPrefix, setPatPrefix] = useState(''),
+    [patSep, setPatSep] = useState('|'),
+    [patMap, setPatMap] = useState('style,rate,qty'),
+    [patDiv, setPatDiv] = useState('1');
   const stock = [...new Map(v.stock.map((p) => [p.variant, p])).values()];
   const [variant, choose] = useState(stock[0]?.variant ?? ''),
     [alias, code] = useState(''),
@@ -44,6 +79,9 @@ export function Settings({ v, run }: { v: BillingView; run: Run }) {
           aliases,
           prices,
           taxes,
+          strictIssuedLabels,
+          scanPatterns,
+          receipt,
           tax: hsn ? { hsn, bps: paise(String(bps)) } : undefined,
           grants: Object.fromEntries(
             roles.map((role) => [role, form.getAll(role)]),
@@ -221,6 +259,266 @@ export function Settings({ v, run }: { v: BillingView; run: Run }) {
             </button>
           </div>
         ))}
+      </details>
+      <details>
+        <summary>Scanner &amp; Migration Rules</summary>
+        <label style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <input
+            type="checkbox"
+            checked={strictIssuedLabels}
+            onChange={(e) => setStrictIssuedLabels(e.target.checked)}
+          />
+          Require printed-by-MBA label verification (uncheck to accept external
+          / migrated QRs)
+        </label>
+        <div className="fields">
+          <label>
+            Pattern name
+            <input
+              value={patName}
+              placeholder="Busy QR"
+              onChange={(e) => setPatName(e.target.value)}
+            />
+          </label>
+          <label>
+            Prefix
+            <input
+              value={patPrefix}
+              placeholder="BUSY|"
+              onChange={(e) => setPatPrefix(e.target.value)}
+            />
+          </label>
+          <label>
+            Separator
+            <input
+              value={patSep}
+              maxLength={4}
+              onChange={(e) => setPatSep(e.target.value)}
+            />
+          </label>
+          <label>
+            Columns (style,rate,qty)
+            <input value={patMap} onChange={(e) => setPatMap(e.target.value)} />
+          </label>
+          <label>
+            Rate divisor
+            <input
+              type="number"
+              value={patDiv}
+              onChange={(e) => setPatDiv(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={!patName.trim() || !patMap.trim()}
+            onClick={() => {
+              const cols = patMap
+                .split(',')
+                .map((x) => x.trim())
+                .filter(Boolean);
+              if (!cols.length) return;
+              setScanPatterns([
+                ...scanPatterns,
+                {
+                  id: `pat-${Date.now()}`,
+                  name: patName.trim(),
+                  sep: patSep || '|',
+                  count: cols.length,
+                  prefix: patPrefix,
+                  map: cols,
+                  rateDiv: Math.max(0.01, Number(patDiv) || 1),
+                },
+              ]);
+              setPatName('');
+              setPatPrefix('');
+            }}
+          >
+            {t('add')}
+          </button>
+        </div>
+        {scanPatterns.map((p) => (
+          <div key={p.id} className="pair">
+            {p.name} ({p.prefix || 'no prefix'} · {p.sep} · {p.map.join(',')})
+            <button
+              type="button"
+              onClick={() =>
+                setScanPatterns(scanPatterns.filter((x) => x.id !== p.id))
+              }
+            >
+              {t('remove')}
+            </button>
+          </div>
+        ))}
+      </details>
+      <details>
+        <summary>Thermal Receipt Printer (ESC/POS)</summary>
+        <div className="fields">
+          <label>
+            Transport
+            <select
+              value={receipt.transport}
+              onChange={(e) =>
+                setReceipt({
+                  ...receipt,
+                  transport: e.target.value as ReceiptCfg['transport'],
+                })
+              }
+            >
+              <option value="browser">
+                Browser / Driver (58mm or 80mm PDF)
+              </option>
+              <option value="qz">QZ Tray (1-click silent cutter)</option>
+              <option value="serial" disabled={!isWebSerialSupported()}>
+                Direct USB Serial (Chrome/Edge)
+              </option>
+            </select>
+          </label>
+          <label>
+            Receipt QZ Printer
+            <div className="fields">
+              <select
+                value={receipt.printer}
+                onChange={(e) =>
+                  setReceipt({
+                    ...receipt,
+                    printer: e.target.value,
+                    transport: e.target.value ? 'qz' : receipt.transport,
+                  })
+                }
+              >
+                <option value="">Browser / Driver default</option>
+                {[...new Set([receipt.printer, ...qzPrinters])]
+                  .filter(Boolean)
+                  .map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  void listQzPrinters()
+                    .then((names) => {
+                      setQzPrinters(names);
+                      setReceiptStatus(`Found ${names.length} QZ printer(s).`);
+                    })
+                    .catch((err) =>
+                      setReceiptStatus(
+                        err instanceof Error
+                          ? err.message
+                          : 'QZ Tray not running.',
+                      ),
+                    )
+                }
+              >
+                Find QZ
+              </button>
+            </div>
+          </label>
+          <label>
+            Roll width
+            <select
+              value={String(receipt.widthCols)}
+              onChange={(e) =>
+                setReceipt({
+                  ...receipt,
+                  widthCols: Number(e.target.value) as ReceiptCfg['widthCols'],
+                })
+              }
+            >
+              <option value="32">58 mm (32 columns)</option>
+              <option value="42">76 mm (42 columns)</option>
+              <option value="48">80 mm (48 columns)</option>
+            </select>
+          </label>
+          <label>
+            Print DPI
+            <select
+              value={String(receipt.dpi)}
+              onChange={(e) =>
+                setReceipt({
+                  ...receipt,
+                  dpi: Number(e.target.value) === 300 ? 300 : 203,
+                })
+              }
+            >
+              <option value="203">203 DPI</option>
+              <option value="300">300 DPI</option>
+            </select>
+          </label>
+          <label>
+            Auto-cutter
+            <select
+              value={receipt.cut}
+              onChange={(e) =>
+                setReceipt({
+                  ...receipt,
+                  cut: e.target.value as ReceiptCfg['cut'],
+                })
+              }
+            >
+              <option value="partial">Partial cut</option>
+              <option value="full">Full cut</option>
+              <option value="manual">Manual tear</option>
+            </select>
+          </label>
+          <label>
+            Footer note
+            <input
+              maxLength={200}
+              placeholder="Exchange within 7 days with bill"
+              value={receipt.footer ?? ''}
+              onChange={(e) =>
+                setReceipt({ ...receipt, footer: e.target.value })
+              }
+            />
+          </label>
+        </div>
+        <div className="fields">
+          <button
+            type="button"
+            onClick={() => {
+              const bytes = cutterTestJob({
+                widthCols: receipt.widthCols,
+                dpi: receipt.dpi,
+                cut: receipt.cut,
+              });
+              if (receipt.transport === 'serial') {
+                void printWebSerialRaw(bytes, receipt.baudRate ?? 9600)
+                  .then(() =>
+                    setReceiptStatus('Cutter test slip sent over USB Serial.'),
+                  )
+                  .catch((err) =>
+                    setReceiptStatus(
+                      err instanceof Error
+                        ? err.message
+                        : 'Serial print failed.',
+                    ),
+                  );
+              } else if (receipt.transport === 'qz' && receipt.printer) {
+                void printQzRaw(receipt.printer, bytes, 'Cutter Test Slip')
+                  .then(() =>
+                    setReceiptStatus(
+                      `Cutter test slip sent to ${receipt.printer}.`,
+                    ),
+                  )
+                  .catch((err) =>
+                    setReceiptStatus(
+                      err instanceof Error ? err.message : 'QZ print failed.',
+                    ),
+                  );
+              } else {
+                setReceiptStatus(
+                  'Choose QZ Tray + printer or USB Serial to print a raw cutter test slip.',
+                );
+              }
+            }}
+          >
+            Print cutter test slip
+          </button>
+          {receiptStatus && <small>{receiptStatus}</small>}
+        </div>
       </details>
       <details>
         <summary>{t('grants')}</summary>

@@ -13,6 +13,7 @@ export type RackStock = {
   article: string;
   pieces: number;
   rate: number;
+  aliases?: string[];
 };
 export type BillKind =
   'estimate' | 'cash' | 'gst' | 'order' | 'return' | 'openReturn';

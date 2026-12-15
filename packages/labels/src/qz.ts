@@ -168,9 +168,10 @@ function base64(bytes: Uint8Array) {
  * Submit exactly one raw spool job to the explicitly selected Windows printer.
  * Resolution confirms submission, not that paper has physically printed.
  */
-export async function printQzTSPL(
+export async function printQzRaw(
   printer: string,
   bytes: Uint8Array,
+  jobName = 'New Era Jewels stickers',
 ): Promise<void> {
   if (!printer.trim())
     throw new Error('Choose the TSC label printer in Printer settings first.');
@@ -182,7 +183,7 @@ export async function printQzTSPL(
   try {
     const config = qz.configs.create(printer, {
       copies: 1,
-      jobName: 'New Era Jewels stickers',
+      jobName,
     });
     await qz.print(config, [
       { type: 'raw', format: 'command', flavor: 'base64', data },
@@ -190,6 +191,13 @@ export async function printQzTSPL(
   } catch (error) {
     throw qzError(error, 'print');
   }
+}
+
+export async function printQzTSPL(
+  printer: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  return printQzRaw(printer, bytes, 'New Era Jewels stickers');
 }
 
 type SerialPortLike = {
@@ -221,7 +229,7 @@ export function isWebSerialSupported(): boolean {
  * Direct Chrome/Edge USB Serial TSPL transport (zero-install alternative when a
  * thermal printer exposes a virtual COM port without QZ Tray).
  */
-export async function printWebSerialTSPL(
+export async function printWebSerialRaw(
   bytes: Uint8Array,
   baudRate = 9600,
 ): Promise<void> {
@@ -248,4 +256,11 @@ export async function printWebSerialTSPL(
     writer.releaseLock();
     await port.close().catch(() => undefined);
   }
+}
+
+export async function printWebSerialTSPL(
+  bytes: Uint8Array,
+  baudRate = 9600,
+): Promise<void> {
+  return printWebSerialRaw(bytes, baudRate);
 }

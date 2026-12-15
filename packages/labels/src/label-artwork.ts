@@ -1,7 +1,7 @@
-import { parseLabel } from '@mba/scan';
-import { ownPayload } from '@mba/scan';
+import { ownPayload,parseLabel } from '@mba/scan';
 import qrcode from 'qrcode-generator';
 
+import { barcode1dSvgPath, encodeBarcode1d } from './barcode1d';
 import { printedCostCode } from './label-cost-code';
 import { orderedLines } from './label-order';
 import { labelRate, rateMark } from './label-tspl';
@@ -10,13 +10,17 @@ import type { Product } from './products';
 import { toPaise } from './products';
 import { productForLabel } from './purchase-labels';
 
-/** A 203 dpi TSC head has eight addressable dots per millimetre. */
+/** Legacy default constant: a 203 dpi head has eight addressable dots per millimetre. */
 export const LABEL_DOTS_PER_MM = 8;
+
+export const dotsPerMm = (cfg?: { dpi?: 203 | 300 }): 8 | 12 =>
+  cfg?.dpi === 300 ? 12 : LABEL_DOTS_PER_MM;
 
 export const QR_QUIET_MODULES = 2;
 /** mm kept clear above and below the sticker QR, so a sticker sitting a little off never loses the QR's edge. */
 export const QR_SAFE_MM = 2;
-const dot = (mm: number) => Math.round(mm * LABEL_DOTS_PER_MM);
+const dotAt = (mm: number, dpm: 8 | 12 = LABEL_DOTS_PER_MM) =>
+  Math.round(mm * dpm);
 const escapeXml = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -41,8 +45,9 @@ export function labelQr(
   text: string,
   requestedMm: number,
   roomMm = requestedMm,
+  dpm: 8 | 12 = LABEL_DOTS_PER_MM,
 ) {
-  const key = `${requestedMm}\u0000${roomMm}\u0000${text}`,
+  const key = `${dpm}\u0000${requestedMm}\u0000${roomMm}\u0000${text}`,
     hit = qrCache.get(key);
   if (hit) return hit;
   // The shop's short sticker QR (capitals, digits, "-") uses the QR's compact alphanumeric mode and its
@@ -59,20 +64,29 @@ export function labelQr(
     return q;
   };
 
+  const minPreferred = dpm === 12 ? 4 : 3;
+  const minDots = dpm === 12 ? 3 : 2;
   let qr = make('L');
   for (const ecc of ['H', 'Q', 'M'] as const) {
     const q = make(ecc);
-    if ((q.getModuleCount() + QR_QUIET_MODULES * 2) * 3 <= dot(roomMm)) {
+    if (
+      (q.getModuleCount() + QR_QUIET_MODULES * 2) * minPreferred <=
+      dotAt(roomMm, dpm)
+    ) {
       qr = q;
       break;
     }
   }
   const modules = qr.getModuleCount(),
     cells = modules + QR_QUIET_MODULES * 2;
-  // 2 printer dots per square is the bare minimum, and a thermal head's heat spreads it: such QRs scanned only
 
-  let moduleDots = Math.max(2, Math.floor(dot(requestedMm) / cells));
-  if (moduleDots < 3 && cells * 3 <= dot(roomMm)) moduleDots = 3;
+  let moduleDots = Math.max(
+    minDots,
+    Math.floor(dotAt(requestedMm, dpm) / cells),
+  );
+  if (moduleDots < minPreferred && cells * minPreferred <= dotAt(roomMm, dpm)) {
+    moduleDots = minPreferred;
+  }
   const sizeDots = cells * moduleDots;
   let path = '';
   for (let r = 0; r < modules; r++) {
@@ -113,12 +127,61 @@ function textSvg(
   return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" textLength="${+width.toFixed(2)}" lengthAdjust="spacingAndGlyphs">${escapeXml(text)}</text>`;
 }
 
+export function labelPayloadText(
+  cfg: Pick<LabelCfg, 'format' | 'payloadMode'>,
+  pp: Product,
+  qrText?: string,
+): string {
+  if (qrText) return qrText;
+  const mode = cfg.payloadMode ?? cfg.format ?? 'shop';
+  if (mode === 'sku') {
+    return (pp.code || pp.style || pp.id || 'SKU').trim().toUpperCase();
+  }
+  if (mode === 'rj2') {
+    return JSON.stringify({
+      s: pp.code || pp.id,
+      r: Math.round(pp.rate || 0),
+      q: pp.pack || 1,
+    });
+  }
+  return ownPayload(pp, mode === 'rungnna' ? 'rungnna' : 'shop');
+}
+
+export function formatDisguisedCostCode(
+  cfg: Pick<
+    LabelCfg,
+    | 'compactCostCode'
+    | 'fakeLetters'
+    | 'disguise'
+    | 'disguisePrefix'
+    | 'disguiseSuffix'
+  >,
+  rawCode: string | undefined,
+  labelIndex: number,
+): string {
+  if (!rawCode) return '';
+  if (cfg.disguise === 'none') return rawCode;
+  if (cfg.disguise === 'wrap') {
+    return `${cfg.disguisePrefix ?? ''}${rawCode}${cfg.disguiseSuffix ?? ''}`;
+  }
+  if (cfg.disguise === 'cipher') {
+    return printedCostCode(
+      rawCode,
+      { ...cfg, compactCostCode: true },
+      labelIndex,
+    );
+  }
+  return printedCostCode(rawCode, cfg, labelIndex);
+}
+
 export function labelArtworkGeometry(
   cfg: LabelCfg,
   p: Product,
   qtyOnLabel: number,
   qrText?: string,
 ) {
+  const dpm = dotsPerMm(cfg);
+  const dot = (mm: number) => dotAt(mm, dpm);
   const width = dot(cfg.w),
     height = dot(cfg.h),
     pad = dot(cfg.pad);
@@ -126,31 +189,99 @@ export function labelArtworkGeometry(
   // An exact old-label copy keeps its printed price as well as its QR, including odd rates.
   const copied = qrText ? parseLabel(qrText) : undefined;
   if (copied?.how === 'shop label') pp.rate = toPaise(copied.rate || '0');
-  // 3-dot squares whenever they fit the sticker's height, even into its margin: a QR that scans first time
 
-  // (the QR's own white border counts toward it: it is blank anyway)
-  const qr = labelQr(
-    qrText ?? ownPayload(pp, cfg.format || 'shop'),
-    cfg.qr,
-    Math.max(
-      cfg.h - 2 * (QR_SAFE_MM - (QR_QUIET_MODULES * 3) / LABEL_DOTS_PER_MM),
-      cfg.qr,
-    ),
-  );
-  const font = ((cfg.font * 25.4) / 72) * LABEL_DOTS_PER_MM;
+  const payload = labelPayloadText(cfg, pp, qrText);
+  const symbology = cfg.symbology ?? 'qr';
+  const shape = cfg.shape ?? 'rect';
+  const printableW =
+    shape === 'rat-tail'
+      ? Math.min(
+          width,
+          cfg.printableW ? dot(cfg.printableW) : Math.round(width * 0.56),
+        )
+      : width;
+  const neckW = shape === 'dumbbell' ? dot(cfg.neckW ?? 6) : 0;
+  const wingW =
+    shape === 'dumbbell'
+      ? Math.max(dot(8), Math.floor((width - neckW) / 2))
+      : printableW;
+
+  const font = ((cfg.font * 25.4) / 72) * dpm;
   const brand =
-    cfg.layout !== 'stack' && cfg.show.shop && cfg.shop.trim()
+    shape === 'rect' &&
+    cfg.layout !== 'stack' &&
+    cfg.show.shop &&
+    cfg.shop.trim()
       ? Math.ceil(font * 1.1)
       : 0;
-  if (qr.sizeDots > height - 4 || qr.sizeDots + brand + pad * 4 + 8 > width) {
+
+  if (symbology === 'qr') {
+    const qr = labelQr(
+      payload,
+      cfg.qr,
+      Math.max(
+        cfg.h -
+          2 * (QR_SAFE_MM - (QR_QUIET_MODULES * (dpm === 12 ? 4 : 3)) / dpm),
+        cfg.qr,
+      ),
+      dpm,
+    );
+    const fitsWidth =
+      shape === 'dumbbell'
+        ? qr.sizeDots + pad * 2 <= wingW
+        : qr.sizeDots + brand + pad * 4 + 8 <= printableW;
+    if (qr.sizeDots > height - 4 || !fitsWidth) {
+      throw new Error(
+        'QR details need more room. Increase the sticker size or use the shorter old-software QR content.',
+      );
+    }
+    return {
+      dpm,
+      width,
+      height,
+      pad,
+      pp,
+      payload,
+      symbology,
+      shape,
+      printableW,
+      neckW,
+      wingW,
+      qr,
+      barcode1d: null,
+      font,
+      brand,
+    };
+  }
+
+  const barcode1d = encodeBarcode1d(payload, symbology);
+  const activeRegion = shape === 'dumbbell' ? wingW : printableW;
+  if (activeRegion < pad * 2 + dot(8) || height < pad * 2 + 12) {
     throw new Error(
-      'QR details need more room. Increase the sticker size or use the shorter old-software QR content.',
+      'Barcode details need more room. Increase the sticker width or shorten the SKU.',
     );
   }
-  return { width, height, pad, pp, qr, font, brand };
+  const placeholderQr = { modules: 0, moduleDots: 0, sizeDots: 0, path: '' };
+  return {
+    dpm,
+    width,
+    height,
+    pad,
+    pp,
+    payload,
+    symbology,
+    shape,
+    printableW,
+    neckW,
+    wingW,
+    qr: placeholderQr,
+    barcode1d,
+    font,
+    brand,
+  };
 }
 
-/** One self-contained artwork is used by the screen, browser printing and TSPL raster. */
+/** One self-contained artwork is used by the screen, browser printing and TSPL/ZPL raster. */
 export function renderLabelSvg(
   cfg: LabelCfg,
   p: Product & { entry_code?: string },
@@ -159,18 +290,46 @@ export function renderLabelSvg(
   labelIndex = 0,
   qrText?: string,
 ): string {
-  const { width, height, pad, pp, qr, font, brand } = labelArtworkGeometry(
-    cfg,
-    p,
-    qtyOnLabel,
-    qrText,
-  );
+  const {
+    dpm,
+    width,
+    height,
+    pad,
+    pp,
+    symbology,
+    shape,
+    printableW,
+    neckW,
+    wingW,
+    qr,
+    barcode1d,
+    font,
+    brand,
+  } = labelArtworkGeometry(cfg, p, qtyOnLabel, qrText);
+  const dot = (mm: number) => dotAt(mm, dpm);
   const s = cfg.show,
     stack = cfg.layout === 'stack';
-  const qx = stack ? pad : width - pad - brand - qr.sizeDots;
-  const qy = Math.round((height - qr.sizeDots) / 2); // centred: the most room above and below if the sticker sits off (6 Nov)
-  const tx = stack ? qx + qr.sizeDots + pad : pad;
-  const textWidth = stack ? width - tx - pad : qx - pad * 2;
+  const regionW = shape === 'dumbbell' ? wingW : printableW;
+  const is1d = symbology !== 'qr' && !!barcode1d;
+
+  const qx = is1d
+    ? pad
+    : shape === 'dumbbell'
+      ? wingW + neckW + Math.round((wingW - qr.sizeDots) / 2)
+      : stack
+        ? pad
+        : regionW - pad - brand - qr.sizeDots;
+  const qy = is1d ? height - pad : Math.round((height - qr.sizeDots) / 2);
+  const tx =
+    is1d || shape === 'dumbbell' ? pad : stack ? qx + qr.sizeDots + pad : pad;
+  const textWidth =
+    shape === 'dumbbell'
+      ? Math.max(dot(4), wingW - pad * 2)
+      : is1d
+        ? Math.max(dot(4), regionW - pad * 2 - brand)
+        : stack
+          ? regionW - tx - pad
+          : qx - pad * 2;
   type Detail = {
     text: string;
     scale?: number;
@@ -179,7 +338,7 @@ export function renderLabelSvg(
     mono?: boolean;
   };
   const details: Detail[] = [];
-  if (stack && s.shop && cfg.shop)
+  if ((stack || is1d || shape === 'dumbbell') && s.shop && cfg.shop)
     details.push({ text: cfg.shop, scale: 0.9, weight: 800 });
   const rate =
     s.rate && pp.rate > 0 ? `${rateMark(cfg)}${labelRate(pp.rate)}` : '';
@@ -197,7 +356,7 @@ export function renderLabelSvg(
       : undefined;
   const costText =
     s.cost_code && pp.cost_code
-      ? printedCostCode(pp.cost_code, cfg, labelIndex)
+      ? formatDisguisedCostCode(cfg, pp.cost_code, labelIndex)
       : '';
   const hasCost = !!costText || !!billLine;
 
@@ -216,9 +375,9 @@ export function renderLabelSvg(
     },
     !stack,
   );
-  let extrasDone = !stack;
+  let extrasDone = !stack && shape !== 'dumbbell';
   const extras = () => {
-    // the stacked sticker's quantity and price, just above the cost code / code
+    // stacked or dumbbell labels keep quantity/price inline with the text block
     if (extrasDone) return;
     extrasDone = true;
     if (quantity) details.push({ text: `${pp.pack} ${p.type || 'PCS'}` });
@@ -247,29 +406,72 @@ export function renderLabelSvg(
     });
   }
   extras();
-  const bottom = stack
-    ? ''
-    : rate
-      ? `${rate}${quantity ? `X${quantity}` : ''}`
-      : quantity;
+
+  // Jewellery extension fields (purity, HUID, gross/net weight, ring size, polish, MRP)
+  const purityLine = [
+    s.purity && p.purity ? p.purity : '',
+    s.huid && p.huid ? `HUID:${p.huid}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (purityLine) details.push({ text: purityLine, scale: 0.88, weight: 700 });
+
+  const weightLine = [
+    s.gross_wt && p.gross_wt ? `GW:${p.gross_wt}` : '',
+    s.net_wt && p.net_wt ? `NW:${p.net_wt}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (weightLine) details.push({ text: weightLine, scale: 0.88, weight: 700 });
+
+  const finishLine = [
+    s.size && p.size ? `SZ:${p.size}` : '',
+    s.polish && p.polish ? p.polish : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (finishLine) details.push({ text: finishLine, scale: 0.85, weight: 600 });
+
+  if (s.mrp && p.mrp && p.mrp > 0) {
+    details.push({
+      text: `MRP ${rateMark(cfg)}${labelRate(p.mrp)}`,
+      scale: 0.9,
+      weight: 700,
+    });
+  }
+
+  const bottom =
+    stack || shape === 'dumbbell'
+      ? ''
+      : rate
+        ? `${rate}${quantity ? `X${quantity}` : ''}`
+        : quantity;
   const bottomSize = font * (cfg.rateScale ?? 1.75);
-  // Expanded QR symbols can reach the rate's band; never let their white quiet
-  // zone cover the end of the price/quantity when a long payload needs more dots.
+  const barReserve = is1d
+    ? Math.max(dot(5), Math.round(height * (cfg.h >= 18 ? 0.44 : 0.42)))
+    : 0;
   const bottomWidth =
-    stack || qy + qr.sizeDots > height - pad - bottomSize * 1.2
+    stack ||
+    is1d ||
+    (qr.sizeDots > 0 && qy + qr.sizeDots > height - pad - bottomSize * 1.2)
       ? textWidth
-      : width - pad * 2 - brand;
-  const detailsHeight = height - pad * 2 - (bottom ? bottomSize * 1.05 : 0);
+      : regionW - pad * 2 - brand;
+  const detailsHeight =
+    height -
+    pad * 2 -
+    (bottom ? bottomSize * 1.05 : 0) -
+    (is1d ? barReserve + pad : 0);
   const totalScale = details.reduce((n, d) => n + (d.scale ?? 1), 0);
   const lineSize = Math.min(
     font,
-    detailsHeight / Math.max(1, totalScale) / 1.12,
+    Math.max(dot(1.4), detailsHeight / Math.max(1, totalScale) / 1.12),
   );
   let y = pad,
     content = '';
   for (const detail of details) {
     const size = lineSize * (detail.scale ?? 1),
       baseline = y + size * 0.86;
+    if (y + size > height - pad - (is1d ? barReserve : 0)) break;
     const lineText = detail.line ? String(detail.line) : '';
     const boxW = lineText
       ? Math.ceil(lineText.length * size * 0.9 * 0.56 + dot(0.7))
@@ -289,22 +491,60 @@ export function renderLabelSvg(
     content += '</g>';
     y += size * 1.12;
   }
-  if (bottom)
-    content += textSvg(
-      bottom,
-      tx,
-      height - pad - bottomSize * 0.12,
-      bottomSize,
-      bottomWidth,
-      700,
+  if (bottom) {
+    const bottomY = is1d
+      ? height - pad - barReserve - bottomSize * 0.25
+      : height - pad - bottomSize * 0.12;
+    content += textSvg(bottom, tx, bottomY, bottomSize, bottomWidth, 700);
+  }
+  if (symbology === 'qr') {
+    const qrSvgNode = `<g transform="translate(${qx} ${qy})" shape-rendering="crispEdges"><rect width="${qr.sizeDots}" height="${qr.sizeDots}" fill="#fff"/><path d="${qr.path}" fill="#000"/></g>`;
+    if (shape === 'dumbbell' && cfg.foldFlip !== false) {
+      const wing2Cx = wingW + neckW + wingW / 2;
+      const wing2Cy = height / 2;
+      content += `<g transform="rotate(180 ${wing2Cx} ${wing2Cy})">${qrSvgNode}</g>`;
+    } else {
+      content += qrSvgNode;
+    }
+  } else if (barcode1d) {
+    const barZoneX = shape === 'dumbbell' ? wingW + neckW + pad : pad;
+    const barZoneW =
+      shape === 'dumbbell'
+        ? Math.max(dot(6), wingW - pad * 2)
+        : Math.max(dot(10), regionW - pad * 2 - brand);
+    const barTextSize = Math.min(
+      font * 0.72,
+      Math.max(dot(1.3), barReserve * 0.28),
     );
-  content += `<g transform="translate(${qx} ${qy})" shape-rendering="crispEdges"><rect width="${qr.sizeDots}" height="${qr.sizeDots}" fill="#fff"/><path d="${qr.path}" fill="#000"/></g>`;
+    const barH =
+      shape === 'dumbbell'
+        ? Math.max(dot(3.5), height - pad * 2 - barTextSize * 1.2)
+        : Math.max(dot(3.2), barReserve - barTextSize * 1.25);
+    const barY =
+      shape === 'dumbbell' ? pad : height - pad - barTextSize * 1.15 - barH;
+    const dPath = barcode1dSvgPath(
+      barcode1d.modules,
+      barZoneX,
+      barY,
+      barZoneW,
+      barH,
+      dpm,
+    );
+    const barGroup = `<g shape-rendering="crispEdges"><rect x="${barZoneX}" y="${barY}" width="${barZoneW}" height="${barH}" fill="#fff"/><path d="${dPath}" fill="#000"/></g>${textSvg(barcode1d.text, barZoneX, barY + barH + barTextSize * 0.98, barTextSize, barZoneW, 700)}`;
+    if (shape === 'dumbbell' && cfg.foldFlip !== false) {
+      const wing2Cx = wingW + neckW + wingW / 2;
+      const wing2Cy = height / 2;
+      content += `<g transform="rotate(180 ${wing2Cx} ${wing2Cy})">${barGroup}</g>`;
+    } else {
+      content += barGroup;
+    }
+  }
   if (brand) {
     const brandSize = Math.min(
       font * 0.95,
       (height - pad * 2) / Math.max(1, cfg.shop.length) / 0.68,
     );
-    content += `<g transform="translate(${width - pad - brandSize * 0.9} ${pad}) rotate(90)">${textSvg(cfg.shop, 0, 0, brandSize, height - pad * 2, 700)}</g>`;
+    content += `<g transform="translate(${regionW - pad - brandSize * 0.9} ${pad}) rotate(90)">${textSvg(cfg.shop, 0, 0, brandSize, height - pad * 2, 700)}</g>`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${cfg.w}mm" height="${cfg.h}mm" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(clean(`${p.item} ${p.style} ${p.color} ${bottom}`))}" style="display:block;width:100%;height:100%"><rect width="${width}" height="${height}" fill="#fff"/><g fill="#000" font-family="Arial,Helvetica,sans-serif">${content}</g></svg>`;
 }

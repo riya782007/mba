@@ -30,15 +30,87 @@ export const standard: Settings = {
   paidLimit: 0,
   grants: {},
 };
+export const PROFILE_PRESET_KEYS = [
+  'rjrow',
+  'rjpage',
+  'rj3',
+  'rj',
+  '50x25',
+  '2up50',
+  '38x25',
+  '2up38',
+  '40x30',
+  '75x38',
+  'tag',
+  'rat-tail-81x12',
+  'rat-tail-90x12',
+  'dumbbell-50x12',
+  'dumbbell-55x12',
+  'a4-65',
+  'a4-48',
+  'a4-40',
+  'a4-24',
+  'custom',
+] as const;
+
+export const PROFILE_SHOW_FIELD_KEYS = [
+  'shop',
+  'item',
+  'style',
+  'color',
+  'rate',
+  'tk',
+  'code',
+  'qty',
+  'cost_code',
+  'line',
+  'ref',
+  'collection',
+  'material',
+  'mrp',
+  'gross_wt',
+  'net_wt',
+  'purity',
+  'huid',
+  'size',
+  'polish',
+] as const;
+
 export const profile = z.strictObject({
-  preset: z.enum(['rjrow', 'rj', '2up38', '50x25']),
+  preset: z.enum(PROFILE_PRESET_KEYS),
   printer: text,
-  offX: z.number().min(-2).max(4),
-  offY: z.number().min(-2).max(2),
+  offX: z.number().min(-10).max(15),
+  offY: z.number().min(-10).max(15),
   batch: z.int().min(0).max(5000),
   density: z.int().min(0).max(15),
   speed: z.int().min(1).max(6),
   showShop: z.boolean(),
+  dpi: z.union([z.literal(203), z.literal(300)]).optional(),
+  protocol: z.enum(['tspl', 'zpl', 'prn']).optional(),
+  transport: z.enum(['browser', 'qz', 'serial']).optional(),
+  baudRate: z.int().min(1200).max(115200).optional(),
+  mediaSensor: z.enum(['gap', 'bline', 'continuous']).optional(),
+  symbology: z.enum(['qr', 'code128', 'ean13']).optional(),
+  payloadMode: z.enum(['shop', 'rungnna', 'sku', 'rj2']).optional(),
+  layoutMode: z.enum(['shop', 'stack']).optional(),
+  disguise: z.enum(['cipher', 'wrap', 'none']).optional(),
+  disguisePrefix: z.string().max(12).optional(),
+  disguiseSuffix: z.string().max(12).optional(),
+  fakeLetters: z.string().max(26).optional(),
+  cur: z.string().max(4).optional(),
+  startCell: z.int().min(0).max(200).optional(),
+  shape: z.enum(['rect', 'rat-tail', 'dumbbell']).optional(),
+  customW: z.number().min(10).max(200).optional(),
+  customH: z.number().min(8).max(300).optional(),
+  customCols: z.int().min(1).max(20).optional(),
+  customRows: z.int().min(1).max(100).optional(),
+  customGapX: z.number().min(0).max(30).optional(),
+  customGapY: z.number().min(0).max(30).optional(),
+  printableW: z.number().min(10).max(150).optional(),
+  neckW: z.number().min(2).max(30).optional(),
+  foldFlip: z.boolean().optional(),
+  prnTemplate: z.string().max(8000).optional(),
+  showFields: z.array(z.enum(PROFILE_SHOW_FIELD_KEYS)).max(20).optional(),
 });
 export type Profile = z.infer<typeof profile>;
 export const defaultProfile: Profile = {
@@ -53,25 +125,103 @@ export const defaultProfile: Profile = {
 };
 export function layout(shop: string, p: Profile): LabelCfg {
   const preset = PRESETS.find((x) => x.key === p.preset)?.cfg;
+  const baseMode = preset?.mode ?? DEFAULT_CFG.mode;
+  const transport = p.transport ?? (p.printer ? 'qz' : 'browser');
+  const output: LabelCfg['output'] =
+    transport === 'qz' ? 'qz' : transport === 'serial' ? 'tspl' : 'browser';
+
+  const defaultShow: LabelCfg['show'] = {
+    ...DEFAULT_CFG.show,
+    rate: true,
+    qty: true,
+    line: true,
+    cost_code: true,
+    shop: p.showShop,
+    style: true,
+  };
+  let show = defaultShow;
+  if (p.showFields) {
+    const enabled = new Set(p.showFields);
+    show = {
+      shop: p.showShop || enabled.has('shop'),
+      item: enabled.has('item'),
+      style: enabled.has('style'),
+      color: enabled.has('color'),
+      rate: enabled.has('rate'),
+      tk: enabled.has('tk'),
+      code: enabled.has('code'),
+      qty: enabled.has('qty'),
+      cost_code: enabled.has('cost_code'),
+      line: enabled.has('line'),
+      ref: enabled.has('ref'),
+      collection: enabled.has('collection'),
+      material: enabled.has('material'),
+      mrp: enabled.has('mrp'),
+      gross_wt: enabled.has('gross_wt'),
+      net_wt: enabled.has('net_wt'),
+      purity: enabled.has('purity'),
+      huid: enabled.has('huid'),
+      size: enabled.has('size'),
+      polish: enabled.has('polish'),
+    };
+  }
+
+  const gapY =
+    p.customGapY ??
+    (baseMode === 'sheet'
+      ? (preset?.gapY ?? 0)
+      : transport !== 'browser'
+        ? preset?.gapY && preset.gapY > 0
+          ? preset.gapY
+          : 2.6
+        : (preset?.gapY ?? 0));
+
+  const w = p.customW ?? preset?.w ?? DEFAULT_CFG.w;
+  const h = p.customH ?? preset?.h ?? DEFAULT_CFG.h;
+  const cols = p.customCols ?? preset?.cols ?? DEFAULT_CFG.cols;
+  const rows = p.customRows ?? preset?.rows ?? DEFAULT_CFG.rows;
+  const gapX = p.customGapX ?? preset?.gapX ?? DEFAULT_CFG.gapX;
+
   return {
     ...DEFAULT_CFG,
     ...preset,
-    ...p,
+    preset: p.preset,
+    offX: p.offX,
+    offY: p.offY,
+    batch: p.batch,
+    density: p.density,
+    speed: p.speed,
+    w,
+    h,
+    cols,
+    rows,
+    gapX,
+    gapY,
     shop,
-    show: {
-      ...DEFAULT_CFG.show,
-      rate: true,
-      qty: true,
-      line: true,
-      cost_code: true,
-      shop: p.showShop,
-      style: true,
-    },
-    compactCostCode: false,
-    cur: '₹',
-    output: p.printer ? 'qz' : 'browser',
+    show,
+    dpi: p.dpi ?? 203,
+    protocol: p.protocol ?? 'tspl',
+    transport,
+    baudRate: p.baudRate ?? 9600,
+    mediaSensor: p.mediaSensor ?? 'gap',
+    symbology: p.symbology ?? 'qr',
+    payloadMode: p.payloadMode ?? 'shop',
+    format: p.payloadMode === 'rungnna' ? 'rungnna' : 'shop',
+    layout: p.layoutMode ?? preset?.layout ?? DEFAULT_CFG.layout,
+    disguise: p.disguise,
+    disguisePrefix: p.disguisePrefix ?? '',
+    disguiseSuffix: p.disguiseSuffix ?? '',
+    fakeLetters: p.fakeLetters ?? DEFAULT_CFG.fakeLetters,
+    compactCostCode: p.disguise === 'cipher',
+    startCell: p.startCell ?? 0,
+    shape: p.shape ?? preset?.shape ?? 'rect',
+    printableW: p.printableW ?? preset?.printableW,
+    neckW: p.neckW ?? preset?.neckW,
+    foldFlip: p.foldFlip ?? preset?.foldFlip,
+    prnTemplate: p.prnTemplate ?? DEFAULT_CFG.prnTemplate,
+    cur: p.cur ?? '₹',
+    output,
     qzPrinter: p.printer,
-    gapY: p.printer ? 2.6 : 0,
   };
 }
 const action = <A extends string>(a: A) => ({ action: z.literal(a) });

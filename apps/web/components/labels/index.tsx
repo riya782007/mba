@@ -3,20 +3,17 @@ import './workspace.css';
 
 import {
   actions,
-  blankProduct,
-  buildLabelBitmapJob,
+  buildDirectPrintJob,
   expandJobs,
-  isWebSerialSupported,
   type Job,
   type LabelCommand,
   LabelView,
   layout,
-  listQzPrinters,
   normalize,
   printDocument,
-  printQzTSPL,
+  printQzRaw,
   PrintSheet,
-  printWebSerialTSPL,
+  printWebSerialRaw,
   profile,
   rackCode,
   roles,
@@ -30,6 +27,7 @@ import { z } from 'zod';
 
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ThemeToggle } from '../theme-toggle';
+import { LabelStudio } from './label-studio';
 import {
   type Batch,
   compress,
@@ -170,10 +168,16 @@ export function Workspace({ org }: { org: string }) {
       .slice(answer.from, answer.to)
       .map((j, i) => ({ ...j, copies: 1, labelIndex: answer.from + i }));
     const cfg = layout(shop, answer.profile);
+    const transport = cfg.transport ?? cfg.output ?? 'browser';
     try {
-      if (cfg.qzPrinter)
-        await printQzTSPL(cfg.qzPrinter, await buildLabelBitmapJob(cfg, jobs));
-      else {
+      if (transport === 'serial') {
+        await printWebSerialRaw(
+          await buildDirectPrintJob(cfg, jobs),
+          cfg.baudRate ?? 9600,
+        );
+      } else if (transport === 'qz' && cfg.qzPrinter) {
+        await printQzRaw(cfg.qzPrinter, await buildDirectPrintJob(cfg, jobs));
+      } else {
         flushSync(() => spool({ cfg, jobs }));
         await printDocument(document, frame);
       }
@@ -968,224 +972,62 @@ export function Workspace({ org }: { org: string }) {
               </label>
               <button>{t('addRack')}</button>
             </form>
-            <section className="setupWizard">
-              <h3>{bi('Zero-friction printer setup', 'आसान प्रिंटर सेटअप')}</h3>
-              <div className="flexLine">
-                <span className="pillReady">
-                  ✓{' '}
-                  {bi('Browser / PDF Print: Ready', 'ब्राउज़र / PDF प्रिंट: तैयार')}
-                </span>
-                <span className="pillInfo">
-                  {printers.length
-                    ? bi(
-                        `QZ Tray: ${printers.length} found`,
-                        `QZ Tray: ${printers.length} प्रिंटर मिले`,
-                      )
-                    : bi(
-                        'QZ Tray: Not checked yet',
-                        'QZ Tray: अभी जाँचा नहीं गया',
-                      )}
-                </span>
-                <span className="pillInfo">
-                  {isWebSerialSupported()
-                    ? bi('USB Serial: Available', 'USB सीरियल: उपलब्ध')
-                    : bi(
-                        'USB Serial: Desktop Chrome/Edge',
-                        'USB सीरियल: Chrome/Edge',
-                      )}
-                </span>
-              </div>
-              {(() => {
-                const sampleTestJob = {
-                  p: {
-                    ...blankProduct(),
-                    id: '00000000-0000-7000-8000-000000000001',
-                    item: shop || 'Sample Kundan Ring',
-                    code: 'TEST-01',
-                    rate: 99900,
-                    color: 'Gold',
-                    style: 'Demo',
-                    pack: 1,
-                  },
-                  qtyOnLabel: 1,
-                  copies: 1,
-                  labelIndex: 0,
-                };
-                return (
-                  <div className="flexLine">
-                    <button
-                      type="button"
-                      className="strong"
-                      onClick={() =>
-                        void work(async () => {
-                          if (cfg.qzPrinter) {
-                            await printQzTSPL(
-                              cfg.qzPrinter,
-                              await buildLabelBitmapJob(cfg, [sampleTestJob]),
-                            );
-                            say(
-                              bi(
-                                `Test sticker sent to ${cfg.qzPrinter}.`,
-                                `टेस्ट स्टिकर ${cfg.qzPrinter} पर भेजा गया।`,
-                              ),
-                            );
-                          } else {
-                            flushSync(() =>
-                              spool({ cfg, jobs: [sampleTestJob] }),
-                            );
-                            try {
-                              await printDocument(document, frame);
-                            } finally {
-                              spool(undefined);
-                            }
-                          }
-                        })
-                      }
-                    >
-                      {bi('Print 1 test sticker', '1 टेस्ट स्टिकर प्रिंट करें')}
-                    </button>
-                    {isWebSerialSupported() && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void work(async () => {
-                            await printWebSerialTSPL(
-                              await buildLabelBitmapJob(cfg, [sampleTestJob]),
-                            );
-                            say(
-                              bi(
-                                'Test sticker sent over direct USB Serial.',
-                                'USB सीरियल से टेस्ट स्टिकर भेजा गया।',
-                              ),
-                            );
-                          })
-                        }
-                      >
-                        {bi('Test direct USB Serial', 'USB सीरियल से टेस्ट करें')}
-                      </button>
-                    )}
-                  </div>
-                );
-              })()}
-              <details>
-                <summary>
-                  {bi(
-                    '1-page store visit printer checklist (TSC / TVS / Xprinter)',
-                    'दुकान सेटअप चेकलिस्ट (TSC / TVS / Xprinter)',
-                  )}
-                </summary>
-                <ol>
-                  <li>
-                    {bi(
-                      'No QZ Tray yet? Choose "Browser / Save as PDF" below and click "Print 1 test sticker" to test immediately with standard Windows driver or PDF.',
-                      'QZ Tray नहीं है? "Browser / Save as PDF" चुनें और तुरंत टेस्ट करें।',
-                    )}
-                  </li>
-                  <li>
-                    {bi(
-                      'For 1-click silent thermal stickers: open QZ Tray on the billing PC, click "Find QZ printers", select your printer, and click "Allow" + remember this site in QZ Tray.',
-                      'एक-क्लिक साइलेंट प्रिंटिंग के लिए QZ Tray खोलें, "Find QZ printers" दबाएँ और "Allow" चुनें।',
-                    )}
-                  </li>
-                  <li>
-                    {bi(
-                      'Using Chrome/Edge with a COM/USB thermal printer? Use "Test direct USB Serial" without installing QZ Tray.',
-                      'Chrome/Edge में बिना QZ Tray के "Test direct USB Serial" आज़माएँ।',
-                    )}
-                  </li>
-                  <li>
-                    {bi(
-                      'Pick sticker roll preset (3×33×15 mm, 50×20 mm, 2×38 mm, or 50×25 mm), adjust X/Y mm offsets by ±1 mm after checking 1 test sticker, and save.',
-                      'सही स्टिकर रोल आकार चुनें, 1 टेस्ट स्टिकर देखकर X/Y mm सेट करें और सेव करें।',
-                    )}
-                  </li>
-                </ol>
-              </details>
-            </section>
-            <form
-              key={device.version}
-              onSubmit={form(async (f) => {
-                const p = profile.parse({
-                  ...Object.fromEntries(f),
-                  showShop: f.has('showShop'),
-                  ...Object.fromEntries(
-                    ['density', 'speed', 'batch', 'offX', 'offY'].map((k) => [
-                      k,
-                      Number(f.get(k)),
-                    ]),
-                  ),
-                });
+            <LabelStudio
+              shop={shop}
+              counter={counter}
+              savedProfile={d}
+              deviceVersion={device.version}
+              printers={printers}
+              locale={locale}
+              onSelectCounter={(next) => choose(next)}
+              onFoundPrinters={(names) => found(names)}
+              onSaveProfile={async (parsed) => {
                 await act({
                   action: 'printer',
                   counter,
                   version: device.version,
-                  profile: p,
+                  profile: parsed,
                 });
-              })}
-            >
-              <h3>{t('printer')}</h3>
-              <div className="billGrid">
-                <label>
-                  {t('profile')}
-                  <select name="preset" defaultValue={d.preset}>
-                    {['rjrow', 'rj', '2up38', '50x25'].map((k, i) => (
-                      <option key={k} value={k}>
-                        {
-                          [
-                            '3 × 33 × 15 mm',
-                            '50 × 20 mm',
-                            '2 × 38 mm',
-                            '50 × 25 mm',
-                          ][i]
-                        }
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t('printer')}
-                  <select name="printer" defaultValue={d.printer}>
-                    <option value="">{t('browser')}</option>
-                    {[...new Set([d.printer, ...printers])]
-                      .filter(Boolean)
-                      .map((p) => (
-                        <option key={p}>{p}</option>
-                      ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void work(async () => found(await listQzPrinters()))
-                  }
-                >
-                  {t('find')}
-                </button>
-                {(['batch', 'offX', 'offY', 'density', 'speed'] as const).map(
-                  (k) => (
-                    <label key={k}>
-                      {k.startsWith('off') ? k.slice(-1) + ' mm' : t(k)}
-                      <input
-                        type="number"
-                        step="any"
-                        name={k}
-                        required
-                        defaultValue={d[k]}
-                      />
-                    </label>
-                  ),
+              }}
+              onBrowserPrint={async (previewCfg, previewJobs) => {
+                flushSync(() => spool({ cfg: previewCfg, jobs: previewJobs }));
+                try {
+                  await printDocument(document, frame);
+                } finally {
+                  spool(undefined);
+                }
+              }}
+              onWork={work}
+              onSay={say}
+            />
+            <details style={{ marginBlock: '10px' }}>
+              <summary>
+                {bi(
+                  '1-page store visit printer checklist (TSC / TVS / Zebra / Xprinter)',
+                  'दुकान सेटअप चेकलिस्ट (TSC / TVS / Zebra / Xprinter)',
                 )}
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    defaultChecked={d.showShop}
-                    name="showShop"
-                  />
-                  {t('show')}
-                </label>
-                <button>{t('savePrinter')}</button>
-              </div>
-            </form>
+              </summary>
+              <ol>
+                <li>
+                  {bi(
+                    'No QZ Tray yet? Choose "Browser / Windows Driver / PDF" and click "Print 1 test sticker" right away.',
+                    'QZ Tray नहीं है? "Browser / PDF" चुनें और तुरंत 1 टेस्ट स्टिकर प्रिंट करें।',
+                  )}
+                </li>
+                <li>
+                  {bi(
+                    'Using Zebra printers? Switch Printer language to ZPL II and match 203 or 300 DPI.',
+                    'Zebra प्रिंटर के लिए ZPL II चुनें और 203 या 300 DPI मिलाएँ।',
+                  )}
+                </li>
+                <li>
+                  {bi(
+                    'Print 1 calibration ruler or test sticker, adjust X/Y offsets by ±0.5 mm, then Save profile.',
+                    '1 कैलिब्रेशन रूलर या टेस्ट स्टिकर प्रिंट करें, ±0.5 mm सेट करें और सेव करें।',
+                  )}
+                </li>
+              </ol>
+            </details>
             {config && (
               <form
                 key={'shop' + version}

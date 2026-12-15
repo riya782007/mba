@@ -60,6 +60,32 @@ export const billingSettings = z.strictObject({
       pieces: z.int().min(1).max(99999),
     }),
   ),
+  strictIssuedLabels: z.boolean().optional(),
+  scanPatterns: z
+    .array(
+      z.strictObject({
+        id: name,
+        name: name,
+        sep: z.string().max(4),
+        count: z.int().min(1).max(20),
+        prefix: z.string().max(40),
+        map: z.array(z.string().max(20)).max(20),
+        rateDiv: z.number().positive(),
+      }),
+    )
+    .max(30)
+    .optional(),
+  receipt: z
+    .strictObject({
+      transport: z.enum(['browser', 'qz', 'serial']),
+      printer: z.string().max(120),
+      widthCols: z.union([z.literal(32), z.literal(42), z.literal(48)]),
+      dpi: z.union([z.literal(203), z.literal(300)]),
+      cut: z.enum(['partial', 'full', 'manual']),
+      baudRate: z.int().min(1200).max(115200).optional(),
+      footer: z.string().max(200).optional(),
+    })
+    .optional(),
 });
 export type BillingSettings = z.infer<typeof billingSettings>;
 const line = z.strictObject({

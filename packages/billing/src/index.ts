@@ -1,5 +1,5 @@
 import { allocate, parse } from '@mba/money';
-import { parseLabel } from '@mba/scan';
+import { parseLabel,type Pattern } from '@mba/scan';
 
 import { type BillTax, ratio } from './orderBill';
 export * from './orderPayment';
@@ -120,16 +120,80 @@ export function returnValue(
   bounded(count, 1, pieces - prior);
   return ratio(value, prior + count, pieces) - ratio(value, prior, pieces);
 }
-export function scan(raw: string) {
-  const parsed = parseLabel(raw.trim());
+export type ScanKind = 'item' | 'box' | 'location' | 'carton';
+
+export function scan(
+  raw: string,
+  patterns: readonly Pattern[] = [],
+): {
+  code: string;
+  pieces: number;
+  rate: number | undefined;
+  kind?: ScanKind;
+} {
+  const trimmed = raw.trim();
+  // Strip Code 39 start/stop '*' sentinels if scanner transmits them
+  const unstarred =
+    trimmed.length >= 3 && trimmed.startsWith('*') && trimmed.endsWith('*')
+      ? trimmed.slice(1, -1).trim()
+      : trimmed;
+
+  const boxMatch = /^BOX:([^:\s]+):(\d{1,5})$/i.exec(unstarred);
+  if (boxMatch) {
+    return {
+      code: (boxMatch[1] ?? '').trim().toUpperCase(),
+      pieces: bounded(Number(boxMatch[2] ?? 1), 1, 99999),
+      rate: undefined,
+      kind: 'box',
+    };
+  }
+
+  const rackMatch = /^(RJLOC|CARTON)\|(.+)$/i.exec(unstarred);
+  if (rackMatch) {
+    return {
+      code: unstarred.toUpperCase(),
+      pieces: 1,
+      rate: undefined,
+      kind:
+        (rackMatch[1] ?? '').toLowerCase() === 'carton' ? 'carton' : 'location',
+    };
+  }
+
+  if (/^(?:https?:\/\/|\/p\/)/i.test(unstarred)) {
+    const pathMatch = /\/p\/([^/?#]+)/i.exec(unstarred);
+    const skuParam = /[?&]sku=([^&#]+)/i.exec(unstarred);
+    const rawCode = pathMatch?.[1] ?? skuParam?.[1];
+    if (rawCode) {
+      const qtyParam = /[?&](?:qty|pcs|pack)=(\d{1,5})/i.exec(unstarred);
+      const rateParam = /[?&](?:rate|price)=([0-9]+(?:\.[0-9]+)?)/i.exec(
+        unstarred,
+      );
+      return {
+        code: decodeURIComponent(rawCode).trim().toUpperCase(),
+        pieces: bounded(Number(qtyParam?.[1] ?? 1), 1, 99999),
+        rate: rateParam?.[1]
+          ? bounded(Number(parse(rateParam[1], 'INR').amountMinor), 1)
+          : undefined,
+        kind: 'item',
+      };
+    }
+  }
+
+  const parsed = parseLabel(unstarred, [...patterns]);
   const pieces = bounded(Number(parsed.qty ?? 1), 1, 99999);
   const rate = parsed.rate
     ? bounded(Number(parse(parsed.rate, 'INR').amountMinor), 1)
     : undefined;
   return {
-    code: (parsed.code ?? parsed.icode ?? parsed.style ?? raw).toUpperCase(),
+    code: (
+      parsed.code ??
+      parsed.icode ??
+      parsed.style ??
+      unstarred
+    ).toUpperCase(),
     pieces,
     rate,
+    kind: 'item',
   };
 }
 export type * from './types';
