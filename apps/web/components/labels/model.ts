@@ -55,7 +55,7 @@ export function sampleDemoBill(rack = ''): ReturnType<typeof fresh> {
   });
   return {
     supplier: 'Sample Kundan Palace',
-    bill: 'DEMO-01',
+    bill: 'DEMO-' + String(Date.now()).slice(-4),
     date,
     rack,
     tax: '0',

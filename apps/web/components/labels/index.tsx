@@ -408,17 +408,51 @@ export function Workspace({ org }: { org: string }) {
                 <button
                   type="button"
                   onClick={() => {
-                    edit(sampleDemoBill(state.racks[0]?.code ?? ''));
-                    show('');
-                    paste('');
-                    book(undefined);
-                    count('4');
-                    say(
-                      bi(
-                        'Sample jewellery bill loaded — inspect sticker previews, change markup, or save.',
-                        'सैंपल ज्वेलरी बिल लोड हुआ — स्टिकर प्रीव्यू और मार्जिन देखें।',
-                      ),
-                    );
+                    const existingRack = state.racks[0]?.code;
+                    if (existingRack) {
+                      edit(sampleDemoBill(existingRack));
+                      show('');
+                      paste('');
+                      book(undefined);
+                      count('4');
+                      say(
+                        bi(
+                          `Sample jewellery bill loaded into rack ${existingRack} — ready to Save purchase & print.`,
+                          `सैंपल ज्वेलरी बिल रैक ${existingRack} में लोड हुआ — अब सेव व प्रिंट करें।`,
+                        ),
+                      );
+                      return;
+                    }
+                    if (!can.design) {
+                      edit(sampleDemoBill(''));
+                      show('');
+                      paste('');
+                      book(undefined);
+                      count('4');
+                      say(
+                        bi(
+                          'Sample bill loaded — ask the shop owner to create a rack in Settings before saving.',
+                          'सैंपल बिल लोड हुआ — सेव करने से पहले मालिक से सेटिंग्स में एक रैक जोड़ने के लिए कहें।',
+                        ),
+                      );
+                      return;
+                    }
+                    void work(async () => {
+                      await api({ action: 'rack', code: 'MAIN' });
+                      const next = await refresh();
+                      const rack = next.racks[0]?.code ?? 'MAIN';
+                      edit(sampleDemoBill(rack));
+                      show('');
+                      paste('');
+                      book(undefined);
+                      count('4');
+                      say(
+                        bi(
+                          `Created rack ${rack} and loaded sample bill — ready to Save purchase & print.`,
+                          `रैक ${rack} बन गया और सैंपल बिल लोड हो गया — अब सेव व प्रिंट करें।`,
+                        ),
+                      );
+                    });
                   }}
                 >
                   {bi('Load sample bill (60s demo)', 'सैंपल बिल लोड करें (डेमो)')}
@@ -626,8 +660,49 @@ export function Workspace({ org }: { org: string }) {
                 )}
               {review?.mismatch ? (
                 <p role="alert">{t('mismatch')}</p>
+              ) : review && !review.input ? (
+                !data.rack.trim() ? (
+                  <p role="alert">
+                    {bi(
+                      'Select or create a storage Rack above before saving.',
+                      'सेव करने से पहले ऊपर एक रैक (Rack) चुनें या बनाएं।',
+                    )}{' '}
+                    {!state.racks.length && can.design && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void work(async () => {
+                            await api({ action: 'rack', code: 'MAIN' });
+                            const next = await refresh();
+                            const rack = next.racks[0]?.code ?? 'MAIN';
+                            edit((prev) => ({ ...prev, rack }));
+                            say(
+                              bi(
+                                `Rack ${rack} created and selected — ready to Save purchase & print.`,
+                                `रैक ${rack} बन गया और चुना गया — अब सेव व प्रिंट के लिए तैयार है।`,
+                              ),
+                            );
+                          })
+                        }
+                      >
+                        {bi('Create MAIN rack', 'MAIN रैक बनाएं')}
+                      </button>
+                    )}
+                  </p>
+                ) : !data.supplier.trim() ||
+                  !data.bill.trim() ||
+                  !data.date.trim() ? (
+                  <p role="alert">
+                    {bi(
+                      'Fill Supplier, Bill number, and Date above to enable saving.',
+                      'सेव करने के लिए ऊपर सप्लायर, बिल नंबर और तारीख भरें।',
+                    )}
+                  </p>
+                ) : (
+                  <p role="alert">{t('incomplete')}</p>
+                )
               ) : !review && data.supplier ? (
-                <p>{t('incomplete')}</p>
+                <p role="alert">{t('incomplete')}</p>
               ) : null}
               <div className="flexLine">
                 {can.read && (
