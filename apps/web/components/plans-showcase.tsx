@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../lib/sfx';
+import { ArrowSwap, OdometerNumber, Reveal, RollLabel } from './motion';
 import {
   computeTraderRoi,
   CUSTOM_AUTOMATIONS,
@@ -172,10 +173,7 @@ export function PlansShowcase({
       {notice}
 
       {/* Interconnected System Flow */}
-      <section
-        className="chainBand"
-        aria-label={bi('Connected system modules', 'जुड़े हुए मॉड्यूल')}
-      >
+      <Reveal as="section" className="chainBand">
         <div className="sectionHead">
           <h2>
             {bi(
@@ -216,10 +214,10 @@ export function PlansShowcase({
             );
           })}
         </div>
-      </section>
+      </Reveal>
 
       {/* Interactive ROI Estimator */}
-      <section className="roiCard" aria-labelledby="roi-heading">
+      <Reveal as="section" className="roiCard" delayMs={60}>
         <div className="roiInputs">
           <h2 id="roi-heading">
             {bi(
@@ -279,7 +277,12 @@ export function PlansShowcase({
         <div className="roiMetrics">
           <div className="roiPrimaryMetric">
             <span>{bi('Estimated Monthly Return', 'अनुमानित मासिक लाभ')}</span>
-            <strong>{inr(roi.totalMonthlyValueInr)}</strong>
+            <strong>
+              <OdometerNumber
+                value={inr(roi.totalMonthlyValueInr)}
+                label={bi('Estimated Monthly Return', 'अनुमानित मासिक लाभ')}
+              />
+            </strong>
             <small>
               {bi(
                 `${roi.paybackMultiple5k}x return on ₹5k plan · ${roi.paybackMultiple8k}x on ₹8k combo`,
@@ -290,15 +293,25 @@ export function PlansShowcase({
           <div className="roiSubGrid">
             <div>
               <span>{bi('Staff Hours Saved', 'बचे हुए घंटे / माह')}</span>
-              <strong>{roi.hoursSavedPerMonth} hrs</strong>
+              <strong>
+                <OdometerNumber
+                  value={`${roi.hoursSavedPerMonth} hrs`}
+                  delayMs={120}
+                />
+              </strong>
             </div>
             <div>
               <span>{bi('Discount & Stock Guard', 'छूट व स्टॉक सुरक्षा')}</span>
-              <strong>{inr(roi.leakageSavedInr)}</strong>
+              <strong>
+                <OdometerNumber
+                  value={inr(roi.leakageSavedInr)}
+                  delayMs={240}
+                />
+              </strong>
             </div>
           </div>
         </div>
-      </section>
+      </Reveal>
 
       {/* 3 Core Monthly Packages: 2k / 5k / 8k */}
       <fieldset disabled={busy} className="plansFieldset">
@@ -471,11 +484,13 @@ export function PlansShowcase({
           </div>
           <div className="conciergeCtas">
             <a
-              className="primaryCallBtn"
+              className="primaryCallBtn roll-btn"
               href={NEWVORA_CONTACT.phoneHref}
               onClick={() => playSfx('tap')}
             >
-              {bi('Call', 'कॉल करें')} {NEWVORA_CONTACT.phoneDisplay}
+              <RollLabel
+                text={`${bi('Call', 'कॉल करें')} ${NEWVORA_CONTACT.phoneDisplay}`}
+              />
             </a>
             <a
               className="secondaryBtn"
@@ -484,7 +499,8 @@ export function PlansShowcase({
               rel="noreferrer"
               onClick={() => playSfx('tap')}
             >
-              {bi('Book 30-min call', '30-मिनट कॉल बुक करें')}
+              <span>{bi('Book 30-min call', '30-मिनट कॉल बुक करें')}</span>
+              <ArrowSwap />
             </a>
             <a
               className="secondaryBtn"

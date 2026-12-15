@@ -507,17 +507,19 @@
   gap: 0.8rem;
 }
 .roiPrimaryMetric {
-  background: #11493f;
-  color: #fff;
+  background: var(--band-dark, #0a211f);
+  color: var(--band-dark-ink, #f7f9f2);
+  border: 1px solid rgb(216 255 133 / 0.25);
   border-radius: 14px;
   padding: 1.2rem;
 }
 .roiPrimaryMetric strong {
   font-size: 2.15rem;
   margin-top: 0.15rem;
+  color: var(--lime, #d8ff85);
 }
 .roiPrimaryMetric small {
-  color: #d7efe5;
+  color: var(--band-dark-muted, #b6c8c0);
   display: block;
   margin-top: 0.35rem;
 }
