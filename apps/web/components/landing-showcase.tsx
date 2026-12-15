@@ -35,6 +35,7 @@ type ShowcaseProps = {
 const ROW_ONE = [
   {
     tag: 'P1 · AI Labels',
+    image: '/media/card-labels.jpg',
     titleEn: 'Handwritten Bill -> 40 Stickers',
     titleHi: 'हाथ का बिल -> 40 स्टिकर',
     descEn:
@@ -44,6 +45,7 @@ const ROW_ONE = [
   },
   {
     tag: 'P2 · Counter POS',
+    image: '/media/card-pos.jpg',
     titleEn: '1-Scan GST Tax Invoice',
     titleHi: '1-स्कैन GST टैक्स बिल',
     descEn:
@@ -52,6 +54,7 @@ const ROW_ONE = [
   },
   {
     tag: 'Staff Guard',
+    image: '/media/card-karigar.jpg',
     titleEn: 'Stop Silent Discount Leaks',
     titleHi: 'स्टाफ छूट रिसाव रोकें',
     descEn:
@@ -60,6 +63,7 @@ const ROW_ONE = [
   },
   {
     tag: 'Thermal Stack',
+    image: '/media/jewels-hero.jpg',
     titleEn: 'Browser PDF + USB + QZ Tray',
     titleHi: 'PDF + USB + QZ Tray प्रिंट',
     descEn:
@@ -71,6 +75,7 @@ const ROW_ONE = [
 const ROW_TWO = [
   {
     tag: 'P3 · Live Stock',
+    image: '/media/card-wholesale.jpg',
     titleEn: 'Rack MAIN Real-Time Movement',
     titleHi: 'रैक MAIN लाइव स्टॉक',
     descEn:
@@ -79,6 +84,7 @@ const ROW_TWO = [
   },
   {
     tag: 'Day-1 Migration',
+    image: '/media/card-karigar.jpg',
     titleEn: '5-Min Vyapar & Excel Import',
     titleHi: '5 मिनट में Vyapar/Excel इम्पोर्ट',
     descEn:
@@ -87,6 +93,7 @@ const ROW_TWO = [
   },
   {
     tag: 'P4 · Online Preview',
+    image: '/media/card-storefront.jpg',
     titleEn: 'Shareable Retail Lookbook',
     titleHi: 'शेयर करने योग्य रिटेल कैटलॉग',
     descEn:
@@ -95,6 +102,7 @@ const ROW_TWO = [
   },
   {
     tag: 'B2B Trade',
+    image: '/media/card-pos.jpg',
     titleEn: 'VIP Wholesale Dealer Portal',
     titleHi: 'VIP होलसेल डीलर पोर्टल',
     descEn:
@@ -175,6 +183,7 @@ const WORKFLOW_STEPS = [
 
 const SEGMENTS = [
   {
+    image: '/media/card-wholesale.jpg',
     kickerEn: 'Wholesale Counters',
     kickerHi: 'होलसेल व्यापारी',
     titleEn: 'Move 500 pieces before lunch.',
@@ -197,6 +206,7 @@ const SEGMENTS = [
     proofHi: '60 सेकंड में बिल से स्टिकर',
   },
   {
+    image: '/media/card-pos.jpg',
     kickerEn: 'Retail Showrooms',
     kickerHi: 'रिटेल शोरूम',
     titleEn: 'Every piece tagged, zero counter wait.',
@@ -219,6 +229,7 @@ const SEGMENTS = [
     proofHi: 'दुबारा एंट्री की बिल्कुल ज़रूरत नहीं',
   },
   {
+    image: '/media/card-karigar.jpg',
     kickerEn: 'Manufacturers & Karigar',
     kickerHi: 'निर्माता व कारीगर',
     titleEn: 'Cost codes hidden, designs first.',
@@ -241,6 +252,7 @@ const SEGMENTS = [
     proofHi: '100% अलग व सुरक्षित दुकान डेटा',
   },
   {
+    image: '/media/card-storefront.jpg',
     kickerEn: 'Multi-Counter Owners',
     kickerHi: 'मल्टी-काउंटर मालिक',
     titleEn: 'One console, zero blind spots.',
@@ -384,9 +396,19 @@ export function LandingShowcase({
               )}
               items={ROW_ONE.map((card) => (
                 <article key={card.tag} className="ed-flow-card">
-                  <span className="ed-flow-tag">{card.tag}</span>
-                  <h3>{bi(card.titleEn, card.titleHi)}</h3>
-                  <p>{bi(card.descEn, card.descHi)}</p>
+                  <div className="ed-flow-media">
+                    <img
+                      src={card.image}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </div>
+                  <div className="ed-flow-body">
+                    <span className="ed-flow-tag">{card.tag}</span>
+                    <h3>{bi(card.titleEn, card.titleHi)}</h3>
+                    <p>{bi(card.descEn, card.descHi)}</p>
+                  </div>
                 </article>
               ))}
             />
@@ -399,9 +421,19 @@ export function LandingShowcase({
               )}
               items={ROW_TWO.map((card) => (
                 <article key={card.tag} className="ed-flow-card">
-                  <span className="ed-flow-tag">{card.tag}</span>
-                  <h3>{bi(card.titleEn, card.titleHi)}</h3>
-                  <p>{bi(card.descEn, card.descHi)}</p>
+                  <div className="ed-flow-media">
+                    <img
+                      src={card.image}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </div>
+                  <div className="ed-flow-body">
+                    <span className="ed-flow-tag">{card.tag}</span>
+                    <h3>{bi(card.titleEn, card.titleHi)}</h3>
+                    <p>{bi(card.descEn, card.descHi)}</p>
+                  </div>
                 </article>
               ))}
             />
@@ -641,7 +673,15 @@ export function LandingShowcase({
                   onClick={() => setOpenSegment(idx)}
                   onMouseEnter={() => setOpenSegment(idx)}
                 >
-                  <div>
+                  <img
+                    className="ed-seg-bg"
+                    src={seg.image}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <div className="ed-seg-scrim" aria-hidden="true" />
+                  <div className="ed-seg-content">
                     <span className="ed-seg-kicker">
                       {bi(seg.kickerEn, seg.kickerHi)}
                     </span>
@@ -649,7 +689,7 @@ export function LandingShowcase({
                   </div>
 
                   {isOpen && (
-                    <div className="ed-seg-details">
+                    <div className="ed-seg-details ed-seg-content">
                       <p>{bi(seg.outcomeEn, seg.outcomeHi)}</p>
                       <ul className="ed-seg-points">
                         {(locale === 'hi' ? seg.pointsHi : seg.pointsEn).map(
@@ -870,19 +910,28 @@ export function LandingShowcase({
           </div>
 
           <div className="ed-pledge-strip">
-            <div>
-              <strong>
-                {bi(
-                  'Storefront Upsell (P4): ₹15,000 setup + ₹2,000/mo · Live 7-day preview on <shop>.newvora.in',
-                  'ऑनलाइन वेबसाइट (P4): ₹15,000 सेटअप + ₹2,000/माह · <shop>.newvora.in पर 7-दिन लाइव प्रीव्यू',
-                )}
-              </strong>
-              <p className="ed-muted-dark">
-                {bi(
-                  `Questions or custom Tally/AI automation? Call ${NEWVORA_CONTACT.founder} directly at ${NEWVORA_CONTACT.phoneDisplay}.`,
-                  `कस्टम Tally या AI ऑटोमेशन के लिए सीधे ${NEWVORA_CONTACT.phoneDisplay} पर बात करें।`,
-                )}
-              </p>
+            <div className="ed-pledge-lead">
+              <img
+                src="/media/card-storefront.jpg"
+                alt=""
+                className="ed-pledge-thumb"
+                loading="lazy"
+                decoding="async"
+              />
+              <div>
+                <strong>
+                  {bi(
+                    'Storefront Upsell (P4): ₹15,000 setup + ₹2,000/mo · Live 7-day preview on <shop>.newvora.in',
+                    'ऑनलाइन वेबसाइट (P4): ₹15,000 सेटअप + ₹2,000/माह · <shop>.newvora.in पर 7-दिन लाइव प्रीव्यू',
+                  )}
+                </strong>
+                <p className="ed-muted-dark">
+                  {bi(
+                    `Questions or custom Tally/AI automation? Call ${NEWVORA_CONTACT.founder} directly at ${NEWVORA_CONTACT.phoneDisplay}.`,
+                    `कस्टम Tally या AI ऑटोमेशन के लिए सीधे ${NEWVORA_CONTACT.phoneDisplay} पर बात करें।`,
+                  )}
+                </p>
+              </div>
             </div>
             <div className="ed-cta-row" style={{ marginTop: 0 }}>
               <a

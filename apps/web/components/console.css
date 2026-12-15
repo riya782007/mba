@@ -638,6 +638,29 @@
   gap: 1.2rem;
   align-items: center;
 }
+.upsellMediaWrap {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+}
+.upsellThumb {
+  width: 148px;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .upsellMediaWrap {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .upsellThumb {
+    width: 100%;
+    height: 160px;
+  }
+}
 .upsellNums {
   display: flex;
   flex-wrap: wrap;

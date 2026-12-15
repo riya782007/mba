@@ -408,34 +408,43 @@ export function PlansShowcase({
 
         {/* Website Upsell Band */}
         <section className="nejCard websiteUpsell">
-          <div>
-            <span className="tierBadge">
-              {bi('Storefront Upsell · P4', 'वेबसाइट अपसेल · P4')}
-            </span>
-            <h2>
-              {bi(
-                'Launch Retail + B2B Wholesale Website on Your Domain',
-                'अपने डोमेन पर रिटेल + होलसेल वेबसाइट लॉन्च करें',
-              )}
-            </h2>
-            <p>
-              {bi(
-                'Preview live on <shop>.newvora.in free during our store visit. Ready-to-share curated jewellery lookbooks, inquiry capture, VIP margin hiding, and custom domain checkout.',
-                'स्टोर विज़िट पर <shop>.newvora.in पर लाइव प्रीव्यू देखें। कस्टम डोमेन, VIP होलसेल कीमतें और शेयर करने योग्य कैटलॉग लिंक शामिल।',
-              )}
-            </p>
-            <div className="upsellNums">
-              <span>
-                <b>{buildPrice ? paise(buildPrice.net) : '₹15,000'}</b>{' '}
-                {bi('one-time custom setup (+18% GST)', 'एक बार सेटअप शुल्क')}
+          <div className="upsellMediaWrap">
+            <img
+              src="/media/card-storefront.jpg"
+              alt=""
+              className="upsellThumb"
+              loading="lazy"
+              decoding="async"
+            />
+            <div>
+              <span className="tierBadge">
+                {bi('Storefront Upsell · P4', 'वेबसाइट अपसेल · P4')}
               </span>
-              <span>
-                <b>{websitePrice ? paise(websitePrice.net) : '₹2,000'}</b>/
+              <h2>
                 {bi(
-                  'month hosting & live catalogue sync',
-                  'माह होस्टिंग व लाइव सिंक',
+                  'Launch Retail + B2B Wholesale Website on Your Domain',
+                  'अपने डोमेन पर रिटेल + होलसेल वेबसाइट लॉन्च करें',
                 )}
-              </span>
+              </h2>
+              <p>
+                {bi(
+                  'Preview live on <shop>.newvora.in free during our store visit. Ready-to-share curated jewellery lookbooks, inquiry capture, VIP margin hiding, and custom domain checkout.',
+                  'स्टोर विज़िट पर <shop>.newvora.in पर लाइव प्रीव्यू देखें। कस्टम डोमेन, VIP होलसेल कीमतें और शेयर करने योग्य कैटलॉग लिंक शामिल।',
+                )}
+              </p>
+              <div className="upsellNums">
+                <span>
+                  <b>{buildPrice ? paise(buildPrice.net) : '₹15,000'}</b>{' '}
+                  {bi('one-time custom setup (+18% GST)', 'एक बार सेटअप शुल्क')}
+                </span>
+                <span>
+                  <b>{websitePrice ? paise(websitePrice.net) : '₹2,000'}</b>/
+                  {bi(
+                    'month hosting & live catalogue sync',
+                    'माह होस्टिंग व लाइव सिंक',
+                  )}
+                </span>
+              </div>
             </div>
           </div>
           {shop?.owner && (

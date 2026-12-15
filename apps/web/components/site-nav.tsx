@@ -310,6 +310,13 @@ export function SiteNav({
             </div>
 
             <aside className="mega-feature">
+              <img
+                src="/media/card-labels.jpg"
+                alt=""
+                className="mega-feature-img"
+                loading="lazy"
+                decoding="async"
+              />
               <span className="new-pill">
                 {bi('Connaught Place Live Stack', 'लाइव डेमो सिस्टम')}
               </span>

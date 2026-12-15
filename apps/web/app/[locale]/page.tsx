@@ -45,7 +45,7 @@ export default async function Landing({
           <div className="hero-art ed-hero-art">
             <Image
               alt=""
-              src="/architecture.webp"
+              src="/media/jewels-hero.jpg"
               fill
               sizes="(max-width: 800px) 94vw, 44vw"
               priority
