@@ -25,6 +25,7 @@ import { media } from '../src/catalogue-media';
 import {
   configuration,
   dispatch,
+  normalizeMetaKey,
   parseAiJson,
   photos,
   resolveVisionOrder,
@@ -364,17 +365,26 @@ describe('Rungnna AI vision configuration & multi-image dispatch', () => {
       price: 5000,
     });
 
+    vi.stubEnv('META_API_KEY', 'LLM_12345_secretToken');
+    expect(configuration('meta')).toEqual({
+      key: 'LLM|12345|secretToken',
+      model: 'Llama-4-Maverick-17B-128E-Instruct-FP8',
+      price: 4000,
+    });
+    expect(normalizeMetaKey('LLM|99|abc')).toBe('LLM|99|abc');
+
     vi.stubEnv('GROQ_VISION_MODEL', 'off');
     expect(configuration('groq')).toBeUndefined();
 
     vi.stubEnv('AI_PHOTO_ORDER', 'gemini,openai,groq');
-    expect(resolveVisionOrder()).toEqual(['gemini', 'openai', 'groq']);
+    expect(resolveVisionOrder()).toEqual(['gemini', 'openai', 'groq', 'meta']);
     vi.stubEnv('AI_PROVIDER', 'bedrock');
     expect(resolveVisionOrder()).toEqual([
       'bedrock',
       'gemini',
       'openai',
       'groq',
+      'meta',
     ]);
   });
 
@@ -430,6 +440,24 @@ describe('Rungnna AI vision configuration & multi-image dispatch', () => {
       AbortSignal.timeout(500),
     );
     expect(payloads[1]?.body.reasoning_effort).toBe('low');
+
+    await dispatch(
+      {
+        provider: 'meta',
+        image: 'whole-b64',
+        prompt: 'read bill',
+        json: true,
+      },
+      {
+        key: 'LLM|1|s',
+        model: 'Llama-4-Maverick-17B-128E-Instruct-FP8',
+        price: 4000,
+      },
+      AbortSignal.timeout(500),
+    );
+    expect(payloads[2]?.url).toBe(
+      'https://api.llama.com/compat/v1/chat/completions',
+    );
   });
 });
 

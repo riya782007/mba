@@ -43,27 +43,38 @@ const fail = (code: string, status = 503): never => {
 const rungnnaKey = {
   openai: 'OPENAI_API_KEY',
   gemini: 'GEMINI_API_KEY',
+  meta: 'META_API_KEY',
   groq: 'GROQ_API_KEY',
 } as const;
 const rungnnaDefaultPrice = {
   openai: 10000,
   gemini: 3000,
+  meta: 4000,
   groq: 5000,
 } as const;
+
+export function normalizeMetaKey(raw: string): string {
+  const t = raw.trim();
+  const match = /^LLM_([0-9]+)_(.+)$/.exec(t);
+  return match ? `LLM|${match[1]}|${match[2]}` : t;
+}
 
 export function resolveVisionOrder(): Vision[] {
   const custom = (process.env.AI_PHOTO_ORDER ?? '')
     .toLowerCase()
     .split(/[\s,>]+/)
     .filter(
-      (x): x is 'openai' | 'gemini' | 'groq' =>
-        x === 'openai' || x === 'gemini' || x === 'groq',
+      (x): x is 'openai' | 'gemini' | 'meta' | 'groq' =>
+        x === 'openai' || x === 'gemini' || x === 'meta' || x === 'groq',
     );
   const ordered = [
     ...new Set([
-      ...(custom.length ? custom : (['openai', 'gemini', 'groq'] as const)),
+      ...(custom.length
+        ? custom
+        : (['openai', 'gemini', 'meta', 'groq'] as const)),
       'openai' as const,
       'gemini' as const,
+      'meta' as const,
       'groq' as const,
     ]),
   ];
@@ -101,15 +112,27 @@ export function configuration(p: Vision): Config | undefined {
       price > 1000000000
     )
       return;
-    return { key: explicitKey, model, price };
+    return {
+      key: p === 'meta' ? normalizeMetaKey(explicitKey) : explicitKey,
+      model,
+      price,
+    };
   }
-  const key = process.env[rungnnaKey[p]]?.trim();
-  if (!key) return;
+  const rawKey =
+    p === 'meta'
+      ? (process.env.META_API_KEY ?? process.env.LLAMA_API_KEY)?.trim()
+      : process.env[rungnnaKey[p]]?.trim();
+  if (!rawKey) return;
+  const key = p === 'meta' ? normalizeMetaKey(rawKey) : rawKey;
   let model: string;
   if (p === 'gemini') {
     model = process.env.GEMINI_MODEL?.trim() || 'auto';
   } else if (p === 'openai') {
     model = process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini';
+  } else if (p === 'meta') {
+    model =
+      process.env.META_MODEL?.trim() ||
+      'Llama-4-Maverick-17B-128E-Instruct-FP8';
   } else {
     const rawGroq = (process.env.GROQ_VISION_MODEL ?? '').trim();
     if (rawGroq.toLowerCase() === 'off') return;
@@ -205,7 +228,9 @@ export async function dispatch(
     ? google + '/' + c.model + ':generateContent'
     : (provider === 'openai'
         ? 'https://api.openai.com/v1'
-        : 'https://api.groq.com/openai/v1') + '/chat/completions';
+        : provider === 'meta'
+          ? 'https://api.llama.com/compat/v1'
+          : 'https://api.groq.com/openai/v1') + '/chat/completions';
   const body: Record<string, unknown> = gem
     ? {
         contents: [
@@ -378,7 +403,7 @@ async function vision(
     if (a.provider === 'gemini') {
       if (cfg.model === 'auto') {
         if (!model) await call(true);
-        model ??= process.env.GEMINI_MODEL?.trim() || 'gemini-flash-latest';
+        model ??= process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
         cfg.model = model;
       }
     }

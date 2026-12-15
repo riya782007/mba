@@ -4,6 +4,7 @@ export const allVisionProviders = [
   'bedrock',
   'openai',
   'gemini',
+  'meta',
   'groq',
 ] as const;
 export type Vision = (typeof allVisionProviders)[number];
