@@ -235,4 +235,55 @@ describe('accounts with forced row-level security', () => {
       ).rowCount,
     ).toBe(1);
   });
+  it('creates a free organization with owner role, audit log, and strict tenant isolation', async () => {
+    const ownerAuth = identity(),
+      otherAuth = identity();
+    await db.accounts.bootstrap(ownerAuth, meta());
+    await db.accounts.bootstrap(otherAuth, meta());
+
+    const created = await db.accounts.createOrganization(
+      ownerAuth.sub,
+      { name: 'Kesar Jewels', slug: 'kesar-jewels' },
+      meta(),
+    );
+    expect(created.organization).toMatchObject({
+      slug: 'kesar-jewels',
+      name: 'Kesar Jewels',
+      role: 'owner',
+      plan: 'free',
+    });
+    expect(created.account.memberships).toContainEqual(created.organization);
+
+    // Explicit slug conflict rejects without leaking or overwriting the existing org.
+    await expect(
+      db.accounts.createOrganization(
+        otherAuth.sub,
+        { name: 'Another Kesar', slug: 'kesar-jewels' },
+        meta(),
+      ),
+    ).rejects.toMatchObject({ code: 'ORG_SLUG_CONFLICT' });
+
+    // Auto-generated slug resolves collisions cleanly and stays isolated from other users.
+    const autoCreated = await db.accounts.createOrganization(
+      otherAuth.sub,
+      { name: 'Kesar Jewels' },
+      meta(),
+    );
+    expect(autoCreated.organization.slug).toMatch(/^kesar-jewels-[a-f0-9]+$/);
+    expect(autoCreated.organization.role).toBe('owner');
+    expect((await db.accounts.get(otherAuth.sub)).memberships).toHaveLength(1);
+    expect(
+      (await db.accounts.get(ownerAuth.sub)).memberships.map((m) => m.slug),
+    ).toEqual(['kesar-jewels']);
+
+    // Verify audit record was persisted for the created organization.
+    expect(
+      (
+        await admin.query(
+          "SELECT action FROM audit_log WHERE org_id=$1 AND action='organization.create'",
+          [created.organization.id],
+        )
+      ).rowCount,
+    ).toBe(1);
+  });
 });

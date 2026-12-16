@@ -50,28 +50,49 @@ const MODULES = [
   },
 ] as const;
 
-export function TraderWorkspace() {
+export function TraderWorkspace({
+  selectedShopId,
+  selectedShopName,
+  refreshKey = 0,
+}: {
+  selectedShopId?: string;
+  selectedShopName?: string;
+  refreshKey?: number;
+} = {}) {
   const t = useTranslations('nej');
   const locale = useLocale();
   const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
   const [access, setAccess] = useState<AccessData>();
 
   useEffect(() => {
+    let active = true;
     void accountRequest('/api/me/access')
-      .then((res) => setAccess(membership.parse(res)))
+      .then((res) => {
+        if (active) setAccess(membership.parse(res));
+      })
       .catch(() => {
         /* Fallback cleanly to org cards when membership preview is unavailable */
       });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
 
   if (!access || access.shops.length === 0) return null;
+
+  const visibleShops = selectedShopId
+    ? access.shops.filter((shop) => shop.id === selectedShopId)
+    : selectedShopName
+      ? access.shops.filter((shop) => shop.name === selectedShopName)
+      : access.shops;
+  const shops = visibleShops.length > 0 ? visibleShops : access.shops;
 
   return (
     <section
       className="traderHub"
       aria-label={bi('Shop command center', 'दुकान कमांड सेंटर')}
     >
-      {access.shops.map((shop) => (
+      {shops.map((shop) => (
         <div key={shop.id} className="traderShopCard">
           <div className="traderShopHead">
             <div>

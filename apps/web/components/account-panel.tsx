@@ -1,20 +1,34 @@
 'use client';
 
-import { type AccountView, accountViewSchema } from '@mba/contracts';
+import {
+  type AccountView,
+  accountViewSchema,
+  type OrganizationCreated,
+} from '@mba/contracts';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 
 import { accountRequest } from './account/client';
+import { CreateOrganization } from './account/create-organization';
 import { Profile } from './account/profile';
 import { Security } from './account/security';
 import { Icon } from './icon';
 import { TraderWorkspace } from './trader-workspace';
 
-export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
+export function AccountPanel({
+  page,
+  activeSlug,
+}: {
+  page: 'account' | 'orgs';
+  activeSlug?: string;
+}) {
   const t = useTranslations('account');
   const site = useTranslations('site');
+  const router = useRouter();
   const [account, setAccount] = useState<AccountView>();
   const [error, setError] = useState(false);
+  const [welcome, setWelcome] = useState(false);
   const load = useCallback(async () => {
     setError(false);
     try {
@@ -26,6 +40,28 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('welcome') === '1'
+    )
+      setWelcome(true);
+  }, [activeSlug]);
+
+  function handleOrganizationCreated(created: OrganizationCreated) {
+    setAccount(created.account);
+    setWelcome(true);
+    router.push(
+      '/orgs/' + encodeURIComponent(created.organization.slug) + '?welcome=1',
+    );
+  }
+
+  const activeOrg = activeSlug
+    ? account?.memberships.find((org) => org.slug === activeSlug)
+    : undefined;
+  const heading =
+    page === 'account' ? t('account') : activeOrg ? activeOrg.name : t('orgs');
+
   return (
     <>
       <a className="skip" href="#main">
@@ -58,7 +94,12 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
         </nav>
       </header>
       <main id="main" className="account-shell container-shell">
-        <h1>{page === 'account' ? t('account') : t('orgs')}</h1>
+        {page === 'orgs' && activeSlug && (
+          <a className="org-back text-action" href="/orgs">
+            ← {t('allOrgs')}
+          </a>
+        )}
+        <h1>{heading}</h1>
         {!account ? (
           error ? (
             <div role="alert">
@@ -97,7 +138,7 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
                       <li key={org.slug}>
                         <a
                           className="text-action"
-                          href={'/orgs#org-' + encodeURIComponent(org.slug)}
+                          href={'/orgs/' + encodeURIComponent(org.slug)}
                         >
                           {org.name}
                         </a>
@@ -114,14 +155,86 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
               <Security account={account} onReload={load} />
             </div>
           </div>
+        ) : activeSlug ? (
+          <div className="org-overview">
+            {activeOrg ? (
+              <>
+                {welcome && (
+                  <div className="org-banner" role="status">
+                    {t('orgCreatedBanner', { name: activeOrg.name })}
+                  </div>
+                )}
+                <div className="org-toolbar">
+                  <CreateOrganization
+                    defaultTimezone={account.timezone}
+                    triggerClassName="action-secondary"
+                    onCreated={handleOrganizationCreated}
+                  />
+                  <a className="action-secondary" href="/plans">
+                    {t('shopPlans')}
+                  </a>
+                </div>
+                <TraderWorkspace
+                  selectedShopId={activeOrg.id}
+                  selectedShopName={activeOrg.name}
+                  refreshKey={account.memberships.length}
+                />
+                <ul className="org-list">
+                  <li id={'org-' + activeOrg.slug}>
+                    <div className="concept-icon">
+                      <Icon name="organization" />
+                    </div>
+                    <div>
+                      <h2>{activeOrg.name}</h2>
+                      <p>
+                        {t('role.' + activeOrg.role)} · {activeOrg.plan} ·{' '}
+                        {activeOrg.slug}
+                      </p>
+                      {activeOrg.role === 'owner' && (
+                        <details>
+                          <summary>{t('transfer')}</summary>
+                          <p>{t('transferHelp')}</p>
+                        </details>
+                      )}
+                    </div>
+                  </li>
+                </ul>
+              </>
+            ) : (
+              <section className="org-empty">
+                <div className="concept-icon">
+                  <Icon name="organization" />
+                </div>
+                <h2>{t('orgNotFound')}</h2>
+                <p>{t('orgNotFoundDetail')}</p>
+                <div className="org-actions">
+                  <a href="/orgs" className="action-primary">
+                    {t('allOrgs')}
+                  </a>
+                  <CreateOrganization
+                    defaultTimezone={account.timezone}
+                    triggerClassName="action-secondary"
+                    onCreated={handleOrganizationCreated}
+                  />
+                </div>
+              </section>
+            )}
+          </div>
         ) : (
           <div className="org-overview">
             {account.memberships.length > 0 && (
               <>
-                <a className="action-secondary" href="/plans">
-                  {t('shopPlans')}
-                </a>
-                <TraderWorkspace />
+                <div className="org-toolbar">
+                  <CreateOrganization
+                    defaultTimezone={account.timezone}
+                    triggerClassName="action-primary"
+                    onCreated={handleOrganizationCreated}
+                  />
+                  <a className="action-secondary" href="/plans">
+                    {t('shopPlans')}
+                  </a>
+                </div>
+                <TraderWorkspace refreshKey={account.memberships.length} />
               </>
             )}
             {account.memberships.length === 0 ? (
@@ -131,9 +244,16 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
                 </div>
                 <h2>{t('noOrgs')}</h2>
                 <p>{t('noOrgsDetail')}</p>
-                <a href="/account" className="action-secondary">
-                  {t('manageAccount')}
-                </a>
+                <div className="org-actions">
+                  <CreateOrganization
+                    defaultTimezone={account.timezone}
+                    triggerClassName="action-primary"
+                    onCreated={handleOrganizationCreated}
+                  />
+                  <a href="/account" className="action-secondary">
+                    {t('manageAccount')}
+                  </a>
+                </div>
               </section>
             ) : (
               <ul className="org-list">
@@ -143,7 +263,11 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
                       <Icon name="organization" />
                     </div>
                     <div>
-                      <h2>{org.name}</h2>
+                      <h2>
+                        <a href={'/orgs/' + encodeURIComponent(org.slug)}>
+                          {org.name}
+                        </a>
+                      </h2>
                       <p>
                         {t('role.' + org.role)} · {org.plan}
                       </p>

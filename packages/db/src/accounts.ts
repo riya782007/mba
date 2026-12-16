@@ -1,7 +1,10 @@
+import { randomBytes } from 'node:crypto';
+
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 import { z } from 'zod';
 
+import { writeAudit } from './audit';
 import {
   appUser,
   eventTypes,
@@ -22,25 +25,36 @@ const metadata = z.object({
   userAgent: z.string().max(1024).nullish(),
 });
 export type SecurityMetadata = z.infer<typeof metadata>;
+const validTimezone = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: value });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 const profileChanges = z.strictObject({
   fullName: z.string().trim().min(1).max(128).nullable().optional(),
   locale: z.enum(['en-IN', 'hi-IN']).optional(),
-  timezone: z
-    .string()
-    .max(128)
-    .refine((value) => {
-      if (!value) return false;
-      try {
-        new Intl.DateTimeFormat('en', { timeZone: value });
-        return true;
-      } catch {
-        return false;
-      }
-    })
-    .optional(),
+  timezone: validTimezone.optional(),
   theme: z.enum(['dark', 'light']).optional(),
 });
 export type ProfileChanges = z.infer<typeof profileChanges>;
+const organizationSlug = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/);
+const organizationCreateInput = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  slug: organizationSlug.optional(),
+  timezone: validTimezone.optional(),
+});
+export type OrganizationCreateInput = z.infer<typeof organizationCreateInput>;
 const accountDeletion = z.discriminatedUnion('state', [
   z.object({
     state: z.literal('blocked'),
@@ -52,9 +66,41 @@ const accountDeletion = z.discriminatedUnion('state', [
 export type AccountDeletion = z.infer<typeof accountDeletion>;
 
 function accountError(
-  code: 'ACCOUNT_NOT_FOUND' | 'ACCOUNT_DELETED' | 'ACCOUNT_EMAIL_CONFLICT',
+  code:
+    | 'ACCOUNT_NOT_FOUND'
+    | 'ACCOUNT_DELETED'
+    | 'ACCOUNT_EMAIL_CONFLICT'
+    | 'ORG_SLUG_CONFLICT',
 ) {
   return Object.assign(new Error(code), { code });
+}
+
+function slugCandidates(name: string, explicitSlug?: string): string[] {
+  if (explicitSlug) return [explicitSlug];
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32)
+    .replace(/-+$/g, '');
+  const suffix = (bytes: number) => randomBytes(bytes).toString('hex');
+  if (base.length >= 3) {
+    const trimmed = base.slice(0, 31).replace(/-+$/g, '') || 'org';
+    return [
+      base,
+      `${trimmed}-${suffix(2)}`,
+      `${trimmed}-${suffix(2)}`,
+      `${trimmed}-${suffix(4)}`,
+      `${trimmed}-${suffix(4)}`,
+    ];
+  }
+  const prefix = base || 'org';
+  return [
+    `${prefix}-${suffix(3)}`,
+    `${prefix}-${suffix(3)}`,
+    `${prefix}-${suffix(4)}`,
+    `${prefix}-${suffix(4)}`,
+  ];
 }
 
 // RLS binds the only visible account to the verified subject on this connection.
@@ -86,6 +132,7 @@ async function accountView(tx: ScopedTransaction) {
   const profile = await active(tx);
   const memberships = await tx
     .select({
+      id: organization.id,
       slug: organization.slug,
       name: organization.name,
       role: orgMember.role,
@@ -182,6 +229,98 @@ export function createAccounts(runner: ReturnType<typeof createScopeRunner>) {
           .where(eq(appUser.id, user.id));
         return accountView(tx);
       });
+    },
+    async createOrganization(
+      sub: string,
+      input: OrganizationCreateInput,
+      meta: SecurityMetadata,
+      onCreated?: (
+        tx: ScopedTransaction,
+        orgId: string,
+        userId: string,
+      ) => Promise<void>,
+    ) {
+      const parsed = organizationCreateInput.parse(input);
+      const info = metadata.parse(meta);
+      const user = await run(sub, active);
+      const orgId = v7();
+      const candidates = slugCandidates(parsed.name, parsed.slug);
+      const created = await runner.run(
+        { orgId, userId: user.id },
+        async (tx) => {
+          let row:
+            | { id: string; slug: string; name: string; plan: string }
+            | undefined;
+          for (const candidate of candidates) {
+            const inserted = await tx
+              .insert(organization)
+              .values({
+                id: orgId,
+                slug: candidate,
+                name: parsed.name,
+                plan: 'free',
+                baseCurrency: 'INR',
+                timezone: parsed.timezone ?? user.timezone,
+                createdBy: user.id,
+                updatedBy: user.id,
+              })
+              .onConflictDoNothing({ target: organization.slug })
+              .returning({
+                id: organization.id,
+                slug: organization.slug,
+                name: organization.name,
+                plan: organization.plan,
+              });
+            if (inserted[0]) {
+              row = inserted[0];
+              break;
+            }
+          }
+          if (!row) throw accountError('ORG_SLUG_CONFLICT');
+          try {
+            await tx.insert(orgMember).values({
+              orgId: row.id,
+              userId: user.id,
+              role: 'owner',
+              createdBy: user.id,
+              updatedBy: user.id,
+            });
+          } catch (error) {
+            const cause = error instanceof Error ? error.cause : undefined;
+            if (
+              cause instanceof Error &&
+              cause.message === 'ACCOUNT_NOT_ACTIVE'
+            )
+              throw accountError('ACCOUNT_DELETED');
+            throw error;
+          }
+          await writeAudit(tx, {
+            orgId: row.id,
+            actorUserId: user.id,
+            actorType: 'user',
+            action: 'organization.create',
+            targetType: 'organization',
+            targetId: row.id,
+            summary: { slug: row.slug, name: row.name, plan: row.plan },
+            ip: info.ip ?? null,
+            userAgent: info.userAgent ?? null,
+            requestId: info.requestId,
+          });
+          if (onCreated) await onCreated(tx, row.id, user.id);
+          return row;
+        },
+      );
+      const account = await run(sub, accountView);
+      return {
+        organization: {
+          id: created.id,
+          slug: created.slug,
+          name: created.name,
+          role: 'owner' as const,
+          plan: created.plan,
+        },
+        account,
+      };
     },
     recordEvent(sub: string, type: SecurityEventType, meta: SecurityMetadata) {
       return run(sub, async (tx) =>

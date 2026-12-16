@@ -339,6 +339,29 @@ describe('Cognito managed login and BFF', () => {
     expect(safeReturnTo('/account?confirm=delete', web)).toBe(
       '/account?confirm=delete',
     );
+    expect(safeReturnTo('/orgs/kesar-jewels?welcome=1', web)).toBe(
+      '/orgs/kesar-jewels?welcome=1',
+    );
+    expect(safeReturnTo('/orgs/INVALID_SLUG', web)).toBe('/orgs');
+  });
+  it('requires CSRF and proxies POST /api/me/organizations to the API', async () => {
+    const session = await signIn(),
+      token = cookieToken(session);
+    const orgParams = { params: Promise.resolve({ path: ['organizations'] }) };
+    const blocked = await account(
+      request('/api/me/organizations', session, 'POST', { origin: web }),
+      orgParams,
+    );
+    expect(blocked.status).toBe(403);
+    const created = await account(
+      request('/api/me/organizations', session, 'POST', {
+        origin: web,
+        'x-csrf-token': token,
+      }),
+      orgParams,
+    );
+    expect(created.status).toBe(200);
+    expect(apiCalls).toBe(2);
   });
   it('authenticates multipart cookies and keeps each part below the browser cookie limit', () => {
     const config = authConfig(),
