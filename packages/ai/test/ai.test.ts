@@ -1,8 +1,9 @@
 import {
+  BedrockRuntimeClient,
   ConverseCommand,
   InvokeModelCommand,
 } from '@aws-sdk/client-bedrock-runtime';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type AiConfig,
@@ -13,6 +14,7 @@ import {
   createAiProvider,
   EMBEDDING_DIMENSIONS,
   FakeProvider,
+  invokeBedrockVision,
   isInIndia,
   loadAiConfig,
   MAX_EMBED_BATCH,
@@ -390,5 +392,121 @@ describe('FakeProvider', () => {
         fake.embed({ accessLevel: 'full', dataClass: 'full', texts: [] }),
       ),
     ).toBe('AI_INVALID_REQUEST');
+  });
+});
+
+describe('invokeBedrockVision', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('rejects when provider is not bedrock without sending a request', async () => {
+    const sendSpy = vi.spyOn(BedrockRuntimeClient.prototype, 'send');
+    vi.stubEnv('AI_PROVIDER', 'fake');
+
+    expect(
+      await code(
+        invokeBedrockVision({
+          imageBase64: Buffer.from('primary').toString('base64'),
+          prompt: 'Read bill',
+        }),
+      ),
+    ).toBe('AI_PROVIDER_UNAVAILABLE');
+
+    expect(
+      await code(
+        invokeBedrockVision({
+          imageBase64: Buffer.from('primary').toString('base64'),
+          prompt: 'Read bill',
+          config: { ...config, provider: 'fake' },
+        }),
+      ),
+    ).toBe('AI_PROVIDER_UNAVAILABLE');
+    expect(sendSpy).not.toHaveBeenCalled();
+  });
+
+  it('sends context and primary JPEG images in order and returns joined text and tokens', async () => {
+    const sendSpy = vi
+      .spyOn(BedrockRuntimeClient.prototype, 'send')
+      .mockResolvedValue({
+        output: {
+          message: { content: [{ text: ' {"items": ' }, { text: '[]} ' }] },
+        },
+        usage: { inputTokens: 40, outputTokens: 12 },
+      } as never);
+
+    const contextB64 = Buffer.from('context-jpeg').toString('base64');
+    const primaryB64 = Buffer.from('primary-jpeg').toString('base64');
+    const result = await invokeBedrockVision({
+      imageBase64: primaryB64,
+      contextImageBase64: contextB64,
+      prompt: 'Extract rows',
+      config,
+    });
+
+    expect(result).toEqual({ text: '{"items": []}', tokens: 52 });
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    const command = sendSpy.mock.calls[0]?.[0] as ConverseCommand;
+    expect(command).toBeInstanceOf(ConverseCommand);
+    expect(command.input.modelId).toBe(config.textModelId);
+    expect(command.input.inferenceConfig).toEqual({
+      maxTokens: 4096,
+      temperature: 0,
+    });
+    expect(command.input.messages?.[0]).toEqual({
+      role: 'user',
+      content: [
+        { text: 'Extract rows' },
+        {
+          image: {
+            format: 'jpeg',
+            source: { bytes: Buffer.from('context-jpeg') },
+          },
+        },
+        {
+          image: {
+            format: 'jpeg',
+            source: { bytes: Buffer.from('primary-jpeg') },
+          },
+        },
+      ],
+    });
+  });
+
+  it('defaults missing output content and usage for single-image calls', async () => {
+    const sendSpy = vi
+      .spyOn(BedrockRuntimeClient.prototype, 'send')
+      .mockResolvedValue({} as never);
+
+    const result = await invokeBedrockVision({
+      imageBase64: Buffer.from('single-jpeg').toString('base64'),
+      prompt: 'Read strip',
+      config: { ...config, maxOutputTokens: 8192 },
+    });
+
+    expect(result).toEqual({ text: '', tokens: 0 });
+    const command = sendSpy.mock.calls[0]?.[0] as ConverseCommand;
+    expect(command.input.inferenceConfig).toEqual({
+      maxTokens: 8192,
+      temperature: 0,
+    });
+    expect(command.input.messages?.[0]?.content).toHaveLength(2);
+  });
+
+  it('maps Bedrock client errors through mapError', async () => {
+    vi.spyOn(BedrockRuntimeClient.prototype, 'send').mockRejectedValue(
+      Object.assign(new Error('rate limit'), { name: 'ThrottlingException' }),
+    );
+
+    expect(
+      await code(
+        invokeBedrockVision({
+          imageBase64: Buffer.from('single-jpeg').toString('base64'),
+          prompt: 'Read strip',
+          config,
+        }),
+      ),
+    ).toBe('AI_THROTTLED');
   });
 });
