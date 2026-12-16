@@ -180,6 +180,7 @@ describe('POS owner audit & discount-leak guard', () => {
       phone: '9876543210',
       address: 'Connaught Place',
       state: '07',
+      gstin: '',
     },
     discount: 0,
     fixed: 0,
