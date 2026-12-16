@@ -1262,7 +1262,7 @@ export function Shop({
               {hi ? 'EN' : 'हिंदी'}
             </button>
             <button
-              aria-label={t('Large text', 'बड़े अक्षर')}
+              aria-label={'A+ ' + t('Large text', 'बड़े अक्षर')}
               aria-pressed={large}
               onClick={() => {
                 scale(!large);

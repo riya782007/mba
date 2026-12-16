@@ -6,6 +6,7 @@ export type { ScopedTransaction } from './scopes';
 export type {
   AccountView,
   AccountDeletion,
+  OrganizationCreateInput,
   ProfileChanges,
   SecurityEventType,
   SecurityMetadata,

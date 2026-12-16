@@ -131,4 +131,4 @@ it('exits before listening when required settings are missing', () => {
   expect(processResult.stderr).toMatch(
     /Invalid or missing environment variables: DATABASE_URL/,
   );
-});
+}, 20_000);

@@ -62,7 +62,12 @@ export function safeReturnTo(input: string | null, web: string) {
     '/hi/account',
     '/hi/orgs',
   ];
-  return destination.origin === web && allowed.includes(destination.pathname)
+  const orgDetail =
+    /^\/(?:(?:en|hi)\/)?orgs\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(
+      destination.pathname,
+    );
+  return destination.origin === web &&
+    (allowed.includes(destination.pathname) || orgDetail)
     ? destination.pathname + destination.search
     : '/orgs';
 }

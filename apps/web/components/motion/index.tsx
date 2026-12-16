@@ -193,11 +193,8 @@ export function OdometerNumber({
   const style = { '--odo-delay': `${delayMs}ms` } as CSSProperties;
 
   return (
-    <span
-      ref={ref}
-      className={`odo-root ${className}`.trim()}
-      aria-label={label ? `${value} ${label}` : value}
-    >
+    <span ref={ref} className={`odo-root ${className}`.trim()}>
+      <span className="srOnly">{label ? `${value} ${label}` : value}</span>
       <span className="odo-track-wrap" aria-hidden="true">
         {chars.map((ch, idx) => {
           const rKey = chars.length - idx;

@@ -1,5 +1,5 @@
 import { allocate, parse } from '@mba/money';
-import { parseLabel,type Pattern } from '@mba/scan';
+import { parseLabel, type Pattern } from '@mba/scan';
 
 import { type BillTax, ratio } from './orderBill';
 export * from './orderPayment';

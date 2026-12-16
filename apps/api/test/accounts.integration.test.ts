@@ -10,7 +10,12 @@ import {
   ListWebAuthnCredentialsCommand,
   StartWebAuthnRegistrationCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { accountViewSchema, dashboard } from '@mba/contracts';
+import {
+  accountViewSchema,
+  dashboard,
+  membership,
+  organizationCreatedSchema,
+} from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
 import { makeUser, startPostgres } from '@mba/testing';
 import { sql } from 'drizzle-orm';
@@ -2273,6 +2278,67 @@ describe('authenticated account API', () => {
     expect(
       (await app.inject({ method: 'GET', url: '/v1/me', headers })).statusCode,
     ).toBe(401);
+  });
+  it('allows a newly signed-in user to create a free organization with owner role and 14-day trial access', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub);
+    expect((await bootstrap(headers)).statusCode).toBe(200);
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/v1/me/organizations',
+      headers,
+      payload: { name: '   ' },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const slug = 'kesar-' + randomUUID().slice(0, 8);
+    const createdRes = await app.inject({
+      method: 'POST',
+      url: '/v1/me/organizations',
+      headers,
+      payload: { name: 'Kesar Jewels', slug },
+    });
+    expect(createdRes.statusCode).toBe(201);
+    const created = organizationCreatedSchema.parse(createdRes.json());
+    expect(created.organization).toMatchObject({
+      slug,
+      name: 'Kesar Jewels',
+      role: 'owner',
+      plan: 'free',
+    });
+    expect(created.account.memberships).toContainEqual(created.organization);
+
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: '/v1/me/organizations',
+      headers,
+      payload: { name: 'Kesar Copy', slug },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json()).toMatchObject({ code: 'ORG_SLUG_CONFLICT' });
+
+    const accessRes = await app.inject({
+      method: 'GET',
+      url: '/v1/me/access',
+      headers,
+    });
+    expect(accessRes.statusCode).toBe(200);
+    const access = membership.parse(accessRes.json());
+    expect(access.shops).toHaveLength(1);
+    expect(access.shops[0]).toMatchObject({
+      id: created.organization.id,
+      name: 'Kesar Jewels',
+      status: 'trial',
+      owner: true,
+    });
+    expect(access.shops[0]?.days).toBeGreaterThanOrEqual(13);
+    expect(access.shops[0]?.features.sort()).toEqual([
+      'ai_labels',
+      'billing',
+      'catalogue_stock',
+    ]);
   });
 });
 

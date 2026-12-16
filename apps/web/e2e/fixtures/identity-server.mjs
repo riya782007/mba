@@ -330,12 +330,70 @@ async function route(req, res) {
         memberships: [],
         securityEvents: [],
       };
+      actor.shops ??= [];
       const data = JSON.parse(await body(req));
       event(actor.profile, data.stepUp ? 'step_up' : 'sign_in');
       return json(res, 200, actor.profile);
     }
     if (!actor.profile)
       return json(res, 404, { status: 404, code: 'ACCOUNT_NOT_FOUND' });
+    if (path === '/v1/me/organizations' && req.method === 'POST') {
+      const input = JSON.parse(await body(req));
+      const name = String(input?.name ?? '').trim();
+      if (!name || name.length > 80)
+        return json(res, 400, { status: 400, code: 'INVALID_REQUEST' });
+      const rawSlug =
+        typeof input?.slug === 'string' && input.slug.trim()
+          ? input.slug.trim().toLowerCase()
+          : name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+              .slice(0, 32)
+              .replace(/-+$/g, '') || 'org-' + randomBytes(3).toString('hex');
+      if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(rawSlug))
+        return json(res, 400, { status: 400, code: 'INVALID_REQUEST' });
+      const taken = Array.from(accounts.values()).some((entry) =>
+        entry.profile?.memberships?.some((m) => m.slug === rawSlug),
+      );
+      if (taken)
+        return json(res, 409, { status: 409, code: 'ORG_SLUG_CONFLICT' });
+      const org = {
+        id: randomUUID(),
+        slug: rawSlug,
+        name,
+        role: 'owner',
+        plan: 'free',
+      };
+      actor.profile.memberships.push(org);
+      actor.profile.memberships.sort((a, b) => a.slug.localeCompare(b.slug));
+      actor.shops ??= [];
+      actor.shops.push({
+        id: org.id,
+        name: org.name,
+        status: 'trial',
+        features: ['ai_labels', 'billing', 'catalogue_stock'],
+        trialEnd: new Date(Date.now() + 14 * 86400000).toISOString(),
+        days: 14,
+        version: 1,
+        owner: true,
+      });
+      return json(res, 201, { organization: org, account: actor.profile });
+    }
+    if (path === '/v1/me/access' && req.method === 'GET') {
+      const shops = actor.shops ?? [];
+      const prices = shops.length
+        ? ['labels', 'labels_billing', 'combo', 'website', 'build'].map(
+            (code, i) => ({
+              code,
+              net: [200000, 500000, 800000, 200000, 1500000][i],
+              amount: [236000, 590000, 944000, 236000, 1770000][i],
+              version: 1,
+            }),
+          )
+        : [];
+      return json(res, 200, { shops, prices });
+    }
     if (path === '/v1/me/passkeys' && req.method === 'GET')
       return json(res, 200, { passkeys: [] });
     if (path === '/v1/me/sign-out' || path === '/v1/me/global-sign-out') {
