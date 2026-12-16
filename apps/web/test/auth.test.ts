@@ -389,4 +389,59 @@ describe('Cognito managed login and BFF', () => {
     res.cookies.set(sessionName + '-1', 'corrupted');
     expect(readSession(request('/account', res), config.key)).toBeNull();
   });
+  it('trims auth env values and derives WEB_ORIGIN from Vercel preview branch URL when unset', () => {
+    vi.stubEnv('WEB_ORIGIN', '  https://mba-web.example.com \n');
+    vi.stubEnv('API_ORIGIN', ' https://mba-api.example.com ');
+    vi.stubEnv('COGNITO_DOMAIN', ' https://auth.example.com\n');
+    vi.stubEnv('COGNITO_CLIENT_ID', ' client-id \n');
+    vi.stubEnv('COGNITO_USER_POOL_ID', ' ap-south-1_Pool123 ');
+    vi.stubEnv('COGNITO_TEST_ISSUER', '');
+    expect(authConfig()).toMatchObject({
+      web: 'https://mba-web.example.com',
+      api: 'https://mba-api.example.com',
+      domain: 'https://auth.example.com',
+      client: 'client-id',
+      issuer: 'https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Pool123',
+    });
+
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv(
+      'VERCEL_BRANCH_URL',
+      'mba-web-git-feat-organization-onboarding-rungnna.vercel.app',
+    );
+    expect(authConfig().web).toBe('https://mba-web.example.com');
+
+    vi.stubEnv('WEB_ORIGIN', '');
+    expect(authConfig().web).toBe(
+      'https://mba-web-git-feat-organization-onboarding-rungnna.vercel.app',
+    );
+
+    vi.stubEnv('VERCEL_ENV', 'production');
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(() => authConfig()).toThrow(
+        'Authentication configuration unavailable',
+      );
+      expect(errorLog).toHaveBeenCalledWith(
+        'Auth configuration invalid:',
+        'WEB_ORIGIN',
+      );
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
+        process.env.SESSION_ENCRYPTION_KEY ?? '',
+      );
+    } finally {
+      errorLog.mockRestore();
+      vi.unstubAllEnvs();
+      for (const [key, value] of Object.entries({
+        WEB_ORIGIN: web,
+        API_ORIGIN: origin,
+        COGNITO_DOMAIN: origin,
+        COGNITO_CLIENT_ID: 'client',
+        COGNITO_USER_POOL_ID: 'ap-south-1_Test',
+        COGNITO_TEST_ISSUER: origin + '/pool',
+        SESSION_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
+      }))
+        vi.stubEnv(key, value);
+    }
+  });
 });

@@ -173,6 +173,7 @@ describe('POS owner audit & discount-leak guard', () => {
   const baseSnap = {
     counter: 'Main',
     salesperson: 'Ramesh',
+    tier: 'retail' as const,
     tax: 'inclusive' as const,
     seller: {
       name: 'Pearl House',
