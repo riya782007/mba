@@ -728,7 +728,12 @@ export function LandingShowcase({
             </h2>
           </Reveal>
 
-          <div className="ed-table-wrap">
+          <div
+            className="ed-table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label={bi('Plan comparison', 'प्लान तुलना')}
+          >
             <table className="ed-table">
               <thead>
                 <tr>
