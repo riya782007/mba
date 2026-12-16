@@ -10,6 +10,8 @@ import {
   feature,
   membership,
   result,
+  type StartShop,
+  startShop,
 } from '@mba/contracts';
 import type { createDatabase } from '@mba/db';
 import {
@@ -26,6 +28,7 @@ import {
 } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
+import { v7 } from 'uuid';
 import { z } from 'zod';
 
 import {
@@ -46,6 +49,7 @@ import {
   platformId,
   prices,
   staff,
+  startShop as createShop,
   summary,
   trial,
 } from './shop';
@@ -63,6 +67,28 @@ export class ConsoleController {
       platform = platformId();
     return this.db.withTenant({ userId: user, orgId: platform }, (tx) =>
       work({ tx, user, platform, request: req.id }),
+    );
+  }
+  // The signed-in account's own shop, or null when onboarding is still needed.
+  @Get('shop') async mine(@Req() req: AccountRequest) {
+    const user = (await this.auth.accounts.get(req.principal.identity.sub)).id;
+    const id = await this.db.withUser(
+      { userId: user },
+      async (tx) =>
+        (await tx.execute<{ id: string | null }>(sql`select nej_my_shop() id`))
+          .rows[0]?.id ?? null,
+    );
+    return { id };
+  }
+  @Post('shop') @HttpCode(200) async start(
+    @Req() req: AccountRequest,
+    @Body(new ZodValidationPipe(startShop)) x: StartShop,
+  ) {
+    const user = (await this.auth.accounts.get(req.principal.identity.sub)).id,
+      platform = platformId(),
+      id = v7();
+    return this.db.withTenant({ userId: user, orgId: id }, (tx) =>
+      createShop({ tx, user, platform, request: req.id }, id, x),
     );
   }
   @Get('console') index(@Req() req: AccountRequest) {

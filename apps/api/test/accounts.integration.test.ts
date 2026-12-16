@@ -10,7 +10,7 @@ import {
   ListWebAuthnCredentialsCommand,
   StartWebAuthnRegistrationCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { accountViewSchema, dashboard } from '@mba/contracts';
+import { accountViewSchema, dashboard, membership } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
 import { makeUser, startPostgres } from '@mba/testing';
 import { sql } from 'drizzle-orm';
@@ -1781,6 +1781,141 @@ describe('authenticated account API', () => {
     ).toBe(400);
     vi.unstubAllEnvs();
   }, 30000);
+  it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      ownerHeaders = bearer(owner.sub);
+    const ownerAccount = accountViewSchema.parse(
+      (await bootstrap(ownerHeaders)).json(),
+    );
+    const as = (who: Identity) => (identity = who);
+    const mine = () =>
+      app.inject({ method: 'GET', url: '/v1/me/shop', headers: ownerHeaders });
+    const start = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers: ownerHeaders,
+        payload,
+      });
+    expect((await mine()).json()).toEqual({ id: null });
+    const answers = {
+      name: 'Sharma Jewellers',
+      kind: 'wholesaler',
+      city: 'New Delhi',
+      phone: '+91 98765 43210',
+    };
+    expect((await start({ ...answers, phone: '12345' })).statusCode).toBe(400);
+    // Double-click or two tabs: exactly one shop is created.
+    const both = await Promise.all([start(answers), start(answers)]);
+    expect(both.map((r) => r.statusCode)).toEqual([200, 200]);
+    const ids = both.map((r) => (r.json() as { id: string }).id);
+    expect(ids[0]).toBe(ids[1]);
+    expect(both.map((r) => r.json().created).sort()).toEqual([false, true]);
+    const shop = ids[0] as string;
+    expect((await mine()).json()).toEqual({ id: shop });
+    const access = membership.parse(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/me/access',
+          headers: ownerHeaders,
+        })
+      ).json(),
+    );
+    expect(access.shops).toHaveLength(1);
+    expect(access.shops[0]).toMatchObject({
+      id: shop,
+      name: 'Sharma Jewellers',
+      status: 'trial',
+      owner: true,
+      suspended: false,
+      days: 14,
+    });
+    expect(access.shops[0]?.features.sort()).toEqual([
+      'ai_labels',
+      'billing',
+      'catalogue_stock',
+    ]);
+    const gate = () =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/me/access/${shop}/billing`,
+        headers: ownerHeaders,
+      });
+    expect((await gate()).statusCode).toBe(200);
+    // A shop owner is not platform staff.
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/me/console',
+          headers: ownerHeaders,
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    as(admin);
+    const adminHeaders = bearer(admin.sub);
+    const staff = accountViewSchema.parse(
+      (await bootstrap(adminHeaders)).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    const list = async () =>
+      dashboard.parse(
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/v1/me/console',
+            headers: adminHeaders,
+          })
+        ).json(),
+      );
+    const submit = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/console',
+        headers: { ...adminHeaders, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    let state = await list();
+    expect(state.accounts.find((a) => a.id === ownerAccount.id)).toMatchObject(
+      { email: owner.email, shop, signIns: 1 },
+    );
+    expect(state.accounts.find((a) => a.id === staff.id)?.shop).toBeNull();
+    expect(state.shops.find((s) => s.id === shop)).toMatchObject({
+      kind: 'wholesaler',
+      city: 'New Delhi',
+      phone: '9876543210',
+      suspended: false,
+    });
+    expect(
+      (await submit({ action: 'suspend', shop, note: '' })).statusCode,
+    ).toBe(400);
+    expect(
+      (await submit({ action: 'suspend', shop, note: 'unpaid' })).statusCode,
+    ).toBe(200);
+    expect(
+      (await submit({ action: 'suspend', shop, note: 'again' })).statusCode,
+    ).toBe(409);
+    state = await list();
+    expect(state.shops.find((s) => s.id === shop)?.suspended).toBe(true);
+    as(owner);
+    const blocked = await gate();
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json()).toMatchObject({ code: 'SHOP_SUSPENDED' });
+    as(admin);
+    expect((await submit({ action: 'resume', shop })).statusCode).toBe(200);
+    as(owner);
+    expect((await gate()).statusCode).toBe(200);
+    vi.unstubAllEnvs();
+  }, 60000);
   it('binds signed test payments, rejects mismatch, deduplicates replay and applies grace', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;

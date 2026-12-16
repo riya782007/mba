@@ -34,7 +34,7 @@ const money = (value: number) =>
 type Shop = Dashboard['shops'][number];
 type Price = Dashboard['prices'][number];
 type View = z.infer<typeof membership>['shops'][number];
-const tabs = ['shops', 'plans', 'payments', 'usage', 'leads'];
+const tabs = ['accounts', 'shops', 'plans', 'payments', 'usage', 'leads'];
 const labels = ['bills', 'stickers', 'ai'];
 function date(value: string | null, locale: string) {
   return value
@@ -342,6 +342,37 @@ function Details({
   return (
     <>
       <div className="nejChips">
+        {s.kind && <span>{t('kind_' + s.kind)}</span>}
+        {s.city && <span>{s.city}</span>}
+        {s.phone && (
+          <a href={'tel:+91' + s.phone}>
+            {t('call')} · +91 {s.phone}
+          </a>
+        )}
+        <span>
+          {t('joined')} {date(s.created, locale)}
+        </span>
+        {s.suspended ? (
+          <button
+            type="button"
+            onClick={() => void send({ action: 'resume', shop })}
+          >
+            {t('resume')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              const note = window.prompt(t('suspendWhy'));
+              if (note?.trim())
+                void send({ action: 'suspend', shop, note: note.trim() });
+            }}
+          >
+            {t('suspend')}
+          </button>
+        )}
+      </div>
+      <div className="nejChips">
         {s.features.map((f) => (
           <span key={f}>{t(f)}</span>
         ))}
@@ -532,7 +563,7 @@ export function Console({ data }: { data: Dashboard }) {
   const t = useTranslations('nej'),
     locale = useLocale(),
     a = useActions();
-  const [tab, select] = useState('shops'),
+  const [tab, select] = useState('accounts'),
     [id, open] = useState(''),
     [q, search] = useState(''),
     [large, scale] = useState(false);
@@ -604,6 +635,98 @@ export function Console({ data }: { data: Dashboard }) {
             </div>
             {selected ? (
               <Details shop={selected} data={data} send={a.send} />
+            ) : tab === 'accounts' ? (
+              <>
+                <div className="nejStats">
+                  {[
+                    ['accounts', data.accounts.length],
+                    ['noShop', data.accounts.filter((x) => !x.shop).length],
+                    [
+                      'week',
+                      data.accounts.filter(
+                        (x) => Date.parse(x.joined) > Date.now() - 7 * 86400000,
+                      ).length,
+                    ],
+                    ['suspended', data.shops.filter((x) => x.suspended).length],
+                  ].map(([k, v]) => (
+                    <div key={k}>
+                      <span>{t(String(k))}</span>
+                      <strong>{v}</strong>
+                    </div>
+                  ))}
+                </div>
+                <div className="nejList">
+                  <div className="nejRow captions">
+                    {['person', 'all', 'status', 'joined', 'lastSignIn'].map(
+                      (k) => (
+                        <span key={k}>{t(k)}</span>
+                      ),
+                    )}
+                  </div>
+                  {data.accounts
+                    .filter((x) => {
+                      const shop = data.shops.find((s) => s.id === x.shop);
+                      return matches(
+                        [x.email, x.name, shop?.name, shop?.phone, shop?.city]
+                          .filter(Boolean)
+                          .join(' '),
+                      );
+                    })
+                    .map((x) => {
+                      const shop = data.shops.find((s) => s.id === x.shop);
+                      return (
+                        <button
+                          key={x.id}
+                          className="nejRow"
+                          disabled={!shop}
+                          onClick={() => {
+                            if (!shop) return;
+                            select('shops');
+                            open(shop.id);
+                          }}
+                        >
+                          <b>
+                            <i>{(x.name ?? x.email)[0]?.toUpperCase()}</i>
+                            {x.name ?? x.email}
+                            {x.name && <small> {x.email}</small>}
+                          </b>
+                          <span>
+                            {shop ? (
+                              <>
+                                {shop.name}
+                                {shop.city && <small> · {shop.city}</small>}
+                              </>
+                            ) : (
+                              <small>{t('noShop')}</small>
+                            )}
+                          </span>
+                          <span>
+                            {shop ? (
+                              <em
+                                className={
+                                  shop.suspended ? 'suspended' : shop.status
+                                }
+                              >
+                                {t(shop.suspended ? 'suspended' : shop.status)}
+                              </em>
+                            ) : (
+                              '—'
+                            )}
+                            {shop?.status === 'trial' && !shop.suspended && (
+                              <small>{date(shop.trialEnd, locale)}</small>
+                            )}
+                          </span>
+                          <span>{date(x.joined, locale)}</span>
+                          <span>
+                            {date(x.lastSignIn, locale)}
+                            <small> · {x.signIns}×</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  {!data.accounts.length && <p>{t('none')}</p>}
+                </div>
+              </>
             ) : tab === 'shops' ? (
               <>
                 <div className="nejStats">

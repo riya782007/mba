@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { accountRequest } from './account/client';
 import { Profile } from './account/profile';
 import { Security } from './account/security';
-import { Icon } from './icon';
+import { StartShop } from './start-shop';
 import { TraderWorkspace } from './trader-workspace';
 
 export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
@@ -116,47 +116,10 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
           </div>
         ) : (
           <div className="org-overview">
-            {account.memberships.length > 0 && (
-              <>
-                <a className="action-secondary" href="/plans">
-                  {t('shopPlans')}
-                </a>
-                <TraderWorkspace />
-              </>
-            )}
             {account.memberships.length === 0 ? (
-              <section className="org-empty">
-                <div className="concept-icon">
-                  <Icon name="organization" />
-                </div>
-                <h2>{t('noOrgs')}</h2>
-                <p>{t('noOrgsDetail')}</p>
-                <a href="/account" className="action-secondary">
-                  {t('manageAccount')}
-                </a>
-              </section>
+              <StartShop onReady={() => window.location.reload()} />
             ) : (
-              <ul className="org-list">
-                {account.memberships.map((org) => (
-                  <li id={'org-' + org.slug} key={org.slug}>
-                    <div className="concept-icon">
-                      <Icon name="organization" />
-                    </div>
-                    <div>
-                      <h2>{org.name}</h2>
-                      <p>
-                        {t('role.' + org.role)} · {org.plan}
-                      </p>
-                      {org.role === 'owner' && (
-                        <details>
-                          <summary>{t('transfer')}</summary>
-                          <p>{t('transferHelp')}</p>
-                        </details>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <TraderWorkspace />
             )}
           </div>
         )}

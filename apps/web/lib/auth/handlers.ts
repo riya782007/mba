@@ -225,6 +225,7 @@ function supported(method: string, path: string) {
   if (['/website-tickets', '/dealer'].includes(path)) return method === 'POST';
   if (path === '/checkout') return method === 'POST';
   if (path === '/access') return method === 'GET';
+  if (path === '/shop') return method === 'GET' || method === 'POST';
   if (!path) return ['GET', 'PATCH', 'DELETE'].includes(method);
   if (method === 'GET') return path === '/passkeys';
   if (method === 'POST')

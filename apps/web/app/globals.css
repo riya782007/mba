@@ -734,3 +734,80 @@ summary:focus-visible {
     transition: none;
   }
 }
+
+/* Shop onboarding: one sign-up = one shop */
+.startShop {
+  max-width: 560px;
+  padding: 28px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  border-radius: 20px;
+  background: var(--surface, #fff);
+}
+.startShop h2 {
+  margin: 4px 0 6px;
+}
+.startShopLead {
+  margin: 0 0 20px;
+  opacity: 0.78;
+}
+.startShop form {
+  display: grid;
+  gap: 16px;
+}
+.startShop label,
+.startShop fieldset {
+  display: grid;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.startShop label span,
+.startShop legend {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 6px;
+}
+.startShop input {
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.18));
+  font-size: 16px;
+  background: transparent;
+  color: inherit;
+}
+.startShopRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.startShopKinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.startShopKinds .chip {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.18));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.startShopKinds .chipOn {
+  background: var(--ink, #111);
+  color: var(--paper, #fff);
+  border-color: transparent;
+}
+.startShopError {
+  color: #b42318;
+  margin: 0;
+}
+@media (max-width: 560px) {
+  .startShopRow {
+    grid-template-columns: 1fr;
+  }
+}

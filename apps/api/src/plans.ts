@@ -49,6 +49,11 @@ export function verifyEvent(raw: Buffer, signature: string, secret: string) {
 
 // Run in the same tenant transaction as the protected operation, after its role check.
 export async function assertFeature(tx: ScopedTransaction, feature: Feature) {
+  const shop = await tx.execute<{ suspended: boolean }>(
+    sql`select suspended_at is not null suspended from organization where id=nullif(current_setting('app.org_id',true),'')::uuid`,
+  );
+  if (shop.rows[0]?.suspended === true)
+    throw new AccountProblem(403, 'SHOP_SUSPENDED');
   const enabled = await tx.execute(
     sql`select 1 from shop_entitlement where feature=${feature} and starts_at<=now() and ends_at>now() and revoked_at is null limit 1`,
   );

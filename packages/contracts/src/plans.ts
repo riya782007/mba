@@ -19,6 +19,23 @@ const id = z.uuid(),
 const shop = { shop: id };
 const tier = code.exclude(['website', 'build']);
 export const checkout = z.strictObject({ ...shop, code, version });
+export const businessKind = z.enum([
+  'retailer',
+  'wholesaler',
+  'manufacturer',
+  'other',
+]);
+// One sign-up = one shop. Asked once, right after the first sign-in.
+export const startShop = z.strictObject({
+  name: z.string().trim().min(2).max(80),
+  kind: businessKind,
+  city: z.string().trim().min(2).max(60),
+  phone: z
+    .string()
+    .transform((v) => v.replace(/[\s-]/g, '').replace(/^(\+91|0)/, ''))
+    .pipe(z.string().regex(/^[6-9][0-9]{9}$/)),
+});
+export type StartShop = z.infer<typeof startShop>;
 export const command = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('grant'),
@@ -35,6 +52,12 @@ export const command = z.discriminatedUnion('action', [
     version,
   }),
   z.strictObject({ action: z.literal('view'), ...shop }),
+  z.strictObject({
+    action: z.literal('suspend'),
+    ...shop,
+    note: z.string().trim().min(1).max(200),
+  }),
+  z.strictObject({ action: z.literal('resume'), ...shop }),
   z.strictObject({
     action: z.literal('price'),
     code,
@@ -84,16 +107,32 @@ export const access = z.object({
   days: z.int(),
   version,
   owner: z.boolean(),
+  suspended: z.boolean().default(false),
 });
 export const membership = z.object({
   shops: z.array(access),
   prices: z.array(price),
 });
 export const dashboard = z.object({
+  accounts: z.array(
+    z.object({
+      id,
+      email: z.string(),
+      name: z.string().nullable(),
+      joined: z.string(),
+      lastSignIn: z.string().nullable(),
+      signIns: z.int(),
+      shop: id.nullable(),
+    }),
+  ),
   shops: z.array(
     access.extend({
       mrr: z.int(),
       last: z.string().nullable(),
+      kind: businessKind.nullable(),
+      city: z.string().nullable(),
+      phone: z.string().nullable(),
+      created: z.string(),
       usage: z.array(
         z.object({
           metric: z.string(),
