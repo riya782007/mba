@@ -199,7 +199,14 @@ export function AccountPanel({
         ) : (
           <div className="org-overview">
             {account.memberships.length === 0 ? (
-              <StartShop onReady={() => window.location.reload()} />
+              <>
+                <StartShop onReady={() => window.location.reload()} />
+                <p className="startShopAccount">
+                  <a href="/account" className="action-secondary">
+                    {t('manageAccount')}
+                  </a>
+                </p>
+              </>
             ) : (
               <>
                 <div className="org-toolbar">
