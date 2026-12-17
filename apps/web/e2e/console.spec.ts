@@ -23,8 +23,11 @@ test('staff console works across languages and phone widths', async ({
   for (const locale of ['en', 'hi']) {
     await page.goto('/' + locale + '/console');
     await expect(page.locator('h1')).toHaveText(
-      locale === 'en' ? 'Shops' : 'दुकानें',
+      locale === 'en' ? 'Accounts' : 'खाते',
     );
+    await expect(
+      page.getByText(locale === 'en' ? 'No shop yet' : 'अभी दुकान नहीं').first(),
+    ).toBeVisible();
     await expect(page.getByText('Lotus Studio').first()).toBeVisible();
     const scale = page.getByRole('button', {
       name: locale === 'en' ? 'Large text' : 'बड़ा टेक्स्ट',

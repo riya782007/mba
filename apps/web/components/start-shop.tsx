@@ -123,7 +123,7 @@ export function StartShop({ onReady }: { onReady: () => void }) {
               inputMode="numeric"
               autoComplete="tel-national"
               placeholder="98XXXXXXXX"
-              maxLength={14}
+              maxLength={20}
             />
           </label>
         </div>

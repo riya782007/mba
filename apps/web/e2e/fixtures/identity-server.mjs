@@ -289,6 +289,18 @@ async function route(req, res) {
         features: ['ai_labels', 'billing'],
         grants: [],
         last: '2026-12-11T04:30:00Z',
+        suspended: i === 5,
+        kind: [
+          'retailer',
+          'wholesaler',
+          'manufacturer',
+          'retailer',
+          'other',
+          'retailer',
+        ][i],
+        city: 'New Delhi',
+        phone: '98765432' + String(10 + i),
+        created: '2026-12-01T05:30:00Z',
         usage: ['bills', 'stickers', 'ai'].map((metric, j) => ({
           metric,
           units: [124, 1450, 20][j] + i * 3,
@@ -317,7 +329,27 @@ async function route(req, res) {
           date: s.last,
           events: ['subscription.charged'],
         }));
-      return json(res, 200, { shops, prices, payments, leads: [] });
+      const accounts = [
+        ...shops.map((s, i) => ({
+          id: randomUUID(),
+          email: 'owner' + i + '@example.invalid',
+          name: i % 2 ? null : 'Owner ' + (i + 1),
+          joined: '2026-12-01T05:30:00Z',
+          lastSignIn: '2026-12-16T05:30:00Z',
+          signIns: 3 + i,
+          shop: s.id,
+        })),
+        {
+          id: randomUUID(),
+          email: 'lead@example.invalid',
+          name: null,
+          joined: '2026-12-16T05:30:00Z',
+          lastSignIn: '2026-12-16T05:30:00Z',
+          signIns: 1,
+          shop: null,
+        },
+      ];
+      return json(res, 200, { accounts, shops, prices, payments, leads: [] });
     }
     if (path === '/v1/me/bootstrap' && req.method === 'POST') {
       actor.profile ??= {
@@ -337,7 +369,45 @@ async function route(req, res) {
     }
     if (!actor.profile)
       return json(res, 404, { status: 404, code: 'ACCOUNT_NOT_FOUND' });
+    // One account = one shop, mirroring the API.
+    const ownShop = () =>
+      actor.profile.memberships.find((m) => m.role === 'owner');
+    if (path === '/v1/me/shop' && req.method === 'GET')
+      return json(res, 200, { id: ownShop()?.id ?? null });
+    if (path === '/v1/me/shop' && req.method === 'POST') {
+      const input = JSON.parse(await body(req));
+      if (
+        !/^[6-9][0-9]{9}$/.test(String(input?.phone ?? '')) ||
+        String(input?.name ?? '').trim().length < 2
+      )
+        return json(res, 400, { status: 400, code: 'INVALID_REQUEST' });
+      const existing = ownShop();
+      if (existing) return json(res, 200, { id: existing.id, created: false });
+      const org = {
+        id: randomUUID(),
+        slug: 'shop-' + randomBytes(3).toString('hex'),
+        name: input.name.trim(),
+        role: 'owner',
+        plan: 'free',
+      };
+      actor.profile.memberships.push(org);
+      actor.shops ??= [];
+      actor.shops.push({
+        id: org.id,
+        name: org.name,
+        status: 'trial',
+        features: ['ai_labels', 'billing', 'catalogue_stock'],
+        trialEnd: new Date(Date.now() + 14 * 86400000).toISOString(),
+        days: 14,
+        version: 1,
+        owner: true,
+        suspended: false,
+      });
+      return json(res, 200, { id: org.id, created: true });
+    }
     if (path === '/v1/me/organizations' && req.method === 'POST') {
+      if (ownShop())
+        return json(res, 409, { status: 409, code: 'SHOP_ALREADY_OWNED' });
       const input = JSON.parse(await body(req));
       const name = String(input?.name ?? '').trim();
       if (!name || name.length > 80)
