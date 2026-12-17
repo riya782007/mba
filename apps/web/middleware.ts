@@ -34,6 +34,7 @@ export function middleware(request: NextRequest) {
     path === '/website' ||
     path === '/dealer' ||
     path === '/catalogue' ||
+    path === '/erp' ||
     path === '/billing' ||
     path === '/labels' ||
     path === '/console' ||
@@ -62,6 +63,7 @@ export const config = {
     '/website',
     '/dealer',
     '/catalogue',
+    '/erp',
     '/billing',
     '/labels',
     '/console',

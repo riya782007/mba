@@ -70,7 +70,8 @@ function accountError(
     | 'ACCOUNT_NOT_FOUND'
     | 'ACCOUNT_DELETED'
     | 'ACCOUNT_EMAIL_CONFLICT'
-    | 'ORG_SLUG_CONFLICT',
+    | 'ORG_SLUG_CONFLICT'
+    | 'SHOP_ALREADY_OWNED',
 ) {
   return Object.assign(new Error(code), { code });
 }
@@ -248,6 +249,14 @@ export function createAccounts(runner: ReturnType<typeof createScopeRunner>) {
       const created = await runner.run(
         { orgId, userId: user.id },
         async (tx) => {
+          // One account = one shop: same lock and check as POST /me/shop.
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${'shop-owner:' + user.id},0))`,
+          );
+          const owned = await tx.execute<{ id: string | null }>(
+            sql`select nej_my_shop() id`,
+          );
+          if (owned.rows[0]?.id) throw accountError('SHOP_ALREADY_OWNED');
           let row:
             | { id: string; slug: string; name: string; plan: string }
             | undefined;

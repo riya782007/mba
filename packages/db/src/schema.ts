@@ -119,6 +119,13 @@ export const organization = pgTable(
     })
       .notNull()
       .default('full'),
+    businessKind: text('business_kind', {
+      enum: ['retailer', 'wholesaler', 'manufacturer', 'other'],
+    }),
+    city: text('city'),
+    phone: text('phone'),
+    suspendedAt: time('suspended_at'),
+    suspendedNote: text('suspended_note'),
     ...revision(),
     deletedAt: time('deleted_at'),
   },

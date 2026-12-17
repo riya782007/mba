@@ -1,0 +1,99 @@
+# Newvora Retail ERP — a Ginesys One–class ERP (working name)
+
+**Who it is for:** apparel, footwear and lifestyle chains, distributors and manufacturers
+who need Ginesys-level depth but find its premium plans too expensive.
+
+**Price:** ₹10,000/month (₹1,14,000/year) on its own, or ₹12,000/month (₹1,20,000/year)
+with the rest of Newvora (AI labels, billing, catalogue, websites). Ginesys's published entry
+points for comparison: Retail ERP ₹14,000/month for 2 users, POS + ERP ₹21,000–22,000/month,
+annual commitment, no free trial. We offer a trial.
+
+**What "same as Ginesys" means here.** Ginesys is closed-source and its name is a trademark.
+We rebuild the documented behaviour: the nine modules, the menu tree, the documents, the
+controls and the algorithms in `Genesys ERP Complete System Analysis`. We do not copy their
+code, name, logos or screens.
+
+## Two corrections to the research document
+
+The research document has two statutory rules that are out of date. The engine uses the current ones:
+
+| Rule                    | Document says             | Law today                                                                          |
+| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| Apparel GST (HSN 61/62) | 5% up to ₹1,000, else 12% | 5% up to ₹2,500 per piece, else 18% (from 22 Sep 2025)                             |
+| E-way bill validity     | 1 day per 100 km          | 1 day per 200 km; 20 km for over-dimensional cargo (Rule 138(10), from 1 Jan 2021) |
+
+Tax rates are dated data (`RateRule` in `@mba/erp-core`), never hard-coded in screens, so the
+next GST Council change is a data update.
+
+## Architecture decisions
+
+Ginesys keeps its ledger and stock in one transactional core and puts the edges on Kafka.
+We do the same with a cheaper stack:
+
+- **Core of record:** the existing Postgres (Neon) with `org_id` + RLS. A shop tenant is
+  one _company account_; inside it live **Organization Units** (each GSTIN / legal entity)
+  and **Sites** (HO, warehouse, DC, COCO store, FOFO store, SIS counter, unmanaged site).
+- **Every money and stock rule lives in `@mba/erp-core`** (pure, tested). API handlers and
+  Postgres functions only load data, call the engine and write results in one transaction.
+- **Event spine without Kafka:** a transactional _outbox_ table written in the same
+  transaction as the document, drained by `apps/worker`. Same isolation (a slow marketplace or
+  SMS never blocks the counter) at a fraction of the cost. Kafka/MSK only if one tenant
+  exceeds ~200 documents/second.
+- **AWS (Mumbai) does the heavy, scheduled work:** SQS + the worker container for Final COGS
+  runs, period closure, Excel imports, report exports and scheduled report emails; S3 for
+  documents and exports; EventBridge Scheduler for month-end jobs. Web and API stay on Vercel.
+- **Offline POS** reuses the existing billing PWA (IndexedDB queue + idempotent sync),
+  matching GPOS's offline-first behaviour.
+
+## Engines already built (`packages/erp-core`)
+
+| Ginesys algorithm (doc §)                     | Module                   | Notes                                                                                 |
+| --------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------- |
+| 1. FIFO + Provisional/Final COGS              | `fifo.ts`                | Value-conserving layers; backdated receipts and late costs restated; variance journal |
+| 2. BOM shrinkage, landing cost, projected RSP | `production.ts`          | Multi-level explosion, rounds up, markup or margin pricing                            |
+| 3. B2B price list priority                    | `pricelist.ts`           | Fixed / markup / markdown on RSP or WSP; conflicts caught when saved                  |
+| 4. Slab + Buy/Get promotions, exchange parity | `promotions.ts`          | Discount spread exact to the paisa per line (keeps HSN taxable bases right)           |
+| 5. GST split, EWB, GSTR-2B                    | `gst.ts`, `reconcile.ts` | GSTIN check digit, dated HSN bands, MRP-inclusive back-calculation, 180/360-day rules |
+| 6. Till-to-bank + MDR                         | `reconcile.ts`           | Cash and digital settlement variance                                                  |
+| Double-entry posting                          | `journal.ts`             | Sale, GRC, purchase invoice (rate difference + TDS), COGS variance; never unbalanced  |
+
+Units everywhere: money in integer paise, quantity in integer thousandths, rates in basis points.
+
+## Build order
+
+Each phase ships behind the `erp` entitlement and is usable on its own.
+
+| Phase                             | Ginesys module         | Scope                                                                                                                                                                                                         | Why this order                            |
+| --------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **E0 Foundation** ✅ #15          | Admin                  | Organization Units (GSTIN), Sites (HO/WH/DC/COCO/FOFO/SIS), style × size × colour item matrix with HSN, numbering series, roles + maker-checker, post/un-post rights, period locks, Excel import with dry run | Everything references these               |
+| **E1 Stock & procurement** ✅ #16 | Procurement, Inventory | Vendors, vendor price lists, PO, GRC (incl. alternate item), purchase invoice/return, debit/credit notes, FIFO layer table, transfer out/in, stock book                                                       | Stock and cost must be right before money |
+| **E2 Finance**                    | Finance                | Chart of accounts, auto-posting from every document, vouchers, TDS, BRS, ledgers, P&L, balance sheet, period closure, Final COGS job on AWS                                                                   | Buyers switch only when accounts close    |
+| **E3 Retail management**          | Retail Mgmt, POS       | Master policy per site, store security, MOP/reason masters, petty cash heads, promotions with HQ test mode and cluster allocation, reference-bill exchange, day-end settlement, till-to-bank                  | Multi-store chains are the target buyer   |
+| **E4 Sales & distribution**       | S&D                    | Customers, price lists, credit limits, SO → picklist → challan → invoice, sale of service invoice, secondary sales (SIS)                                                                                      | Distributors and franchisees              |
+| **E5 GST compliance**             | EaseMyGST              | GSTR-1/3B data, 2B reconciliation workbench, e-invoice (IRN) and e-way bill through a licensed GST provider                                                                                                   | Needs a GSP partner account               |
+| **E6 Production**                 | Production             | Cost sheet, BOM versions, route groups, process rates, job orders and cancellation, jobber issue/receipt, wastage, landing cost                                                                               | Manufacturers                             |
+| **E7 Reports & channels**         | BI, OMS                | Register / express / cross-tab reports, scheduled emails, dashboards; marketplace OMS last                                                                                                                    | Marketplace APIs need seller approvals    |
+
+## Needs from the owner (not code)
+
+1. **GST provider (GSP/ASP) account** for e-invoice and e-way bill APIs (E5).
+2. **Marketplace developer access** (Amazon, Flipkart, Myntra, Shopify) for OMS (E7).
+3. **Card/UPI terminal partner** (Pine Labs, Ezetap, Paytm) if stores want integrated EDC.
+4. **AWS connector signed in again** so the worker, queues and buckets can be created.
+
+## Rules for whoever writes the modules (Antigravity, Codex or Claude)
+
+1. Work on a branch and open a pull request. Never push to `main`: it deploys to production.
+2. Every amount, quantity, tax, discount, cost or journal comes from `@mba/erp-core`.
+   If the engine lacks a rule, add it there with tests first.
+3. One document = one Postgres transaction: document rows, stock layers, journal lines and
+   outbox event together, or nothing.
+4. Migrations are additive and must be run on production before the PR deploys.
+5. Each phase lists its menu paths (mirroring the Ginesys tree in the research doc), its
+   documents, and an acceptance test per control (maker-checker, period lock, negative stock).
+6. Run the database integration tests locally (`MBA_TEST_POSTGRES=local`) before asking for review.
+
+## Status notes
+
+- **E0 (PR #15):** Excel import with dry run and fine-grained post/un-post rights are deferred to E2, where vouchers make them meaningful. Roles today: owner and admin write; only the owner reopens a period.
+- **E1 (PR #16):** vendors, purchase orders (maker-checker: an admin cannot approve their own PO, the owner can), goods receipts against a PO or direct, intra-entity transfers with shortages, FIFO cost layers and the signed movement ledger, stock book. Every document writes an outbox event so E2 can post its journals, including for documents posted before finance existed. Moved to E2 because they post to accounts: purchase invoice, purchase return, debit/credit notes, vendor price lists, alternate-item receipt. Negative stock stays blocked until E3 (POS) brings deficit settlement through the final COGS run.

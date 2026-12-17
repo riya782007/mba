@@ -48,6 +48,15 @@ const MODULES = [
     descEn: 'Live preview + shareable jewellery lookbook',
     descHi: 'लाइव प्रीव्यू व शेयर योग्य कैटलॉग',
   },
+  {
+    key: 'erp',
+    href: '/erp',
+    tier: '₹10,000/mo',
+    titleEn: 'Retail ERP',
+    titleHi: 'रिटेल ERP',
+    descEn: 'Multi-store, GST entities, size-colour items',
+    descHi: 'मल्टी-स्टोर, GST इकाइयाँ, साइज़-रंग आइटम',
+  },
 ] as const;
 
 export function TraderWorkspace({

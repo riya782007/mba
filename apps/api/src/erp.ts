@@ -1,0 +1,344 @@
+import { type ErpCommand, erpCommand, type StyleInput } from '@mba/contracts';
+import {
+  type createDatabase,
+  type ScopedTransaction,
+  writeAudit,
+} from '@mba/db';
+import { ErpError, parseGstin } from '@mba/erp-core';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { v7 } from 'uuid';
+import { z } from 'zod';
+
+import {
+  ACCOUNT,
+  type AccountDependencies,
+  AccountGuard,
+  type AccountRequest,
+} from './account-routes';
+import { fail } from './billing-book';
+import { databaseToken } from './console';
+import * as stock from './erp-stock';
+import { AccountProblem, ZodValidationPipe } from './errors';
+import { assertFeature } from './plans';
+import { platformId } from './shop';
+
+// ERP Foundation (E0): Admin -> Organization (units, sites), numbering series,
+// period locks and the style x size x colour item master.
+
+const READS = new Set([
+  'view',
+  'styles',
+  'items',
+  'lookup',
+  'stock',
+  'moves',
+  'documents',
+]);
+const conflict = (code = 'VERSION_CONFLICT'): never => fail(code, 409);
+
+type Ctx = { tx: ScopedTransaction; org: string; user: string; role: string };
+
+async function rows<T extends Record<string, unknown>>(
+  tx: ScopedTransaction,
+  q: ReturnType<typeof sql>,
+) {
+  return (await tx.execute<T>(q)).rows as T[];
+}
+
+// SKU part from a size or colour: uppercase letters/digits only.
+export function skuPart(value: string, max: number) {
+  const out = value
+    .normalize('NFKD')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, max);
+  if (!out) fail('INVALID_SIZE_OR_COLOUR');
+  return out;
+}
+
+export function matrix(style: StyleInput) {
+  if (!(style.wsp <= style.rsp && style.rsp <= style.mrp)) fail('PRICE_ORDER');
+  const seen = new Set<string>();
+  const cells: { size: string; colour: string; sku: string }[] = [];
+  for (const size of style.sizes)
+    for (const colour of style.colours) {
+      const sku = `${style.code}-${skuPart(size, 6)}-${skuPart(colour, 8)}`;
+      if (sku.length > 40) fail('SKU_TOO_LONG');
+      if (seen.has(sku)) fail('DUPLICATE_SKU');
+      seen.add(sku);
+      cells.push({ size, colour, sku });
+    }
+  return cells;
+}
+
+async function view({ tx }: Ctx) {
+  const units = await rows(
+    tx,
+    sql`select id,code,legal_name "legalName",gstin,state_code "stateCode",address,version from erp_org_unit order by code`,
+  );
+  const sites = await rows(
+    tx,
+    sql`select id,ou_id unit,code,name,kind,state_code "stateCode",city,active,policy,version from erp_site order by code`,
+  );
+  const series = await rows(
+    tx,
+    sql`select id,ou_id unit,doc_type "docType",fiscal_year "fiscalYear",prefix,width,next_no::int "nextNo" from erp_number_series order by fiscal_year desc,doc_type`,
+  );
+  const locks = await rows(
+    tx,
+    sql`select ou_id unit,module,locked_through::text "lockedThrough",version from erp_period_lock order by module`,
+  );
+  const count = await rows<{ n: number }>(
+    tx,
+    sql`select count(*)::int n from erp_style`,
+  );
+  const { vendors } = await stock.vendors({ tx, org: '', user: '', role: '' });
+  return { units, sites, series, locks, vendors, styles: count[0]?.n ?? 0 };
+}
+
+async function unit(c: Ctx, x: Extract<ErpCommand, { action: 'unit' }>) {
+  let gstin: string | null = null,
+    state = x.stateCode;
+  if (x.gstin) {
+    try {
+      const parsed = parseGstin(x.gstin);
+      gstin = parsed.gstin;
+      state = parsed.state;
+    } catch (e) {
+      if (e instanceof ErpError) fail(e.code);
+      throw e;
+    }
+    if (x.stateCode && x.stateCode !== state) fail('GSTIN_STATE_MISMATCH');
+  }
+  if (!state) fail('STATE_REQUIRED');
+  if (!x.id) {
+    const id = v7();
+    await c.tx.execute(
+      sql`insert into erp_org_unit(id,org_id,created_by,updated_by,code,legal_name,gstin,state_code,address)values(${id},${c.org},${c.user},${c.user},${x.code},${x.legalName},${gstin},${state},${x.address ?? null})`,
+    );
+    return { id };
+  }
+  const now = (
+    await rows<{ code: string; gstin: string | null }>(
+      c.tx,
+      sql`select code,gstin from erp_org_unit where id=${x.id}`,
+    )
+  )[0];
+  if (!now) fail('NOT_FOUND', 404);
+  // Code and GSTIN are identities on issued documents; they never change.
+  if (now.code !== x.code || now.gstin !== gstin) fail('IMMUTABLE_FIELD');
+  const done = await c.tx.execute(
+    sql`update erp_org_unit set legal_name=${x.legalName},address=${x.address ?? null},version=version+1,updated_at=now(),updated_by=${c.user} where id=${x.id} and version=${x.version ?? 0}`,
+  );
+  if (!done.rowCount) conflict();
+  return { id: x.id };
+}
+
+async function site(c: Ctx, x: Extract<ErpCommand, { action: 'site' }>) {
+  const policy = JSON.stringify(x.policy);
+  if (!x.id) {
+    const id = v7();
+    await c.tx.execute(
+      sql`insert into erp_site(id,org_id,created_by,updated_by,ou_id,code,name,kind,state_code,city,active,policy)values(${id},${c.org},${c.user},${c.user},${x.unit},${x.code},${x.name},${x.kind},${x.stateCode},${x.city ?? null},${x.active},${policy}::jsonb)`,
+    );
+    return { id };
+  }
+  const now = (
+    await rows<{ unit: string; code: string; stateCode: string }>(
+      c.tx,
+      sql`select ou_id unit,code,state_code "stateCode" from erp_site where id=${x.id}`,
+    )
+  )[0];
+  if (!now) fail('NOT_FOUND', 404);
+  if (
+    now.unit !== x.unit ||
+    now.code !== x.code ||
+    now.stateCode !== x.stateCode
+  )
+    fail('IMMUTABLE_FIELD');
+  const done = await c.tx.execute(
+    sql`update erp_site set name=${x.name},kind=${x.kind},city=${x.city ?? null},active=${x.active},policy=${policy}::jsonb,version=version+1,updated_at=now(),updated_by=${c.user} where id=${x.id} and version=${x.version ?? 0}`,
+  );
+  if (!done.rowCount) conflict();
+  return { id: x.id };
+}
+
+async function series(c: Ctx, x: Extract<ErpCommand, { action: 'series' }>) {
+  if (x.prefix.length + x.width > 16) fail('DOCUMENT_NUMBER_TOO_LONG');
+  if (String(x.startAt).length > x.width) fail('START_EXCEEDS_WIDTH');
+  const [from, to] = x.fiscalYear.split('-').map(Number) as [number, number];
+  if ((from + 1) % 100 !== to) fail('INVALID_FISCAL_YEAR');
+  const id = v7();
+  await c.tx.execute(
+    sql`insert into erp_number_series(id,org_id,created_by,updated_by,ou_id,doc_type,fiscal_year,prefix,width,next_no)values(${id},${c.org},${c.user},${c.user},${x.unit},${x.docType},${x.fiscalYear},${x.prefix},${x.width},${x.startAt})`,
+  );
+  return { id };
+}
+
+async function lock(c: Ctx, x: Extract<ErpCommand, { action: 'lock' }>) {
+  const now = (
+    await rows<{ through: string; version: number }>(
+      c.tx,
+      sql`select locked_through::text through,version from erp_period_lock where ou_id=${x.unit} and module=${x.module} for update`,
+    )
+  )[0];
+  // Re-opening a closed period is an owner decision (maker-checker on history).
+  if (now && x.lockedThrough < now.through && c.role !== 'owner')
+    fail('OWNER_ONLY_UNLOCK', 403);
+  if (!now)
+    await c.tx.execute(
+      sql`insert into erp_period_lock(id,org_id,created_by,updated_by,ou_id,module,locked_through)values(${v7()},${c.org},${c.user},${c.user},${x.unit},${x.module},${x.lockedThrough})`,
+    );
+  else
+    await c.tx.execute(
+      sql`update erp_period_lock set locked_through=${x.lockedThrough},version=version+1,updated_at=now(),updated_by=${c.user} where ou_id=${x.unit} and module=${x.module}`,
+    );
+  return { unit: x.unit, module: x.module, lockedThrough: x.lockedThrough };
+}
+
+async function style(c: Ctx, s: StyleInput) {
+  const cells = matrix(s);
+  const id = v7();
+  await c.tx.execute(
+    sql`insert into erp_style(id,org_id,created_by,updated_by,code,name,hsn,uom,department,category,brand)values(${id},${c.org},${c.user},${c.user},${s.code},${s.name},${s.hsn},${s.uom},${s.department ?? null},${s.category ?? null},${s.brand ?? null})`,
+  );
+  const values = cells.map(
+    (cell) =>
+      sql`(${v7()},${c.org},${c.user},${c.user},${id},${cell.size},${cell.colour},${cell.sku},${s.mrp},${s.rsp},${s.wsp})`,
+  );
+  await c.tx.execute(
+    sql`insert into erp_item(id,org_id,created_by,updated_by,style_id,size,colour,sku,mrp,rsp,wsp)values${sql.join(values, sql`,`)}`,
+  );
+  return { id, items: cells.length };
+}
+
+async function run(c: Ctx, x: ErpCommand) {
+  switch (x.action) {
+    case 'view':
+      return view(c);
+    case 'unit':
+      return unit(c, x);
+    case 'site':
+      return site(c, x);
+    case 'series':
+      return series(c, x);
+    case 'lock':
+      return lock(c, x);
+    case 'style':
+      return style(c, x.style);
+    case 'styles':
+      return {
+        styles: await rows(
+          c.tx,
+          sql`select s.id,s.code,s.name,s.hsn,s.brand,s.category,count(i.id)::int items from erp_style s left join erp_item i on i.style_id=s.id where (${x.q}='' or s.code ilike ${'%' + x.q + '%'} or s.name ilike ${'%' + x.q + '%'}) group by s.id order by s.code limit 50 offset ${x.page * 50}`,
+        ),
+      };
+    case 'vendor':
+      return stock.vendor(c, x);
+    case 'po':
+      return stock.po(c, x);
+    case 'approve':
+      return stock.approve(c, x);
+    case 'cancel':
+      return stock.cancel(c, x);
+    case 'grc':
+      return stock.grc(c, x);
+    case 'send':
+      return stock.send(c, x);
+    case 'receive':
+      return stock.receiveTransfer(c, x);
+    case 'lookup':
+      return stock.lookup(c, x);
+    case 'stock':
+      return stock.stock(c, x);
+    case 'moves':
+      return stock.moves(c, x);
+    case 'documents':
+      return stock.documents(c, x);
+    case 'items':
+      return {
+        items: await rows(
+          c.tx,
+          sql`select id,size,colour,sku,barcode,mrp::int mrp,rsp::int rsp,wsp::int wsp,active from erp_item where style_id=${x.style} order by size,colour`,
+        ),
+      };
+  }
+}
+
+@Controller('me/erp')
+@UseGuards(AccountGuard)
+export class Erp {
+  constructor(
+    @Inject(databaseToken)
+    private readonly db: ReturnType<typeof createDatabase>,
+    @Inject(ACCOUNT) private readonly auth: AccountDependencies,
+  ) {}
+
+  @Post(':org')
+  @HttpCode(200)
+  async submit(
+    @Req() req: AccountRequest,
+    @Param('org', new ZodValidationPipe(z.uuid())) org: string,
+    @Body(new ZodValidationPipe(erpCommand)) x: ErpCommand,
+  ) {
+    const user = (await this.auth.accounts.get(req.principal.identity.sub)).id;
+    if (platformId().toLowerCase() === org.toLowerCase())
+      return fail('FORBIDDEN', 403);
+    try {
+      return await this.db.withTenant(
+        { userId: user, orgId: org },
+        async (tx) => {
+          const role = (
+            await rows<{ role: string }>(
+              tx,
+              sql`select m.role from organization o join org_member m on m.org_id=o.id where o.id=${org} and m.user_id=${user} and o.deleted_at is null`,
+            )
+          )[0]?.role;
+          if (!role) return fail('FORBIDDEN', 403);
+          await assertFeature(tx, 'erp');
+          const write = !READS.has(x.action);
+          if (write && role !== 'owner' && role !== 'admin')
+            return fail('FORBIDDEN', 403);
+          const result = await run({ tx, org, user, role }, x);
+          if (write)
+            await writeAudit(tx, {
+              orgId: org,
+              actorType: 'user',
+              actorUserId: user,
+              action: 'erp.' + x.action,
+              targetType: 'erp',
+              targetId: (result as { id?: string }).id ?? org,
+              summary: { action: x.action },
+              requestId: req.id,
+            });
+          return result;
+        },
+      );
+    } catch (e) {
+      if (e instanceof AccountProblem) throw e;
+      const cause = e instanceof Error ? e.cause : null;
+      if (cause instanceof Error && 'code' in cause) {
+        if (cause.code === '42501') return fail('FORBIDDEN', 403);
+        if (cause.code === '23505') return conflict('DUPLICATE');
+        if (cause.code === '23503') return fail('INVALID_REFERENCE');
+        if (cause.code === '23514')
+          return fail(
+            cause.message === 'SITE_STATE_MISMATCH'
+              ? 'SITE_STATE_MISMATCH'
+              : 'INVALID_VALUE',
+          );
+      }
+      throw e;
+    }
+  }
+}

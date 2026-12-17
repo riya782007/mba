@@ -21,6 +21,7 @@ import {
 } from './account-routes';
 import { Billing } from './billing';
 import { Catalogue } from './catalogue';
+import { Erp } from './erp';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
 import { Purchases } from './purchases';
 import { Storefront, Website } from './website';
@@ -71,6 +72,7 @@ class ApiModule {
         Purchases,
         Billing,
         Catalogue,
+        Erp,
         Storefront,
         Website,
         Webhooks,

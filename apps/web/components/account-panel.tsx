@@ -1,19 +1,14 @@
 'use client';
 
-import {
-  type AccountView,
-  accountViewSchema,
-  type OrganizationCreated,
-} from '@mba/contracts';
-import { useRouter } from 'next/navigation';
+import { type AccountView, accountViewSchema } from '@mba/contracts';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 
 import { accountRequest } from './account/client';
-import { CreateOrganization } from './account/create-organization';
 import { Profile } from './account/profile';
 import { Security } from './account/security';
 import { Icon } from './icon';
+import { StartShop } from './start-shop';
 import { TraderWorkspace } from './trader-workspace';
 
 export function AccountPanel({
@@ -25,7 +20,6 @@ export function AccountPanel({
 }) {
   const t = useTranslations('account');
   const site = useTranslations('site');
-  const router = useRouter();
   const [account, setAccount] = useState<AccountView>();
   const [error, setError] = useState(false);
   const [welcome, setWelcome] = useState(false);
@@ -47,14 +41,6 @@ export function AccountPanel({
     )
       setWelcome(true);
   }, [activeSlug]);
-
-  function handleOrganizationCreated(created: OrganizationCreated) {
-    setAccount(created.account);
-    setWelcome(true);
-    router.push(
-      '/orgs/' + encodeURIComponent(created.organization.slug) + '?welcome=1',
-    );
-  }
 
   const activeOrg = activeSlug
     ? account?.memberships.find((org) => org.slug === activeSlug)
@@ -165,11 +151,6 @@ export function AccountPanel({
                   </div>
                 )}
                 <div className="org-toolbar">
-                  <CreateOrganization
-                    defaultTimezone={account.timezone}
-                    triggerClassName="action-secondary"
-                    onCreated={handleOrganizationCreated}
-                  />
                   <a className="action-secondary" href="/plans">
                     {t('shopPlans')}
                   </a>
@@ -211,76 +192,30 @@ export function AccountPanel({
                   <a href="/orgs" className="action-primary">
                     {t('allOrgs')}
                   </a>
-                  <CreateOrganization
-                    defaultTimezone={account.timezone}
-                    triggerClassName="action-secondary"
-                    onCreated={handleOrganizationCreated}
-                  />
                 </div>
               </section>
             )}
           </div>
         ) : (
           <div className="org-overview">
-            {account.memberships.length > 0 && (
+            {account.memberships.length === 0 ? (
+              <>
+                <StartShop onReady={() => window.location.reload()} />
+                <p className="startShopAccount">
+                  <a href="/account" className="action-secondary">
+                    {t('manageAccount')}
+                  </a>
+                </p>
+              </>
+            ) : (
               <>
                 <div className="org-toolbar">
-                  <CreateOrganization
-                    defaultTimezone={account.timezone}
-                    triggerClassName="action-primary"
-                    onCreated={handleOrganizationCreated}
-                  />
                   <a className="action-secondary" href="/plans">
                     {t('shopPlans')}
                   </a>
                 </div>
                 <TraderWorkspace refreshKey={account.memberships.length} />
               </>
-            )}
-            {account.memberships.length === 0 ? (
-              <section className="org-empty">
-                <div className="concept-icon">
-                  <Icon name="organization" />
-                </div>
-                <h2>{t('noOrgs')}</h2>
-                <p>{t('noOrgsDetail')}</p>
-                <div className="org-actions">
-                  <CreateOrganization
-                    defaultTimezone={account.timezone}
-                    triggerClassName="action-primary"
-                    onCreated={handleOrganizationCreated}
-                  />
-                  <a href="/account" className="action-secondary">
-                    {t('manageAccount')}
-                  </a>
-                </div>
-              </section>
-            ) : (
-              <ul className="org-list">
-                {account.memberships.map((org) => (
-                  <li id={'org-' + org.slug} key={org.slug}>
-                    <div className="concept-icon">
-                      <Icon name="organization" />
-                    </div>
-                    <div>
-                      <h2>
-                        <a href={'/orgs/' + encodeURIComponent(org.slug)}>
-                          {org.name}
-                        </a>
-                      </h2>
-                      <p>
-                        {t('role.' + org.role)} · {org.plan}
-                      </p>
-                      {org.role === 'owner' && (
-                        <details>
-                          <summary>{t('transfer')}</summary>
-                          <p>{t('transferHelp')}</p>
-                        </details>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
             )}
           </div>
         )}

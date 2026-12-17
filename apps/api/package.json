@@ -22,6 +22,7 @@
     "@mba/config": "workspace:*",
     "@mba/contracts": "workspace:*",
     "@mba/db": "workspace:*",
+    "@mba/erp-core": "workspace:*",
     "@mba/labels": "workspace:*",
     "@mba/ledger": "workspace:*",
     "@mba/money": "workspace:*",

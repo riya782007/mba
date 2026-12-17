@@ -256,6 +256,8 @@ describe('shareable catalogues, price hiding, and offline QR codes', () => {
             },
           ],
         })
+        // assertFeature: shop not suspended, then entitlement present
+        .mockResolvedValueOnce({ rows: [{ suspended: false }] })
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ ok: 1 }] })
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [{ revision: '1' }] })

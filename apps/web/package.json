@@ -17,6 +17,7 @@
     "@fontsource/instrument-serif": "^5.2.5",
     "@mba/billing": "workspace:*",
     "@mba/contracts": "workspace:*",
+    "@mba/erp-core": "workspace:*",
     "@mba/labels": "workspace:*",
     "@mba/ledger": "workspace:*",
     "@mba/money": "workspace:*",
