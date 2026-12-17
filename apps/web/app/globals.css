@@ -810,7 +810,10 @@ summary:focus-visible {
 }
 .startShopLead {
   margin: 0 0 20px;
-  opacity: 0.78;
+  color: inherit;
+}
+.startShopAccount {
+  margin-top: 16px;
 }
 .startShop form {
   display: grid;
