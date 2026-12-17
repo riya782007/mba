@@ -9629,7 +9629,8 @@
                   "billing",
                   "catalogue_stock",
                   "website_retail",
-                  "website_trade"
+                  "website_trade",
+                  "erp"
                 ]
               },
               "end": {
@@ -9738,6 +9739,50 @@
             "properties": {
               "action": {
                 "type": "string",
+                "const": "suspend"
+              },
+              "shop": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "note": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "action",
+              "shop",
+              "note"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "resume"
+              },
+              "shop": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "action",
+              "shop"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
                 "const": "price"
               },
               "code": {
@@ -9747,7 +9792,9 @@
                   "labels_billing",
                   "combo",
                   "website",
-                  "build"
+                  "build",
+                  "erp",
+                  "erp_suite"
                 ]
               },
               "version": {
@@ -9787,7 +9834,9 @@
                   "labels",
                   "labels_billing",
                   "combo",
-                  "website"
+                  "website",
+                  "erp",
+                  "erp_suite"
                 ]
               },
               "version": {
@@ -9876,7 +9925,9 @@
                 "enum": [
                   "labels",
                   "labels_billing",
-                  "combo"
+                  "combo",
+                  "erp",
+                  "erp_suite"
                 ]
               },
               "priceVersion": {
@@ -9975,7 +10026,9 @@
               "labels_billing",
               "combo",
               "website",
-              "build"
+              "build",
+              "erp",
+              "erp_suite"
             ]
           },
           "version": {
@@ -10020,7 +10073,8 @@
                       "billing",
                       "catalogue_stock",
                       "website_retail",
-                      "website_trade"
+                      "website_trade",
+                      "erp"
                     ]
                   }
                 },
@@ -10039,6 +10093,10 @@
                 },
                 "owner": {
                   "type": "boolean"
+                },
+                "suspended": {
+                  "default": false,
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -10049,7 +10107,8 @@
                 "trialEnd",
                 "days",
                 "version",
-                "owner"
+                "owner",
+                "suspended"
               ],
               "additionalProperties": false
             }
@@ -10066,7 +10125,9 @@
                     "labels_billing",
                     "combo",
                     "website",
-                    "build"
+                    "build",
+                    "erp",
+                    "erp_suite"
                   ]
                 },
                 "version": {
@@ -10105,6 +10166,64 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "joined": {
+                  "type": "string"
+                },
+                "lastSignIn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "signIns": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "shop": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "email",
+                "name",
+                "joined",
+                "lastSignIn",
+                "signIns",
+                "shop"
+              ],
+              "additionalProperties": false
+            }
+          },
           "shops": {
             "type": "array",
             "items": {
@@ -10130,7 +10249,8 @@
                       "billing",
                       "catalogue_stock",
                       "website_retail",
-                      "website_trade"
+                      "website_trade",
+                      "erp"
                     ]
                   }
                 },
@@ -10150,6 +10270,10 @@
                 "owner": {
                   "type": "boolean"
                 },
+                "suspended": {
+                  "default": false,
+                  "type": "boolean"
+                },
                 "mrr": {
                   "type": "integer",
                   "minimum": -9007199254740991,
@@ -10160,6 +10284,37 @@
                     "string",
                     "null"
                   ]
+                },
+                "kind": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "retailer",
+                        "wholesaler",
+                        "manufacturer",
+                        "other"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created": {
+                  "type": "string"
                 },
                 "usage": {
                   "type": "array",
@@ -10224,7 +10379,8 @@
                           "billing",
                           "catalogue_stock",
                           "website_retail",
-                          "website_trade"
+                          "website_trade",
+                          "erp"
                         ]
                       },
                       "end": {
@@ -10254,8 +10410,13 @@
                 "days",
                 "version",
                 "owner",
+                "suspended",
                 "mrr",
                 "last",
+                "kind",
+                "city",
+                "phone",
+                "created",
                 "usage",
                 "grants"
               ],
@@ -10274,7 +10435,9 @@
                     "labels_billing",
                     "combo",
                     "website",
-                    "build"
+                    "build",
+                    "erp",
+                    "erp_suite"
                   ]
                 },
                 "version": {
@@ -10329,7 +10492,9 @@
                     "labels_billing",
                     "combo",
                     "website",
-                    "build"
+                    "build",
+                    "erp",
+                    "erp_suite"
                   ]
                 },
                 "status": {
@@ -10425,6 +10590,7 @@
           }
         },
         "required": [
+          "accounts",
           "shops",
           "prices",
           "payments",
@@ -10467,7 +10633,8 @@
                     "billing",
                     "catalogue_stock",
                     "website_retail",
-                    "website_trade"
+                    "website_trade",
+                    "erp"
                   ]
                 }
               },
@@ -10486,6 +10653,10 @@
               },
               "owner": {
                 "type": "boolean"
+              },
+              "suspended": {
+                "default": false,
+                "type": "boolean"
               }
             },
             "required": [
@@ -10496,7 +10667,8 @@
               "trialEnd",
               "days",
               "version",
-              "owner"
+              "owner",
+              "suspended"
             ],
             "additionalProperties": false
           }
