@@ -131,3 +131,97 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
   ).toBeVisible();
   await page.screenshot({ path: info.outputPath('hindi.png'), fullPage: true });
 });
+
+test('store counter: promotions, a bill with change, a return and the day end', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const fits = async () =>
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  const axe = async () =>
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze()
+      ).violations,
+    ).toEqual([]);
+
+  await page.getByRole('button', { name: 'Promotions', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'New promotion' }),
+  ).toBeVisible();
+  await expect(page.getByText('TEE2 · Two tees 20% off')).toBeVisible();
+  await fits();
+  await axe();
+  await page.screenshot({
+    path: info.outputPath('promotions.png'),
+    fullPage: true,
+  });
+
+  await page
+    .getByRole('button', { name: 'Billing counter', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Open day' }).click();
+  await expect(page.getByText('Day open:')).toBeVisible();
+  await page
+    .getByRole('searchbox', { name: 'Barcode, SKU or name' })
+    .fill('TEE');
+  await page.getByRole('button', { name: /TEE101-M-BLACK/ }).click();
+  await page.getByRole('spinbutton', { name: 'Quantity' }).fill('2');
+  await expect(page.getByText('Offer TEE2')).toBeVisible();
+  await page.getByRole('spinbutton', { name: 'Cash', exact: true }).focus();
+  await page.getByLabel('Cash handed over (₹)').fill('1500');
+  await expect(page.getByText('Change to return')).toBeVisible();
+  await fits();
+  await axe();
+  await page.screenshot({
+    path: info.outputPath('counter-bill.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Save bill' }).click();
+  await expect(page.getByText('Bill saved · MB/00043')).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('counter-receipt.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Next customer' }).click();
+
+  // A refund needs the original bill and a reason.
+  await page.getByText('Return or exchange').click();
+  await page.getByLabel('Bill number or customer mobile').fill('MB/00042');
+  await page.getByRole('button', { name: 'Find bill' }).click();
+  await page.getByRole('spinbutton', { name: 'Pieces back' }).fill('1');
+  await expect(page.getByText('Refund', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Save refund' }),
+  ).toBeDisabled();
+  await page.getByLabel('Reason for return').fill('Too small');
+  await page.getByRole('spinbutton', { name: 'Cash', exact: true }).focus();
+  await expect(page.getByRole('button', { name: 'Save refund' })).toBeEnabled();
+  await fits();
+  await page.screenshot({
+    path: info.outputPath('counter-refund.png'),
+    fullPage: true,
+  });
+
+  await page.getByRole('button', { name: 'Store day', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Close the day' }),
+  ).toBeVisible();
+  await page.getByLabel('Cash sent to bank (₹)').fill('2344');
+  await page.getByLabel('Float kept for tomorrow (₹)').fill('2000');
+  await expect(page.getByText('Short (−) / excess').last()).toBeVisible();
+  await fits();
+  await axe();
+  await page.screenshot({
+    path: info.outputPath('store-day.png'),
+    fullPage: true,
+  });
+});

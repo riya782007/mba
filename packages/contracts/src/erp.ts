@@ -284,6 +284,131 @@ export const erpCommand = z.discriminatedUnion('action', [
     from: date.optional(),
     to: date.optional(),
   }),
+  // ---- Retail and POS (E3) ----
+  z.strictObject({
+    action: z.literal('promotion'),
+    id: id.optional(),
+    version: version.optional(),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9][A-Z0-9-]{0,15}$/),
+    name: z.string().trim().min(2).max(80),
+    basis: z.enum(['mrp', 'net']).default('net'),
+    buyStyles: z.array(id).min(1).max(500),
+    getStyles: z.array(id).min(1).max(500).optional(),
+    slabs: z
+      .array(
+        z
+          .strictObject({
+            min: z.int().min(0).max(100_000_000_000),
+            max: z.int().min(0).max(100_000_000_000).optional(),
+            percentBp: z.int().min(1).max(10_000).optional(),
+            amount: z.int().min(1).max(100_000_000_000).optional(),
+          })
+          .refine(
+            (s) => (s.percentBp === undefined) !== (s.amount === undefined),
+            {
+              message: 'Give a percent or an amount',
+            },
+          ),
+      )
+      .min(1)
+      .max(10),
+    sites: z.array(id).min(1).max(500),
+    startsOn: date,
+    endsOn: date,
+    priority: z.int().min(1).max(999).default(100),
+    status: z.enum(['test', 'active', 'stopped']).default('test'),
+  }),
+  z.strictObject({ action: z.literal('promotions') }),
+  z.strictObject({
+    action: z.literal('dayOpen'),
+    site: id,
+    date,
+    openingFloat: z.int().min(0).max(100_000_000),
+  }),
+  z.strictObject({
+    action: z.literal('price'),
+    site: id,
+    date,
+    lines: z
+      .array(z.strictObject({ item: id, qty, parityOf: id.optional() }))
+      .max(200)
+      .default([]),
+    returns: z
+      .array(z.strictObject({ line: id, qty }))
+      .max(200)
+      .default([]),
+    manualBp: z.int().min(0).max(10_000).default(0),
+    // HQ test mode: also apply promotions still in test, without saving anything.
+    includeTest: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('bill'),
+    site: id,
+    date,
+    clientRef: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+    lines: z
+      .array(z.strictObject({ item: id, qty, parityOf: id.optional() }))
+      .max(200)
+      .default([]),
+    returns: z
+      .array(z.strictObject({ line: id, qty }))
+      .max(200)
+      .default([]),
+    manualBp: z.int().min(0).max(10_000).default(0),
+    tenders: z
+      .array(
+        z.strictObject({
+          mode: z.enum([
+            'cash',
+            'card',
+            'upi',
+            'gift_voucher',
+            'wallet',
+            'credit',
+          ]),
+          amount: z
+            .int()
+            .min(-100_000_000_000)
+            .max(100_000_000_000)
+            .refine((v) => v !== 0),
+          reference: z.string().trim().max(40).optional(),
+        }),
+      )
+      .max(10)
+      .default([]),
+    cashGiven: z.int().min(0).max(100_000_000_000).optional(),
+    customerPhone: z
+      .string()
+      .regex(/^[6-9][0-9]{9}$/)
+      .optional(),
+    customerName: z.string().trim().max(80).optional(),
+    reason: z.string().trim().min(2).max(120).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('findBill'),
+    q: z.string().trim().min(3).max(16),
+  }),
+  z.strictObject({ action: z.literal('bills'), site: id, date }),
+  z.strictObject({
+    action: z.literal('pettyCash'),
+    site: id,
+    head: z.string().trim().min(1).max(40),
+    amount: z.int().min(1).max(10_000_000),
+    narration: z.string().trim().max(120).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('dayClose'),
+    site: id,
+    counted: z.int().min(0).max(100_000_000_000),
+    deposited: z.int().min(0).max(100_000_000_000),
+    floatRetained: z.int().min(0).max(100_000_000),
+    note: z.string().trim().max(200).optional(),
+  }),
+  z.strictObject({ action: z.literal('day'), site: id, date: date.optional() }),
   z.strictObject({
     action: z.literal('styles'),
     q: z.string().trim().max(40).default(''),

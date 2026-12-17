@@ -1,0 +1,1491 @@
+'use client';
+
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+// ERP E3 store screens: the billing counter (sale, return, same-article exchange,
+// promotions, manual discount within the store's limit, split tenders), the
+// store day (open, petty cash, till-to-bank close) and promotions with HQ test
+// mode and store allocation.
+
+type Bi = (en: string, hi: string) => string;
+type Call = (body: Record<string, unknown>) => Promise<unknown>;
+type Site = { id: string; code: string; name: string; kind: string };
+type StyleRef = { id: string; code: string; name: string };
+
+const STORE_KINDS = new Set(['store_coco', 'store_fofo', 'shop_in_shop']);
+const rupees = (p: number | string) => {
+  const v = Number(p) / 100;
+  return (
+    (v < 0 ? '−₹' : '₹') +
+    Math.abs(v).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+  );
+};
+const paise = (v: string) => Math.round(Number(v || 0) * 100);
+const today = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+};
+const pieces = (milli: number) => milli / 1000;
+const newRef = () =>
+  'web-' +
+  (globalThis.crypto?.randomUUID?.() ??
+    Math.random().toString(36).slice(2) + Date.now().toString(36));
+const errText = (e: unknown) =>
+  e && typeof e === 'object' && 'code' in e ? String(e.code) : 'SAVE_FAILED';
+
+function L({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label>
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function StorePick({
+  bi,
+  sites,
+  site,
+  pick,
+}: {
+  bi: Bi;
+  sites: Site[];
+  site: string;
+  pick: (id: string) => void;
+}) {
+  return (
+    <L label={bi('Store', 'स्टोर')}>
+      <select value={site} onChange={(e) => pick(e.target.value)}>
+        {sites.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.code} · {s.name}
+          </option>
+        ))}
+      </select>
+    </L>
+  );
+}
+
+// ---- Counter ---------------------------------------------------------------------
+
+type Found = {
+  id: string;
+  sku: string;
+  style: string;
+  mrp: number;
+  rsp: number;
+};
+type CartLine = {
+  item: string;
+  sku: string;
+  name: string;
+  qty: number;
+  parityOf?: string;
+};
+type BillLine = {
+  id: string;
+  item: string;
+  name: string;
+  sku: string;
+  qty: number;
+  net: number;
+  returned: number;
+  promotion: string | null;
+};
+type Bill = {
+  id: string;
+  no: string;
+  date: string;
+  siteName: string;
+  payable: number;
+  lines: BillLine[];
+  tenders: { mode: string; amount: number }[];
+};
+type Quote = {
+  gross: number;
+  promoDiscount: number;
+  manualDiscount: number;
+  returned: number;
+  net: number;
+  roundOff: number;
+  payable: number;
+  modes: string[];
+  maxManualBp: number;
+  lines: {
+    item: string;
+    name: string;
+    net: number;
+    rate: number;
+    promotionCode: string | null;
+    promoDiscount: number;
+  }[];
+  promotions: { code: string; discount: number }[];
+};
+type Receipt = {
+  no: string;
+  payable: number;
+  change: number;
+  net: number;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  roundOff: number;
+  promoDiscount: number;
+  manualDiscount: number;
+  deficits: number;
+};
+
+const MODE: Record<string, [string, string]> = {
+  cash: ['Cash', 'नकद'],
+  card: ['Card', 'कार्ड'],
+  upi: ['UPI', 'UPI'],
+  gift_voucher: ['Gift voucher', 'गिफ़्ट वाउचर'],
+  wallet: ['Wallet', 'वॉलेट'],
+  credit: ['On account', 'उधार'],
+};
+
+export function CounterTab({
+  bi,
+  sites,
+  call,
+  canTest,
+}: {
+  bi: Bi;
+  sites: Site[];
+  call: Call;
+  canTest: boolean;
+}) {
+  const stores = sites.filter((s) => STORE_KINDS.has(s.kind));
+  const [site, pick] = useState(stores[0]?.id ?? '');
+  const [day, setDay] = useState<{ date: string; status: string } | null>();
+  const [lastFloat, setFloat] = useState(0);
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<Found[]>([]);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [returns, setReturns] = useState<Record<string, number>>({});
+  const [refBill, setRef] = useState<Bill | null>(null);
+  const [parity, setParity] = useState('');
+  const [findQ, setFindQ] = useState('');
+  const [manual, setManual] = useState('');
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [problem, setProblem] = useState('');
+  const [tenders, setTenders] = useState<Record<string, string>>({});
+  const [given, setGiven] = useState('');
+  const [phone, setPhone] = useState('');
+  const [reason, setReason] = useState('');
+  const [testMode, setTest] = useState(false);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [busy, wait] = useState(false);
+  const clientRef = useRef(newRef());
+
+  const loadDay = useCallback(async () => {
+    if (!site) return;
+    try {
+      const r = (await call({ action: 'day', site })) as {
+        day: { date: string; status: string } | null;
+        lastFloat: number;
+      };
+      setDay(r.day?.status === 'open' ? r.day : null);
+      setFloat(r.lastFloat);
+    } catch (e) {
+      setProblem(errText(e));
+    }
+  }, [call, site]);
+  useEffect(() => {
+    void loadDay();
+  }, [loadDay]);
+
+  const date = day?.date ?? today();
+  const returnLines = Object.entries(returns)
+    .filter(([, qty]) => qty > 0)
+    .map(([line, qty]) => ({ line, qty }));
+
+  // Live price: promotions, manual discount, GST and rounding from the server.
+  useEffect(() => {
+    if (!site || (!cart.length && !Object.values(returns).some((q) => q > 0))) {
+      setQuote(null);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      call({
+        action: 'price',
+        site,
+        date,
+        lines: cart.map((l) => ({
+          item: l.item,
+          qty: l.qty,
+          ...(l.parityOf ? { parityOf: l.parityOf } : {}),
+        })),
+        returns: Object.entries(returns)
+          .filter(([, qty]) => qty > 0)
+          .map(([line, qty]) => ({ line, qty })),
+        manualBp: Math.round(Number(manual || 0) * 100),
+        includeTest: testMode,
+      })
+        .then((r) => {
+          if (!live) return;
+          setQuote(r as Quote);
+          setProblem('');
+        })
+        .catch((e) => live && (setQuote(null), setProblem(errText(e))));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [call, site, date, cart, returns, manual, testMode]);
+
+  async function search(term: string) {
+    setQ(term);
+    if (term.trim().length < 2) return setHits([]);
+    try {
+      setHits(
+        (
+          (await call({ action: 'lookup', q: term.trim() })) as {
+            items: Found[];
+          }
+        ).items,
+      );
+    } catch {
+      setHits([]);
+    }
+  }
+  function add(f: Found) {
+    setCart((c) => {
+      const i = c.findIndex((l) => l.item === f.id && !l.parityOf);
+      if (i >= 0)
+        return c.map((l, j) => (j === i ? { ...l, qty: l.qty + 1000 } : l));
+      return [...c, { item: f.id, sku: f.sku, name: f.style, qty: 1000 }];
+    });
+    setQ('');
+    setHits([]);
+  }
+  async function find() {
+    try {
+      const r = (await call({ action: 'findBill', q: findQ.trim() })) as {
+        bills: Bill[];
+      };
+      if (!r.bills.length) return setProblem('BILL_NOT_FOUND');
+      setRef(r.bills[0] as Bill);
+      setReturns({});
+      setProblem('');
+    } catch (e) {
+      setProblem(errText(e));
+    }
+  }
+  function reset() {
+    setCart([]);
+    setReturns({});
+    setRef(null);
+    setManual('');
+    setTenders({});
+    setGiven('');
+    setPhone('');
+    setReason('');
+    setFindQ('');
+    setParity('');
+    clientRef.current = newRef();
+  }
+
+  const payable = quote?.payable ?? 0;
+  // Refund amounts are typed as positive money paid out and sent negative.
+  const sign = payable < 0 ? -1 : 1;
+  const tendered =
+    sign * Object.values(tenders).reduce((a, v) => a + paise(v), 0);
+  const cashTender = paise(tenders.cash ?? '');
+  const change = paise(given) > cashTender ? paise(given) - cashTender : 0;
+  const modes = quote?.modes ?? ['cash', 'card', 'upi'];
+
+  async function save() {
+    wait(true);
+    setProblem('');
+    try {
+      const r = (await call({
+        action: 'bill',
+        site,
+        date,
+        clientRef: clientRef.current,
+        lines: cart.map((l) => ({
+          item: l.item,
+          qty: l.qty,
+          ...(l.parityOf ? { parityOf: l.parityOf } : {}),
+        })),
+        returns: returnLines,
+        manualBp: Math.round(Number(manual || 0) * 100),
+        tenders: Object.entries(tenders)
+          .filter(([, v]) => paise(v) !== 0)
+          .map(([mode, v]) => ({ mode, amount: sign * paise(v) })),
+        ...(given && payable > 0 ? { cashGiven: paise(given) } : {}),
+        ...(phone ? { customerPhone: phone } : {}),
+        ...(reason ? { reason } : {}),
+      })) as Receipt;
+      setReceipt(r);
+      reset();
+    } catch (e) {
+      setProblem(errText(e));
+    } finally {
+      wait(false);
+    }
+  }
+
+  if (!stores.length)
+    return (
+      <section className="nejCard">
+        <h3>{bi('Billing counter', 'बिलिंग काउंटर')}</h3>
+        <p className="erpEmpty">
+          {bi(
+            'Add a store (COCO, FOFO or shop-in-shop) under Stores & warehouses first.',
+            'पहले "स्टोर व गोदाम" में एक स्टोर (COCO, FOFO या शॉप-इन-शॉप) जोड़ें।',
+          )}
+        </p>
+      </section>
+    );
+
+  return (
+    <div className="posGrid">
+      <section className="nejCard">
+        <div className="erpFilters">
+          <StorePick
+            bi={bi}
+            sites={stores}
+            site={site}
+            pick={(id) => (pick(id), reset())}
+          />
+        </div>
+        {day === null && (
+          <form
+            className="posDay"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void call({
+                action: 'dayOpen',
+                site,
+                date: String(f.get('date')),
+                openingFloat: paise(String(f.get('float'))),
+              })
+                .then(loadDay)
+                .catch((x) => setProblem(errText(x)));
+            }}
+          >
+            <h3>{bi('Open the day', 'दिन शुरू करें')}</h3>
+            <L label={bi('Business date', 'कारोबार की तारीख')}>
+              <input name="date" type="date" defaultValue={today()} required />
+            </L>
+            <L
+              label={bi('Cash float in the drawer (₹)', 'दराज़ में नकद फ़्लोट (₹)')}
+            >
+              <input
+                name="float"
+                type="number"
+                min={0}
+                step="0.01"
+                defaultValue={lastFloat / 100}
+                required
+              />
+            </L>
+            <button className="primary">{bi('Open day', 'दिन खोलें')}</button>
+          </form>
+        )}
+        {day && (
+          <p className="posStatus">
+            {bi('Day open', 'दिन खुला')}: <b>{day.date}</b>
+          </p>
+        )}
+
+        <h3>{bi('Scan or search', 'स्कैन या खोजें')}</h3>
+        <input
+          type="search"
+          aria-label={bi('Barcode, SKU or name', 'बारकोड, SKU या नाम')}
+          placeholder={bi('Barcode, SKU or name', 'बारकोड, SKU या नाम')}
+          value={q}
+          onChange={(e) => void search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && hits[0]) {
+              e.preventDefault();
+              add(hits[0]);
+            }
+          }}
+        />
+        {hits.length > 0 && (
+          <div className="nejList posHits">
+            {hits.map((h) => (
+              <button
+                type="button"
+                className="erpRow"
+                key={h.id}
+                onClick={() => add(h)}
+              >
+                <b>{h.sku}</b>
+                <span>{h.style}</span>
+                <span>{rupees(h.rsp)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <h3>{bi('Bill', 'बिल')}</h3>
+        {!cart.length && !returnLines.length && (
+          <p className="erpEmpty">
+            {bi('Nothing on the bill yet.', 'बिल में अभी कुछ नहीं।')}
+          </p>
+        )}
+        <div className="erpLines">
+          {cart.map((l, i) => {
+            const priced = quote?.lines[i];
+            return (
+              <div className="posLine" key={l.item + (l.parityOf ?? '') + i}>
+                <b>
+                  {l.sku}
+                  <small>
+                    {l.name}
+                    {l.parityOf &&
+                      ' · ' +
+                        bi('exchange at paid price', 'चुकाई गई कीमत पर बदलाव')}
+                    {priced?.promotionCode && ' · ' + priced.promotionCode}
+                  </small>
+                </b>
+                <input
+                  aria-label={bi('Quantity', 'मात्रा')}
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={pieces(l.qty)}
+                  onChange={(e) =>
+                    setCart((c) =>
+                      c.map((x, j) =>
+                        j === i
+                          ? {
+                              ...x,
+                              qty:
+                                Math.max(
+                                  1,
+                                  Math.round(Number(e.target.value) || 1),
+                                ) * 1000,
+                            }
+                          : x,
+                      ),
+                    )
+                  }
+                />
+                <span>{priced ? rupees(priced.net) : '…'}</span>
+                <button
+                  type="button"
+                  aria-label={bi('Remove', 'हटाएँ')}
+                  onClick={() => setCart((c) => c.filter((_, j) => j !== i))}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <details className="posReturn" open={!!refBill}>
+          <summary>{bi('Return or exchange', 'वापसी या बदलाव')}</summary>
+          <div className="erpFilters">
+            <input
+              aria-label={bi(
+                'Bill number or customer mobile',
+                'बिल नंबर या ग्राहक मोबाइल',
+              )}
+              placeholder={bi('Bill number or mobile', 'बिल नंबर या मोबाइल')}
+              value={findQ}
+              onChange={(e) => setFindQ(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={findQ.trim().length < 3}
+              onClick={() => void find()}
+            >
+              {bi('Find bill', 'बिल खोजें')}
+            </button>
+          </div>
+          {refBill && (
+            <>
+              <p>
+                <b>{refBill.no}</b> · {refBill.date} · {refBill.siteName} ·{' '}
+                {rupees(refBill.payable)}
+              </p>
+              {refBill.lines
+                .filter((l) => l.qty > 0)
+                .map((l) => {
+                  const left = pieces(l.qty - l.returned);
+                  return (
+                    <div className="posLine" key={l.id}>
+                      <b>
+                        {l.sku}
+                        <small>
+                          {bi('paid', 'चुकाया')} {rupees(l.net)} ·{' '}
+                          {bi('can return', 'वापसी योग्य')} {left}
+                        </small>
+                      </b>
+                      <input
+                        aria-label={bi('Pieces back', 'वापस पीस')}
+                        type="number"
+                        min={0}
+                        max={left}
+                        value={pieces(returns[l.id] ?? 0)}
+                        disabled={!left}
+                        onChange={(e) =>
+                          setReturns((r) => ({
+                            ...r,
+                            [l.id]:
+                              Math.min(
+                                left,
+                                Math.max(
+                                  0,
+                                  Math.round(Number(e.target.value) || 0),
+                                ),
+                              ) * 1000,
+                          }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        disabled={!returns[l.id]}
+                        title={bi(
+                          'Same article, other size or colour',
+                          'वही आर्टिकल, दूसरा साइज़ या रंग',
+                        )}
+                        onClick={() => setParity(l.id)}
+                      >
+                        {bi('Swap size', 'साइज़ बदलें')}
+                      </button>
+                    </div>
+                  );
+                })}
+              <L label={bi('Reason for return', 'वापसी का कारण')}>
+                <input
+                  value={reason}
+                  maxLength={120}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </L>
+            </>
+          )}
+          {parity && (
+            <ParityPick
+              bi={bi}
+              call={call}
+              article={
+                refBill?.lines
+                  .find((l) => l.id === parity)
+                  ?.sku.split('-')[0] ?? ''
+              }
+              done={(f) => {
+                if (f)
+                  setCart((c) => [
+                    ...c,
+                    {
+                      item: f.id,
+                      sku: f.sku,
+                      name: f.style,
+                      qty: returns[parity] ?? 1000,
+                      parityOf: parity,
+                    },
+                  ]);
+                setParity('');
+              }}
+            />
+          )}
+        </details>
+      </section>
+
+      <section className="nejCard posPay">
+        <h3>{bi('Payment', 'भुगतान')}</h3>
+        {canTest && (
+          <label className="posToggle">
+            <input
+              type="checkbox"
+              checked={testMode}
+              onChange={(e) => setTest(e.target.checked)}
+            />{' '}
+            {bi(
+              'HQ test mode: try promotions still in test (nothing is saved)',
+              'HQ टेस्ट मोड: टेस्ट वाले ऑफ़र आज़माएँ (कुछ सहेजा नहीं जाता)',
+            )}
+          </label>
+        )}
+        <L
+          label={bi(
+            `Manual discount (%)${quote ? ' · max ' + quote.maxManualBp / 100 + '%' : ''}`,
+            `मैनुअल छूट (%)${quote ? ' · अधिकतम ' + quote.maxManualBp / 100 + '%' : ''}`,
+          )}
+        >
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="0.5"
+            value={manual}
+            onChange={(e) => setManual(e.target.value)}
+          />
+        </L>
+        {quote && (
+          <dl className="posTotals">
+            {quote.gross > 0 && (
+              <FragmentRow
+                label={bi('Items', 'आइटम')}
+                value={rupees(quote.gross)}
+              />
+            )}
+            {quote.promotions.map((p) => (
+              <FragmentRow
+                key={p.code}
+                label={bi('Offer', 'ऑफ़र') + ' ' + p.code}
+                value={rupees(-p.discount)}
+              />
+            ))}
+            {quote.manualDiscount > 0 && (
+              <FragmentRow
+                label={bi('Manual discount', 'मैनुअल छूट')}
+                value={rupees(-quote.manualDiscount)}
+              />
+            )}
+            {quote.returned > 0 && (
+              <FragmentRow
+                label={bi('Returned', 'वापस')}
+                value={rupees(-quote.returned)}
+              />
+            )}
+            {quote.roundOff !== 0 && (
+              <FragmentRow
+                label={bi('Rounding', 'राउंडिंग')}
+                value={rupees(quote.roundOff)}
+              />
+            )}
+            <dt className="posDue">
+              {payable < 0 ? bi('Refund', 'रिफ़ंड') : bi('To pay', 'देय')}
+            </dt>
+            <dd className="posDue">{rupees(Math.abs(payable))}</dd>
+          </dl>
+        )}
+        {problem && (
+          <p role="alert" className="erpWarn">
+            {problem}
+          </p>
+        )}
+        {quote && payable !== 0 && (
+          <>
+            <div className="posModes">
+              {modes.map((m) => (
+                <L key={m} label={bi(...(MODE[m] ?? [m, m]))}>
+                  <input
+                    type="number"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={tenders[m] ?? ''}
+                    onFocus={() => {
+                      if (!tenders[m] && tendered !== payable)
+                        setTenders((t) => ({
+                          ...t,
+                          [m]: (Math.abs(payable - tendered) / 100).toFixed(2),
+                        }));
+                    }}
+                    onChange={(e) =>
+                      setTenders((t) => ({ ...t, [m]: e.target.value }))
+                    }
+                  />
+                </L>
+              ))}
+            </div>
+            {payable > 0 && cashTender > 0 && (
+              <L label={bi('Cash handed over (₹)', 'ग्राहक ने दिया नकद (₹)')}>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={given}
+                  onChange={(e) => setGiven(e.target.value)}
+                />
+              </L>
+            )}
+            {change > 0 && (
+              <p className="posChange">
+                {bi('Change to return', 'वापस देने हैं')}: <b>{rupees(change)}</b>
+              </p>
+            )}
+            {tendered !== payable && (
+              <p className="erpWarn">
+                {payable < 0
+                  ? bi('Still to pay out', 'अभी लौटाने हैं')
+                  : bi('Still to tender', 'अभी बाकी')}
+                : {rupees(Math.abs(payable - tendered))}
+              </p>
+            )}
+          </>
+        )}
+        <L label={bi('Customer mobile (optional)', 'ग्राहक मोबाइल (वैकल्पिक)')}>
+          <input
+            inputMode="numeric"
+            maxLength={10}
+            value={phone}
+            onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+          />
+        </L>
+        <button
+          className="primary"
+          disabled={
+            busy ||
+            !quote ||
+            !day ||
+            testMode ||
+            tendered !== payable ||
+            (returnLines.length > 0 && reason.trim().length < 2)
+          }
+          onClick={() => void save()}
+        >
+          {payable < 0
+            ? bi('Save refund', 'रिफ़ंड सहेजें')
+            : bi('Save bill', 'बिल सहेजें')}
+        </button>
+        {!day && (
+          <p className="erpEmpty">
+            {bi('Open the day to bill.', 'बिलिंग के लिए दिन खोलें।')}
+          </p>
+        )}
+        {receipt && (
+          <ReceiptCard bi={bi} r={receipt} close={() => setReceipt(null)} />
+        )}
+      </section>
+    </div>
+  );
+}
+
+function FragmentRow({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </>
+  );
+}
+
+function ParityPick({
+  bi,
+  call,
+  article,
+  done,
+}: {
+  bi: Bi;
+  call: Call;
+  article: string;
+  done: (f: Found | null) => void;
+}) {
+  const [options, setOptions] = useState<Found[]>([]);
+  useEffect(() => {
+    void call({ action: 'lookup', q: article })
+      .then((r) => setOptions((r as { items: Found[] }).items))
+      .catch(() => setOptions([]));
+  }, [call, article]);
+  return (
+    <div className="nejList posHits">
+      <p className="erpEmpty">
+        {bi('Pick the new size or colour', 'नया साइज़ या रंग चुनें')}
+      </p>
+      {options.map((o) => (
+        <button
+          type="button"
+          className="erpRow"
+          key={o.id}
+          onClick={() => done(o)}
+        >
+          <b>{o.sku}</b>
+          <span>{o.style}</span>
+        </button>
+      ))}
+      <button type="button" className="erpRow" onClick={() => done(null)}>
+        <b>{bi('Cancel', 'रद्द करें')}</b>
+      </button>
+    </div>
+  );
+}
+
+function ReceiptCard({
+  bi,
+  r,
+  close,
+}: {
+  bi: Bi;
+  r: Receipt;
+  close: () => void;
+}) {
+  return (
+    <div className="posReceipt" role="status">
+      <h3>
+        {r.payable < 0
+          ? bi('Refund saved', 'रिफ़ंड सहेजा गया')
+          : bi('Bill saved', 'बिल सहेजा गया')}{' '}
+        · {r.no}
+      </h3>
+      <dl className="posTotals">
+        <FragmentRow
+          label={bi('Taxable value', 'कर योग्य मूल्य')}
+          value={rupees(r.taxable)}
+        />
+        {r.cgst !== 0 && <FragmentRow label="CGST" value={rupees(r.cgst)} />}
+        {r.sgst !== 0 && <FragmentRow label="SGST" value={rupees(r.sgst)} />}
+        {r.igst !== 0 && <FragmentRow label="IGST" value={rupees(r.igst)} />}
+        {r.roundOff !== 0 && (
+          <FragmentRow
+            label={bi('Rounding', 'राउंडिंग')}
+            value={rupees(r.roundOff)}
+          />
+        )}
+        <dt className="posDue">{bi('Total', 'कुल')}</dt>
+        <dd className="posDue">{rupees(r.payable)}</dd>
+        {r.change > 0 && (
+          <FragmentRow
+            label={bi('Change given', 'वापस दिए')}
+            value={rupees(r.change)}
+          />
+        )}
+      </dl>
+      {r.deficits > 0 && (
+        <p className="erpWarn">
+          {bi(
+            'Some items were billed without stock; they will be costed when stock arrives.',
+            'कुछ आइटम बिना स्टॉक के बिल हुए; स्टॉक आने पर उनकी लागत लगेगी।',
+          )}
+        </p>
+      )}
+      <button type="button" onClick={() => window.print()}>
+        {bi('Print', 'प्रिंट')}
+      </button>{' '}
+      <button type="button" onClick={close}>
+        {bi('Next customer', 'अगला ग्राहक')}
+      </button>
+    </div>
+  );
+}
+
+// ---- Store day: petty cash, bills, till-to-bank close ----------------------------
+
+type DayView = {
+  day: {
+    id: string;
+    date: string;
+    status: string;
+    openingFloat: number;
+    cashExpected: number | null;
+    counted: number | null;
+    deposited: number | null;
+    floatRetained: number | null;
+    variance: number | null;
+    note: string | null;
+  } | null;
+  totals?: { bills: number; sales: number; refunds: number; tax: number };
+  modes?: { mode: string; amount: number; n: number }[];
+  petty?: {
+    id: string;
+    head: string;
+    amount: number;
+    narration: string | null;
+  }[];
+  expected?: number;
+  lastFloat: number;
+};
+
+export function DayTab({
+  bi,
+  sites,
+  call,
+  canClose,
+}: {
+  bi: Bi;
+  sites: Site[];
+  call: Call;
+  canClose: boolean;
+}) {
+  const stores = sites.filter((s) => STORE_KINDS.has(s.kind));
+  const [site, pick] = useState(stores[0]?.id ?? '');
+  const [d, setD] = useState<DayView | null>(null);
+  const [bills, setBills] = useState<Bill[]>([]);
+  const [deposit, setDeposit] = useState('');
+  const [keep, setKeep] = useState('');
+  const [note, setNote] = useState('');
+  const [msg, say] = useState('');
+  const load = useCallback(async () => {
+    if (!site) return;
+    try {
+      const r = (await call({ action: 'day', site })) as DayView;
+      setD(r);
+      if (r.day)
+        setBills(
+          (
+            (await call({ action: 'bills', site, date: r.day.date })) as {
+              bills: Bill[];
+            }
+          ).bills,
+        );
+      else setBills([]);
+    } catch (e) {
+      say(errText(e));
+    }
+  }, [call, site]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const counted = paise(deposit) + paise(keep);
+  const expected = d?.expected ?? 0;
+  const run = (body: Record<string, unknown>, ok: string) =>
+    call(body)
+      .then(() => (say(ok), load()))
+      .catch((e) => say(errText(e)));
+
+  if (!stores.length)
+    return (
+      <p className="erpEmpty">{bi('Add a store first.', 'पहले स्टोर जोड़ें।')}</p>
+    );
+  const open = d?.day?.status === 'open';
+  return (
+    <div className="nejGrid">
+      <section className="nejCard">
+        <div className="erpFilters">
+          <StorePick bi={bi} sites={stores} site={site} pick={pick} />
+        </div>
+        {!d?.day && (
+          <p className="erpEmpty">
+            {bi(
+              'No day opened yet at this store.',
+              'इस स्टोर पर अभी कोई दिन नहीं खुला।',
+            )}
+          </p>
+        )}
+        {d?.day && (
+          <>
+            <h3>
+              {d.day.date} · {open ? bi('open', 'खुला') : bi('closed', 'बंद')}
+            </h3>
+            <dl className="posTotals">
+              <FragmentRow
+                label={bi('Bills', 'बिल')}
+                value={String(d.totals?.bills ?? 0)}
+              />
+              <FragmentRow
+                label={bi('Sales', 'बिक्री')}
+                value={rupees(d.totals?.sales ?? 0)}
+              />
+              <FragmentRow
+                label={bi('Refunds', 'रिफ़ंड')}
+                value={rupees(d.totals?.refunds ?? 0)}
+              />
+              <FragmentRow
+                label={bi('GST collected', 'वसूला GST')}
+                value={rupees(d.totals?.tax ?? 0)}
+              />
+              {(d.modes ?? []).map((m) => (
+                <FragmentRow
+                  key={m.mode}
+                  label={bi(...(MODE[m.mode] ?? [m.mode, m.mode]))}
+                  value={rupees(m.amount)}
+                />
+              ))}
+              <FragmentRow
+                label={bi('Opening float', 'शुरुआती फ़्लोट')}
+                value={rupees(d.day.openingFloat)}
+              />
+              <FragmentRow
+                label={bi('Petty cash', 'छोटे खर्च')}
+                value={rupees(
+                  -(d.petty ?? []).reduce((a, p) => a + Number(p.amount), 0),
+                )}
+              />
+              <dt className="posDue">
+                {bi(
+                  'Cash that should be in the drawer',
+                  'दराज़ में होना चाहिए नकद',
+                )}
+              </dt>
+              <dd className="posDue">
+                {rupees(open ? expected : (d.day.cashExpected ?? 0))}
+              </dd>
+              {!open && (
+                <>
+                  <FragmentRow
+                    label={bi('Counted', 'गिना गया')}
+                    value={rupees(d.day.counted ?? 0)}
+                  />
+                  <FragmentRow
+                    label={bi('Sent to bank', 'बैंक भेजा')}
+                    value={rupees(d.day.deposited ?? 0)}
+                  />
+                  <FragmentRow
+                    label={bi('Short (−) / excess', 'कम (−) / ज़्यादा')}
+                    value={rupees(d.day.variance ?? 0)}
+                  />
+                </>
+              )}
+            </dl>
+          </>
+        )}
+        {msg && <p role="status">{msg}</p>}
+      </section>
+
+      {open && (
+        <form
+          className="nejCard"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            const el = e.currentTarget;
+            void run(
+              {
+                action: 'pettyCash',
+                site,
+                head: String(f.get('head')).trim(),
+                amount: paise(String(f.get('amount'))),
+                ...(String(f.get('narration')).trim()
+                  ? { narration: String(f.get('narration')).trim() }
+                  : {}),
+              },
+              bi('Petty cash recorded', 'छोटा खर्च दर्ज'),
+            ).then(() => el.reset());
+          }}
+        >
+          <h3>{bi('Petty cash from the drawer', 'दराज़ से छोटा खर्च')}</h3>
+          <L label={bi('Head (e.g. Tea, Courier)', 'मद (जैसे चाय, कूरियर)')}>
+            <input name="head" required maxLength={40} />
+          </L>
+          <L label={bi('Amount (₹)', 'राशि (₹)')}>
+            <input
+              name="amount"
+              type="number"
+              min={0.01}
+              step="0.01"
+              required
+            />
+          </L>
+          <L label={bi('Note', 'नोट')}>
+            <input name="narration" maxLength={120} />
+          </L>
+          <button className="primary">{bi('Record', 'दर्ज करें')}</button>
+          {(d?.petty ?? []).map((p) => (
+            <div className="erpRow" key={p.id}>
+              <b>{p.head}</b>
+              <span>{p.narration}</span>
+              <span>{rupees(p.amount)}</span>
+            </div>
+          ))}
+        </form>
+      )}
+
+      {open && canClose && (
+        <form
+          className="nejCard"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(
+              {
+                action: 'dayClose',
+                site,
+                counted,
+                deposited: paise(deposit),
+                floatRetained: paise(keep),
+                ...(note.trim() ? { note: note.trim() } : {}),
+              },
+              bi('Day closed', 'दिन बंद हुआ'),
+            );
+          }}
+        >
+          <h3>{bi('Close the day', 'दिन बंद करें')}</h3>
+          <L label={bi('Cash sent to bank (₹)', 'बैंक भेजा नकद (₹)')}>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              required
+              value={deposit}
+              onChange={(e) => setDeposit(e.target.value)}
+            />
+          </L>
+          <L label={bi('Float kept for tomorrow (₹)', 'कल के लिए रखा फ़्लोट (₹)')}>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              required
+              value={keep}
+              onChange={(e) => setKeep(e.target.value)}
+            />
+          </L>
+          <p>
+            {bi('Counted', 'गिना गया')}: <b>{rupees(counted)}</b> ·{' '}
+            {bi('Short (−) / excess', 'कम (−) / ज़्यादा')}:{' '}
+            <b className={counted !== expected ? 'erpWarn' : undefined}>
+              {rupees(counted - expected)}
+            </b>
+          </p>
+          <L
+            label={bi(
+              'Note (needed when cash does not match)',
+              'नोट (नकद मेल न खाए तो ज़रूरी)',
+            )}
+          >
+            <input
+              value={note}
+              maxLength={200}
+              required={counted !== expected}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </L>
+          <button className="primary">{bi('Close day', 'दिन बंद करें')}</button>
+        </form>
+      )}
+
+      {d?.day && (
+        <section className="nejList">
+          {!bills.length && (
+            <p className="erpEmpty">
+              {bi('No bills yet.', 'अभी कोई बिल नहीं।')}
+            </p>
+          )}
+          {bills.map((b) => (
+            <div className="erpRow" key={b.id}>
+              <b>{b.no}</b>
+              <span>
+                {b.lines.length} {bi('lines', 'लाइनें')}
+              </span>
+              <span>
+                {b.tenders.map((t) => MODE[t.mode]?.[0] ?? t.mode).join(' + ')}
+              </span>
+              <span>{rupees(b.payable)}</span>
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+// ---- Promotions ----------------------------------------------------------------------
+
+type Promo = {
+  id: string;
+  code: string;
+  name: string;
+  basis: 'mrp' | 'net';
+  buyStyles: string[];
+  getStyles: string[] | null;
+  slabs: { min: number; max?: number; percentBp?: number; amount?: number }[];
+  sites: string[];
+  startsOn: string;
+  endsOn: string;
+  priority: number;
+  status: 'test' | 'active' | 'stopped';
+  version: number;
+  buyCodes: string | null;
+  uses: number;
+};
+type SlabDraft = {
+  min: string;
+  max: string;
+  value: string;
+  kind: 'percent' | 'amount';
+};
+const STATUS: Record<string, [string, string]> = {
+  test: ['In test', 'टेस्ट में'],
+  active: ['Live', 'चालू'],
+  stopped: ['Stopped', 'बंद'],
+};
+
+export function PromotionsTab({
+  bi,
+  sites,
+  styles,
+  call,
+}: {
+  bi: Bi;
+  sites: Site[];
+  styles: StyleRef[];
+  call: Call;
+}) {
+  const stores = sites.filter((s) => STORE_KINDS.has(s.kind));
+  const [list, setList] = useState<Promo[]>([]);
+  const [msg, say] = useState('');
+  const [buy, setBuy] = useState<string[]>([]);
+  const [chosen, setSites] = useState<string[]>([]);
+  const [slabs, setSlabs] = useState<SlabDraft[]>([
+    { min: '', max: '', value: '', kind: 'percent' },
+  ]);
+  const load = useCallback(async () => {
+    try {
+      setList(
+        ((await call({ action: 'promotions' })) as { promotions: Promo[] })
+          .promotions,
+      );
+    } catch (e) {
+      say(errText(e));
+    }
+  }, [call]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const save = (body: Record<string, unknown>, ok: string) =>
+    call(body)
+      .then(() => (say(ok), load(), true))
+      .catch((e) => (say(errText(e)), false));
+  const restate = (p: Promo, status: Promo['status']) =>
+    save(
+      {
+        action: 'promotion',
+        id: p.id,
+        version: p.version,
+        code: p.code,
+        name: p.name,
+        basis: p.basis,
+        buyStyles: p.buyStyles,
+        ...(p.getStyles ? { getStyles: p.getStyles } : {}),
+        slabs: p.slabs,
+        sites: p.sites,
+        startsOn: p.startsOn,
+        endsOn: p.endsOn,
+        priority: p.priority,
+        status,
+      },
+      bi('Promotion updated', 'ऑफ़र अपडेट हुआ'),
+    );
+  const toggle = (set: (f: (v: string[]) => string[]) => void, id: string) =>
+    set((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
+
+  return (
+    <div className="nejGrid">
+      <section className="nejList">
+        {!list.length && (
+          <p className="erpEmpty">
+            {bi('No promotions yet.', 'अभी कोई ऑफ़र नहीं।')}
+          </p>
+        )}
+        {list.map((p) => (
+          <div className="erpRow" key={p.id}>
+            <b>
+              {p.code} · {p.name}
+            </b>
+            <span>{bi(...(STATUS[p.status] as [string, string]))}</span>
+            <span>
+              {p.startsOn} → {p.endsOn}
+            </span>
+            <span>{p.buyCodes}</span>
+            <span>
+              {p.status === 'test' && (
+                <button type="button" onClick={() => void restate(p, 'active')}>
+                  {bi('Go live', 'चालू करें')}
+                </button>
+              )}
+              {p.status !== 'stopped' && (
+                <button
+                  type="button"
+                  onClick={() => void restate(p, 'stopped')}
+                >
+                  {bi('Stop', 'रोकें')}
+                </button>
+              )}
+            </span>
+          </div>
+        ))}
+      </section>
+      <form
+        className="nejCard"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          const g = (n: string) => String(f.get(n) ?? '').trim();
+          const el = e.currentTarget;
+          void save(
+            {
+              action: 'promotion',
+              code: g('code'),
+              name: g('name'),
+              basis: g('basis'),
+              buyStyles: buy,
+              slabs: slabs.map((s) => ({
+                min: paise(s.min),
+                ...(s.max ? { max: paise(s.max) } : {}),
+                ...(s.kind === 'percent'
+                  ? { percentBp: Math.round(Number(s.value) * 100) }
+                  : { amount: paise(s.value) }),
+              })),
+              sites: chosen,
+              startsOn: g('startsOn'),
+              endsOn: g('endsOn'),
+              priority: Number(g('priority') || 100),
+              status: 'test',
+            },
+            bi('Promotion saved in test mode', 'ऑफ़र टेस्ट मोड में सहेजा गया'),
+          ).then((ok) => {
+            if (!ok) return;
+            el.reset();
+            setBuy([]);
+            setSites([]);
+            setSlabs([{ min: '', max: '', value: '', kind: 'percent' }]);
+          });
+        }}
+      >
+        <h3>{bi('New promotion', 'नया ऑफ़र')}</h3>
+        <p>
+          {bi(
+            'Starts in test mode: try it at the counter with HQ test mode, then make it live. A line gets at most one promotion; lower priority numbers apply first.',
+            'टेस्ट मोड में शुरू होता है: काउंटर पर HQ टेस्ट मोड से आज़माएँ, फिर चालू करें। हर लाइन पर एक ही ऑफ़र; कम प्राथमिकता नंबर पहले लगता है।',
+          )}
+        </p>
+        <L label={bi('Code', 'कोड')}>
+          <input name="code" required maxLength={16} />
+        </L>
+        <L label={bi('Name on the bill', 'बिल पर नाम')}>
+          <input name="name" required minLength={2} maxLength={80} />
+        </L>
+        <L label={bi('Slab is measured on', 'स्लैब किस पर')}>
+          <select name="basis" defaultValue="net">
+            <option value="net">{bi('Selling price', 'बिक्री मूल्य')}</option>
+            <option value="mrp">MRP</option>
+          </select>
+        </L>
+        <fieldset className="posChecks">
+          <legend>{bi('Styles in the offer', 'ऑफ़र वाली स्टाइल')}</legend>
+          {styles.map((s) => (
+            <label key={s.id}>
+              <input
+                type="checkbox"
+                checked={buy.includes(s.id)}
+                onChange={() => toggle(setBuy, s.id)}
+              />{' '}
+              {s.code}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="posSlabs">
+          <legend>
+            {bi(
+              'Slabs (bill value of these styles)',
+              'स्लैब (इन स्टाइल का बिल मूल्य)',
+            )}
+          </legend>
+          {slabs.map((s, i) => (
+            <div className="erpVoucherLine" key={i}>
+              <input
+                aria-label={bi('From ₹', 'से ₹')}
+                placeholder={bi('From ₹', 'से ₹')}
+                type="number"
+                min={0}
+                required
+                value={s.min}
+                onChange={(e) =>
+                  setSlabs((v) =>
+                    v.map((x, j) =>
+                      j === i ? { ...x, min: e.target.value } : x,
+                    ),
+                  )
+                }
+              />
+              <input
+                aria-label={bi(
+                  'Up to ₹ (blank = no limit)',
+                  'तक ₹ (खाली = कोई सीमा नहीं)',
+                )}
+                placeholder={bi('Up to ₹', 'तक ₹')}
+                type="number"
+                min={0}
+                value={s.max}
+                onChange={(e) =>
+                  setSlabs((v) =>
+                    v.map((x, j) =>
+                      j === i ? { ...x, max: e.target.value } : x,
+                    ),
+                  )
+                }
+              />
+              <select
+                aria-label={bi('Benefit', 'लाभ')}
+                value={s.kind}
+                onChange={(e) =>
+                  setSlabs((v) =>
+                    v.map((x, j) =>
+                      j === i
+                        ? { ...x, kind: e.target.value as SlabDraft['kind'] }
+                        : x,
+                    ),
+                  )
+                }
+              >
+                <option value="percent">% {bi('off', 'छूट')}</option>
+                <option value="amount">₹ {bi('off', 'छूट')}</option>
+              </select>
+              <input
+                aria-label={bi('Benefit value', 'लाभ मूल्य')}
+                placeholder={bi('Value', 'मूल्य')}
+                type="number"
+                min={0.01}
+                step="0.01"
+                required
+                value={s.value}
+                onChange={(e) =>
+                  setSlabs((v) =>
+                    v.map((x, j) =>
+                      j === i ? { ...x, value: e.target.value } : x,
+                    ),
+                  )
+                }
+              />
+            </div>
+          ))}
+          <button
+            type="button"
+            disabled={slabs.length >= 10}
+            onClick={() =>
+              setSlabs((v) => [
+                ...v,
+                { min: '', max: '', value: '', kind: 'percent' },
+              ])
+            }
+          >
+            {bi('Add slab', 'स्लैब जोड़ें')}
+          </button>
+        </fieldset>
+        <fieldset className="posChecks">
+          <legend>{bi('Stores', 'स्टोर')}</legend>
+          {stores.map((s) => (
+            <label key={s.id}>
+              <input
+                type="checkbox"
+                checked={chosen.includes(s.id)}
+                onChange={() => toggle(setSites, s.id)}
+              />{' '}
+              {s.code}
+            </label>
+          ))}
+        </fieldset>
+        <L label={bi('From', 'से')}>
+          <input name="startsOn" type="date" defaultValue={today()} required />
+        </L>
+        <L label={bi('To', 'तक')}>
+          <input name="endsOn" type="date" required />
+        </L>
+        <L label={bi('Priority (1 applies first)', 'प्राथमिकता (1 पहले)')}>
+          <input
+            name="priority"
+            type="number"
+            min={1}
+            max={999}
+            defaultValue={100}
+          />
+        </L>
+        <button className="primary" disabled={!buy.length || !chosen.length}>
+          {bi('Save in test mode', 'टेस्ट मोड में सहेजें')}
+        </button>
+        {msg && <p role="status">{msg}</p>}
+      </form>
+    </div>
+  );
+}

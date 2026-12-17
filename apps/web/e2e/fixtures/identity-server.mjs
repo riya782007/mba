@@ -532,6 +532,177 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'promotions':
+          return json(res, 200, {
+            promotions: [
+              {
+                id: randomUUID(),
+                code: 'TEE2',
+                name: 'Two tees 20% off',
+                basis: 'net',
+                buyStyles: ['55555555-5555-4555-8555-555555555551'],
+                getStyles: null,
+                slabs: [{ min: 179800, percentBp: 2000 }],
+                sites: [sites[1].id],
+                startsOn: '2026-12-01',
+                endsOn: '2026-12-31',
+                priority: 10,
+                status: 'active',
+                version: 2,
+                buyCodes: 'TEE101',
+                uses: 41,
+              },
+              {
+                id: randomUUID(),
+                code: 'FLAT500',
+                name: '₹500 off above ₹4,999',
+                basis: 'net',
+                buyStyles: ['55555555-5555-4555-8555-555555555551'],
+                getStyles: null,
+                slabs: [{ min: 499900, amount: 50000 }],
+                sites: [sites[1].id, sites[2].id],
+                startsOn: '2026-12-20',
+                endsOn: '2027-01-05',
+                priority: 20,
+                status: 'test',
+                version: 1,
+                buyCodes: 'TEE101',
+                uses: 0,
+              },
+            ],
+          });
+        case 'promotion':
+          return json(res, 200, { id: randomUUID() });
+        case 'day':
+          return json(
+            res,
+            200,
+            actor.erpDay
+              ? {
+                  day: {
+                    id: randomUUID(),
+                    date: '2026-12-17',
+                    status: 'open',
+                    openingFloat: 200000,
+                    cashExpected: null,
+                    counted: null,
+                    deposited: null,
+                    floatRetained: null,
+                    variance: null,
+                    note: null,
+                  },
+                  totals: {
+                    bills: 3,
+                    sales: 512300,
+                    refunds: 71900,
+                    tax: 21700,
+                  },
+                  modes: [
+                    { mode: 'cash', amount: 240400, n: 2 },
+                    { mode: 'upi', amount: 200000, n: 1 },
+                  ],
+                  petty: [
+                    {
+                      id: randomUUID(),
+                      head: 'Tea',
+                      amount: 6000,
+                      narration: 'Staff tea',
+                    },
+                  ],
+                  expected: 434400,
+                  lastFloat: 200000,
+                }
+              : { day: null, lastFloat: 200000 },
+          );
+        case 'dayOpen':
+          actor.erpDay = true;
+          return json(res, 200, { id: randomUUID() });
+        case 'pettyCash':
+        case 'dayClose':
+          return json(res, 200, {
+            id: randomUUID(),
+            expected: 434400,
+            variance: 0,
+          });
+        case 'bills':
+          return json(res, 200, { bills: [] });
+        case 'findBill':
+          return json(res, 200, {
+            bills: [
+              {
+                id: randomUUID(),
+                no: 'MB/00042',
+                date: '2026-12-15',
+                siteName: 'Andheri West',
+                payable: 143800,
+                lines: [
+                  {
+                    id: '77777777-7777-4777-8777-777777777771',
+                    item: items[0].id,
+                    name: 'Crew Neck Tee M / Black',
+                    sku: items[0].sku,
+                    qty: 2000,
+                    net: 143840,
+                    returned: 0,
+                    promotion: 'TEE2',
+                  },
+                ],
+                tenders: [{ mode: 'cash', amount: 143800 }],
+              },
+            ],
+          });
+        case 'price': {
+          const lines = (x.lines ?? []).map((l) => {
+            const gross = Math.round((89900 * l.qty) / 1000);
+            return { item: l.item, gross, qty: l.qty };
+          });
+          const pcs = lines.reduce((a, l) => a + l.qty, 0) / 1000;
+          const gross = lines.reduce((a, l) => a + l.gross, 0);
+          const promo = pcs >= 2 ? Math.round(gross * 0.2) : 0;
+          const returned = (x.returns ?? []).reduce(
+            (a, r) => a + Math.round((143840 * r.qty) / 2000),
+            0,
+          );
+          const net = gross - promo - returned;
+          const payable = Math.round(net / 100) * 100;
+          return json(res, 200, {
+            gross,
+            promoDiscount: promo,
+            manualDiscount: 0,
+            returned,
+            net,
+            roundOff: payable - net,
+            payable,
+            modes: ['cash', 'card', 'upi'],
+            maxManualBp: 1000,
+            lines: lines.map((l) => ({
+              item: l.item,
+              name: 'Crew Neck Tee',
+              net: promo ? Math.round(l.gross * 0.8) : l.gross,
+              rate: 500,
+              promoDiscount: promo ? Math.round(l.gross * 0.2) : 0,
+              promotionCode: promo ? 'TEE2' : null,
+            })),
+            returns: [],
+            promotions: promo ? [{ code: 'TEE2', discount: promo }] : [],
+          });
+        }
+        case 'bill':
+          return json(res, 200, {
+            id: randomUUID(),
+            no: 'MB/00043',
+            payable: 143800,
+            roundOff: -40,
+            change: 6200,
+            net: 143840,
+            taxable: 136990,
+            cgst: 3425,
+            sgst: 3425,
+            igst: 0,
+            promoDiscount: 35960,
+            manualDiscount: 0,
+            deficits: 0,
+          });
         case 'lookup':
           return json(res, 200, { items });
         case 'documents':

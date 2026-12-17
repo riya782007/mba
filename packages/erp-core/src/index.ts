@@ -6,3 +6,4 @@ export * from './production';
 export * from './promotions';
 export * from './reconcile';
 export * from './units';
+export * from './pos';

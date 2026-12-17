@@ -17,6 +17,7 @@ import {
 
 import { accountRequest, AccountRequestError } from './account/client';
 import { type Account, FinanceTab } from './erp-finance';
+import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import {
   PurchaseTab,
   StockTab,
@@ -87,8 +88,12 @@ const TABS = [
   'purchase',
   'transfers',
   'stock',
+  'promotions',
+  'counter',
+  'day',
   'finance',
 ] as const;
+const COUNTER_TABS = new Set(['counter', 'day']);
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
 const fy = (d = new Date()) => {
   const y = d.getMonth() < 3 ? d.getFullYear() - 1 : d.getFullYear();
@@ -145,6 +150,11 @@ export function ErpSetup({ org }: { org: string }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  // Cashiers and store managers land on the counter.
+  const role = v?.role;
+  useEffect(() => {
+    if (role && role !== 'owner' && role !== 'admin') go('counter');
+  }, [role]);
   const loadDocs = useCallback(async () => {
     const get = async (kind: string) =>
       ((await call({ action: 'documents', kind })) as { documents: never[] })
@@ -239,8 +249,13 @@ export function ErpSetup({ org }: { org: string }) {
     purchase: bi('Purchasing', 'खरीद'),
     transfers: bi('Transfers', 'ट्रांसफ़र'),
     stock: bi('Stock', 'स्टॉक'),
+    promotions: bi('Promotions', 'ऑफ़र'),
+    counter: bi('Billing counter', 'बिलिंग काउंटर'),
+    day: bi('Store day', 'स्टोर का दिन'),
     finance: bi('Finance', 'फ़ाइनेंस'),
   };
+  const manages = v.role === 'owner' || v.role === 'admin';
+  const tabs = manages ? TABS : TABS.filter((t) => COUNTER_TABS.has(t));
 
   return (
     <main className="nej" aria-busy={busy}>
@@ -251,7 +266,7 @@ export function ErpSetup({ org }: { org: string }) {
         </div>
       </header>
       <nav>
-        {TABS.map((name) => (
+        {tabs.map((name) => (
           <button
             key={name}
             aria-pressed={tab === name}
@@ -384,6 +399,17 @@ export function ErpSetup({ org }: { org: string }) {
                       maxManualDiscountBp: Math.round(
                         Number(get('discount') || 0) * 100,
                       ),
+                      roundTo: get('roundTo') === 'on' ? 'rupee' : 'paise',
+                      dayEndRequired: get('dayEnd') === 'on',
+                      paymentModes: [
+                        'cash',
+                        'card',
+                        'upi',
+                        'gift_voucher',
+                        'wallet',
+                        'credit',
+                      ].filter((m) => get('mode_' + m) === 'on'),
+                      pettyCashHeads: split(get('petty')).slice(0, 30),
                     },
                   },
                   bi('Site saved', 'साइट सहेजी गई'),
@@ -448,6 +474,49 @@ export function ErpSetup({ org }: { org: string }) {
                   'शून्य से कम स्टॉक पर बिलिंग की अनुमति',
                 )}
               </label>
+              <label>
+                <input name="roundTo" type="checkbox" defaultChecked />{' '}
+                {bi('Round bills to the rupee', 'बिल को रुपये में राउंड करें')}
+              </label>
+              <label>
+                <input name="dayEnd" type="checkbox" defaultChecked />{' '}
+                {bi(
+                  'Billing needs an open day (day-end cash count)',
+                  'बिलिंग के लिए दिन खुला होना ज़रूरी (दिन-अंत नकद गिनती)',
+                )}
+              </label>
+              <fieldset className="posChecks">
+                <legend>
+                  {bi('Payment modes at the counter', 'काउंटर पर भुगतान के तरीके')}
+                </legend>
+                {(
+                  [
+                    ['cash', 'Cash', 'नकद', true],
+                    ['card', 'Card', 'कार्ड', true],
+                    ['upi', 'UPI', 'UPI', true],
+                    ['gift_voucher', 'Gift voucher', 'गिफ़्ट वाउचर', false],
+                    ['wallet', 'Wallet', 'वॉलेट', false],
+                    ['credit', 'On account', 'उधार', false],
+                  ] as const
+                ).map(([m, en, h, on]) => (
+                  <label key={m}>
+                    <input
+                      name={'mode_' + m}
+                      type="checkbox"
+                      defaultChecked={on}
+                    />{' '}
+                    {bi(en, h)}
+                  </label>
+                ))}
+              </fieldset>
+              <Labelled
+                label={bi(
+                  'Petty cash heads, comma separated (blank = any)',
+                  'छोटे खर्च के मद, कॉमा से अलग (खाली = कोई भी)',
+                )}
+              >
+                <input name="petty" maxLength={600} />
+              </Labelled>
               <button className="primary" disabled={!v.units.length}>
                 {bi('Save', 'सहेजें')}
               </button>
@@ -560,6 +629,20 @@ export function ErpSetup({ org }: { org: string }) {
           />
         )}
         {tab === 'stock' && <StockTab bi={bi} sites={v.sites} call={call} />}
+        {tab === 'promotions' && (
+          <PromotionsTab bi={bi} sites={v.sites} styles={styles} call={call} />
+        )}
+        {tab === 'counter' && (
+          <CounterTab bi={bi} sites={v.sites} call={call} canTest={manages} />
+        )}
+        {tab === 'day' && (
+          <DayTab
+            bi={bi}
+            sites={v.sites}
+            call={call}
+            canClose={manages || v.role === 'manager'}
+          />
+        )}
         {tab === 'finance' && (
           <FinanceTab
             bi={bi}

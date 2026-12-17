@@ -2563,11 +2563,11 @@ describe('authenticated account API', () => {
     });
     // ...are posted in order when it is.
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 19,
+      accounts: 24,
       posted: 2,
     });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 19,
+      accounts: 24,
       posted: 0,
     });
     const tr = (
@@ -2817,6 +2817,457 @@ describe('authenticated account API', () => {
       }),
     ).rejects.toThrow();
     vi.unstubAllEnvs();
+  }, 90000);
+  it('ERP retail: promotions, POS bills, exchange, refunds, negative stock and day end', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kurta Ghar',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Kurta Ghar LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const mum = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'MUM1',
+        name: 'Andheri',
+        kind: 'store_coco',
+        stateCode: '27',
+        policy: {
+          negativeStock: true,
+          maxManualDiscountBp: 1000,
+          roundTo: 'rupee',
+          pettyCashHeads: ['Tea'],
+          paymentModes: ['cash', 'card', 'upi'],
+          dayEndRequired: true,
+        },
+      })
+    ).id;
+    const pun = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'PUN1',
+        name: 'Kothrud',
+        kind: 'store_fofo',
+        stateCode: '27',
+        policy: { dayEndRequired: false },
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'WH1',
+        name: 'Bhiwandi',
+        kind: 'warehouse',
+        stateCode: '27',
+      })
+    ).id;
+    for (const docType of ['grc', 'pos_bill'])
+      await ok({
+        action: 'series',
+        unit,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType === 'grc' ? 'GR/' : 'MB/',
+        width: 5,
+      });
+    expect(await ok({ action: 'financeSetup' })).toEqual({
+      accounts: 24,
+      posted: 0,
+    });
+    for (const [code, hsn, mrp] of [
+      ['TEE', '6109', 99900],
+      ['JEANS', '6203', 249900],
+    ] as const)
+      await ok({
+        action: 'style',
+        style: {
+          code,
+          name: code,
+          hsn,
+          sizes: ['M', 'L'],
+          colours: ['Blue'],
+          mrp,
+          rsp: mrp,
+          wsp: 50000,
+        },
+      });
+    const items = [
+      ...((await ok({ action: 'lookup', q: 'TEE' })).items as {
+        id: string;
+        sku: string;
+      }[]),
+      ...((await ok({ action: 'lookup', q: 'JEANS' })).items as {
+        id: string;
+        sku: string;
+      }[]),
+    ];
+    const sku = (s: string) =>
+      items.find((i) => i.sku.startsWith(s))?.id as string;
+    const teeM = sku('TEE-M'),
+      teeL = sku('TEE-L'),
+      jeansM = sku('JEANS-M');
+    const styles = (await ok({ action: 'styles' })).styles as {
+      id: string;
+      code: string;
+    }[];
+    const tee = styles.find((s) => s.code === 'TEE')?.id;
+    const vendor = (
+      await ok({
+        action: 'vendor',
+        code: 'LT',
+        name: 'Local Tailor',
+        stateCode: '27',
+      })
+    ).id;
+    await ok({
+      action: 'grc',
+      unit,
+      site: mum,
+      vendor,
+      date: '2026-12-09',
+      lines: [
+        { item: teeM, qty: 10000, rate: 30000 },
+        { item: teeL, qty: 5000, rate: 30000 },
+      ],
+    });
+
+    // Promotion in HQ test mode applies only to simulations.
+    const promo = await ok({
+      action: 'promotion',
+      code: 'TEE2',
+      name: 'Two tees 20% off',
+      buyStyles: [tee],
+      slabs: [{ min: 199800, percentBp: 2000 }],
+      sites: [mum],
+      startsOn: '2026-12-01',
+      endsOn: '2026-12-31',
+    });
+    await refused(
+      {
+        action: 'promotion',
+        code: 'BAD',
+        name: 'Wrong place',
+        buyStyles: [tee],
+        slabs: [{ min: 0, percentBp: 500 }],
+        sites: [wh],
+        startsOn: '2026-12-01',
+        endsOn: '2026-12-31',
+      },
+      'NOT_A_STORE',
+    );
+    const cart = {
+      site: mum,
+      date: '2026-12-10',
+      lines: [
+        { item: teeM, qty: 2000 },
+        { item: jeansM, qty: 1000 },
+      ],
+      manualBp: 500,
+    };
+    expect((await ok({ action: 'price', ...cart })).promoDiscount).toBe(0);
+    expect(
+      (await ok({ action: 'price', ...cart, includeTest: true })).promoDiscount,
+    ).toBe(39960);
+    await ok({
+      action: 'promotion',
+      id: promo.id,
+      version: 1,
+      code: 'TEE2',
+      name: 'Two tees 20% off',
+      buyStyles: [tee],
+      slabs: [{ min: 199800, percentBp: 2000 }],
+      sites: [mum],
+      startsOn: '2026-12-01',
+      endsOn: '2026-12-31',
+      status: 'active',
+    });
+    const q = await ok({ action: 'price', ...cart });
+    expect(q.promoDiscount).toBe(39960);
+    expect(q.manualDiscount).toBe(20487);
+    expect(q.payable % 100).toBe(0);
+
+    // The counter needs an open day; then bills, tender checks and offline retries.
+    const sale = {
+      action: 'bill',
+      ...cart,
+      clientRef: 'counter1-0001',
+      customerPhone: '9123456789',
+      tenders: [
+        { mode: 'cash', amount: q.payable - 100000 },
+        { mode: 'upi', amount: 100000, reference: 'UTR123' },
+      ],
+      cashGiven: q.payable - 100000 + 5000,
+    };
+    expect((await erp(sale)).status).toBe(409);
+    await refused(sale, 'DAY_NOT_OPEN');
+    await ok({
+      action: 'dayOpen',
+      site: mum,
+      date: '2026-12-10',
+      openingFloat: 200000,
+    });
+    await refused({ ...sale, manualBp: 1500 }, 'MANUAL_DISCOUNT_ABOVE_LIMIT');
+    await refused(
+      { ...sale, tenders: [{ mode: 'cash', amount: 100 }] },
+      'TENDER_MISMATCH',
+    );
+    await refused(
+      { ...sale, tenders: [{ mode: 'wallet', amount: q.payable }] },
+      'PAYMENT_MODE_NOT_ALLOWED',
+    );
+    const b1 = await ok(sale);
+    expect(b1).toMatchObject({ payable: q.payable, change: 5000, deficits: 1 });
+    expect(b1.cgst).toBe(b1.sgst);
+    expect(await ok(sale)).toMatchObject({ id: b1.id, repeated: true });
+
+    // Exchange at another store: same tee, other size, at exactly what was paid.
+    const found = (await ok({ action: 'findBill', q: b1.no })).bills[0];
+    const teeLine = found.lines.find((l: { item: string }) => l.item === teeM);
+    const exchange = {
+      action: 'bill',
+      site: pun,
+      date: '2026-12-10',
+      clientRef: 'counter2-0001',
+      reason: 'Size exchange',
+      returns: [{ line: teeLine.id, qty: 1000 }],
+      lines: [{ item: teeL, qty: 1000, parityOf: teeLine.id }],
+    };
+    await refused({ ...exchange, reason: undefined }, 'RETURN_REASON_REQUIRED');
+    await refused(
+      {
+        ...exchange,
+        lines: [{ item: jeansM, qty: 1000, parityOf: teeLine.id }],
+      },
+      'PARITY_DIFFERENT_ARTICLE',
+    );
+    await refused(
+      { ...exchange, returns: [{ line: teeLine.id, qty: 3000 }] },
+      'RETURN_EXCEEDS_SOLD',
+    );
+    // PUN1 has no stock of the L tee and does not allow negative stock.
+    await refused(exchange, 'INSUFFICIENT_STOCK');
+    await ok({
+      action: 'grc',
+      unit,
+      site: pun,
+      vendor,
+      date: '2026-12-10',
+      lines: [{ item: teeL, qty: 2000, rate: 31000 }],
+    });
+    const ex = await ok(exchange);
+    expect(ex.payable).toBe(0);
+    expect(ex.net).toBe(0);
+
+    // Refund the other tee at the first store: the line now nets to exactly zero.
+    const due = await ok({
+      action: 'price',
+      site: mum,
+      date: '2026-12-10',
+      returns: [{ line: teeLine.id, qty: 1000 }],
+    });
+    expect(due.payable).toBeLessThan(0);
+    const refund = await ok({
+      action: 'bill',
+      site: mum,
+      date: '2026-12-10',
+      clientRef: 'counter1-0002',
+      reason: 'Did not like',
+      returns: [{ line: teeLine.id, qty: 1000 }],
+      tenders: [{ mode: 'cash', amount: due.payable }],
+    });
+    expect(refund.payable).toBe(due.payable);
+    const back = (
+      await ok({ action: 'findBill', q: b1.no })
+    ).bills[0].lines.find((l: { item: string }) => l.item === teeM);
+    expect(refund.payable).toBeLessThan(0);
+    expect(back.returned).toBe(2000);
+    await refused(
+      {
+        action: 'bill',
+        site: mum,
+        date: '2026-12-10',
+        clientRef: 'counter1-0004',
+        reason: 'Again',
+        returns: [{ line: teeLine.id, qty: 1000 }],
+      },
+      'RETURN_EXCEEDS_SOLD',
+    );
+
+    // Jeans sold without stock are costed by the next receipt at that store.
+    await ok({
+      action: 'grc',
+      unit,
+      site: mum,
+      vendor,
+      date: '2026-12-10',
+      lines: [{ item: jeansM, qty: 2000, rate: 120000 }],
+    });
+    const book = (await ok({ action: 'stock', site: mum, q: 'JEANS' }))
+      .stock as { qty: string | number }[];
+    expect(book.reduce((a, r) => a + Number(r.qty), 0)).toBe(1000);
+
+    // Petty cash and day end with a ₹1 shortage.
+    await refused(
+      { action: 'pettyCash', site: mum, head: 'Parking', amount: 5000 },
+      'PETTY_HEAD_UNKNOWN',
+    );
+    await ok({ action: 'pettyCash', site: mum, head: 'Tea', amount: 5000 });
+    const rep = await ok({ action: 'day', site: mum });
+    const expected = 200000 + (q.payable - 100000) + refund.payable - 5000;
+    expect(rep.expected).toBe(expected);
+    expect(rep.totals.bills).toBe(2);
+    await refused(
+      {
+        action: 'dayClose',
+        site: mum,
+        counted: expected,
+        deposited: expected,
+        floatRetained: 100,
+      },
+      'COUNT_MISMATCH',
+    );
+    await refused(
+      {
+        action: 'dayClose',
+        site: mum,
+        counted: expected - 100,
+        deposited: expected - 100 - 200000,
+        floatRetained: 200000,
+      },
+      'VARIANCE_NOTE_REQUIRED',
+    );
+    expect(
+      await ok({
+        action: 'dayClose',
+        site: mum,
+        counted: expected - 100,
+        deposited: expected - 100 - 200000,
+        floatRetained: 200000,
+        note: 'Short by one rupee',
+      }),
+    ).toMatchObject({ expected, variance: -100 });
+    await refused({ ...sale, clientRef: 'counter1-0009' }, 'DAY_NOT_OPEN');
+    await refused(
+      {
+        action: 'dayOpen',
+        site: mum,
+        date: '2026-12-10',
+        openingFloat: 200000,
+      },
+      'DAY_ALREADY_CLOSED',
+    );
+
+    // Books: balanced, inventory equals the stock book, output GST split evenly.
+    const tb = await ok({ action: 'trial' });
+    const keyed = (await ok({ action: 'view' })).accounts as {
+      id: string;
+      systemKey: string;
+    }[];
+    const bal = (k: string) => {
+      const id = keyed.find((a) => a.systemKey === k)?.id;
+      const a = (
+        tb.accounts as { id: string; debit: string; credit: string }[]
+      ).find((r) => r.id === id);
+      return Number(a?.debit ?? 0) - Number(a?.credit ?? 0);
+    };
+    expect(bal('GST_OUT_CGST')).toBe(bal('GST_OUT_SGST'));
+    expect(bal('CASH_SHORT_EXCESS')).toBe(100);
+    expect(bal('PETTY_CASH')).toBe(5000);
+    expect(bal('CARD_UPI_CLEARING')).toBe(100000);
+    expect(bal('CASH')).toBe(
+      expected - 100 - (expected - 100 - 200000) - 200000,
+    );
+    expect(bal('COGS')).toBe(31000 + 120000); // tees sold and fully returned net to zero; the exchanged L tee and the jeans remain
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_outbox where processed_at is null`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+      expect(
+        (
+          await tx.execute(
+            sql`select qty_left::int left,cost_settled::int cost from erp_stock_deficit`,
+          )
+        ).rows,
+      ).toEqual([{ left: 0, cost: 120000 }]);
+    });
+    await expect(
+      db.withTenant({ userId: me.id, orgId: shop }, (tx) =>
+        tx.execute(sql`update erp_bill set payable=0`),
+      ),
+    ).rejects.toThrow();
   }, 90000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();

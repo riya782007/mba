@@ -37,6 +37,8 @@ export const CHART: [
 ][] = [
   ['1100', 'Cash in hand', 'asset', 'CASH', true],
   ['1110', 'Bank', 'asset', 'BANK', true],
+  ['1120', 'Card and UPI settlements due', 'asset', 'CARD_UPI_CLEARING'],
+  ['1400', 'Customer receivables', 'asset', 'CUSTOMER_RECEIVABLE'],
   ['1200', 'Inventory', 'asset', 'INVENTORY'],
   ['1210', 'Goods in transit', 'asset', 'GOODS_IN_TRANSIT'],
   ['1300', 'Input CGST', 'asset', 'GST_IN_CGST'],
@@ -48,12 +50,15 @@ export const CHART: [
   ['2300', 'Output CGST', 'liability', 'GST_OUT_CGST'],
   ['2301', 'Output SGST', 'liability', 'GST_OUT_SGST'],
   ['2302', 'Output IGST', 'liability', 'GST_OUT_IGST'],
+  ['2400', 'Gift vouchers outstanding', 'liability', 'GIFT_VOUCHERS'],
   ['3000', "Owner's capital", 'equity', 'CAPITAL'],
   ['4000', 'Sales', 'income', 'SALES'],
   ['5000', 'Cost of goods sold', 'expense', 'COGS'],
   ['5100', 'Purchase price variance', 'expense', 'PURCHASE_PRICE_VARIANCE'],
   ['5200', 'Stock shortage and damage', 'expense', 'STOCK_SHORTAGE'],
+  ['5300', 'Store petty expenses', 'expense', 'PETTY_CASH'],
   ['5900', 'Rounding off', 'expense', 'ROUND_OFF'],
+  ['5910', 'Cash short and excess', 'expense', 'CASH_SHORT_EXCESS'],
 ];
 // Sub-ledger accounts only documents may post to, so the stock book and the
 // vendor ledger always agree with the general ledger.
@@ -74,12 +79,26 @@ interface PostLine {
   site?: string | null;
 }
 
-async function keys(c: Ctx) {
+async function keys(c: Ctx, fill = true): Promise<Map<string, string>> {
   const found = await rows<{ key: string; id: string }>(
     c,
     sql`select system_key key,id from erp_account where system_key is not null`,
   );
-  return new Map(found.map((r) => [r.key, r.id]));
+  const map = new Map(found.map((r) => [r.key, r.id]));
+  // Accounts added by later modules (e.g. POS) appear for shops that switched
+  // finance on earlier.
+  if (fill && map.size && CHART.some(([, , , key]) => key && !map.has(key))) {
+    await seed(c);
+    return keys(c, false);
+  }
+  return map;
+}
+
+async function seed(c: Ctx) {
+  for (const [code, name, kind, key, cash] of CHART)
+    await c.tx.execute(
+      sql`insert into erp_account(id,org_id,created_by,updated_by,code,name,kind,system_key,is_cash)values(${v7()},${c.org},${c.user},${c.user},${code},${name},${kind},${key},${cash ?? false}) on conflict do nothing`,
+    );
 }
 
 export async function financeReady(c: Ctx) {
@@ -129,7 +148,11 @@ export async function post(
       | 'purchase_invoice'
       | 'payment'
       | 'manual'
-      | 'reversal';
+      | 'reversal'
+      | 'pos_bill'
+      | 'petty_cash'
+      | 'day_end'
+      | 'deficit';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -270,6 +293,103 @@ async function postEvent(c: Ctx, e: Event) {
       });
     return true;
   }
+  if (e.event === 'bill.posted') {
+    const b = (
+      await rows<Record<string, string>>(
+        c,
+        sql`select doc_no no,site_id site,taxable,cgst,sgst,igst,round_off,cost,customer_phone phone from erp_bill where id=${e.doc}`,
+      )
+    )[0];
+    if (!b) return false;
+    const site = { site: b.site };
+    const tenders = await rows<{ mode: string; amount: string }>(
+      c,
+      sql`select mode,sum(amount) amount from erp_bill_tender where bill_id=${e.doc} group by mode`,
+    );
+    const tenderKey: Record<string, Key> = {
+      cash: 'CASH',
+      card: 'CARD_UPI_CLEARING',
+      upi: 'CARD_UPI_CLEARING',
+      wallet: 'CARD_UPI_CLEARING',
+      gift_voucher: 'GIFT_VOUCHERS',
+      credit: 'CUSTOMER_RECEIVABLE',
+    };
+    await post(c, {
+      unit: String(p.unit),
+      date: String(p.date),
+      source: 'pos_bill',
+      sourceId: e.doc,
+      reference: b.no as string,
+      narration: 'Store bill',
+      lines: [
+        ...tenders.map((t) =>
+          signed(tenderKey[t.mode] as Key, Number(t.amount), site),
+        ),
+        signed('SALES', -Number(b.taxable), site),
+        signed('GST_OUT_CGST', -Number(b.cgst), site),
+        signed('GST_OUT_SGST', -Number(b.sgst), site),
+        signed('GST_OUT_IGST', -Number(b.igst), site),
+        signed('ROUND_OFF', -Number(b.round_off), site),
+        signed('COGS', Number(b.cost), site),
+        signed('INVENTORY', -Number(b.cost), site),
+      ],
+    });
+    return true;
+  }
+  if (e.event === 'deficit.settled') {
+    const cost = Number(p.cost);
+    if (cost)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'deficit',
+        sourceId: e.doc,
+        reference: 'NEG-STOCK',
+        narration: 'Cost of stock sold before it arrived',
+        lines: [
+          dr('COGS', cost, { site: String(p.site) }),
+          cr('INVENTORY', cost, { site: String(p.site) }),
+        ],
+      });
+    return true;
+  }
+  if (e.event === 'petty.posted') {
+    await post(c, {
+      unit: String(p.unit),
+      date: String(p.date),
+      source: 'petty_cash',
+      sourceId: e.doc,
+      reference: 'PETTY',
+      narration: String(p.head).slice(0, 200),
+      lines: [
+        dr('PETTY_CASH', Number(p.amount), { site: String(p.site) }),
+        cr('CASH', Number(p.amount), { site: String(p.site) }),
+      ],
+    });
+    return true;
+  }
+  if (e.event === 'day.closed') {
+    const site = { site: String(p.site) };
+    const deposited = Number(p.deposited),
+      variance = Number(p.variance);
+    if (deposited || variance)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'day_end',
+        sourceId: e.doc,
+        reference: 'DAY-END',
+        narration: 'Store day end: cash to bank',
+        lines: [
+          dr('BANK', deposited, site),
+          cr('CASH', deposited, site),
+          // Shortage: expense; excess: income on the same account.
+          signed('CASH', variance, site),
+          signed('CASH_SHORT_EXCESS', -variance, site),
+        ],
+      });
+    return true;
+  }
   return false; // unknown events wait for the module that understands them
 }
 
@@ -294,10 +414,7 @@ export async function drain(c: Ctx) {
 
 export async function setup(c: Ctx) {
   if (c.role !== 'owner') fail('OWNER_ONLY', 403);
-  for (const [code, name, kind, key, cash] of CHART)
-    await c.tx.execute(
-      sql`insert into erp_account(id,org_id,created_by,updated_by,code,name,kind,system_key,is_cash)values(${v7()},${c.org},${c.user},${c.user},${code},${name},${kind},${key},${cash ?? false}) on conflict do nothing`,
-    );
+  await seed(c);
   return { accounts: CHART.length, posted: await drain(c) };
 }
 

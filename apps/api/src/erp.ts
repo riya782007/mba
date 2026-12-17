@@ -28,6 +28,7 @@ import {
 import { fail } from './billing-book';
 import { databaseToken } from './console';
 import * as finance from './erp-finance';
+import * as retail from './erp-retail';
 import * as stock from './erp-stock';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
@@ -47,7 +48,21 @@ const READS = new Set([
   'uninvoiced',
   'ledger',
   'trial',
+  'promotions',
+  'price',
+  'findBill',
+  'bills',
+  'day',
 ]);
+// Store security: cashiers (members) and managers run the counter; managers
+// close the day; everything else is owner/admin.
+const COUNTER = new Set(['bill', 'dayOpen', 'pettyCash']);
+function mayWrite(role: string, action: string) {
+  if (role === 'owner' || role === 'admin') return true;
+  if (COUNTER.has(action)) return retail.POS_ROLES.has(role);
+  if (action === 'dayClose') return retail.MANAGERS.has(role);
+  return false;
+}
 const conflict = (code = 'VERSION_CONFLICT'): never => fail(code, 409);
 
 type Ctx = { tx: ScopedTransaction; org: string; user: string; role: string };
@@ -277,6 +292,26 @@ async function run(c: Ctx, x: ErpCommand) {
       return finance.ledger(c, x);
     case 'trial':
       return finance.trial(c, x);
+    case 'promotion':
+      return retail.promotion(c, x);
+    case 'promotions':
+      return retail.promotions(c);
+    case 'price':
+      return retail.price(c, x);
+    case 'bill':
+      return retail.bill(c, x);
+    case 'findBill':
+      return retail.findBill(c, x);
+    case 'bills':
+      return retail.bills(c, x);
+    case 'dayOpen':
+      return retail.dayOpen(c, x);
+    case 'pettyCash':
+      return retail.pettyCash(c, x);
+    case 'dayClose':
+      return retail.dayClose(c, x);
+    case 'day':
+      return retail.dayReport(c, x);
     case 'vendor':
       return stock.vendor(c, x);
     case 'po':
@@ -341,8 +376,7 @@ export class Erp {
           if (!role) return fail('FORBIDDEN', 403);
           await assertFeature(tx, 'erp');
           const write = !READS.has(x.action);
-          if (write && role !== 'owner' && role !== 'admin')
-            return fail('FORBIDDEN', 403);
+          if (write && !mayWrite(role, x.action)) return fail('FORBIDDEN', 403);
           const ctx = { tx, org, user, role };
           const result = await run(ctx, x);
           // Stock documents post their journals in the same transaction once

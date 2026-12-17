@@ -871,3 +871,143 @@
   flex: 0 1 220px;
   min-width: 0;
 }
+
+/* ERP store counter */
+.posGrid {
+  display: grid;
+  gap: 1em;
+  margin: 1em 0 2em;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+  align-items: start;
+}
+@media (max-width: 950px) {
+  .posGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.posPay {
+  position: sticky;
+  top: 1em;
+}
+.posStatus {
+  margin: 0 0 1em;
+  color: var(--muted);
+}
+.posHits {
+  margin: 0.5em 0 1em;
+  max-height: 18em;
+  overflow: auto;
+}
+.posLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 0.4em 0;
+  border-bottom: 1px solid var(--line);
+}
+.posLine b {
+  overflow-wrap: anywhere;
+}
+.posLine small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.posLine > span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.posReturn {
+  margin-top: 1.2em;
+}
+.posReturn summary {
+  cursor: pointer;
+  font-weight: 650;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.posTotals {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.35em 1em;
+  margin: 0.8em 0 1em;
+}
+.posTotals dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.posTotals .posDue {
+  font-weight: 750;
+  font-size: 1.25em;
+  border-top: 1px solid var(--line);
+  padding-top: 0.35em;
+}
+.posModes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0 8px;
+}
+.posChange {
+  font-size: 1.1em;
+}
+.posChecks,
+.posSlabs {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.6em 0.9em;
+  margin: 0 0 0.9em;
+}
+.posChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1em;
+}
+.posChecks label {
+  margin: 0.2em 0;
+  color: inherit;
+}
+.posSlabs .erpVoucherLine {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 8px;
+}
+.posReceipt {
+  margin-top: 1em;
+  padding: 1em;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .posReceipt,
+  .posReceipt * {
+    visibility: visible;
+  }
+  .posReceipt {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 80mm;
+    border: 0;
+  }
+  .posReceipt button {
+    display: none;
+  }
+}
+.nej .posToggle,
+.nej .posChecks label {
+  display: flex;
+  gap: 0.5em;
+  align-items: flex-start;
+}
+.nej .posToggle input,
+.nej .posChecks input {
+  width: 1.2em;
+  height: 1.2em;
+  min-height: 0;
+  flex: none;
+  margin-top: 0.15em;
+}

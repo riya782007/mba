@@ -92,6 +92,13 @@
       "when": 1797520000000,
       "tag": "0012_erp_finance",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797610000000,
+      "tag": "0013_erp_retail",
+      "breakpoints": true
     }
   ]
 }

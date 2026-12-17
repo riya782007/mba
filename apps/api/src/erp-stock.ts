@@ -25,14 +25,14 @@ export type Ctx = {
 };
 type Cmd<A extends ErpCommand['action']> = Extract<ErpCommand, { action: A }>;
 
-async function rows<T extends Record<string, unknown>>(
+export async function rows<T extends Record<string, unknown>>(
   tx: ScopedTransaction,
   q: ReturnType<typeof sql>,
 ) {
   return (await tx.execute<T>(q)).rows as T[];
 }
 const conflict = (code = 'VERSION_CONFLICT'): never => fail(code, 409);
-const guard = <T>(f: () => T): T => {
+export const guard = <T>(f: () => T): T => {
   try {
     return f();
   } catch (e) {
@@ -41,7 +41,7 @@ const guard = <T>(f: () => T): T => {
   }
 };
 
-async function outbox(
+export async function outbox(
   c: Ctx,
   event: string,
   doc: string,
@@ -52,7 +52,7 @@ async function outbox(
   );
 }
 
-async function docNo(c: Ctx, unit: string, type: string, date: string) {
+export async function docNo(c: Ctx, unit: string, type: string, date: string) {
   try {
     return (
       await rows<{ n: string }>(
@@ -68,7 +68,7 @@ async function docNo(c: Ctx, unit: string, type: string, date: string) {
   }
 }
 
-async function periodOpen(c: Ctx, unit: string, date: string) {
+export async function periodOpen(c: Ctx, unit: string, date: string) {
   try {
     await c.tx.execute(
       sql`select erp_assert_period_open(${unit}::uuid,'inventory',${date}::date)`,
@@ -83,7 +83,7 @@ async function periodOpen(c: Ctx, unit: string, date: string) {
   }
 }
 
-async function site(c: Ctx, id: string, unit: string) {
+export async function site(c: Ctx, id: string, unit: string) {
   const s = (
     await rows<{ ou: string; active: boolean; kind: string }>(
       c.tx,
@@ -128,7 +128,7 @@ export async function receive(
     site: string;
     item: string;
     date: string;
-    source: 'grc' | 'transfer_in' | 'opening';
+    source: 'grc' | 'transfer_in' | 'opening' | 'sale_return';
     doc: string;
     qty: number;
     value: number;
@@ -142,7 +142,58 @@ export async function receive(
   await c.tx.execute(
     sql`insert into erp_stock_move(id,org_id,created_by,site_id,item_id,layer_id,on_date,doc_type,doc_id,qty,value)values(${v7()},${c.org},${c.user},${x.site},${x.item},${layer},${x.date},${x.source},${x.doc},${x.qty},${x.value})`,
   );
+  await settleDeficits(c, { ...x, layer });
   return layer;
+}
+
+// Stock sold while the store had none (negative-stock policy) is costed from
+// the first receipt that follows: oldest deficit first, at this layer's cost.
+async function settleDeficits(
+  c: Ctx,
+  x: {
+    site: string;
+    item: string;
+    date: string;
+    layer: string;
+    qty: number;
+    value: number;
+  },
+) {
+  const open = await rows<{ id: string; bill: string; left: string }>(
+    c.tx,
+    sql`select id,bill_id bill,qty_left "left" from erp_stock_deficit where site_id=${x.site} and item_id=${x.item} and qty_left>0 order by seq`,
+  );
+  let qty = x.qty,
+    value = x.value;
+  for (const d of open) {
+    if (!qty) break;
+    const take = Math.min(qty, Number(d.left));
+    const cost = take === qty ? value : mulDiv(value, take, qty);
+    qty -= take;
+    value -= cost;
+    await c.tx.execute(
+      sql`update erp_stock_layer set qty_left=qty_left-${take},value_left=value_left-${cost} where id=${x.layer}`,
+    );
+    await c.tx.execute(
+      sql`update erp_stock_deficit set qty_left=qty_left-${take},cost_settled=cost_settled+${cost} where id=${d.id}`,
+    );
+    await c.tx.execute(
+      sql`insert into erp_stock_move(id,org_id,created_by,site_id,item_id,layer_id,on_date,doc_type,doc_id,qty,value)values(${v7()},${c.org},${c.user},${x.site},${x.item},${x.layer},${x.date},'sale',${d.bill},${-take},${-cost})`,
+    );
+    const unit = (
+      await rows<{ ou: string }>(
+        c.tx,
+        sql`select ou_id ou from erp_site where id=${x.site}`,
+      )
+    )[0]?.ou;
+    await outbox(c, 'deficit.settled', v7(), {
+      unit: unit as string,
+      site: x.site,
+      date: x.date,
+      cost,
+      bill: d.bill,
+    });
+  }
 }
 
 // Oldest layers first, under a per-(site,item) lock plus row locks.
@@ -152,9 +203,10 @@ export async function issue(
     site: string;
     item: string;
     date: string;
-    docType: 'transfer_out';
+    docType: 'transfer_out' | 'sale';
     doc: string;
     qty: number;
+    allowNegative?: boolean;
   },
 ) {
   await lockItem(c, x.site, x.item);
@@ -177,9 +229,9 @@ export async function issue(
       value: Number(l.value),
     })),
   );
-  // Negative stock is blocked in E1 regardless of site policy; deficits are
-  // settled by the final COGS run once POS sales arrive (E3).
-  const out = guard(() => stock.issue(x.qty));
+  // Negative stock only where the store's policy allows it (POS sales); the
+  // uncovered quantity is returned as `short` and costed at the next receipt.
+  const out = guard(() => stock.issue(x.qty, x.allowNegative ?? false));
   for (const s of out.slices) {
     await c.tx.execute(
       sql`update erp_stock_layer set qty_left=qty_left-${s.qty},value_left=value_left-${s.cost} where id=${s.layer}`,
@@ -574,7 +626,7 @@ export async function lookup(c: Ctx, x: Cmd<'lookup'>) {
   return {
     items: await rows(
       c.tx,
-      sql`select i.id,i.sku,i.size,i.colour,s.name style,s.hsn,i.mrp::int mrp,i.wsp::int wsp from erp_item i join erp_style s on s.id=i.style_id where i.active and (i.sku ilike ${x.q + '%'} or i.barcode=${x.q} or s.name ilike ${'%' + x.q + '%'}) order by i.sku limit 20`,
+      sql`select i.id,i.sku,i.size,i.colour,s.name style,s.hsn,i.mrp::int mrp,i.rsp::int rsp,i.wsp::int wsp from erp_item i join erp_style s on s.id=i.style_id where i.active and (i.sku ilike ${x.q + '%'} or i.barcode=${x.q} or s.name ilike ${'%' + x.q + '%'}) order by i.sku limit 20`,
     ),
   };
 }
