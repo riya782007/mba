@@ -17,7 +17,7 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     headers: { 'x-playwright-fixture': '1' },
   });
   await page.reload();
-  const tabs = [
+  const tabs: [string, string][] = [
     ['Legal entities', 'Add legal entity'],
     ['Stores & warehouses', 'Add store or warehouse'],
     ['Document numbers', 'Add numbering series'],
