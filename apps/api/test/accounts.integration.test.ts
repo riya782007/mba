@@ -2818,6 +2818,383 @@ describe('authenticated account API', () => {
     ).rejects.toThrow();
     vi.unstubAllEnvs();
   }, 90000);
+  it('ERP sales: price list, credit hold, challans, GST invoice, credit note, receipts and service invoice', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Wholesale',
+          kind: 'retailer',
+          city: 'Surat',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Kapda Wholesale LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'WH1',
+        name: 'Bhiwandi',
+        kind: 'warehouse',
+        stateCode: '27',
+      })
+    ).id;
+    for (const docType of [
+      'grc',
+      'sales_order',
+      'delivery_challan',
+      'sales_invoice',
+      'service_invoice',
+      'sales_return',
+      'receipt',
+    ])
+      await ok({
+        action: 'series',
+        unit,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType.slice(0, 3).toUpperCase() + '/',
+        width: 5,
+      });
+    await ok({ action: 'financeSetup' });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'SHIRT',
+        name: 'Oxford Shirt',
+        hsn: '6205',
+        category: 'Shirt',
+        brand: 'Kapda',
+        sizes: ['M'],
+        colours: ['Blue'],
+        mrp: 199900,
+        rsp: 199900,
+        wsp: 100000,
+      },
+    });
+    const item = (
+      (await ok({ action: 'lookup', q: 'SHIRT' })).items as { id: string }[]
+    )[0]?.id;
+    const vendor = (
+      await ok({
+        action: 'vendor',
+        code: 'LT',
+        name: 'Local Tailor',
+        stateCode: '27',
+      })
+    ).id;
+    await ok({
+      action: 'grc',
+      unit,
+      site: wh,
+      vendor,
+      date: '2026-12-01',
+      lines: [{ item, qty: 20000, rate: 60000 }],
+    });
+
+    await refused(
+      {
+        action: 'priceList',
+        code: 'BAD',
+        name: 'Clash',
+        rules: [
+          {
+            id: 'a',
+            priority: 1,
+            match: { category: 'Shirt' },
+            mode: 'markdown',
+            basis: 'rsp',
+            bp: 4000,
+          },
+          {
+            id: 'b',
+            priority: 1,
+            match: { brand: 'Kapda' },
+            mode: 'fixed',
+            price: 90000,
+          },
+        ],
+      },
+      'PRICE_RULES_CONFLICT',
+    );
+    const list = (
+      await ok({
+        action: 'priceList',
+        code: 'DIST',
+        name: 'Distributors',
+        rules: [
+          {
+            id: 'shirts',
+            priority: 10,
+            match: { category: 'Shirt' },
+            mode: 'markdown',
+            basis: 'rsp',
+            bp: 4000,
+          },
+        ],
+      })
+    ).id;
+    const ka = '29AAPFU0939F1Z' + gstinCheckDigit('29AAPFU0939F1Z');
+    const dealer = (
+      await ok({
+        action: 'customer',
+        code: 'BLR1',
+        name: 'Bengaluru Traders',
+        gstin: ka,
+        creditLimit: 1000000,
+        creditDays: 45,
+        priceList: list,
+      })
+    ).id;
+    const local = (
+      await ok({
+        action: 'customer',
+        code: 'TAILOR',
+        name: 'Andheri Alterations',
+        stateCode: '27',
+      })
+    ).id;
+
+    // Price list price, then a credit hold that only the owner can release.
+    const order = await ok({
+      action: 'so',
+      unit,
+      site: wh,
+      customer: dealer,
+      date: '2026-12-02',
+      lines: [{ item, qty: 10000 }],
+    });
+    expect(order).toMatchObject({ status: 'held', value: 1199400 + 59970 });
+    const soList = (await ok({ action: 'salesDocs', kind: 'so' }))
+      .documents as {
+      id: string;
+      version: number;
+      lines: { id: string; rate: number; rule: string }[];
+    }[];
+    const line = soList[0]?.lines[0];
+    expect(line).toMatchObject({ rate: 119940, rule: 'shirts' });
+    await refused(
+      {
+        action: 'challan',
+        so: order.id,
+        date: '2026-12-03',
+        lines: [{ soLine: line?.id, qty: 6000 }],
+      },
+      'SO_ON_CREDIT_HOLD',
+    );
+    await ok({
+      action: 'soRelease',
+      so: order.id,
+      version: soList[0]?.version,
+    });
+    await refused(
+      {
+        action: 'challan',
+        so: order.id,
+        date: '2026-12-03',
+        lines: [{ soLine: line?.id, qty: 11000 }],
+      },
+      'DISPATCH_EXCEEDS_ORDER',
+    );
+    const c1 = await ok({
+      action: 'challan',
+      so: order.id,
+      date: '2026-12-03',
+      lines: [{ soLine: line?.id, qty: 6000 }],
+    });
+    const c2 = await ok({
+      action: 'challan',
+      so: order.id,
+      date: '2026-12-04',
+      lines: [{ soLine: line?.id, qty: 4000 }],
+    });
+    expect(c1.cost + c2.cost).toBe(600000);
+    expect(
+      (
+        (await ok({ action: 'salesDocs', kind: 'so' })).documents as {
+          status: string;
+        }[]
+      )[0]?.status,
+    ).toBe('closed');
+
+    // One inter-state invoice for both challans: IGST, rounded, due after 45 days.
+    const inv = await ok({
+      action: 'salesInvoice',
+      challans: [c1.id, c2.id],
+      date: '2026-12-05',
+    });
+    expect(inv).toMatchObject({
+      total: 1259400,
+      dueDate: '2027-01-19',
+      ewbRequired: false,
+    });
+    await refused(
+      { action: 'salesInvoice', challans: [c2.id], date: '2026-12-05' },
+      'CHALLAN_ALREADY_INVOICED',
+    );
+
+    // Credit note for 2 shirts: proportional value, stock back at cost.
+    const invLine = (
+      (await ok({ action: 'salesDocs', kind: 'invoice' })).documents as {
+        lines: { id: string }[];
+      }[]
+    )[0]?.lines;
+    const cn = await ok({
+      action: 'salesReturn',
+      invoice: inv.id,
+      date: '2026-12-08',
+      reason: 'Damaged in transit',
+      lines: [{ line: invLine?.[0]?.id, qty: 2000 }],
+    });
+    await refused(
+      {
+        action: 'salesReturn',
+        invoice: inv.id,
+        date: '2026-12-08',
+        reason: 'Again',
+        lines: [
+          { line: invLine?.[0]?.id, qty: 5000 },
+          { line: invLine?.[1]?.id, qty: 4000 },
+        ],
+      },
+      'RETURN_EXCEEDS_SOLD',
+    );
+    const bank = (
+      (await ok({ action: 'view' })).accounts as {
+        id: string;
+        systemKey: string;
+      }[]
+    ).find((a) => a.systemKey === 'BANK')?.id;
+    await ok({
+      action: 'receipt',
+      unit,
+      customer: dealer,
+      account: bank,
+      date: '2026-12-10',
+      amount: 500000,
+      mode: 'neft',
+      reference: 'UTR9',
+    });
+    const owed = 1259400 - cn.total - 500000;
+    const ledger = await ok({ action: 'ledger', customer: dealer });
+    expect(Number(ledger.lines.at(-1).balance)).toBe(owed);
+    const custs = (await ok({ action: 'customers' })).customers as {
+      id: string;
+      outstanding: number;
+    }[];
+    expect(custs.find((x) => x.id === dealer)?.outstanding).toBe(owed);
+
+    // Service invoice within the state: CGST + SGST at the SAC rate.
+    const svc = await ok({
+      action: 'serviceInvoice',
+      unit,
+      customer: local,
+      date: '2026-12-11',
+      lines: [
+        {
+          description: 'Alteration charges',
+          sac: '998599',
+          rate: 50000,
+          taxBp: 1800,
+        },
+      ],
+    });
+    expect(svc.total).toBe(59000);
+
+    // The receivable belongs to documents; the books tie out.
+    const recv = (
+      (await ok({ action: 'view' })).accounts as {
+        id: string;
+        systemKey: string;
+      }[]
+    ).find((a) => a.systemKey === 'CUSTOMER_RECEIVABLE')?.id;
+    await refused(
+      {
+        action: 'journal',
+        unit,
+        date: '2026-12-12',
+        narration: 'Write off',
+        lines: [
+          { account: recv, debit: 0, credit: 100 },
+          { account: bank, debit: 100, credit: 0 },
+        ],
+      },
+      'SYSTEM_ACCOUNT_LOCKED',
+    );
+    const tb = await ok({ action: 'trial' });
+    expect(tb.debit).toBe(tb.credit);
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_outbox where processed_at is null`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+    });
+  }, 90000);
   it('ERP retail: promotions, POS bills, exchange, refunds, negative stock and day end', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

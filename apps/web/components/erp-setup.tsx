@@ -18,6 +18,7 @@ import {
 import { accountRequest, AccountRequestError } from './account/client';
 import { type Account, FinanceTab } from './erp-finance';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
+import { SalesTab } from './erp-sales';
 import {
   PurchaseTab,
   StockTab,
@@ -88,6 +89,7 @@ const TABS = [
   'purchase',
   'transfers',
   'stock',
+  'sales',
   'promotions',
   'counter',
   'day',
@@ -249,6 +251,7 @@ export function ErpSetup({ org }: { org: string }) {
     purchase: bi('Purchasing', 'खरीद'),
     transfers: bi('Transfers', 'ट्रांसफ़र'),
     stock: bi('Stock', 'स्टॉक'),
+    sales: bi('Sales & distribution', 'बिक्री व वितरण'),
     promotions: bi('Promotions', 'ऑफ़र'),
     counter: bi('Billing counter', 'बिलिंग काउंटर'),
     day: bi('Store day', 'स्टोर का दिन'),
@@ -629,6 +632,15 @@ export function ErpSetup({ org }: { org: string }) {
           />
         )}
         {tab === 'stock' && <StockTab bi={bi} sites={v.sites} call={call} />}
+        {tab === 'sales' && (
+          <SalesTab
+            bi={bi}
+            units={v.units}
+            sites={v.sites}
+            accounts={v.accounts}
+            call={call}
+          />
+        )}
         {tab === 'promotions' && (
           <PromotionsTab bi={bi} sites={v.sites} styles={styles} call={call} />
         )}

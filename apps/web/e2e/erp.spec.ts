@@ -225,3 +225,66 @@ test('store counter: promotions, a bill with change, a return and the day end', 
     fullPage: true,
   });
 });
+
+test('sales and distribution: credit hold, pick and dispatch, invoices, credit notes and receipts', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const check = async (name: string) => {
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze()
+      ).violations,
+    ).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath(name + '.png'),
+      fullPage: true,
+    });
+  };
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'New sales order' }),
+  ).toBeVisible();
+  await expect(page.getByText('Credit hold')).toBeVisible();
+  await page
+    .getByRole('searchbox', { name: 'Find item by SKU or name' })
+    .fill('TEE');
+  await page.getByRole('button', { name: /TEE101-M-BLACK/ }).click();
+  await check('sales-orders');
+  await page.getByRole('button', { name: 'Pick & dispatch' }).click();
+  await expect(page.getByText('to pick 3')).toBeVisible();
+  await page.getByRole('spinbutton', { name: 'Dispatch' }).fill('3');
+  await page.getByRole('button', { name: 'Make delivery challan' }).click();
+  await expect(page.getByText('Challan made · DC/00012')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page.getByRole('checkbox', { name: /DC\/00011/ }).check();
+  await page.getByRole('button', { name: 'Make GST invoice' }).click();
+  await expect(page.getByText('Invoice made · INV/00032')).toBeVisible();
+  await page.getByRole('button', { name: 'Credit note', exact: true }).click();
+  await expect(page.getByText('can return 8')).toBeVisible();
+  await check('sales-invoices');
+
+  await page.getByRole('button', { name: 'Receipts', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Money received from a customer' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Customers', exact: true }).click();
+  await expect(page.getByText('Bengaluru Traders')).toBeVisible();
+  await page.getByRole('button', { name: 'Price lists', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'New price list' }),
+  ).toBeVisible();
+  await check('sales-prices');
+});

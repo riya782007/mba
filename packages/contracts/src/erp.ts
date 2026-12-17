@@ -24,6 +24,7 @@ export const siteKind = z.enum([
   'unmanaged',
 ]);
 export const docType = z.enum([
+  'receipt',
   'po',
   'grc',
   'purchase_invoice',
@@ -275,6 +276,7 @@ export const erpCommand = z.discriminatedUnion('action', [
     unit: id.optional(),
     account: id.optional(),
     vendor: id.optional(),
+    customer: id.optional(),
     from: date.optional(),
     to: date.optional(),
   }),
@@ -409,6 +411,129 @@ export const erpCommand = z.discriminatedUnion('action', [
     note: z.string().trim().max(200).optional(),
   }),
   z.strictObject({ action: z.literal('day'), site: id, date: date.optional() }),
+  // ---- Sales and distribution (E4) ----
+  z.strictObject({
+    action: z.literal('customer'),
+    id: id.optional(),
+    version: version.optional(),
+    code,
+    name: z.string().trim().min(2).max(100),
+    gstin: z.string().trim().toUpperCase().optional(),
+    stateCode: stateCode.optional(),
+    creditLimit: z.int().min(0).max(100_000_000_000).nullable().default(null),
+    creditDays: z.int().min(0).max(365).default(30),
+    priceList: id.nullable().optional(),
+    phone: z
+      .string()
+      .regex(/^[6-9][0-9]{9}$/)
+      .optional(),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({
+    action: z.literal('customers'),
+    q: z.string().trim().max(40).default(''),
+  }),
+  z.strictObject({
+    action: z.literal('priceList'),
+    id: id.optional(),
+    version: version.optional(),
+    code,
+    name: z.string().trim().min(2).max(80),
+    rules: z
+      .array(
+        z
+          .strictObject({
+            id: z.string().regex(/^[A-Za-z0-9_-]{1,20}$/),
+            priority: z.int().min(1).max(999),
+            from: date.optional(),
+            to: date.optional(),
+            match: z
+              .strictObject({
+                category: z.string().trim().min(1).max(40).optional(),
+                brand: z.string().trim().min(1).max(40).optional(),
+                style: z.string().trim().min(1).max(24).optional(),
+              })
+              .default({}),
+            mode: z.enum(['fixed', 'markup', 'markdown']),
+            price: paise.optional(),
+            basis: z.enum(['rsp', 'wsp']).optional(),
+            bp: z.int().min(0).max(100_000).optional(),
+          })
+          .refine(
+            (r) =>
+              r.mode === 'fixed'
+                ? r.price !== undefined
+                : r.basis !== undefined && r.bp !== undefined,
+            {
+              message:
+                'Fixed needs a price; markup or markdown needs a basis and percent',
+            },
+          ),
+      )
+      .max(500),
+  }),
+  z.strictObject({ action: z.literal('priceLists') }),
+  z.strictObject({
+    action: z.literal('so'),
+    unit: id,
+    site: id,
+    customer: id,
+    date,
+    lines: lines({
+      item: id,
+      qty,
+      rate: paise.optional(),
+      discountBp: z.int().min(0).max(10_000).default(0),
+    }),
+  }),
+  z.strictObject({ action: z.literal('soRelease'), so: id, version }),
+  z.strictObject({ action: z.literal('soCancel'), so: id, version }),
+  z.strictObject({
+    action: z.literal('challan'),
+    so: id,
+    date,
+    lines: lines({ soLine: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('salesInvoice'),
+    challans: z.array(id).min(1).max(50),
+    date,
+  }),
+  z.strictObject({
+    action: z.literal('serviceInvoice'),
+    unit: id,
+    customer: id,
+    date,
+    lines: lines({
+      description: z.string().trim().min(2).max(120),
+      sac: z.string().regex(/^99[0-9]{4}$/),
+      qty: qty.default(1000),
+      rate: paise,
+      taxBp: z.int().min(0).max(2800),
+    }),
+  }),
+  z.strictObject({
+    action: z.literal('receipt'),
+    unit: id,
+    customer: id,
+    account: id,
+    date,
+    amount: z.int().min(1).max(100_000_000_000),
+    mode: z.enum(['neft', 'rtgs', 'imps', 'upi', 'cheque', 'cash']),
+    reference: z.string().trim().max(40).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('salesReturn'),
+    invoice: id,
+    date,
+    reason: z.string().trim().min(2).max(120),
+    lines: lines({ line: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('salesDocs'),
+    kind: z.enum(['so', 'challan', 'invoice', 'return', 'receipt']),
+    customer: id.optional(),
+  }),
   z.strictObject({
     action: z.literal('styles'),
     q: z.string().trim().max(40).default(''),

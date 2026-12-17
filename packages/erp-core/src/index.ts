@@ -7,3 +7,4 @@ export * from './promotions';
 export * from './reconcile';
 export * from './units';
 export * from './pos';
+export * from './sales';

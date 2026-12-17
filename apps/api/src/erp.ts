@@ -29,6 +29,7 @@ import { fail } from './billing-book';
 import { databaseToken } from './console';
 import * as finance from './erp-finance';
 import * as retail from './erp-retail';
+import * as sales from './erp-sales';
 import * as stock from './erp-stock';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
@@ -53,6 +54,9 @@ const READS = new Set([
   'findBill',
   'bills',
   'day',
+  'customers',
+  'priceLists',
+  'salesDocs',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -292,6 +296,32 @@ async function run(c: Ctx, x: ErpCommand) {
       return finance.ledger(c, x);
     case 'trial':
       return finance.trial(c, x);
+    case 'customer':
+      return sales.customer(c, x);
+    case 'customers':
+      return sales.customers(c, x);
+    case 'priceList':
+      return sales.priceList(c, x);
+    case 'priceLists':
+      return sales.priceLists(c);
+    case 'so':
+      return sales.so(c, x);
+    case 'soRelease':
+      return sales.soRelease(c, x);
+    case 'soCancel':
+      return sales.soCancel(c, x);
+    case 'challan':
+      return sales.challan(c, x);
+    case 'salesInvoice':
+      return sales.salesInvoice(c, x);
+    case 'serviceInvoice':
+      return sales.serviceInvoice(c, x);
+    case 'receipt':
+      return sales.receipt(c, x);
+    case 'salesReturn':
+      return sales.salesReturn(c, x);
+    case 'salesDocs':
+      return sales.salesDocs(c, x);
     case 'promotion':
       return retail.promotion(c, x);
     case 'promotions':

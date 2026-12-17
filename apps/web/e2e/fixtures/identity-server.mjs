@@ -532,6 +532,189 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'customers':
+          return json(res, 200, {
+            customers: [
+              {
+                id: '88888888-8888-4888-8888-888888888881',
+                code: 'BLR1',
+                name: 'Bengaluru Traders',
+                gstin: '29AAPFU0939F1ZT',
+                stateCode: '29',
+                creditLimit: 1000000,
+                creditDays: 45,
+                priceList: null,
+                phone: null,
+                active: true,
+                version: 1,
+                outstanding: 1259400,
+              },
+              {
+                id: '88888888-8888-4888-8888-888888888882',
+                code: 'TAILOR',
+                name: 'Andheri Alterations',
+                gstin: null,
+                stateCode: '27',
+                creditLimit: null,
+                creditDays: 30,
+                priceList: null,
+                phone: null,
+                active: true,
+                version: 1,
+                outstanding: 59000,
+              },
+            ],
+          });
+        case 'priceLists':
+          return json(res, 200, {
+            priceLists: [
+              {
+                id: randomUUID(),
+                code: 'DIST',
+                name: 'Distributors',
+                rules: [],
+                version: 1,
+              },
+            ],
+          });
+        case 'salesDocs': {
+          const docs = {
+            so: [
+              {
+                id: randomUUID(),
+                docNo: 'SO/00007',
+                date: '2026-12-16',
+                status: 'held',
+                version: 1,
+                value: 1259370,
+                site: sites[0].id,
+                customer: 'Bengaluru Traders',
+                customerId: '88888888-8888-4888-8888-888888888881',
+                lines: [
+                  {
+                    id: randomUUID(),
+                    item: items[0].id,
+                    sku: items[0].sku,
+                    qty: 10000,
+                    sent: 0,
+                    rate: 119940,
+                    discountBp: 0,
+                    rule: 'shirts',
+                  },
+                ],
+              },
+              {
+                id: randomUUID(),
+                docNo: 'SO/00006',
+                date: '2026-12-15',
+                status: 'open',
+                version: 2,
+                value: 629685,
+                site: sites[0].id,
+                customer: 'Bengaluru Traders',
+                customerId: '88888888-8888-4888-8888-888888888881',
+                lines: [
+                  {
+                    id: randomUUID(),
+                    item: items[0].id,
+                    sku: items[0].sku,
+                    qty: 5000,
+                    sent: 2000,
+                    rate: 119940,
+                    discountBp: 0,
+                    rule: 'shirts',
+                  },
+                ],
+              },
+            ],
+            challan: [
+              {
+                id: randomUUID(),
+                docNo: 'DC/00011',
+                date: '2026-12-16',
+                cost: 120000,
+                invoiced: false,
+                customer: 'Bengaluru Traders',
+                customerId: '88888888-8888-4888-8888-888888888881',
+                soNo: 'SO/00006',
+              },
+            ],
+            invoice: [
+              {
+                id: randomUUID(),
+                docNo: 'INV/00031',
+                date: '2026-12-05',
+                dueDate: '2027-01-19',
+                kind: 'goods',
+                total: 1259400,
+                taxable: 1199400,
+                cgst: 0,
+                sgst: 0,
+                igst: 59970,
+                ewbRequired: false,
+                customer: 'Bengaluru Traders',
+                customerId: '88888888-8888-4888-8888-888888888881',
+                lines: [
+                  {
+                    id: randomUUID(),
+                    sku: items[0].sku,
+                    qty: 10000,
+                    taxable: 1199400,
+                    returned: 2000,
+                  },
+                ],
+              },
+            ],
+            receipt: [
+              {
+                id: randomUUID(),
+                docNo: 'RC/00004',
+                date: '2026-12-10',
+                amount: 500000,
+                mode: 'neft',
+                reference: 'UTR9',
+                customer: 'Bengaluru Traders',
+              },
+            ],
+            return: [],
+          };
+          return json(res, 200, { documents: docs[x.kind] ?? [] });
+        }
+        case 'customer':
+        case 'priceList':
+        case 'soRelease':
+        case 'soCancel':
+          return json(res, 200, { id: randomUUID() });
+        case 'so':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'SO/00008',
+            status: 'open',
+            value: 125937,
+          });
+        case 'challan':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'DC/00012',
+            cost: 60000,
+          });
+        case 'salesInvoice':
+        case 'serviceInvoice':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'INV/00032',
+            total: 377800,
+            dueDate: '2027-01-31',
+            ewbRequired: false,
+          });
+        case 'salesReturn':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'CN/00002',
+            total: 125940,
+          });
+        case 'receipt':
+          return json(res, 200, { id: randomUUID(), docNo: 'RC/00005' });
         case 'promotions':
           return json(res, 200, {
             promotions: [

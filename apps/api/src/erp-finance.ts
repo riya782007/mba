@@ -67,6 +67,7 @@ const PROTECTED = new Set([
   'GOODS_IN_TRANSIT',
   'GRNI',
   'ACCOUNTS_PAYABLE',
+  'CUSTOMER_RECEIVABLE',
 ]);
 
 type Key = string;
@@ -76,6 +77,7 @@ interface PostLine {
   debit: number;
   credit: number;
   vendor?: string | null;
+  customer?: string | null;
   site?: string | null;
 }
 
@@ -152,7 +154,11 @@ export async function post(
       | 'pos_bill'
       | 'petty_cash'
       | 'day_end'
-      | 'deficit';
+      | 'deficit'
+      | 'challan'
+      | 'sales_invoice'
+      | 'sales_return'
+      | 'receipt';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -190,25 +196,33 @@ export async function post(
   let n = 0;
   for (const l of lines)
     await c.tx.execute(
-      sql`insert into erp_journal_line(id,org_id,journal_id,line_no,account_id,debit,credit,vendor_id,site_id)values(${v7()},${c.org},${id},${++n},${l.account},${l.debit},${l.credit},${l.vendor ?? null},${l.site ?? null})`,
+      sql`insert into erp_journal_line(id,org_id,journal_id,line_no,account_id,debit,credit,vendor_id,customer_id,site_id)values(${v7()},${c.org},${id},${++n},${l.account},${l.debit},${l.credit},${l.vendor ?? null},${l.customer ?? null},${l.site ?? null})`,
     );
   return id;
 }
 
-const dr = (key: Key, v: number, extra: Partial<PostLine> = {}): PostLine => ({
+export const dr = (
+  key: Key,
+  v: number,
+  extra: Partial<PostLine> = {},
+): PostLine => ({
   key,
   debit: v,
   credit: 0,
   ...extra,
 });
-const cr = (key: Key, v: number, extra: Partial<PostLine> = {}): PostLine => ({
+export const cr = (
+  key: Key,
+  v: number,
+  extra: Partial<PostLine> = {},
+): PostLine => ({
   key,
   debit: 0,
   credit: v,
   ...extra,
 });
 // Signed amount on one account: positive debits, negative credits.
-const signed = (key: Key, v: number, extra: Partial<PostLine> = {}) =>
+export const signed = (key: Key, v: number, extra: Partial<PostLine> = {}) =>
   v >= 0 ? dr(key, v, extra) : cr(key, -v, extra);
 
 // ---- Outbox: post journals for stock documents (now, or later on setup) -------
@@ -388,6 +402,76 @@ async function postEvent(c: Ctx, e: Event) {
           signed('CASH_SHORT_EXCESS', -variance, site),
         ],
       });
+    return true;
+  }
+  if (e.event === 'challan.posted') {
+    const cost = Number(p.cost);
+    if (cost)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'challan',
+        sourceId: e.doc,
+        reference: String(p.no),
+        narration: 'Goods dispatched to customer',
+        lines: [
+          dr('COGS', cost, { site: String(p.site) }),
+          cr('INVENTORY', cost, { site: String(p.site) }),
+        ],
+      });
+    return true;
+  }
+  if (e.event === 'invoice.posted') {
+    const i = (
+      await rows<Record<string, string>>(
+        c,
+        sql`select doc_no no,customer_id customer,taxable,cgst,sgst,igst,round_off,total from erp_sales_invoice where id=${e.doc}`,
+      )
+    )[0];
+    if (!i) return false;
+    await post(c, {
+      unit: String(p.unit),
+      date: String(p.date),
+      source: 'sales_invoice',
+      sourceId: e.doc,
+      reference: i.no as string,
+      narration: 'Sales invoice',
+      lines: [
+        dr('CUSTOMER_RECEIVABLE', Number(i.total), { customer: i.customer }),
+        cr('SALES', Number(i.taxable)),
+        cr('GST_OUT_CGST', Number(i.cgst)),
+        cr('GST_OUT_SGST', Number(i.sgst)),
+        cr('GST_OUT_IGST', Number(i.igst)),
+        signed('ROUND_OFF', -Number(i.round_off)),
+      ],
+    });
+    return true;
+  }
+  if (e.event === 'return.posted') {
+    const r = (
+      await rows<Record<string, string>>(
+        c,
+        sql`select doc_no no,customer_id customer,site_id site,taxable,cgst,sgst,igst,total,cost from erp_sales_return where id=${e.doc}`,
+      )
+    )[0];
+    if (!r) return false;
+    await post(c, {
+      unit: String(p.unit),
+      date: String(p.date),
+      source: 'sales_return',
+      sourceId: e.doc,
+      reference: r.no as string,
+      narration: 'Credit note for goods returned',
+      lines: [
+        dr('SALES', Number(r.taxable)),
+        dr('GST_OUT_CGST', Number(r.cgst)),
+        dr('GST_OUT_SGST', Number(r.sgst)),
+        dr('GST_OUT_IGST', Number(r.igst)),
+        cr('CUSTOMER_RECEIVABLE', Number(r.total), { customer: r.customer }),
+        dr('INVENTORY', Number(r.cost), { site: r.site ?? null }),
+        cr('COGS', Number(r.cost), { site: r.site ?? null }),
+      ],
+    });
     return true;
   }
   return false; // unknown events wait for the module that understands them
@@ -757,8 +841,9 @@ export async function trial(c: Ctx, x: Cmd<'trial'>) {
 
 export async function ledger(c: Ctx, x: Cmd<'ledger'>) {
   if (!(await financeReady(c))) fail('FINANCE_NOT_SET_UP', 409);
-  if (!x.account && !x.vendor) fail('ACCOUNT_OR_VENDOR_REQUIRED');
-  const filter = sql`(${x.account ?? null}::uuid is null or l.account_id=${x.account ?? null}::uuid) and (${x.vendor ?? null}::uuid is null or (l.vendor_id=${x.vendor ?? null}::uuid and a.system_key='ACCOUNTS_PAYABLE')) and (${x.unit ?? null}::uuid is null or j.ou_id=${x.unit ?? null}::uuid)`;
+  if (!x.account && !x.vendor && !x.customer)
+    fail('ACCOUNT_OR_VENDOR_REQUIRED');
+  const filter = sql`(${x.account ?? null}::uuid is null or l.account_id=${x.account ?? null}::uuid) and (${x.vendor ?? null}::uuid is null or (l.vendor_id=${x.vendor ?? null}::uuid and a.system_key='ACCOUNTS_PAYABLE')) and (${x.customer ?? null}::uuid is null or (l.customer_id=${x.customer ?? null}::uuid and a.system_key='CUSTOMER_RECEIVABLE')) and (${x.unit ?? null}::uuid is null or j.ou_id=${x.unit ?? null}::uuid)`;
   const opening = x.from
     ? Number(
         (
