@@ -51,16 +51,19 @@ export type Status =
   | 'only_in_portal' // supplier filed, not in our books
   | 'only_in_books'; // in our books, supplier has not filed
 
-// Uppercase, drop punctuation and spaces, drop a leading financial-year or
-// series prefix like "2026-27/" and leading zeros: "INV/0042" ~ "inv-42".
+// Uppercase, drop a leading financial-year prefix like "2026-27/", split into
+// runs of letters and digits and drop leading zeros in each digit run, keeping
+// run boundaries: "INV/0042" ~ "inv-42" and "TK/2026/0042" ~ "tk-2026-42",
+// while "1-23" and "12-3" stay different.
 export function normaliseInvoiceNo(value: string) {
-  const plain = value
-    .toUpperCase()
-    .replace(/^(?:FY)?\d{2,4}[-/]\d{2,4}[-/]/, '')
-    .replace(/[^0-9A-Z]/g, '');
-  const letters = plain.replace(/\d+$/, '');
-  const digits = (/\d+$/.exec(plain)?.[0] ?? '').replace(/^0+(?=\d)/, '');
-  return { full: letters + digits, digits };
+  const runs = (
+    value
+      .toUpperCase()
+      .replace(/^(?:FY)?\d{2,4}[-/]\d{2,4}[-/]/, '')
+      .match(/[A-Z]+|\d+/g) ?? []
+  ).map((r) => (/^\d/.test(r) ? r.replace(/^0+(?=\d)/, '') : r));
+  const digits = [...runs].reverse().find((r) => /^\d/.test(r)) ?? '';
+  return { full: runs.join('-'), digits };
 }
 
 export function reconcile2B(

@@ -16,6 +16,7 @@ import {
 } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { type Account, FinanceTab } from './erp-finance';
 import {
   PurchaseTab,
   StockTab,
@@ -70,6 +71,9 @@ type View = {
   series: Series[];
   locks: Lock[];
   vendors: Vendor[];
+  accounts: Account[];
+  finance: boolean;
+  role: string;
   styles: number;
 };
 
@@ -83,6 +87,7 @@ const TABS = [
   'purchase',
   'transfers',
   'stock',
+  'finance',
 ] as const;
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
 const fy = (d = new Date()) => {
@@ -234,6 +239,7 @@ export function ErpSetup({ org }: { org: string }) {
     purchase: bi('Purchasing', 'खरीद'),
     transfers: bi('Transfers', 'ट्रांसफ़र'),
     stock: bi('Stock', 'स्टॉक'),
+    finance: bi('Finance', 'फ़ाइनेंस'),
   };
 
   return (
@@ -554,6 +560,18 @@ export function ErpSetup({ org }: { org: string }) {
           />
         )}
         {tab === 'stock' && <StockTab bi={bi} sites={v.sites} call={call} />}
+        {tab === 'finance' && (
+          <FinanceTab
+            bi={bi}
+            ready={v.finance}
+            isOwner={v.role === 'owner'}
+            units={v.units}
+            vendors={v.vendors}
+            accounts={v.accounts}
+            send={send}
+            call={call}
+          />
+        )}
       </fieldset>
     </main>
   );
@@ -680,10 +698,10 @@ function SeriesTab({
           {bi('First number', 'पहला नंबर')}: <b>{preview}</b> ·{' '}
           {prefix.length + width}/16
           {tooLong && (
-            <strong role="alert">
+            <span className="erpWarn" role="alert">
               {' '}
               — {bi('too long for GST', 'GST के लिए बहुत लंबा')}
-            </strong>
+            </span>
           )}
         </p>
         <button className="primary" disabled={tooLong || !v.units.length}>

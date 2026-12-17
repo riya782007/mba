@@ -27,6 +27,7 @@ import {
 } from './account-routes';
 import { fail } from './billing-book';
 import { databaseToken } from './console';
+import * as finance from './erp-finance';
 import * as stock from './erp-stock';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
@@ -43,6 +44,9 @@ const READS = new Set([
   'stock',
   'moves',
   'documents',
+  'uninvoiced',
+  'ledger',
+  'trial',
 ]);
 const conflict = (code = 'VERSION_CONFLICT'): never => fail(code, 409);
 
@@ -81,7 +85,7 @@ export function matrix(style: StyleInput) {
   return cells;
 }
 
-async function view({ tx }: Ctx) {
+async function view({ tx, role }: Ctx) {
   const units = await rows(
     tx,
     sql`select id,code,legal_name "legalName",gstin,state_code "stateCode",address,version from erp_org_unit order by code`,
@@ -102,8 +106,20 @@ async function view({ tx }: Ctx) {
     tx,
     sql`select count(*)::int n from erp_style`,
   );
-  const { vendors } = await stock.vendors({ tx, org: '', user: '', role: '' });
-  return { units, sites, series, locks, vendors, styles: count[0]?.n ?? 0 };
+  const ctx = { tx, org: '', user: '', role: '' };
+  const { vendors } = await stock.vendors(ctx);
+  const { accounts } = await finance.accounts(ctx);
+  return {
+    units,
+    sites,
+    series,
+    locks,
+    vendors,
+    accounts,
+    finance: accounts.length > 0,
+    role,
+    styles: count[0]?.n ?? 0,
+  };
 }
 
 async function unit(c: Ctx, x: Extract<ErpCommand, { action: 'unit' }>) {
@@ -243,6 +259,24 @@ async function run(c: Ctx, x: ErpCommand) {
           sql`select s.id,s.code,s.name,s.hsn,s.brand,s.category,count(i.id)::int items from erp_style s left join erp_item i on i.style_id=s.id where (${x.q}='' or s.code ilike ${'%' + x.q + '%'} or s.name ilike ${'%' + x.q + '%'}) group by s.id order by s.code limit 50 offset ${x.page * 50}`,
         ),
       };
+    case 'financeSetup':
+      return finance.setup(c);
+    case 'account':
+      return finance.account(c, x);
+    case 'uninvoiced':
+      return finance.uninvoiced(c, x);
+    case 'invoice':
+      return finance.invoice(c, x);
+    case 'payment':
+      return finance.payment(c, x);
+    case 'journal':
+      return finance.manual(c, x);
+    case 'reverse':
+      return finance.reverse(c, x);
+    case 'ledger':
+      return finance.ledger(c, x);
+    case 'trial':
+      return finance.trial(c, x);
     case 'vendor':
       return stock.vendor(c, x);
     case 'po':
@@ -309,7 +343,11 @@ export class Erp {
           const write = !READS.has(x.action);
           if (write && role !== 'owner' && role !== 'admin')
             return fail('FORBIDDEN', 403);
-          const result = await run({ tx, org, user, role }, x);
+          const ctx = { tx, org, user, role };
+          const result = await run(ctx, x);
+          // Stock documents post their journals in the same transaction once
+          // finance is switched on (a no-op before that).
+          if (write) await finance.drain(ctx);
           if (write)
             await writeAudit(tx, {
               orgId: org,

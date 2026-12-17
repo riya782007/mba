@@ -326,6 +326,49 @@ async function route(req, res) {
           version: 1,
         },
       ];
+      const chart = [
+        ['1100', 'Cash in hand', 'asset', 'CASH', true],
+        ['1110', 'Bank', 'asset', 'BANK', true],
+        ['1200', 'Inventory', 'asset', 'INVENTORY', false],
+        ['1210', 'Goods in transit', 'asset', 'GOODS_IN_TRANSIT', false],
+        ['1300', 'Input CGST', 'asset', 'GST_IN_CGST', false],
+        ['1301', 'Input SGST', 'asset', 'GST_IN_SGST', false],
+        ['1302', 'Input IGST', 'asset', 'GST_IN_IGST', false],
+        [
+          '2100',
+          'Accounts payable (vendors)',
+          'liability',
+          'ACCOUNTS_PAYABLE',
+          false,
+        ],
+        ['2110', 'Goods received not invoiced', 'liability', 'GRNI', false],
+        ['2200', 'TDS payable', 'liability', 'TDS_PAYABLE', false],
+        ['3000', "Owner's capital", 'equity', 'CAPITAL', false],
+        ['4000', 'Sales', 'income', 'SALES', false],
+        [
+          '5100',
+          'Purchase price variance',
+          'expense',
+          'PURCHASE_PRICE_VARIANCE',
+          false,
+        ],
+        [
+          '5200',
+          'Stock shortage and damage',
+          'expense',
+          'STOCK_SHORTAGE',
+          false,
+        ],
+      ].map(([code, name, kind, systemKey, isCash], i) => ({
+        id: '77777777-7777-4777-8777-7777777777' + String(10 + i),
+        code,
+        name,
+        kind,
+        systemKey,
+        isCash,
+        active: true,
+        version: 1,
+      }));
       const item = (id, sku, size, colour) => ({
         id,
         sku,
@@ -379,7 +422,90 @@ async function route(req, res) {
               { unit: unit.id, module: 'finance', lockedThrough: '2026-11-30' },
             ],
             vendors,
+            accounts: actor.erpFinance ? chart : [],
+            finance: Boolean(actor.erpFinance),
+            role: 'owner',
             styles: 2,
+          });
+        case 'financeSetup':
+          actor.erpFinance = true;
+          return json(res, 200, { accounts: chart.length, posted: 7 });
+        case 'trial': {
+          const amounts = {
+            CASH: 1000000,
+            INVENTORY: 2700000,
+            GST_IN_IGST: 15500,
+            PURCHASE_PRICE_VARIANCE: 10000,
+            STOCK_SHORTAGE: 30000,
+            BANK: -200000,
+            ACCOUNTS_PAYABLE: -125190,
+            TDS_PAYABLE: -310,
+            CAPITAL: -1000000,
+            GRNI: -2430000,
+          };
+          const rows = chart.map((a) => {
+            const v = amounts[a.systemKey] ?? 0;
+            return {
+              ...a,
+              debit: String(Math.max(v, 0)),
+              credit: String(Math.max(-v, 0)),
+            };
+          });
+          return json(res, 200, {
+            accounts: rows,
+            debit: 3755500,
+            credit: 3755500,
+            profit: -40000,
+            assets: 3515500,
+            liabilities: 2555500,
+            equity: 1000000,
+          });
+        }
+        case 'uninvoiced':
+          return json(res, 200, {
+            grcs: [
+              {
+                id: randomUUID(),
+                docNo: 'MUM/2627/00030',
+                date: '2026-12-16',
+                value: '1860000',
+                vendorRef: 'TK/881',
+                lines: [
+                  {
+                    id: randomUUID(),
+                    sku: 'TEE101-M-BLACK',
+                    hsn: '6109',
+                    qty: 60000,
+                    rate: 31000,
+                    value: 1860000,
+                  },
+                ],
+              },
+            ],
+          });
+        case 'ledger':
+          return json(res, 200, {
+            opening: 0,
+            lines: [
+              {
+                date: '2026-12-06',
+                reference: 'PU/00001',
+                narration: 'Vendor bill TK/2026/0042',
+                debit: '0',
+                credit: '325190',
+                balance: '-325190',
+                journal: randomUUID(),
+              },
+              {
+                date: '2026-12-10',
+                reference: 'PA/00001',
+                narration: 'Paid by NEFT UTR123',
+                debit: '200000',
+                credit: '0',
+                balance: '-125190',
+                journal: randomUUID(),
+              },
+            ],
           });
         case 'styles':
           return json(res, 200, {
@@ -421,16 +547,14 @@ async function route(req, res) {
                   vendor: 'Tiruppur Knits',
                   vendorId: vendors[0].id,
                   site: sites[0].id,
-                  lines: items
-                    .slice(0, 2)
-                    .map((i, n) => ({
-                      id: randomUUID(),
-                      item: i.id,
-                      sku: i.sku,
-                      qty: 120000,
-                      received: n ? 0 : 60000,
-                      rate: 31000,
-                    })),
+                  lines: items.slice(0, 2).map((i, n) => ({
+                    id: randomUUID(),
+                    item: i.id,
+                    sku: i.sku,
+                    qty: 120000,
+                    received: n ? 0 : 60000,
+                    rate: 31000,
+                  })),
                 },
                 {
                   id: randomUUID(),
@@ -498,16 +622,14 @@ async function route(req, res) {
         case 'stock':
           return json(res, 200, {
             stock: items.flatMap((i, n) =>
-              sites
-                .slice(0, 2)
-                .map((s, k) => ({
-                  site: s.id,
-                  item: i.id,
-                  sku: i.sku,
-                  style: i.style,
-                  qty: String((30 - n * 7 - k * 9) * 1000),
-                  value: String((30 - n * 7 - k * 9) * 31000),
-                })),
+              sites.slice(0, 2).map((s, k) => ({
+                site: s.id,
+                item: i.id,
+                sku: i.sku,
+                style: i.style,
+                qty: String((30 - n * 7 - k * 9) * 1000),
+                value: String((30 - n * 7 - k * 9) * 31000),
+              })),
             ),
           });
         case 'moves':

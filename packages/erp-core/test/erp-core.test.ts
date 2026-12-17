@@ -482,9 +482,18 @@ describe('reconciliation', () => {
   });
   it('classifies GSTR-2B rows with fuzzy invoice numbers', () => {
     expect(normaliseInvoiceNo('2026-27/INV-0042')).toEqual({
-      full: 'INV42',
+      full: 'INV-42',
       digits: '42',
     });
+    expect(normaliseInvoiceNo('TK/2026/0042').full).toBe(
+      normaliseInvoiceNo('tk-2026-42').full,
+    );
+    expect(normaliseInvoiceNo('INV0042').full).toBe(
+      normaliseInvoiceNo('inv/42').full,
+    );
+    expect(normaliseInvoiceNo('1-23').full).not.toBe(
+      normaliseInvoiceNo('12-3').full,
+    );
     const g = '27AAPFU0939F1ZV';
     const r = reconcile2B(
       [

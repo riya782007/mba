@@ -2406,6 +2406,418 @@ describe('authenticated account API', () => {
     });
     vi.unstubAllEnvs();
   }, 90000);
+  it('ERP finance: backfilled stock journals, vendor bills, payments, journals, locks and a balanced ledger', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Chain',
+          kind: 'retailer',
+          city: 'Mumbai',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'WH1',
+        name: 'Bhiwandi',
+        kind: 'warehouse',
+        stateCode: '27',
+      })
+    ).id;
+    const mum = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'MUM1',
+        name: 'Andheri',
+        kind: 'store_coco',
+        stateCode: '27',
+      })
+    ).id;
+    for (const docType of [
+      'grc',
+      'transfer_out',
+      'transfer_in',
+      'purchase_invoice',
+      'payment',
+      'journal',
+    ])
+      await ok({
+        action: 'series',
+        unit,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType.slice(0, 2).toUpperCase() + '/',
+        width: 5,
+      });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'TEE',
+        name: 'Crew Tee',
+        hsn: '6109',
+        sizes: ['M'],
+        colours: ['Black'],
+        mrp: 99900,
+        rsp: 99900,
+        wsp: 50000,
+      },
+    });
+    const item = (
+      (await ok({ action: 'lookup', q: 'TEE' })).items as { id: string }[]
+    )[0]?.id;
+    const tn = '33AAPFU0939F1Z' + gstinCheckDigit('33AAPFU0939F1Z');
+    const knits = (
+      await ok({
+        action: 'vendor',
+        code: 'TK',
+        name: 'Tiruppur Knits',
+        gstin: tn,
+        paymentDays: 30,
+      })
+    ).id;
+    const local = (
+      await ok({
+        action: 'vendor',
+        code: 'LT',
+        name: 'Local Tailor',
+        stateCode: '27',
+      })
+    ).id;
+
+    // Stock documents posted before finance is switched on...
+    const g1 = await ok({
+      action: 'grc',
+      unit,
+      site: wh,
+      vendor: knits,
+      date: '2026-12-02',
+      lines: [{ item, qty: 10000, rate: 30000 }],
+    });
+    const t = await ok({
+      action: 'send',
+      unit,
+      from: wh,
+      to: mum,
+      date: '2026-12-03',
+      lines: [{ item, qty: 4000 }],
+    });
+    expect((await erp({ action: 'trial' })).body).toMatchObject({
+      code: 'FINANCE_NOT_SET_UP',
+    });
+    // ...are posted in order when it is.
+    expect(await ok({ action: 'financeSetup' })).toEqual({
+      accounts: 19,
+      posted: 2,
+    });
+    expect(await ok({ action: 'financeSetup' })).toEqual({
+      accounts: 19,
+      posted: 0,
+    });
+    const tr = (
+      (await ok({ action: 'documents', kind: 'transfer' })).documents as {
+        version: number;
+        lines: { id: string }[];
+      }[]
+    )[0];
+    await ok({
+      action: 'receive',
+      transfer: t.id,
+      version: tr?.version,
+      date: '2026-12-04',
+      lines: [{ line: tr?.lines[0]?.id, qty: 3000, reason: 'One torn' }],
+    });
+
+    // Vendor bill: rate ₹310 against ₹300 received, inter-state IGST 5%, TDS 194Q 0.1%.
+    const lines =
+      (
+        (await ok({ action: 'uninvoiced', vendor: knits })).grcs as {
+          lines: { id: string }[];
+        }[]
+      )[0]?.lines ?? [];
+    const bill = {
+      action: 'invoice',
+      unit,
+      vendor: knits,
+      grcs: [g1.id],
+      vendorInvoiceNo: 'TK/2026/0042',
+      vendorInvoiceDate: '2026-12-05',
+      date: '2026-12-06',
+      lines: [{ grcLine: lines[0]?.id, rate: 31000 }],
+      tdsBp: 10,
+      tdsSection: '194Q',
+    };
+    expect(await ok(bill)).toMatchObject({
+      taxable: 310000,
+      cgst: 0,
+      sgst: 0,
+      igst: 15500,
+      tds: 310,
+      payable: 325190,
+      variance: 10000,
+      due: '2027-01-04',
+    });
+    expect(
+      (await erp({ ...bill, vendorInvoiceNo: 'tk-2026-42' })).body,
+    ).toMatchObject({ code: 'VENDOR_BILL_ALREADY_BOOKED' });
+
+    // An unregistered supplier cannot charge GST.
+    const g2 = await ok({
+      action: 'grc',
+      unit,
+      site: wh,
+      vendor: local,
+      date: '2026-12-06',
+      lines: [{ item, qty: 2000, rate: 100000 }],
+    });
+    const l2 = (
+      (await ok({ action: 'uninvoiced', vendor: local })).grcs as {
+        lines: { id: string }[];
+      }[]
+    )[0]?.lines[0]?.id;
+    expect(
+      (
+        await erp({
+          action: 'invoice',
+          unit,
+          vendor: local,
+          grcs: [g2.id],
+          vendorInvoiceNo: '17',
+          vendorInvoiceDate: '2026-12-06',
+          date: '2026-12-06',
+          lines: [{ grcLine: l2, taxBp: 500 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'UNREGISTERED_VENDOR_CANNOT_CHARGE_GST' });
+    expect(
+      await ok({
+        action: 'invoice',
+        unit,
+        vendor: local,
+        grcs: [g2.id],
+        vendorInvoiceNo: '17',
+        vendorInvoiceDate: '2026-12-06',
+        date: '2026-12-06',
+      }),
+    ).toMatchObject({ taxable: 200000, igst: 0, cgst: 0, payable: 200000 });
+
+    const accounts = (await ok({ action: 'view' })).accounts as {
+      id: string;
+      systemKey: string | null;
+    }[];
+    const acc = (k: string) =>
+      accounts.find((a) => a.systemKey === k)?.id as string;
+    await ok({
+      action: 'payment',
+      unit,
+      vendor: knits,
+      account: acc('BANK'),
+      date: '2026-12-10',
+      amount: 200000,
+      mode: 'neft',
+      reference: 'UTR123',
+    });
+    expect(
+      (
+        await erp({
+          action: 'payment',
+          unit,
+          vendor: knits,
+          account: acc('INVENTORY'),
+          date: '2026-12-10',
+          amount: 1,
+          mode: 'neft',
+        })
+      ).body,
+    ).toMatchObject({ code: 'NOT_A_CASH_OR_BANK_ACCOUNT' });
+    const ledger = (await ok({ action: 'ledger', vendor: knits })).lines as {
+      balance: string;
+    }[];
+    expect(ledger.at(-1)?.balance).toBe('-125190');
+
+    // Manual journals: balanced, never on sub-ledger accounts, reversible once.
+    const capital = await ok({
+      action: 'journal',
+      unit,
+      date: '2026-12-01',
+      narration: 'Capital introduced',
+      lines: [
+        { account: acc('BANK'), debit: 1000000, credit: 0 },
+        { account: acc('CAPITAL'), debit: 0, credit: 1000000 },
+      ],
+    });
+    expect(
+      (
+        await erp({
+          action: 'journal',
+          unit,
+          date: '2026-12-01',
+          narration: 'Bad',
+          lines: [
+            { account: acc('BANK'), debit: 100, credit: 0 },
+            { account: acc('CAPITAL'), debit: 0, credit: 90 },
+          ],
+        })
+      ).body,
+    ).toMatchObject({ code: 'JOURNAL_NOT_BALANCED' });
+    expect(
+      (
+        await erp({
+          action: 'journal',
+          unit,
+          date: '2026-12-01',
+          narration: 'Sneaky',
+          lines: [
+            { account: acc('INVENTORY'), debit: 100, credit: 0 },
+            { account: acc('CAPITAL'), debit: 0, credit: 100 },
+          ],
+        })
+      ).body,
+    ).toMatchObject({ code: 'SYSTEM_ACCOUNT_LOCKED' });
+    await ok({
+      action: 'reverse',
+      journal: capital.id,
+      date: '2026-12-02',
+      narration: 'Entered twice',
+    });
+    expect(
+      (
+        await erp({
+          action: 'reverse',
+          journal: capital.id,
+          date: '2026-12-02',
+          narration: 'Again',
+        })
+      ).body,
+    ).toMatchObject({ code: 'ALREADY_REVERSED' });
+
+    // A closed finance period blocks the stock document too: nothing half-posted.
+    await ok({
+      action: 'lock',
+      unit,
+      module: 'finance',
+      lockedThrough: '2026-12-06',
+    });
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit,
+          site: wh,
+          vendor: knits,
+          date: '2026-12-06',
+          lines: [{ item, qty: 1000, rate: 30000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'FINANCE_PERIOD_LOCKED' });
+
+    const tb = await ok({ action: 'trial', unit });
+    expect(tb.debit).toBe(tb.credit);
+    const bal = (k: string) => {
+      const a = (
+        tb.accounts as { id: string; debit: string; credit: string }[]
+      ).find((r) => r.id === acc(k));
+      return Number(a?.debit) - Number(a?.credit);
+    };
+    expect(bal('INVENTORY')).toBe(300000 - 30000 + 200000); // 10 received, 1 torn, plus the tailor's 2
+    expect(bal('GOODS_IN_TRANSIT')).toBe(0);
+    expect(bal('GRNI')).toBe(0);
+    expect(bal('STOCK_SHORTAGE')).toBe(30000);
+    expect(bal('PURCHASE_PRICE_VARIANCE')).toBe(10000);
+    expect(bal('GST_IN_IGST')).toBe(15500);
+    expect(bal('BANK')).toBe(-200000);
+    expect(tb.profit).toBe(-40000);
+
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_outbox where processed_at is null`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+    });
+    // The ledger cannot be edited, and the database refuses unbalanced entries.
+    await expect(
+      db.withTenant({ userId: me.id, orgId: shop }, (tx) =>
+        tx.execute(sql`update erp_journal_line set debit=debit+1`),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+        const j = randomUUID();
+        await tx.execute(
+          sql`insert into erp_journal(id,org_id,ou_id,on_date,source_type,reference)values(${j},${shop},${unit},'2026-12-20','manual','X')`,
+        );
+        await tx.execute(
+          sql`insert into erp_journal_line(id,org_id,journal_id,line_no,account_id,debit,credit)values(${randomUUID()},${shop},${j},1,${acc('BANK')},5,0)`,
+        );
+      }),
+    ).rejects.toThrow();
+    vi.unstubAllEnvs();
+  }, 90000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

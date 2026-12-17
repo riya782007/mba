@@ -17,7 +17,7 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     headers: { 'x-playwright-fixture': '1' },
   });
   await page.reload();
-  const tabs = [
+  const tabs: [string, string][] = [
     ['Legal entities', 'Add legal entity'],
     ['Stores & warehouses', 'Add store or warehouse'],
     ['Document numbers', 'Add numbering series'],
@@ -70,6 +70,60 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     path: info.outputPath('receive-shortage.png'),
     fullPage: true,
   });
+
+  // Finance: switch on, then every view.
+  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch on finance' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Trial balance' }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('finance-trial.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Vendor bills' }).click();
+  await page
+    .getByRole('combobox', { name: 'Vendor', exact: true })
+    .selectOption({ label: 'TK · Tiruppur Knits' });
+  await page.getByRole('checkbox').first().check();
+  await expect(
+    page.getByPlaceholder('Billed rate ₹ if different'),
+  ).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('finance-bills.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Journal voucher' }).click();
+  await page.getByLabel('Debit ₹').first().fill('100');
+  await page.getByLabel('Credit ₹').nth(1).fill('90');
+  await expect(page.getByText('not balanced')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Post', exact: true }),
+  ).toBeDisabled();
+  await page.screenshot({
+    path: info.outputPath('finance-journal.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Payments' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Pay a vendor' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Ledgers' }).click();
+  await page
+    .getByRole('combobox', { name: 'Account or vendor' })
+    .selectOption({ label: 'TK · Tiruppur Knits' });
+  await expect(page.getByText('Paid by NEFT UTR123')).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath('finance-ledger.png'),
+    fullPage: true,
+  });
+  const financeAxe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(financeAxe.violations).toEqual([]);
 
   await page.goto('/hi/erp?shop=' + shop);
   await expect(

@@ -40,6 +40,7 @@ export const docType = z.enum([
   'pos_bill',
   'journal',
   'job_order',
+  'payment',
 ]);
 
 // POS master policy enforced at every counter of the site.
@@ -195,6 +196,93 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('documents'),
     kind: z.enum(['po', 'grc', 'transfer']),
+  }),
+  // ---- Finance (E2) ----
+  z.strictObject({ action: z.literal('financeSetup') }),
+  z.strictObject({
+    action: z.literal('account'),
+    id: id.optional(),
+    version: version.optional(),
+    code: z.string().regex(/^[0-9]{3,6}$/),
+    name: z.string().trim().min(2).max(80),
+    kind: z.enum(['asset', 'liability', 'equity', 'income', 'expense']),
+    isCash: z.boolean().default(false),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({ action: z.literal('uninvoiced'), vendor: id }),
+  z.strictObject({
+    action: z.literal('invoice'),
+    unit: id,
+    vendor: id,
+    grcs: z.array(id).min(1).max(50),
+    vendorInvoiceNo: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9/-]{1,16}$/),
+    vendorInvoiceDate: date,
+    date,
+    // Per GRC line: the vendor's billed rate and GST rate when they differ.
+    lines: z
+      .array(
+        z.strictObject({
+          grcLine: id,
+          rate: paise.optional(),
+          taxBp: z.int().min(0).max(2800).optional(),
+        }),
+      )
+      .max(500)
+      .default([]),
+    tdsBp: z.int().min(0).max(3000).default(0),
+    tdsSection: z
+      .string()
+      .regex(/^[0-9]{3}[A-Z]{0,2}$/)
+      .optional(),
+  }),
+  z.strictObject({
+    action: z.literal('payment'),
+    unit: id,
+    vendor: id,
+    account: id,
+    date,
+    amount: z.int().min(1).max(100_000_000_000),
+    mode: z.enum(['neft', 'rtgs', 'imps', 'upi', 'cheque', 'cash']),
+    reference: z.string().trim().max(40).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('journal'),
+    unit: id,
+    date,
+    narration: z.string().trim().min(2).max(200),
+    lines: z
+      .array(
+        z.strictObject({
+          account: id,
+          debit: z.int().min(0).max(100_000_000_000),
+          credit: z.int().min(0).max(100_000_000_000),
+        }),
+      )
+      .min(2)
+      .max(100),
+  }),
+  z.strictObject({
+    action: z.literal('reverse'),
+    journal: id,
+    date,
+    narration: z.string().trim().min(2).max(200),
+  }),
+  z.strictObject({
+    action: z.literal('ledger'),
+    unit: id.optional(),
+    account: id.optional(),
+    vendor: id.optional(),
+    from: date.optional(),
+    to: date.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('trial'),
+    unit: id.optional(),
+    from: date.optional(),
+    to: date.optional(),
   }),
   z.strictObject({
     action: z.literal('styles'),

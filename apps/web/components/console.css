@@ -844,3 +844,30 @@
 .nejGrid > form > button + button {
   margin-left: 0.5em;
 }
+.erpVoucherLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.erpEmpty {
+  padding: 1em 1.1em;
+  color: var(--muted);
+}
+@media (max-width: 560px) {
+  .erpVoucherLine {
+    grid-template-columns: 1fr 1fr;
+  }
+  .erpVoucherLine select {
+    grid-column: 1 / -1;
+  }
+}
+.erpWarn {
+  color: #b42318;
+  font-weight: 650;
+}
+.erpFilters > select,
+.erpFilters > input {
+  width: auto;
+  flex: 0 1 220px;
+  min-width: 0;
+}
