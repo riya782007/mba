@@ -421,16 +421,14 @@ async function route(req, res) {
                   vendor: 'Tiruppur Knits',
                   vendorId: vendors[0].id,
                   site: sites[0].id,
-                  lines: items
-                    .slice(0, 2)
-                    .map((i, n) => ({
-                      id: randomUUID(),
-                      item: i.id,
-                      sku: i.sku,
-                      qty: 120000,
-                      received: n ? 0 : 60000,
-                      rate: 31000,
-                    })),
+                  lines: items.slice(0, 2).map((i, n) => ({
+                    id: randomUUID(),
+                    item: i.id,
+                    sku: i.sku,
+                    qty: 120000,
+                    received: n ? 0 : 60000,
+                    rate: 31000,
+                  })),
                 },
                 {
                   id: randomUUID(),
@@ -498,16 +496,14 @@ async function route(req, res) {
         case 'stock':
           return json(res, 200, {
             stock: items.flatMap((i, n) =>
-              sites
-                .slice(0, 2)
-                .map((s, k) => ({
-                  site: s.id,
-                  item: i.id,
-                  sku: i.sku,
-                  style: i.style,
-                  qty: String((30 - n * 7 - k * 9) * 1000),
-                  value: String((30 - n * 7 - k * 9) * 31000),
-                })),
+              sites.slice(0, 2).map((s, k) => ({
+                site: s.id,
+                item: i.id,
+                sku: i.sku,
+                style: i.style,
+                qty: String((30 - n * 7 - k * 9) * 1000),
+                value: String((30 - n * 7 - k * 9) * 31000),
+              })),
             ),
           });
         case 'moves':
