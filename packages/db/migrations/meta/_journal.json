@@ -106,6 +106,13 @@
       "when": 1797700000000,
       "tag": "0014_erp_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0015_erp_production",
+      "breakpoints": true
     }
   ]
 }

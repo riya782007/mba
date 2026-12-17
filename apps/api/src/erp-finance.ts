@@ -41,6 +41,7 @@ export const CHART: [
   ['1400', 'Customer receivables', 'asset', 'CUSTOMER_RECEIVABLE'],
   ['1200', 'Inventory', 'asset', 'INVENTORY'],
   ['1210', 'Goods in transit', 'asset', 'GOODS_IN_TRANSIT'],
+  ['1220', 'Material at job workers', 'asset', 'WIP_AT_JOBBER'],
   ['1300', 'Input CGST', 'asset', 'GST_IN_CGST'],
   ['1301', 'Input SGST', 'asset', 'GST_IN_SGST'],
   ['1302', 'Input IGST', 'asset', 'GST_IN_IGST'],
@@ -56,6 +57,7 @@ export const CHART: [
   ['5000', 'Cost of goods sold', 'expense', 'COGS'],
   ['5100', 'Purchase price variance', 'expense', 'PURCHASE_PRICE_VARIANCE'],
   ['5200', 'Stock shortage and damage', 'expense', 'STOCK_SHORTAGE'],
+  ['5210', 'Production wastage', 'expense', 'PRODUCTION_WASTAGE'],
   ['5300', 'Store petty expenses', 'expense', 'PETTY_CASH'],
   ['5900', 'Rounding off', 'expense', 'ROUND_OFF'],
   ['5910', 'Cash short and excess', 'expense', 'CASH_SHORT_EXCESS'],
@@ -68,6 +70,7 @@ const PROTECTED = new Set([
   'GRNI',
   'ACCOUNTS_PAYABLE',
   'CUSTOMER_RECEIVABLE',
+  'WIP_AT_JOBBER',
 ]);
 
 type Key = string;
@@ -158,7 +161,11 @@ export async function post(
       | 'challan'
       | 'sales_invoice'
       | 'sales_return'
-      | 'receipt';
+      | 'receipt'
+      | 'job_issue'
+      | 'job_receipt'
+      | 'job_return'
+      | 'job_close';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -472,6 +479,47 @@ async function postEvent(c: Ctx, e: Event) {
         cr('COGS', Number(r.cost), { site: r.site ?? null }),
       ],
     });
+    return true;
+  }
+  if (e.event.startsWith('job.')) {
+    const site = { site: String(p.site) };
+    const v = Number(p.value ?? 0),
+      charges = Number(p.charges ?? 0);
+    const kind = e.event.slice(4);
+    const lines =
+      kind === 'issued'
+        ? [dr('WIP_AT_JOBBER', v), cr('INVENTORY', v, site)]
+        : kind === 'returned'
+          ? [dr('INVENTORY', v, site), cr('WIP_AT_JOBBER', v)]
+          : kind === 'received'
+            ? [
+                dr('INVENTORY', v + charges, site),
+                cr('WIP_AT_JOBBER', v),
+                cr('ACCOUNTS_PAYABLE', charges, { vendor: String(p.jobber) }),
+              ]
+            : [dr('PRODUCTION_WASTAGE', v, site), cr('WIP_AT_JOBBER', v)];
+    if (v || charges)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: (
+          {
+            issued: 'job_issue',
+            returned: 'job_return',
+            received: 'job_receipt',
+            closed: 'job_close',
+          } as const
+        )[kind as 'issued'],
+        sourceId: e.doc,
+        reference: String(p.no),
+        narration: {
+          issued: 'Material issued to job worker',
+          returned: 'Material back from job worker',
+          received: 'Finished goods from job worker',
+          closed: 'Job closed: material not returned written off',
+        }[kind as 'issued'],
+        lines,
+      });
     return true;
   }
   return false; // unknown events wait for the module that understands them

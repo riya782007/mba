@@ -24,6 +24,7 @@ export const siteKind = z.enum([
   'unmanaged',
 ]);
 export const docType = z.enum([
+  'job_receipt',
   'receipt',
   'po',
   'grc',
@@ -564,6 +565,60 @@ export const erpCommand = z.discriminatedUnion('action', [
       )
       .max(5000),
   }),
+  // ---- Production (E6) ----
+  z.strictObject({
+    action: z.literal('bom'),
+    item: id,
+    lines: z
+      .array(
+        z.strictObject({
+          material: id,
+          perPiece: z.int().min(1).max(1_000_000_000),
+          shrinkBp: z.int().min(0).max(9_999).default(0),
+        }),
+      )
+      .min(1)
+      .max(100),
+    chargePerPiece: paise.default(0),
+  }),
+  z.strictObject({ action: z.literal('boms') }),
+  z.strictObject({
+    action: z.literal('jobOrder'),
+    unit: id,
+    site: id,
+    jobber: id,
+    item: id,
+    date,
+    pieces: z.int().min(1).max(10_000_000),
+    rate: paise.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('jobIssue'),
+    job: id,
+    date,
+    lines: lines({ material: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('jobReceive'),
+    job: id,
+    date,
+    pieces: z.int().min(1).max(10_000_000),
+  }),
+  z.strictObject({
+    action: z.literal('jobReturn'),
+    job: id,
+    date,
+    lines: lines({ material: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('jobCancel'),
+    job: id,
+    version,
+    date,
+    pieces: z.int().min(1).max(10_000_000),
+  }),
+  z.strictObject({ action: z.literal('jobClose'), job: id, version, date }),
+  z.strictObject({ action: z.literal('jobs') }),
   z.strictObject({
     action: z.literal('styles'),
     q: z.string().trim().max(40).default(''),

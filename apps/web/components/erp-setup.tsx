@@ -18,6 +18,7 @@ import {
 import { accountRequest, AccountRequestError } from './account/client';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
+import { ProductionTab } from './erp-production';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
 import {
@@ -91,6 +92,7 @@ const TABS = [
   'transfers',
   'stock',
   'sales',
+  'production',
   'promotions',
   'counter',
   'day',
@@ -254,6 +256,7 @@ export function ErpSetup({ org }: { org: string }) {
     transfers: bi('Transfers', 'ट्रांसफ़र'),
     stock: bi('Stock', 'स्टॉक'),
     sales: bi('Sales & distribution', 'बिक्री व वितरण'),
+    production: bi('Production', 'उत्पादन'),
     promotions: bi('Promotions', 'ऑफ़र'),
     counter: bi('Billing counter', 'बिलिंग काउंटर'),
     day: bi('Store day', 'स्टोर का दिन'),
@@ -641,6 +644,15 @@ export function ErpSetup({ org }: { org: string }) {
             units={v.units}
             sites={v.sites}
             accounts={v.accounts}
+            call={call}
+          />
+        )}
+        {tab === 'production' && (
+          <ProductionTab
+            bi={bi}
+            units={v.units}
+            sites={v.sites}
+            vendors={v.vendors}
             call={call}
           />
         )}

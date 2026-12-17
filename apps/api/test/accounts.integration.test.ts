@@ -2563,11 +2563,11 @@ describe('authenticated account API', () => {
     });
     // ...are posted in order when it is.
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 24,
+      accounts: 26,
       posted: 2,
     });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 24,
+      accounts: 26,
       posted: 0,
     });
     const tr = (
@@ -3235,6 +3235,291 @@ describe('authenticated account API', () => {
       ).toEqual({ n: 0 });
     });
   }, 90000);
+  it('ERP production: BOM with shrinkage, job work issue, landed receipt, cancel, return and close', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Works',
+          kind: 'retailer',
+          city: 'Tiruppur',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'TN',
+        legalName: 'Kapda Works LLP',
+        gstin: '33AAPFU0939F1Z' + gstinCheckDigit('33AAPFU0939F1Z'),
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'FAC',
+        name: 'Factory store',
+        kind: 'warehouse',
+        stateCode: '33',
+      })
+    ).id;
+    for (const docType of ['grc', 'job_order', 'job_receipt'])
+      await ok({
+        action: 'series',
+        unit,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType.slice(0, 3).toUpperCase() + '/',
+        width: 5,
+      });
+    expect((await ok({ action: 'financeSetup' })).accounts).toBe(26);
+    for (const [code, hsn, uom, price] of [
+      ['FABRIC', '5208', 'MTR', 30000],
+      ['BUTTON', '9606', 'PCS', 500],
+      ['SHIRT', '6205', 'PCS', 129900],
+    ] as const)
+      await ok({
+        action: 'style',
+        style: {
+          code,
+          name: code,
+          hsn,
+          uom,
+          sizes: ['STD'],
+          colours: ['White'],
+          mrp: price,
+          rsp: price,
+          wsp: price,
+        },
+      });
+    const id = async (q: string): Promise<string> =>
+      ((await ok({ action: 'lookup', q })).items as { id: string }[])[0]
+        ?.id as string;
+    const fabric = await id('FABRIC'),
+      button = await id('BUTTON'),
+      shirt = await id('SHIRT');
+    const mill = (
+      await ok({
+        action: 'vendor',
+        code: 'MILL',
+        name: 'Erode Mills',
+        stateCode: '33',
+      })
+    ).id;
+    const jobber = (
+      await ok({
+        action: 'vendor',
+        code: 'STITCH',
+        name: 'Stitch Unit',
+        stateCode: '33',
+      })
+    ).id;
+    await ok({
+      action: 'grc',
+      unit,
+      site: wh,
+      vendor: mill,
+      date: '2026-12-01',
+      lines: [
+        { item: fabric, qty: 100000, rate: 20000 },
+        { item: button, qty: 1000000, rate: 200 },
+      ],
+    });
+
+    await refused(
+      {
+        action: 'bom',
+        item: shirt,
+        lines: [{ material: shirt, perPiece: 1000 }],
+      },
+      'BOM_SELF_REFERENCE',
+    );
+    expect(
+      await ok({
+        action: 'bom',
+        item: shirt,
+        chargePerPiece: 15000,
+        lines: [
+          { material: fabric, perPiece: 1500, shrinkBp: 500 },
+          { material: button, perPiece: 8000 },
+        ],
+      }),
+    ).toMatchObject({ version: 1 });
+    const jo = await ok({
+      action: 'jobOrder',
+      unit,
+      site: wh,
+      jobber,
+      item: shirt,
+      date: '2026-12-02',
+      pieces: 20,
+    });
+    expect(jo.requirement).toEqual({ [fabric]: 31500, [button]: 160000 });
+    await refused(
+      {
+        action: 'jobIssue',
+        job: jo.id,
+        date: '2026-12-02',
+        lines: [{ material: fabric, qty: 32000 }],
+      },
+      'ISSUE_EXCEEDS_REQUIREMENT',
+    );
+    expect(
+      (
+        await ok({
+          action: 'jobIssue',
+          job: jo.id,
+          date: '2026-12-02',
+          lines: [
+            { material: fabric, qty: 31500 },
+            { material: button, qty: 160000 },
+          ],
+        })
+      ).value,
+    ).toBe(662000);
+
+    // Ten shirts back: half the material plus ₹150 a piece of stitching.
+    expect(
+      await ok({
+        action: 'jobReceive',
+        job: jo.id,
+        date: '2026-12-10',
+        pieces: 10,
+      }),
+    ).toMatchObject({ material: 331000, charges: 150000, perPiece: 48100 });
+    const cancel = await ok({
+      action: 'jobCancel',
+      job: jo.id,
+      version: 2,
+      date: '2026-12-11',
+      pieces: 5,
+    });
+    expect(cancel.materialToReturn).toEqual({
+      [fabric]: 7875,
+      [button]: 40000,
+    });
+    expect(
+      (
+        await ok({
+          action: 'jobReturn',
+          job: jo.id,
+          date: '2026-12-11',
+          lines: [
+            { material: fabric, qty: 7875 },
+            { material: button, qty: 40000 },
+          ],
+        })
+      ).value,
+    ).toBe(165500);
+    await refused(
+      { action: 'jobReceive', job: jo.id, date: '2026-12-12', pieces: 6 },
+      'RECEIPT_EXCEEDS_ORDER',
+    );
+    expect(
+      (
+        await ok({
+          action: 'jobReceive',
+          job: jo.id,
+          date: '2026-12-12',
+          pieces: 4,
+        })
+      ).material,
+    ).toBe(132400);
+    expect(
+      (
+        await ok({
+          action: 'jobClose',
+          job: jo.id,
+          version: 4,
+          date: '2026-12-13',
+        })
+      ).wastage,
+    ).toBe(33100);
+    await refused(
+      { action: 'jobReceive', job: jo.id, date: '2026-12-13', pieces: 1 },
+      'JOB_NOT_OPEN',
+    );
+
+    const tb = await ok({ action: 'trial' });
+    const keyed = (await ok({ action: 'view' })).accounts as {
+      id: string;
+      systemKey: string;
+    }[];
+    const bal = (k: string) => {
+      const a = (
+        tb.accounts as { id: string; debit: string; credit: string }[]
+      ).find((r) => r.id === keyed.find((x) => x.systemKey === k)?.id);
+      return Number(a?.debit ?? 0) - Number(a?.credit ?? 0);
+    };
+    expect(bal('WIP_AT_JOBBER')).toBe(0);
+    expect(bal('PRODUCTION_WASTAGE')).toBe(33100);
+    const owed = await ok({ action: 'ledger', vendor: jobber });
+    expect(Number(owed.lines.at(-1).balance)).toBe(-(150000 + 60000));
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_outbox where processed_at is null`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+    });
+  }, 90000);
   it('ERP retail: promotions, POS bills, exchange, refunds, negative stock and day end', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
@@ -3351,7 +3636,7 @@ describe('authenticated account API', () => {
         width: 5,
       });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 24,
+      accounts: 26,
       posted: 0,
     });
     for (const [code, hsn, mrp] of [

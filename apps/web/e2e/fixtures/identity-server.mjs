@@ -532,6 +532,89 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'jobs':
+          return json(res, 200, {
+            jobs: [
+              {
+                id: '99999999-9999-4999-8999-999999999991',
+                docNo: 'JO/00003',
+                date: '2026-12-02',
+                status: 'open',
+                version: 2,
+                qty: 20000,
+                received: 10000,
+                cancelled: 0,
+                rate: 15000,
+                sku: 'SHIRT-STD-WHITE',
+                jobber: 'Stitch Unit',
+                site: sites[0].id,
+                wip: 331000,
+                materials: [
+                  {
+                    material: items[1].id,
+                    sku: 'FABRIC-STD-WHITE',
+                    required: 31500,
+                    issued: 31500,
+                    returned: 0,
+                    issuedValue: 630000,
+                    returnedValue: 0,
+                  },
+                  {
+                    material: items[2].id,
+                    sku: 'BUTTON-STD-WHITE',
+                    required: 160000,
+                    issued: 160000,
+                    returned: 0,
+                    issuedValue: 32000,
+                    returnedValue: 0,
+                  },
+                ],
+              },
+            ],
+          });
+        case 'boms':
+          return json(res, 200, {
+            boms: [
+              {
+                id: randomUUID(),
+                item: items[0].id,
+                sku: 'SHIRT-STD-WHITE',
+                version: 1,
+                chargePerPiece: 15000,
+                lines: [
+                  { material: items[1].id, perPiece: 1500, shrinkBp: 500 },
+                  { material: items[2].id, perPiece: 8000, shrinkBp: 0 },
+                ],
+                materials: [],
+              },
+            ],
+          });
+        case 'bom':
+          return json(res, 200, { id: randomUUID(), version: 2 });
+        case 'jobOrder':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'JO/00004',
+            requirement: {},
+          });
+        case 'jobIssue':
+        case 'jobReturn':
+          return json(res, 200, { id: randomUUID(), value: 165500 });
+        case 'jobReceive':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'JR/00002',
+            material: 331000,
+            charges: 150000,
+            perPiece: 48100,
+          });
+        case 'jobCancel':
+        case 'jobClose':
+          return json(res, 200, {
+            id: randomUUID(),
+            wastage: 0,
+            materialToReturn: {},
+          });
         case 'gstr1': {
           const rate = (taxable, igst, cgst = 0) => ({
             rate: 500,

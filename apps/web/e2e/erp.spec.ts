@@ -364,3 +364,49 @@ test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', asy
   ).toBeVisible();
   await check('gstr2b');
 });
+
+test('production: BOM, job order, receive at landed cost and close', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Production', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'New job order' }),
+  ).toBeVisible();
+  await expect(page.getByText('At job worker ₹3,310.00')).toBeVisible();
+  await page.getByRole('button', { name: 'Work on it' }).click();
+  await expect(
+    page.getByText(/JO\/00003 · SHIRT-STD-WHITE · pending 10/),
+  ).toBeVisible();
+  await page
+    .getByRole('spinbutton', { name: 'Pieces', exact: true })
+    .first()
+    .fill('10');
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await expect(
+    page.getByText('Received at landed cost · JR/00002'),
+  ).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Finished item' }).fill('TEE');
+  await page
+    .getByRole('button', { name: /TEE101-M-BLACK/ })
+    .first()
+    .click();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('production.png'),
+    fullPage: true,
+  });
+});

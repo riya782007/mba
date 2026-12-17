@@ -128,7 +128,7 @@ export async function receive(
     site: string;
     item: string;
     date: string;
-    source: 'grc' | 'transfer_in' | 'opening' | 'sale_return';
+    source: 'grc' | 'transfer_in' | 'opening' | 'sale_return' | 'production';
     doc: string;
     qty: number;
     value: number;
@@ -203,7 +203,7 @@ export async function issue(
     site: string;
     item: string;
     date: string;
-    docType: 'transfer_out' | 'sale';
+    docType: 'transfer_out' | 'sale' | 'production';
     doc: string;
     qty: number;
     allowNegative?: boolean;

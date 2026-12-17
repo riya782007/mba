@@ -29,6 +29,7 @@ import { fail } from './billing-book';
 import { databaseToken } from './console';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
+import * as production from './erp-production';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
 import * as stock from './erp-stock';
@@ -61,6 +62,8 @@ const READS = new Set([
   'gstr1',
   'gstr3b',
   'recon2b',
+  'boms',
+  'jobs',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -300,6 +303,24 @@ async function run(c: Ctx, x: ErpCommand) {
       return finance.ledger(c, x);
     case 'trial':
       return finance.trial(c, x);
+    case 'bom':
+      return production.bom(c, x);
+    case 'boms':
+      return production.boms(c);
+    case 'jobOrder':
+      return production.jobOrder(c, x);
+    case 'jobIssue':
+      return production.jobIssue(c, x);
+    case 'jobReceive':
+      return production.jobReceive(c, x);
+    case 'jobReturn':
+      return production.jobReturn(c, x);
+    case 'jobCancel':
+      return production.jobCancel(c, x);
+    case 'jobClose':
+      return production.jobClose(c, x);
+    case 'jobs':
+      return production.jobs(c);
     case 'gstr1':
       return gst.gstr1(c, x);
     case 'gstr3b':
