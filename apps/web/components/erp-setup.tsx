@@ -17,6 +17,7 @@ import {
 
 import { accountRequest, AccountRequestError } from './account/client';
 import { type Account, FinanceTab } from './erp-finance';
+import { GstTab } from './erp-gst';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
 import {
@@ -94,6 +95,7 @@ const TABS = [
   'counter',
   'day',
   'finance',
+  'gst',
 ] as const;
 const COUNTER_TABS = new Set(['counter', 'day']);
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
@@ -256,6 +258,7 @@ export function ErpSetup({ org }: { org: string }) {
     counter: bi('Billing counter', 'बिलिंग काउंटर'),
     day: bi('Store day', 'स्टोर का दिन'),
     finance: bi('Finance', 'फ़ाइनेंस'),
+    gst: bi('GST returns', 'GST रिटर्न'),
   };
   const manages = v.role === 'owner' || v.role === 'admin';
   const tabs = manages ? TABS : TABS.filter((t) => COUNTER_TABS.has(t));
@@ -641,6 +644,7 @@ export function ErpSetup({ org }: { org: string }) {
             call={call}
           />
         )}
+        {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}
         {tab === 'promotions' && (
           <PromotionsTab bi={bi} sites={v.sites} styles={styles} call={call} />
         )}

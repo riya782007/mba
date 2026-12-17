@@ -3157,6 +3157,46 @@ describe('authenticated account API', () => {
     });
     expect(svc.total).toBe(59000);
 
+    // GST returns for December from the same books.
+    const r1 = await ok({ action: 'gstr1', unit, month: '2026-12' });
+    expect(r1.b2b).toHaveLength(1);
+    expect(r1.b2b[0]).toMatchObject({ gstin: ka, value: 1259400, pos: '29' });
+    expect(r1.b2b[0].rates).toEqual([
+      { rate: 500, taxable: 1199400, igst: 59970, cgst: 0, sgst: 0 },
+    ]);
+    expect(r1.b2cs).toEqual([
+      {
+        pos: '27',
+        rate: 1800,
+        taxable: 50000,
+        igst: 0,
+        cgst: 4500,
+        sgst: 4500,
+      },
+    ]);
+    expect(r1.cdnr).toHaveLength(1);
+    expect(
+      r1.hsn.find(
+        (h: { tab: string; hsn: string }) =>
+          h.tab === 'b2b' && h.hsn === '6205',
+      )?.qty,
+    ).toBe(8);
+    expect(r1.docs.map((d: { kind: string }) => d.kind)).toEqual([
+      'Credit notes',
+      'Invoices for outward supply',
+      'Invoices for services',
+    ]);
+    const r3 = await ok({ action: 'gstr3b', unit, month: '2026-12' });
+    expect(r3.outward.igst).toBe(59970 - r1.cdnr[0].rates[0].igst);
+    expect(r3.cash).toEqual({ igst: r3.outward.igst, cgst: 4500, sgst: 4500 });
+    const r2b = await ok({
+      action: 'recon2b',
+      unit,
+      month: '2026-12',
+      portal: [{ gstin: ka, number: 'X-1', taxable: 100, tax: 5 }],
+    });
+    expect(r2b.summary).toMatchObject({ onlyInPortal: 1, match: 0 });
+
     // The receivable belongs to documents; the books tie out.
     const recv = (
       (await ok({ action: 'view' })).accounts as {

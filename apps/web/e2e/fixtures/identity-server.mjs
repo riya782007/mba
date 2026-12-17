@@ -532,6 +532,108 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'gstr1': {
+          const rate = (taxable, igst, cgst = 0) => ({
+            rate: 500,
+            taxable,
+            igst,
+            cgst,
+            sgst: cgst,
+          });
+          return json(res, 200, {
+            gstin: unit.gstin,
+            period: { from: x.month + '-01', to: x.month + '-30' },
+            b2b: [
+              {
+                id: randomUUID(),
+                no: 'INV/00031',
+                date: x.month + '-05',
+                value: 1259400,
+                pos: '29',
+                gstin: '29AAPFU0939F1ZT',
+                name: 'Bengaluru Traders',
+                rates: [rate(1199400, 59970)],
+              },
+            ],
+            b2cl: [],
+            b2cs: [{ pos: '27', ...rate(4572381, 0, 114310) }],
+            cdnr: [
+              {
+                id: randomUUID(),
+                no: 'CN/00001',
+                date: x.month + '-08',
+                value: 251874,
+                pos: '29',
+                gstin: '29AAPFU0939F1ZT',
+                name: 'Bengaluru Traders',
+                rates: [rate(239880, 11994)],
+              },
+            ],
+            cdnur: [],
+            hsn: [
+              { tab: 'b2b', hsn: '6205', qty: 8, ...rate(959520, 47976) },
+              { tab: 'b2c', hsn: '6109', qty: 61, ...rate(4572381, 0, 114310) },
+            ],
+            docs: [
+              {
+                kind: 'Credit notes',
+                from: 'CN/00001',
+                to: 'CN/00001',
+                total: 1,
+              },
+              {
+                kind: 'Invoices for outward supply',
+                from: 'INV/00031',
+                to: 'INV/00031',
+                total: 1,
+              },
+              {
+                kind: 'Invoices for outward supply (store bills)',
+                from: 'MB/00001',
+                to: 'MB/00087',
+                total: 87,
+              },
+            ],
+            total: {
+              taxable: 5531901,
+              igst: 47976,
+              cgst: 114310,
+              sgst: 114310,
+            },
+          });
+        }
+        case 'gstr3b':
+          return json(res, 200, {
+            period: {},
+            outward: {
+              taxable: 5531901,
+              igst: 47976,
+              cgst: 114310,
+              sgst: 114310,
+            },
+            itc: { taxable: 3100000, igst: 155000, cgst: 0, sgst: 0 },
+            used: { 'igst->igst': 47976, 'igst->cgst': 107024 },
+            cash: { igst: 0, cgst: 7286, sgst: 114310 },
+            carryForward: { igst: 0, cgst: 0, sgst: 0 },
+          });
+        case 'recon2b':
+          return json(res, 200, {
+            period: {},
+            rows: x.portal.map((p, i) => ({
+              status: i === 0 ? 'match' : 'only_in_portal',
+              portal: p,
+              ...(i === 0
+                ? { book: p, vendor: 'Tiruppur Knits', docNo: 'PU/00001' }
+                : {}),
+            })),
+            summary: {
+              match: 1,
+              valueMismatch: 0,
+              invoiceMismatch: 0,
+              onlyInBooks: 0,
+              onlyInPortal: Math.max(x.portal.length - 1, 0),
+            },
+          });
         case 'customers':
           return json(res, 200, {
             customers: [

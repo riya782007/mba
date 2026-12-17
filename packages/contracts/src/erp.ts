@@ -534,6 +534,36 @@ export const erpCommand = z.discriminatedUnion('action', [
     kind: z.enum(['so', 'challan', 'invoice', 'return', 'receipt']),
     customer: id.optional(),
   }),
+  // ---- GST returns (E5) ----
+  z.strictObject({
+    action: z.literal('gstr1'),
+    unit: id,
+    month: z.string().regex(/^20[0-9]{2}-(0[1-9]|1[0-2])$/),
+  }),
+  z.strictObject({
+    action: z.literal('gstr3b'),
+    unit: id,
+    month: z.string().regex(/^20[0-9]{2}-(0[1-9]|1[0-2])$/),
+  }),
+  z.strictObject({
+    action: z.literal('recon2b'),
+    unit: id,
+    month: z.string().regex(/^20[0-9]{2}-(0[1-9]|1[0-2])$/),
+    portal: z
+      .array(
+        z.strictObject({
+          gstin: z
+            .string()
+            .trim()
+            .toUpperCase()
+            .regex(/^[0-9]{2}[A-Z0-9]{13}$/),
+          number: z.string().trim().min(1).max(16),
+          taxable: z.int().min(-100_000_000_000).max(100_000_000_000),
+          tax: z.int().min(-100_000_000_000).max(100_000_000_000),
+        }),
+      )
+      .max(5000),
+  }),
   z.strictObject({
     action: z.literal('styles'),
     q: z.string().trim().max(40).default(''),

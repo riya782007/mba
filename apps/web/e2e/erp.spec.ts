@@ -288,3 +288,79 @@ test('sales and distribution: credit hold, pick and dispatch, invoices, credit n
   ).toBeVisible();
   await check('sales-prices');
 });
+
+test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const check = async (name: string) => {
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze()
+      ).violations,
+    ).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath(name + '.png'),
+      fullPage: true,
+    });
+  };
+  await page.getByRole('button', { name: 'GST returns', exact: true }).click();
+  await page.getByRole('button', { name: 'Prepare GSTR-1' }).click();
+  await expect(page.getByRole('heading', { name: /GSTR-1 ·/ })).toBeVisible();
+  await expect(page.getByText('INV/00031').first()).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'HSN CSV' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^gstr1-hsn-/);
+  await check('gstr1');
+  await page.getByRole('button', { name: 'GSTR-3B', exact: true }).click();
+  await expect(page.getByText('Total cash to pay')).toBeVisible();
+  await check('gstr3b');
+  await page.getByRole('button', { name: 'GSTR-2B match' }).click();
+  await page.getByLabel(/GSTR-2B file/).setInputFiles({
+    name: 'gstr2b.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        data: {
+          docdata: {
+            b2b: [
+              {
+                ctin: '33AAPFU0939F1ZW',
+                inv: [
+                  {
+                    inum: 'TK/2026/0042',
+                    txval: 3100,
+                    igst: 155,
+                    cgst: 0,
+                    sgst: 0,
+                  },
+                  {
+                    inum: 'TK/2026/0043',
+                    txval: 500,
+                    igst: 25,
+                    cgst: 0,
+                    sgst: 0,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    ),
+  });
+  await expect(page.getByText('Filed by vendor, not in books')).toBeVisible();
+  await expect(
+    page.getByRole('cell', { name: 'TK/2026/0042 · Tiruppur Knits' }),
+  ).toBeVisible();
+  await check('gstr2b');
+});

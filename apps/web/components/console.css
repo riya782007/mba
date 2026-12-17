@@ -1011,3 +1011,30 @@
   flex: none;
   margin-top: 0.15em;
 }
+.gstTable {
+  overflow-x: auto;
+  margin: 0.4em 0 1.2em;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.gstTable table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+}
+.gstTable th,
+.gstTable td {
+  padding: 0.5em 0.7em;
+  text-align: left;
+  white-space: nowrap;
+  border-top: 1px solid var(--line);
+}
+.gstTable th {
+  border-top: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+.nej h4 {
+  margin: 1.2em 0 0.3em;
+}
