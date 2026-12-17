@@ -114,6 +114,7 @@ async function route(req, res) {
     // This test-only control is scoped by the cookie of this browser context.
     const actor = identity(req, res);
     if (path === '/test/staff') actor.staff = true;
+    if (path === '/test/erp') actor.erp = true;
     if (path === '/test/short-lived' && req.method === 'POST')
       actor.lifetime = 5;
     if (path === '/test/revoke' && req.method === 'POST') {
@@ -254,6 +255,288 @@ async function route(req, res) {
         path.split('/')[3],
       );
       return json(res, status, payload);
+    }
+    if (path.startsWith('/v1/me/erp/') && req.method === 'POST') {
+      const x = JSON.parse(await body(req));
+      if (!actor.erp)
+        return json(res, 402, {
+          status: 402,
+          code: 'feature_locked',
+          plan: 'erp',
+        });
+      const unit = {
+        id: '11111111-1111-4111-8111-111111111111',
+        code: 'MH',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: '27AAPFU0939F1ZV',
+        stateCode: '27',
+        address: null,
+        version: 1,
+      };
+      const sites = [
+        [
+          '22222222-2222-4222-8222-222222222221',
+          'WH1',
+          'Bhiwandi Warehouse',
+          'warehouse',
+        ],
+        [
+          '22222222-2222-4222-8222-222222222222',
+          'MUM1',
+          'Andheri West',
+          'store_coco',
+        ],
+        [
+          '22222222-2222-4222-8222-222222222223',
+          'MUM2',
+          'Phoenix Palladium',
+          'shop_in_shop',
+        ],
+      ].map(([id, code, name, kind]) => ({
+        id,
+        unit: unit.id,
+        code,
+        name,
+        kind,
+        stateCode: '27',
+        city: 'Mumbai',
+        active: true,
+        policy: { negativeStock: false, maxManualDiscountBp: 1000 },
+        version: 1,
+      }));
+      const vendors = [
+        {
+          id: '33333333-3333-4333-8333-333333333331',
+          code: 'TK',
+          name: 'Tiruppur Knits',
+          gstin: null,
+          stateCode: '33',
+          paymentDays: 45,
+          active: true,
+          version: 1,
+        },
+        {
+          id: '33333333-3333-4333-8333-333333333332',
+          code: 'SD',
+          name: 'Surat Denim House',
+          gstin: null,
+          stateCode: '24',
+          paymentDays: 30,
+          active: true,
+          version: 1,
+        },
+      ];
+      const item = (id, sku, size, colour) => ({
+        id,
+        sku,
+        size,
+        colour,
+        style: 'Crew Neck Tee',
+        hsn: '6109',
+        mrp: 99900,
+        wsp: 54000,
+        barcode: null,
+        rsp: 89900,
+        active: true,
+      });
+      const items = [
+        item(
+          '44444444-4444-4444-8444-444444444441',
+          'TEE101-M-BLACK',
+          'M',
+          'Black',
+        ),
+        item(
+          '44444444-4444-4444-8444-444444444442',
+          'TEE101-L-BLACK',
+          'L',
+          'Black',
+        ),
+        item(
+          '44444444-4444-4444-8444-444444444443',
+          'TEE101-M-OFFWHITE',
+          'M',
+          'Off White',
+        ),
+      ];
+      switch (x.action) {
+        case 'view':
+          return json(res, 200, {
+            units: [unit],
+            sites,
+            series: ['po', 'grc', 'transfer_out', 'sales_invoice'].map(
+              (docType, i) => ({
+                id: randomUUID(),
+                unit: unit.id,
+                docType,
+                fiscalYear: '2026-27',
+                prefix: 'MUM/2627/',
+                width: 5,
+                nextNo: [12, 31, 7, 1520][i],
+              }),
+            ),
+            locks: [
+              { unit: unit.id, module: 'finance', lockedThrough: '2026-11-30' },
+            ],
+            vendors,
+            styles: 2,
+          });
+        case 'styles':
+          return json(res, 200, {
+            styles: [
+              {
+                id: '55555555-5555-4555-8555-555555555551',
+                code: 'TEE101',
+                name: 'Crew Neck Tee',
+                hsn: '6109',
+                brand: 'Kapda',
+                category: 'Tees',
+                items: 12,
+              },
+              {
+                id: '55555555-5555-4555-8555-555555555552',
+                code: 'DNM220',
+                name: 'Slim Fit Denim',
+                hsn: '6203',
+                brand: 'Kapda',
+                category: 'Jeans',
+                items: 18,
+              },
+            ],
+          });
+        case 'items':
+          return json(res, 200, { items });
+        case 'lookup':
+          return json(res, 200, { items });
+        case 'documents':
+          if (x.kind === 'po')
+            return json(res, 200, {
+              documents: [
+                {
+                  id: randomUUID(),
+                  docNo: 'MUM/2627/00011',
+                  date: '2026-12-15',
+                  status: 'approved',
+                  version: 2,
+                  vendor: 'Tiruppur Knits',
+                  vendorId: vendors[0].id,
+                  site: sites[0].id,
+                  lines: items
+                    .slice(0, 2)
+                    .map((i, n) => ({
+                      id: randomUUID(),
+                      item: i.id,
+                      sku: i.sku,
+                      qty: 120000,
+                      received: n ? 0 : 60000,
+                      rate: 31000,
+                    })),
+                },
+                {
+                  id: randomUUID(),
+                  docNo: 'MUM/2627/00010',
+                  date: '2026-12-12',
+                  status: 'draft',
+                  version: 1,
+                  vendor: 'Surat Denim House',
+                  vendorId: vendors[1].id,
+                  site: sites[0].id,
+                  lines: [],
+                },
+              ],
+            });
+          if (x.kind === 'grc')
+            return json(res, 200, {
+              documents: [
+                {
+                  id: randomUUID(),
+                  docNo: 'MUM/2627/00030',
+                  date: '2026-12-16',
+                  value: '1860000',
+                  vendor: 'Tiruppur Knits',
+                  site: sites[0].id,
+                  vendorRef: 'TK/881',
+                },
+              ],
+            });
+          return json(res, 200, {
+            documents: [
+              {
+                id: randomUUID(),
+                docNo: 'MUM/2627/00006',
+                date: '2026-12-16',
+                status: 'in_transit',
+                version: 1,
+                value: '930000',
+                from: sites[0].id,
+                to: sites[1].id,
+                receivedNo: null,
+                lines: [
+                  {
+                    id: randomUUID(),
+                    sku: 'TEE101-M-BLACK',
+                    sent: 30000,
+                    received: null,
+                    shortage: null,
+                  },
+                ],
+              },
+              {
+                id: randomUUID(),
+                docNo: 'MUM/2627/00005',
+                date: '2026-12-10',
+                status: 'received',
+                version: 2,
+                value: '620000',
+                from: sites[0].id,
+                to: sites[2].id,
+                receivedNo: 'MUM/2627/00004',
+                lines: [],
+              },
+            ],
+          });
+        case 'stock':
+          return json(res, 200, {
+            stock: items.flatMap((i, n) =>
+              sites
+                .slice(0, 2)
+                .map((s, k) => ({
+                  site: s.id,
+                  item: i.id,
+                  sku: i.sku,
+                  style: i.style,
+                  qty: String((30 - n * 7 - k * 9) * 1000),
+                  value: String((30 - n * 7 - k * 9) * 31000),
+                })),
+            ),
+          });
+        case 'moves':
+          return json(res, 200, {
+            moves: [
+              {
+                date: '2026-12-16',
+                site: sites[0].id,
+                docType: 'grc',
+                qty: '60000',
+                value: '1860000',
+              },
+              {
+                date: '2026-12-16',
+                site: sites[0].id,
+                docType: 'transfer_out',
+                qty: '-30000',
+                value: '-930000',
+              },
+            ],
+          });
+        default:
+          return json(res, 200, {
+            id: randomUUID(),
+            items: 12,
+            docNo: 'MUM/2627/00032',
+            value: 0,
+          });
+      }
     }
     if (path === '/v1/me/console') {
       if (!actor.staff) return json(res, 403, { code: 'FORBIDDEN' });

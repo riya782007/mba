@@ -134,7 +134,7 @@ function Lines({
           {found.map((f) => (
             <button
               type="button"
-              className="nejRow"
+              className="erpRow"
               key={f.id}
               onClick={() => {
                 if (!lines.some((l) => l.item === f.id))
@@ -227,10 +227,10 @@ export function VendorsTab({
   return (
     <div className="nejGrid">
       <section className="nejCard">
-        <h2>{bi('Vendors', 'वेंडर')}</h2>
+        <h3>{bi('Vendors', 'वेंडर')}</h3>
         <div className="nejList">
           {vendors.map((v) => (
-            <div className="nejRow" key={v.id}>
+            <div className="erpRow" key={v.id}>
               <b>{v.code}</b>
               <span>{v.name}</span>
               <span>{v.gstin ?? bi('Unregistered', 'अपंजीकृत')}</span>
@@ -356,10 +356,10 @@ export function PurchaseTab({
   return (
     <div className="nejGrid">
       <section className="nejCard">
-        <h2>{bi('Purchase orders', 'खरीद ऑर्डर')}</h2>
+        <h3>{bi('Purchase orders', 'खरीद ऑर्डर')}</h3>
         <div className="nejList">
           {pos.map((p) => (
-            <div className="nejRow" key={p.id}>
+            <div className="erpRow" key={p.id}>
               <b>{p.docNo}</b>
               <span>{p.vendor}</span>
               <span>
@@ -422,10 +422,10 @@ export function PurchaseTab({
             </div>
           ))}
         </div>
-        <h2>{bi('Goods receipts', 'माल प्राप्ति (GRC)')}</h2>
+        <h3>{bi('Goods receipts', 'माल प्राप्ति (GRC)')}</h3>
         <div className="nejList">
           {grcs.map((g) => (
-            <div className="nejRow" key={g.id}>
+            <div className="erpRow" key={g.id}>
               <b>{g.docNo}</b>
               <span>{g.vendor}</span>
               <span>{g.date}</span>
@@ -588,7 +588,7 @@ export function TransfersTab({
   return (
     <div className="nejGrid">
       <section className="nejCard">
-        <h2>{bi('Stock transfers', 'स्टॉक ट्रांसफ़र')}</h2>
+        <h3>{bi('Stock transfers', 'स्टॉक ट्रांसफ़र')}</h3>
         <p>
           {bi(
             'Between stores of the same GSTIN only. A transfer to another GSTIN is a sale and needs a tax invoice.',
@@ -597,7 +597,7 @@ export function TransfersTab({
         </p>
         <div className="nejList">
           {transfers.map((t) => (
-            <div className="nejRow" key={t.id}>
+            <div className="erpRow" key={t.id}>
               <b>{t.docNo}</b>
               <span>
                 {name(t.from)} → {name(t.to)}
@@ -676,7 +676,7 @@ export function TransfersTab({
           {open.lines.map((l) => {
             const short = milli(got[l.id]?.qty ?? '0') < l.sent;
             return (
-              <div className="erpLine" key={l.id}>
+              <div className="erpLine erpReceive" key={l.id}>
                 <b>
                   {l.sku} ({bi('sent', 'भेजा')} {pcs(l.sent)})
                 </b>
@@ -762,7 +762,11 @@ export function TransfersTab({
             onChange={setUnit}
           />
           <Pick label={bi('From', 'कहाँ से')} name="from" list={mine} />
-          <Pick label={bi('To', 'कहाँ')} name="to" list={mine} />
+          <Pick
+            label={bi('To', 'कहाँ')}
+            name="to"
+            list={[...mine.slice(1), ...mine.slice(0, 1)]}
+          />
           <L label={bi('Date', 'तारीख')}>
             <input name="date" type="date" defaultValue={today()} required />
           </L>
@@ -834,7 +838,7 @@ export function StockTab({
   const total = (rows ?? []).reduce((a, r) => a + Number(r.value), 0);
   return (
     <section className="nejCard">
-      <h2>{bi('Stock book', 'स्टॉक बुक')}</h2>
+      <h3>{bi('Stock book', 'स्टॉक बुक')}</h3>
       <div className="erpFilters">
         <select
           value={site}
@@ -866,7 +870,7 @@ export function StockTab({
         {(rows ?? []).map((r) => (
           <button
             type="button"
-            className="nejRow"
+            className="erpRow"
             key={r.site + r.item}
             onClick={async () =>
               setLedger({
@@ -893,7 +897,7 @@ export function StockTab({
           </h3>
           <div className="nejList">
             {ledger.moves.map((m, i) => (
-              <div className="nejRow" key={i}>
+              <div className="erpRow" key={i}>
                 <b>{m.date}</b>
                 <span>
                   {name(m.site)} · {m.docType.replace(/_/g, ' ')}

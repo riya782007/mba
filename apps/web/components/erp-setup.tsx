@@ -275,7 +275,7 @@ export function ErpSetup({ org }: { org: string }) {
         {tab === 'units' && (
           <div className="nejGrid">
             <section className="nejCard">
-              <h2>{tabName.units}</h2>
+              <h3>{tabName.units}</h3>
               <p>
                 {bi(
                   'One per GSTIN. Code and GSTIN cannot change after creation.',
@@ -284,7 +284,7 @@ export function ErpSetup({ org }: { org: string }) {
               </p>
               <div className="nejList">
                 {v.units.map((u) => (
-                  <div className="nejRow" key={u.id}>
+                  <div className="erpRow" key={u.id}>
                     <b>{u.code}</b>
                     <span>{u.legalName}</span>
                     <span>{u.gstin ?? bi('Unregistered', 'अपंजीकृत')}</span>
@@ -346,10 +346,10 @@ export function ErpSetup({ org }: { org: string }) {
         {tab === 'sites' && (
           <div className="nejGrid">
             <section className="nejCard">
-              <h2>{tabName.sites}</h2>
+              <h3>{tabName.sites}</h3>
               <div className="nejList">
                 {v.sites.map((s) => (
-                  <div className="nejRow" key={s.id}>
+                  <div className="erpRow" key={s.id}>
                     <b>{s.code}</b>
                     <span>{s.name}</span>
                     <span>{s.kind.replace(/_/g, ' ')}</span>
@@ -456,7 +456,7 @@ export function ErpSetup({ org }: { org: string }) {
         {tab === 'locks' && (
           <div className="nejGrid">
             <section className="nejCard">
-              <h2>{tabName.locks}</h2>
+              <h3>{tabName.locks}</h3>
               <p>
                 {bi(
                   'Nothing dated on or before the lock date can be posted. Only the owner can reopen.',
@@ -465,7 +465,7 @@ export function ErpSetup({ org }: { org: string }) {
               </p>
               <div className="nejList">
                 {v.locks.map((l) => (
-                  <div className="nejRow" key={l.unit + l.module}>
+                  <div className="erpRow" key={l.unit + l.module}>
                     <b>{unitName(l.unit)}</b>
                     <span>{l.module}</span>
                     <span>{l.lockedThrough}</span>
@@ -581,7 +581,7 @@ function SeriesTab({
   return (
     <div className="nejGrid">
       <section className="nejCard">
-        <h2>{bi('Document numbers', 'दस्तावेज़ नंबर')}</h2>
+        <h3>{bi('Document numbers', 'दस्तावेज़ नंबर')}</h3>
         <p>
           {bi(
             'GST allows at most 16 characters (letters, digits, - and /), unique in a financial year.',
@@ -590,7 +590,7 @@ function SeriesTab({
         </p>
         <div className="nejList">
           {v.series.map((s) => (
-            <div className="nejRow" key={s.id}>
+            <div className="erpRow" key={s.id}>
               <b>{unitName(s.unit)}</b>
               <span>{s.docType.replace(/_/g, ' ')}</span>
               <span>{s.fiscalYear}</span>
@@ -735,7 +735,7 @@ function ItemsTab({
   return (
     <div className="nejGrid">
       <section className="nejCard">
-        <h2>{bi('Styles', 'स्टाइल')}</h2>
+        <h3>{bi('Styles', 'स्टाइल')}</h3>
         <input
           type="search"
           value={q}
@@ -745,7 +745,7 @@ function ItemsTab({
         <div className="nejList">
           {styles.map((s) => (
             <button
-              className="nejRow"
+              className="erpRow"
               key={s.id}
               aria-expanded={open === s.id}
               onClick={async () => {
@@ -771,7 +771,7 @@ function ItemsTab({
         {open && (
           <div className="nejList">
             {items.map((i) => (
-              <div className="nejRow" key={i.id}>
+              <div className="erpRow" key={i.id}>
                 <b>{i.sku}</b>
                 <span>{i.size}</span>
                 <span>{i.colour}</span>

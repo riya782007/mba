@@ -770,3 +770,77 @@
   gap: 8px;
   margin-bottom: 12px;
 }
+
+/* ERP list rows: few fields, never break a word, wrap onto a second line on phones */
+.nej .erpRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35em 1.2em;
+  width: 100%;
+  min-height: 0;
+  padding: 0.85em 1.1em;
+  font-size: 0.91em;
+  font-weight: 500;
+  color: inherit;
+  text-align: left;
+  justify-content: flex-start;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+}
+.nej .erpRow:first-child {
+  border-top: 0;
+}
+.erpRow > b {
+  flex: 0 0 auto;
+  min-width: 9.5em;
+  overflow-wrap: anywhere;
+}
+.erpRow > span {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.erpRow > span:last-child {
+  margin-left: auto;
+  display: flex;
+  gap: 0.4em;
+  color: inherit;
+}
+.nej .erpRow button {
+  min-height: 36px;
+  padding: 0.3em 0.8em;
+  white-space: nowrap;
+}
+.nej .erpLine button {
+  min-height: 40px;
+}
+@media (max-width: 560px) {
+  .erpRow > b {
+    flex-basis: 100%;
+  }
+  .erpRow > span:last-child {
+    margin-left: 0;
+  }
+  .erpLine {
+    grid-template-columns: minmax(0, 1fr) 72px 88px 40px;
+  }
+}
+.nej .erpLine.erpReceive {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+.erpLine.erpReceive b {
+  grid-column: 1 / -1;
+  white-space: normal;
+}
+.erpLines + button,
+.erpLine + button,
+.nejCard form > button + button,
+.nejGrid > form > button + button {
+  margin-top: 0.6em;
+}
+.nejGrid > form > .primary {
+  margin-top: 0.8em;
+}
+.nejGrid > form > button + button {
+  margin-left: 0.5em;
+}
