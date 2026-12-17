@@ -17,6 +17,7 @@ import {
   organizationCreatedSchema,
 } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
+import { gstinCheckDigit } from '@mba/erp-core';
 import { makeUser, startPostgres } from '@mba/testing';
 import { sql } from 'drizzle-orm';
 import {
@@ -2045,6 +2046,366 @@ describe('authenticated account API', () => {
     expect(v.styles).toBe(1);
     vi.unstubAllEnvs();
   }, 60000);
+  it('ERP stock: PO maker-checker, GRC against PO, FIFO transfers, shortages and locks', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Chain',
+          kind: 'retailer',
+          city: 'Mumbai',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const ka = '29AAPFU0939F1Z' + gstinCheckDigit('29AAPFU0939F1Z');
+    const mh = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const kaUnit = (
+      await ok({
+        action: 'unit',
+        code: 'KA',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: ka,
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit: mh,
+        code: 'WH1',
+        name: 'Bhiwandi WH',
+        kind: 'warehouse',
+        stateCode: '27',
+      })
+    ).id;
+    const mum = (
+      await ok({
+        action: 'site',
+        unit: mh,
+        code: 'MUM1',
+        name: 'Andheri',
+        kind: 'store_coco',
+        stateCode: '27',
+      })
+    ).id;
+    const blr = (
+      await ok({
+        action: 'site',
+        unit: kaUnit,
+        code: 'BLR1',
+        name: 'Indiranagar',
+        kind: 'store_coco',
+        stateCode: '29',
+      })
+    ).id;
+    for (const docType of ['po', 'grc', 'transfer_out', 'transfer_in'])
+      await ok({
+        action: 'series',
+        unit: mh,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType.slice(0, 2).toUpperCase() + '/',
+        width: 5,
+      });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'TEE',
+        name: 'Crew Tee',
+        hsn: '6109',
+        sizes: ['M', 'L'],
+        colours: ['Black'],
+        mrp: 99900,
+        rsp: 99900,
+        wsp: 50000,
+      },
+    });
+    const found = (await ok({ action: 'lookup', q: 'TEE' })).items as {
+      id: string;
+      sku: string;
+    }[];
+    const A = found.find((i) => i.sku === 'TEE-M-BLACK')?.id as string,
+      B = found.find((i) => i.sku === 'TEE-L-BLACK')?.id as string;
+    const vendor = (
+      await ok({
+        action: 'vendor',
+        code: 'V1',
+        name: 'Tiruppur Knits',
+        stateCode: '33',
+        paymentDays: 45,
+      })
+    ).id;
+
+    const order = await ok({
+      action: 'po',
+      unit: mh,
+      site: wh,
+      vendor,
+      date: '2026-12-01',
+      lines: [
+        { item: A, qty: 10000, rate: 10000 },
+        { item: B, qty: 5000, rate: 20000 },
+      ],
+    });
+    expect(order.docNo).toBe('PO/00001');
+    let pos = (await ok({ action: 'documents', kind: 'po' })).documents as {
+      id: string;
+      version: number;
+      lines: { id: string; item: string }[];
+    }[];
+    const lineA = pos[0]?.lines.find((l) => l.item === A)?.id,
+      lineB = pos[0]?.lines.find((l) => l.item === B)?.id;
+    // Receipt against an unapproved PO is refused; the owner may self-approve.
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit: mh,
+          site: wh,
+          vendor,
+          po: order.id,
+          date: '2026-12-03',
+          lines: [{ item: A, qty: 1000, poLine: lineA }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'PO_NOT_APPROVED' });
+    await ok({ action: 'approve', po: order.id, version: pos[0]?.version });
+    const g1 = await ok({
+      action: 'grc',
+      unit: mh,
+      site: wh,
+      vendor,
+      po: order.id,
+      date: '2026-12-03',
+      vendorRef: 'TK/881',
+      lines: [{ item: A, qty: 6000, poLine: lineA }],
+    });
+    expect(g1).toMatchObject({ docNo: 'GR/00001', value: 60000 });
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit: mh,
+          site: wh,
+          vendor,
+          po: order.id,
+          date: '2026-12-04',
+          lines: [{ item: A, qty: 5000, poLine: lineA }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'OVER_RECEIPT' });
+    await ok({
+      action: 'grc',
+      unit: mh,
+      site: wh,
+      vendor,
+      po: order.id,
+      date: '2026-12-05',
+      lines: [
+        { item: A, qty: 4000, rate: 11000, poLine: lineA },
+        { item: B, qty: 5000, poLine: lineB },
+      ],
+    });
+    pos = (await ok({ action: 'documents', kind: 'po' }))
+      .documents as typeof pos;
+    expect((pos[0] as unknown as { status: string }).status).toBe('closed');
+
+    // Transfers: same entity only, FIFO-costed, never below zero.
+    expect(
+      (
+        await erp({
+          action: 'send',
+          unit: mh,
+          from: wh,
+          to: blr,
+          date: '2026-12-06',
+          lines: [{ item: A, qty: 1000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'INTER_ENTITY_TRANSFER_NEEDS_INVOICE' });
+    const t = await ok({
+      action: 'send',
+      unit: mh,
+      from: wh,
+      to: mum,
+      date: '2026-12-06',
+      lines: [{ item: A, qty: 8000 }],
+    });
+    expect(t).toMatchObject({
+      docNo: 'TR/00001',
+      value: 82000,
+      ewayBillRequired: false,
+    });
+    expect(
+      (
+        await erp({
+          action: 'send',
+          unit: mh,
+          from: wh,
+          to: mum,
+          date: '2026-12-06',
+          lines: [{ item: A, qty: 3000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'INSUFFICIENT_STOCK' });
+    const tr = (
+      (await ok({ action: 'documents', kind: 'transfer' })).documents as {
+        id: string;
+        version: number;
+        lines: { id: string }[];
+      }[]
+    )[0];
+    const line = tr?.lines[0]?.id as string;
+    expect(
+      (
+        await erp({
+          action: 'receive',
+          transfer: t.id,
+          version: tr?.version,
+          date: '2026-12-07',
+          lines: [{ line, qty: 7000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'SHORTAGE_REASON_REQUIRED' });
+    expect(
+      await ok({
+        action: 'receive',
+        transfer: t.id,
+        version: tr?.version,
+        date: '2026-12-07',
+        lines: [{ line, qty: 7000, reason: '1 piece damaged' }],
+      }),
+    ).toMatchObject({ docNo: 'TR/00001', shortageValue: 11000 });
+
+    // Two counters racing for the last 5 pieces of B: exactly one wins.
+    const race = await Promise.all(
+      [1, 2].map(() =>
+        erp({
+          action: 'send',
+          unit: mh,
+          from: wh,
+          to: mum,
+          date: '2026-12-08',
+          lines: [{ item: B, qty: 4000 }],
+        }),
+      ),
+    );
+    expect(race.map((r) => r.status).sort()).toEqual([200, 422]);
+    expect(race.find((r) => r.status === 422)?.body).toMatchObject({
+      code: 'INSUFFICIENT_STOCK',
+    });
+
+    const stock = (await ok({ action: 'stock' })).stock as {
+      site: string;
+      sku: string;
+      qty: string;
+      value: string;
+    }[];
+    const at = (site: string, sku: string) =>
+      stock.find((r) => r.site === site && r.sku === sku);
+    expect(at(wh, 'TEE-M-BLACK')).toMatchObject({
+      qty: '2000',
+      value: '22000',
+    });
+    expect(at(mum, 'TEE-M-BLACK')).toMatchObject({
+      qty: '7000',
+      value: '71000',
+    });
+    expect(at(wh, 'TEE-L-BLACK')).toMatchObject({
+      qty: '1000',
+      value: '20000',
+    });
+    expect(at(mum, 'TEE-L-BLACK')).toBeUndefined(); // still in transit
+
+    await ok({
+      action: 'lock',
+      unit: mh,
+      module: 'inventory',
+      lockedThrough: '2026-12-05',
+    });
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit: mh,
+          site: wh,
+          vendor,
+          date: '2026-12-05',
+          lines: [{ item: B, qty: 1000, rate: 20000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'PERIOD_LOCKED' });
+
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      const events = (
+        await tx.execute<{ event: string }>(
+          sql`select event from erp_outbox order by created_at`,
+        )
+      ).rows.map((r) => r.event);
+      expect(events).toEqual([
+        'grc.posted',
+        'grc.posted',
+        'transfer.sent',
+        'transfer.received',
+        'transfer.sent',
+      ]);
+    });
+    vi.unstubAllEnvs();
+  }, 90000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

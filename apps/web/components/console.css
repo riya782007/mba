@@ -747,3 +747,26 @@
     transition: none;
   }
 }
+
+/* ERP line entry */
+.erpLines {
+  display: grid;
+  gap: 8px;
+}
+.erpLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 110px 40px;
+  gap: 8px;
+  align-items: center;
+}
+.erpLine b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.erpFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}

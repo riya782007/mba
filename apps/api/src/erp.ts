@@ -27,6 +27,7 @@ import {
 } from './account-routes';
 import { fail } from './billing-book';
 import { databaseToken } from './console';
+import * as stock from './erp-stock';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { platformId } from './shop';
@@ -34,7 +35,15 @@ import { platformId } from './shop';
 // ERP Foundation (E0): Admin -> Organization (units, sites), numbering series,
 // period locks and the style x size x colour item master.
 
-const READS = new Set(['view', 'styles', 'items']);
+const READS = new Set([
+  'view',
+  'styles',
+  'items',
+  'lookup',
+  'stock',
+  'moves',
+  'documents',
+]);
 const conflict = (code = 'VERSION_CONFLICT'): never => fail(code, 409);
 
 type Ctx = { tx: ScopedTransaction; org: string; user: string; role: string };
@@ -93,7 +102,8 @@ async function view({ tx }: Ctx) {
     tx,
     sql`select count(*)::int n from erp_style`,
   );
-  return { units, sites, series, locks, styles: count[0]?.n ?? 0 };
+  const { vendors } = await stock.vendors({ tx, org: '', user: '', role: '' });
+  return { units, sites, series, locks, vendors, styles: count[0]?.n ?? 0 };
 }
 
 async function unit(c: Ctx, x: Extract<ErpCommand, { action: 'unit' }>) {
@@ -233,6 +243,28 @@ async function run(c: Ctx, x: ErpCommand) {
           sql`select s.id,s.code,s.name,s.hsn,s.brand,s.category,count(i.id)::int items from erp_style s left join erp_item i on i.style_id=s.id where (${x.q}='' or s.code ilike ${'%' + x.q + '%'} or s.name ilike ${'%' + x.q + '%'}) group by s.id order by s.code limit 50 offset ${x.page * 50}`,
         ),
       };
+    case 'vendor':
+      return stock.vendor(c, x);
+    case 'po':
+      return stock.po(c, x);
+    case 'approve':
+      return stock.approve(c, x);
+    case 'cancel':
+      return stock.cancel(c, x);
+    case 'grc':
+      return stock.grc(c, x);
+    case 'send':
+      return stock.send(c, x);
+    case 'receive':
+      return stock.receiveTransfer(c, x);
+    case 'lookup':
+      return stock.lookup(c, x);
+    case 'stock':
+      return stock.stock(c, x);
+    case 'moves':
+      return stock.moves(c, x);
+    case 'documents':
+      return stock.documents(c, x);
     case 'items':
       return {
         items: await rows(

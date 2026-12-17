@@ -16,6 +16,13 @@ import {
 } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import {
+  PurchaseTab,
+  StockTab,
+  TransfersTab,
+  type Vendor,
+  VendorsTab,
+} from './erp-stock';
 
 type Unit = {
   id: string;
@@ -62,10 +69,21 @@ type View = {
   sites: Site[];
   series: Series[];
   locks: Lock[];
+  vendors: Vendor[];
   styles: number;
 };
 
-const TABS = ['units', 'sites', 'series', 'locks', 'items'] as const;
+const TABS = [
+  'units',
+  'sites',
+  'series',
+  'locks',
+  'items',
+  'vendors',
+  'purchase',
+  'transfers',
+  'stock',
+] as const;
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
 const fy = (d = new Date()) => {
   const y = d.getMonth() < 3 ? d.getFullYear() - 1 : d.getFullYear();
@@ -95,7 +113,12 @@ export function ErpSetup({ org }: { org: string }) {
     [locked, lock] = useState(false),
     [busy, wait] = useState(false),
     [styles, setStyles] = useState<Style[]>([]),
-    [q, search] = useState('');
+    [q, search] = useState(''),
+    [docs, setDocs] = useState<{
+      po: never[];
+      grc: never[];
+      transfer: never[];
+    }>({ po: [], grc: [], transfer: [] });
 
   const call = useCallback(
     (body: Record<string, unknown>) =>
@@ -117,6 +140,23 @@ export function ErpSetup({ org }: { org: string }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  const loadDocs = useCallback(async () => {
+    const get = async (kind: string) =>
+      ((await call({ action: 'documents', kind })) as { documents: never[] })
+        .documents;
+    try {
+      setDocs({
+        po: await get('po'),
+        grc: await get('grc'),
+        transfer: await get('transfer'),
+      });
+    } catch {
+      /* paywall or network: the main view shows the reason */
+    }
+  }, [call]);
+  useEffect(() => {
+    if (tab === 'purchase' || tab === 'transfers') void loadDocs();
+  }, [tab, loadDocs]);
 
   async function send(body: Record<string, unknown>, ok: string) {
     wait(true);
@@ -190,6 +230,10 @@ export function ErpSetup({ org }: { org: string }) {
     series: bi('Document numbers', 'दस्तावेज़ नंबर'),
     locks: bi('Period locks', 'पीरियड लॉक'),
     items: bi('Items', 'आइटम'),
+    vendors: bi('Vendors', 'वेंडर'),
+    purchase: bi('Purchasing', 'खरीद'),
+    transfers: bi('Transfers', 'ट्रांसफ़र'),
+    stock: bi('Stock', 'स्टॉक'),
   };
 
   return (
@@ -482,6 +526,34 @@ export function ErpSetup({ org }: { org: string }) {
             call={call}
           />
         )}
+        {tab === 'vendors' && (
+          <VendorsTab bi={bi} vendors={v.vendors} send={send} />
+        )}
+        {tab === 'purchase' && (
+          <PurchaseTab
+            bi={bi}
+            units={v.units}
+            sites={v.sites}
+            vendors={v.vendors}
+            send={send}
+            call={call}
+            pos={docs.po}
+            grcs={docs.grc}
+            reload={() => void loadDocs()}
+          />
+        )}
+        {tab === 'transfers' && (
+          <TransfersTab
+            bi={bi}
+            units={v.units}
+            sites={v.sites}
+            send={send}
+            call={call}
+            transfers={docs.transfer}
+            reload={() => void loadDocs()}
+          />
+        )}
+        {tab === 'stock' && <StockTab bi={bi} sites={v.sites} call={call} />}
       </fieldset>
     </main>
   );

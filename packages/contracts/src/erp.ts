@@ -77,6 +77,11 @@ export const styleInput = z.strictObject({
 });
 export type StyleInput = z.infer<typeof styleInput>;
 
+// Quantities in milli-units (1 piece = 1000), money in paise.
+const qty = z.int().min(1).max(1_000_000_000);
+const lines = <T extends z.ZodRawShape>(shape: T) =>
+  z.array(z.strictObject(shape)).min(1).max(200);
+
 export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('view') }),
   z.strictObject({
@@ -121,6 +126,75 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('items'),
     style: id,
+  }),
+  z.strictObject({
+    action: z.literal('vendor'),
+    id: id.optional(),
+    version: version.optional(),
+    code,
+    name: z.string().trim().min(2).max(100),
+    gstin: z.string().trim().toUpperCase().optional(),
+    stateCode: stateCode.optional(),
+    paymentDays: z.int().min(0).max(365).default(30),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({
+    action: z.literal('lookup'),
+    q: z.string().trim().min(1).max(40),
+  }),
+  z.strictObject({
+    action: z.literal('po'),
+    unit: id,
+    site: id,
+    vendor: id,
+    date,
+    lines: lines({ item: id, qty, rate: paise }),
+  }),
+  z.strictObject({ action: z.literal('approve'), po: id, version }),
+  z.strictObject({ action: z.literal('cancel'), po: id, version }),
+  z.strictObject({
+    action: z.literal('grc'),
+    unit: id,
+    site: id,
+    vendor: id,
+    po: id.optional(),
+    date,
+    vendorRef: z.string().trim().max(40).optional(),
+    lines: lines({
+      item: id,
+      qty,
+      rate: paise.optional(),
+      poLine: id.optional(),
+    }),
+  }),
+  z.strictObject({
+    action: z.literal('send'),
+    unit: id,
+    from: id,
+    to: id,
+    date,
+    lines: lines({ item: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('receive'),
+    transfer: id,
+    version,
+    date,
+    lines: lines({
+      line: id,
+      qty: z.int().min(0).max(1_000_000_000),
+      reason: z.string().trim().min(2).max(200).optional(),
+    }),
+  }),
+  z.strictObject({
+    action: z.literal('stock'),
+    site: id.optional(),
+    q: z.string().trim().max(40).default(''),
+  }),
+  z.strictObject({ action: z.literal('moves'), item: id, site: id.optional() }),
+  z.strictObject({
+    action: z.literal('documents'),
+    kind: z.enum(['po', 'grc', 'transfer']),
   }),
   z.strictObject({
     action: z.literal('styles'),
