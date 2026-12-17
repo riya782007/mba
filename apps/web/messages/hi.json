@@ -237,7 +237,9 @@
     "kind_retailer": "रिटेलर",
     "kind_wholesaler": "होलसेलर",
     "kind_manufacturer": "मैन्युफैक्चरर",
-    "kind_other": "अन्य"
+    "kind_other": "अन्य",
+    "erp": "ERP",
+    "erp_suite": "ERP + सब कुछ"
   },
   "labels": {
     "purchase": "खरीद",

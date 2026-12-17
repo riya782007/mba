@@ -12,6 +12,8 @@ export const features = {
   combo: ['ai_labels', 'billing', 'catalogue_stock'],
   website: ['website_retail', 'website_trade'],
   build: [],
+  erp: ['erp'],
+  erp_suite: ['ai_labels', 'billing', 'catalogue_stock', 'erp'],
 } as const;
 export function gross(net: number) {
   const base = { amountMinor: BigInt(net), currency: 'INR' as const };

@@ -71,6 +71,13 @@
       "when": 1797426000000,
       "tag": "0009_simple_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0010_erp_foundation",
+      "breakpoints": true
     }
   ]
 }

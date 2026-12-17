@@ -93,6 +93,8 @@ const seeds = {
   combo: 800000,
   website: 200000,
   build: 1500000,
+  erp: 1000000,
+  erp_suite: 1200000,
 };
 export async function prices(c: Context) {
   const { tx } = c;

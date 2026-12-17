@@ -1786,6 +1786,265 @@ describe('authenticated account API', () => {
     ).toBe(400);
     vi.unstubAllEnvs();
   }, 30000);
+  it('ERP foundation: units, sites, numbering, period locks and the item matrix', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Chain',
+          kind: 'retailer',
+          city: 'Mumbai',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const erp = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+    // ERP is a paid add-on: the trial does not include it.
+    const locked = await erp({ action: 'view' });
+    expect(locked.statusCode).toBe(402);
+    expect(locked.json()).toMatchObject({
+      code: 'feature_locked',
+      plan: 'erp',
+    });
+
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/me/console',
+          headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+          payload: {
+            action: 'grant',
+            shop,
+            feature: 'erp',
+            end: new Date(Date.now() + 86400000).toISOString(),
+            note: 'erp pilot',
+          },
+        })
+      ).statusCode,
+    ).toBe(200);
+    identity = owner;
+
+    expect(
+      (
+        await erp({
+          action: 'unit',
+          code: 'MH',
+          legalName: 'Kapda Chain Pvt Ltd',
+          gstin: '27AAPFU0939F1ZW',
+        })
+      ).json(),
+    ).toMatchObject({ code: 'INVALID_GSTIN' });
+    const unit = (
+      await erp({
+        action: 'unit',
+        code: 'mh',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: '27aapfu0939f1zv',
+      })
+    ).json().id as string;
+    expect(
+      (
+        await erp({
+          action: 'unit',
+          code: 'MH',
+          legalName: 'Copy',
+          stateCode: '27',
+        })
+      ).json(),
+    ).toMatchObject({ code: 'DUPLICATE' });
+    // A managed store must be in its GSTIN's state; an unmanaged site need not be.
+    const wrongState = await erp({
+      action: 'site',
+      unit,
+      code: 'DEL1',
+      name: 'Delhi Store',
+      kind: 'store_coco',
+      stateCode: '07',
+    });
+    expect(wrongState.json()).toMatchObject({ code: 'SITE_STATE_MISMATCH' });
+    expect(
+      (
+        await erp({
+          action: 'site',
+          unit,
+          code: 'DELSIS',
+          name: 'Delhi SIS',
+          kind: 'unmanaged',
+          stateCode: '07',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const store = await erp({
+      action: 'site',
+      unit,
+      code: 'MUM1',
+      name: 'Andheri Store',
+      kind: 'store_coco',
+      stateCode: '27',
+      city: 'Mumbai',
+      policy: { maxManualDiscountBp: 1000 },
+    });
+    expect(store.statusCode).toBe(200);
+
+    expect(
+      (
+        await erp({
+          action: 'series',
+          unit,
+          docType: 'sales_invoice',
+          fiscalYear: '2026-27',
+          prefix: 'MUM/2627/',
+          width: 8,
+        })
+      ).json(),
+    ).toMatchObject({ code: 'DOCUMENT_NUMBER_TOO_LONG' });
+    expect(
+      (
+        await erp({
+          action: 'series',
+          unit,
+          docType: 'sales_invoice',
+          fiscalYear: '2026-28',
+          prefix: 'S',
+          width: 5,
+        })
+      ).json(),
+    ).toMatchObject({ code: 'INVALID_FISCAL_YEAR' });
+    expect(
+      (
+        await erp({
+          action: 'series',
+          unit,
+          docType: 'sales_invoice',
+          fiscalYear: '2026-27',
+          prefix: 'MUM/2627/',
+          width: 5,
+          startAt: 99998,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Numbering is per financial year, gap-free inside the document transaction,
+    // and refuses to overflow the 16-character GST limit.
+    const next = (on: string) =>
+      db.withTenant(
+        { userId: me.id, orgId: shop },
+        async (tx) =>
+          (
+            await tx.execute<{ n: string }>(
+              sql`select erp_next_doc_no(${unit}::uuid,'sales_invoice',${on}::date) n`,
+            )
+          ).rows[0]?.n,
+      );
+    expect(await next('2026-12-17')).toBe('MUM/2627/99998');
+    await expect(
+      db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+        await tx.execute(
+          sql`select erp_next_doc_no(${unit}::uuid,'sales_invoice','2027-01-05'::date)`,
+        );
+        throw new Error('rollback');
+      }),
+    ).rejects.toThrow('rollback');
+    expect(await next('2027-03-31')).toBe('MUM/2627/99999');
+    await expect(next('2027-03-31')).rejects.toThrow();
+    await expect(next('2027-04-01')).rejects.toThrow();
+
+    // Period locks: admins and owners close, only the owner reopens.
+    expect(
+      (
+        await erp({
+          action: 'lock',
+          unit,
+          module: 'finance',
+          lockedThrough: '2026-11-30',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const assertOpen = (on: string) =>
+      db.withTenant({ userId: me.id, orgId: shop }, (tx) =>
+        tx.execute(
+          sql`select erp_assert_period_open(${unit}::uuid,'finance',${on}::date)`,
+        ),
+      );
+    await expect(assertOpen('2026-11-30')).rejects.toThrow();
+    await expect(assertOpen('2026-12-01')).resolves.toBeDefined();
+    expect(
+      (
+        await erp({
+          action: 'lock',
+          unit,
+          module: 'finance',
+          lockedThrough: '2026-10-31',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Style x size x colour matrix.
+    const base = {
+      code: 'tee-101',
+      name: 'Crew Tee',
+      hsn: '6109',
+      sizes: ['S', 'M', 'L', 'XL'],
+      colours: ['Black', 'Off White', 'Navy'],
+      mrp: 99900,
+      rsp: 89900,
+      wsp: 54000,
+    };
+    expect(
+      (await erp({ action: 'style', style: { ...base, rsp: 109900 } })).json(),
+    ).toMatchObject({ code: 'PRICE_ORDER' });
+    expect(
+      (
+        await erp({
+          action: 'style',
+          style: { ...base, colours: ['Off White', 'off-white'] },
+        })
+      ).json(),
+    ).toMatchObject({ code: 'DUPLICATE_SKU' });
+    const created = (await erp({ action: 'style', style: base })).json();
+    expect(created.items).toBe(12);
+    const listed = (await erp({ action: 'items', style: created.id })).json()
+      .items as { sku: string }[];
+    expect(listed.map((i) => i.sku)).toContain('TEE-101-XL-OFFWHITE');
+    expect(
+      (await erp({ action: 'styles', q: 'crew' })).json().styles,
+    ).toHaveLength(1);
+    const v = (await erp({ action: 'view' })).json();
+    expect(v.units).toHaveLength(1);
+    expect(v.sites.map((s: { code: string }) => s.code)).toEqual([
+      'DELSIS',
+      'MUM1',
+    ]);
+    expect(
+      v.sites.find((s: { code: string }) => s.code === 'MUM1').policy,
+    ).toMatchObject({ maxManualDiscountBp: 1000, negativeStock: false });
+    expect(v.styles).toBe(1);
+    vi.unstubAllEnvs();
+  }, 60000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

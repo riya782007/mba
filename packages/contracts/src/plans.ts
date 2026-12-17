@@ -5,6 +5,7 @@ export const feature = z.enum([
   'catalogue_stock',
   'website_retail',
   'website_trade',
+  'erp',
 ]);
 export const code = z.enum([
   'labels',
@@ -12,6 +13,8 @@ export const code = z.enum([
   'combo',
   'website',
   'build',
+  'erp',
+  'erp_suite',
 ]);
 const id = z.uuid(),
   version = z.int().positive(),

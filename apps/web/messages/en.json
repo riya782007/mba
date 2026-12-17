@@ -237,7 +237,9 @@
     "kind_retailer": "Retailer",
     "kind_wholesaler": "Wholesaler",
     "kind_manufacturer": "Manufacturer",
-    "kind_other": "Other"
+    "kind_other": "Other",
+    "erp": "ERP",
+    "erp_suite": "ERP + everything"
   },
   "labels": {
     "purchase": "Purchase",

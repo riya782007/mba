@@ -236,6 +236,7 @@ function Access({ shop }: { shop: View }) {
                 catalogue_stock: 'combo',
                 website_retail: 'website',
                 website_trade: 'website',
+                erp: 'erp',
               }[f],
             )}
           </p>
@@ -444,7 +445,14 @@ function Details({
         >
           <Field
             name="plan"
-            options={['labels', 'labels_billing', 'combo', 'website']}
+            options={[
+              'labels',
+              'labels_billing',
+              'combo',
+              'erp',
+              'erp_suite',
+              'website',
+            ]}
           />
           <Field name="method" options={['cash', 'bank']} />
           <Field name="amount" type="number" />
@@ -502,16 +510,24 @@ function Details({
                       version: p.version,
                       priceVersion: version(get('plan')),
                       code: get('plan') as
-                        'labels' | 'labels_billing' | 'combo',
+                        | 'labels'
+                        | 'labels_billing'
+                        | 'combo'
+                        | 'erp'
+                        | 'erp_suite',
                     })
                   }
                 >
                   <p>{t('timing')}</p>
                   <Field
                     name="plan"
-                    options={['labels', 'labels_billing', 'combo'].filter(
-                      (v) => v !== p.code,
-                    )}
+                    options={[
+                      'labels',
+                      'labels_billing',
+                      'combo',
+                      'erp',
+                      'erp_suite',
+                    ].filter((v) => v !== p.code)}
                   />
                 </Form>
               )}
