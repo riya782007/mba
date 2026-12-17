@@ -1,0 +1,89 @@
+import { ErpError, int, mulDiv, UNIT } from './units';
+
+// Multi-level BOM consumption with shrinkage, job-order cancellation returns,
+// jobber landing cost and cost-sheet projected RSP.
+
+export interface BomLine {
+  material: string;
+  perPiece: number; // milli-units of material per finished piece
+  shrinkBp: number; // wastage/tolerance, basis points (5% = 500)
+  // Optional sub-assembly: its own BOM is exploded per unit of this material.
+  children?: BomLine[];
+}
+
+// M = parent × u × (1 + σ), in milli-units, rounded up so the floor is never
+// short of material. `parentMilli` is the parent quantity in milli-units.
+function gross(parentMilli: number, line: BomLine) {
+  int(line.perPiece, 'per_piece', 1);
+  int(line.shrinkBp, 'shrink');
+  if (line.shrinkBp >= 10_000) throw new ErpError('SHRINK_TOO_HIGH');
+  const exact =
+    BigInt(parentMilli) *
+    BigInt(line.perPiece) *
+    BigInt(10_000 + line.shrinkBp);
+  const d = BigInt(UNIT) * 10_000n;
+  return Number((exact + d - 1n) / d);
+}
+
+// Total gross requirement per raw material for N finished pieces (milli-units).
+// Sub-assemblies are exploded level by level, each with its own wastage.
+export function requirement(pieces: number, bom: readonly BomLine[]) {
+  int(pieces, 'pieces', 1);
+  const need: Record<string, number> = {};
+  const walk = (
+    parentMilli: number,
+    lines: readonly BomLine[],
+    depth: number,
+  ) => {
+    if (depth > 10) throw new ErpError('BOM_TOO_DEEP');
+    for (const l of lines) {
+      const m = gross(parentMilli, l);
+      if (l.children?.length) walk(m, l.children, depth + 1);
+      else need[l.material] = (need[l.material] ?? 0) + m;
+    }
+  };
+  walk(pieces * UNIT, bom, 0);
+  return need;
+}
+
+// Material allowed back when N pending pieces of a job order are cancelled.
+export function cancellationReturn(cancelled: number, bom: readonly BomLine[]) {
+  return requirement(cancelled, bom);
+}
+
+export interface LandingInput {
+  materials: { qty: number; unitCost: number }[]; // actually consumed, milli-units
+  jobberCharges: number[]; // paise, per process
+  overheads: number; // paise
+  finished: number; // whole pieces received
+}
+
+export function landingCost(x: LandingInput) {
+  int(x.finished, 'finished', 1);
+  const material = x.materials.reduce(
+    (a, m) => a + mulDiv(m.qty, m.unitCost, UNIT),
+    0,
+  );
+  const services = x.jobberCharges.reduce((a, c) => a + int(c, 'charge'), 0);
+  const total = material + services + int(x.overheads, 'overheads');
+  return { total, perPiece: mulDiv(total, 1, x.finished) };
+}
+
+// Cost-sheet RSP. Markup is on cost; margin is on the pre-tax selling price.
+export function projectedPrice(
+  landed: number,
+  pricing: { markupBp: number } | { marginBp: number },
+  gstRateFor: (taxablePerPiece: number) => number,
+) {
+  int(landed, 'landed');
+  let taxable: number;
+  if ('markupBp' in pricing)
+    taxable = mulDiv(landed, 10_000 + int(pricing.markupBp, 'markup'), 10_000);
+  else {
+    if (int(pricing.marginBp, 'margin') >= 10_000)
+      throw new ErpError('MARGIN_TOO_HIGH');
+    taxable = mulDiv(landed, 10_000, 10_000 - pricing.marginBp);
+  }
+  const rate = gstRateFor(taxable);
+  return { taxable, rate, rsp: taxable + mulDiv(taxable, rate, 10_000) };
+}

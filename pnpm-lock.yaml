@@ -396,6 +396,15 @@ importers:
 
   packages/email: {}
 
+  packages/erp-core:
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: 3.2.7
+        version: 3.2.7(vitest@3.2.7(@types/node@22.20.7)(jiti@1.21.7)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(tsx@4.23.15)(yaml@2.9.1))
+      fast-check:
+        specifier: ^4.5.3
+        version: 4.11.0
+
   packages/labels:
     dependencies:
       '@mba/money':
