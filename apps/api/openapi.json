@@ -2648,6 +2648,199 @@
         }
       }
     },
+    "/v1/me/organizations": {
+      "post": {
+        "operationId": "createOrganization",
+        "summary": "Create a free organization and assign the caller as owner",
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Create a free organization and assign the caller as owner",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED or STEP_UP_REQUIRED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VERIFIED_EMAIL_REQUIRED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ACCOUNT_NOT_FOUND",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ACCOUNT_SOLE_OWNER or ACCOUNT_EMAIL_CONFLICT",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "ACCOUNT_DELETED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE or AUTH_NOT_CONFIGURED",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/bootstrap": {
       "post": {
         "operationId": "bootstrapAccount",
@@ -6984,6 +7177,135 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "strictIssuedLabels": {
+                    "type": "boolean"
+                  },
+                  "scanPatterns": {
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "sep": {
+                          "type": "string",
+                          "maxLength": 4
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 20
+                        },
+                        "prefix": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "map": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 20
+                          }
+                        },
+                        "rateDiv": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "sep",
+                        "count",
+                        "prefix",
+                        "map",
+                        "rateDiv"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "receipt": {
+                    "type": "object",
+                    "properties": {
+                      "transport": {
+                        "type": "string",
+                        "enum": [
+                          "browser",
+                          "qz",
+                          "serial"
+                        ]
+                      },
+                      "printer": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "widthCols": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "const": 32
+                          },
+                          {
+                            "type": "number",
+                            "const": 42
+                          },
+                          {
+                            "type": "number",
+                            "const": 48
+                          }
+                        ]
+                      },
+                      "dpi": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "const": 203
+                          },
+                          {
+                            "type": "number",
+                            "const": 300
+                          }
+                        ]
+                      },
+                      "cut": {
+                        "type": "string",
+                        "enum": [
+                          "partial",
+                          "full",
+                          "manual"
+                        ]
+                      },
+                      "baudRate": {
+                        "type": "integer",
+                        "minimum": 1200,
+                        "maximum": 115200
+                      },
+                      "footer": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "transport",
+                      "printer",
+                      "widthCols",
+                      "dpi",
+                      "cut"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -8397,9 +8719,25 @@
                     "type": "string",
                     "enum": [
                       "rjrow",
+                      "rjpage",
+                      "rj3",
                       "rj",
+                      "50x25",
+                      "2up50",
+                      "38x25",
                       "2up38",
-                      "50x25"
+                      "40x30",
+                      "75x38",
+                      "tag",
+                      "rat-tail-81x12",
+                      "rat-tail-90x12",
+                      "dumbbell-50x12",
+                      "dumbbell-55x12",
+                      "a4-65",
+                      "a4-48",
+                      "a4-40",
+                      "a4-24",
+                      "custom"
                     ]
                   },
                   "printer": {
@@ -8409,13 +8747,13 @@
                   },
                   "offX": {
                     "type": "number",
-                    "minimum": -2,
-                    "maximum": 4
+                    "minimum": -10,
+                    "maximum": 15
                   },
                   "offY": {
                     "type": "number",
-                    "minimum": -2,
-                    "maximum": 2
+                    "minimum": -10,
+                    "maximum": 15
                   },
                   "batch": {
                     "type": "integer",
@@ -8434,6 +8772,184 @@
                   },
                   "showShop": {
                     "type": "boolean"
+                  },
+                  "dpi": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "const": 203
+                      },
+                      {
+                        "type": "number",
+                        "const": 300
+                      }
+                    ]
+                  },
+                  "protocol": {
+                    "type": "string",
+                    "enum": [
+                      "tspl",
+                      "zpl",
+                      "prn"
+                    ]
+                  },
+                  "transport": {
+                    "type": "string",
+                    "enum": [
+                      "browser",
+                      "qz",
+                      "serial"
+                    ]
+                  },
+                  "baudRate": {
+                    "type": "integer",
+                    "minimum": 1200,
+                    "maximum": 115200
+                  },
+                  "mediaSensor": {
+                    "type": "string",
+                    "enum": [
+                      "gap",
+                      "bline",
+                      "continuous"
+                    ]
+                  },
+                  "symbology": {
+                    "type": "string",
+                    "enum": [
+                      "qr",
+                      "code128",
+                      "ean13"
+                    ]
+                  },
+                  "payloadMode": {
+                    "type": "string",
+                    "enum": [
+                      "shop",
+                      "rungnna",
+                      "sku",
+                      "rj2"
+                    ]
+                  },
+                  "layoutMode": {
+                    "type": "string",
+                    "enum": [
+                      "shop",
+                      "stack"
+                    ]
+                  },
+                  "disguise": {
+                    "type": "string",
+                    "enum": [
+                      "cipher",
+                      "wrap",
+                      "none"
+                    ]
+                  },
+                  "disguisePrefix": {
+                    "type": "string",
+                    "maxLength": 12
+                  },
+                  "disguiseSuffix": {
+                    "type": "string",
+                    "maxLength": 12
+                  },
+                  "fakeLetters": {
+                    "type": "string",
+                    "maxLength": 26
+                  },
+                  "cur": {
+                    "type": "string",
+                    "maxLength": 4
+                  },
+                  "startCell": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 200
+                  },
+                  "shape": {
+                    "type": "string",
+                    "enum": [
+                      "rect",
+                      "rat-tail",
+                      "dumbbell"
+                    ]
+                  },
+                  "customW": {
+                    "type": "number",
+                    "minimum": 10,
+                    "maximum": 200
+                  },
+                  "customH": {
+                    "type": "number",
+                    "minimum": 8,
+                    "maximum": 300
+                  },
+                  "customCols": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "customRows": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "customGapX": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 30
+                  },
+                  "customGapY": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 30
+                  },
+                  "printableW": {
+                    "type": "number",
+                    "minimum": 10,
+                    "maximum": 150
+                  },
+                  "neckW": {
+                    "type": "number",
+                    "minimum": 2,
+                    "maximum": 30
+                  },
+                  "foldFlip": {
+                    "type": "boolean"
+                  },
+                  "prnTemplate": {
+                    "type": "string",
+                    "maxLength": 8000
+                  },
+                  "showFields": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "shop",
+                        "item",
+                        "style",
+                        "color",
+                        "rate",
+                        "tk",
+                        "code",
+                        "qty",
+                        "cost_code",
+                        "line",
+                        "ref",
+                        "collection",
+                        "material",
+                        "mrp",
+                        "gross_wt",
+                        "net_wt",
+                        "purity",
+                        "huid",
+                        "size",
+                        "polish"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -10038,6 +10554,11 @@
                 "name": {
                   "type": "string"
                 },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
                 "role": {
                   "type": "string",
                   "enum": [
@@ -10171,6 +10692,211 @@
             ]
           }
         },
+        "additionalProperties": false
+      },
+      "OrganizationCreate": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "OrganizationCreated": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "organization": {
+            "type": "object",
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "role": {
+                "type": "string",
+                "const": "owner"
+              },
+              "plan": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "slug",
+              "name",
+              "id",
+              "role",
+              "plan"
+            ],
+            "additionalProperties": false
+          },
+          "account": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "email": {
+                "type": "string",
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "fullName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "en-IN",
+                  "hi-IN"
+                ]
+              },
+              "timezone": {
+                "type": "string"
+              },
+              "theme": {
+                "type": "string",
+                "enum": [
+                  "dark",
+                  "light"
+                ]
+              },
+              "memberships": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "slug": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "admin",
+                        "manager",
+                        "accountant",
+                        "member",
+                        "viewer"
+                      ]
+                    },
+                    "plan": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "slug",
+                    "name",
+                    "role",
+                    "plan"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "securityEvents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "sign_in",
+                        "step_up",
+                        "sign_out",
+                        "global_sign_out",
+                        "passkey_added",
+                        "passkey_removed",
+                        "account_deleted"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "ip": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "userAgent": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "createdAt",
+                    "ip",
+                    "userAgent"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "email",
+              "fullName",
+              "locale",
+              "timezone",
+              "theme",
+              "memberships",
+              "securityEvents"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "organization",
+          "account"
+        ],
         "additionalProperties": false
       },
       "Passkeys": {

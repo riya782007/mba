@@ -1,4 +1,4 @@
-import { ownPayload,parseLabel } from '@mba/scan';
+import { ownPayload, parseLabel } from '@mba/scan';
 import qrcode from 'qrcode-generator';
 
 import { barcode1dSvgPath, encodeBarcode1d } from './barcode1d';

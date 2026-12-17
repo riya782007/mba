@@ -13,6 +13,8 @@ import {
   healthResponseSchema,
   hostName,
   membership,
+  organizationCreatedSchema,
+  organizationCreateSchema,
   passkeyListSchema,
   passkeyRegistrationSchema,
   probes,
@@ -172,6 +174,15 @@ const operations: Operation[] = [
     id: 'deleteAccount',
     summary: 'Delete the account after a recent sign-in',
     status: 204,
+  },
+  {
+    path: '/organizations',
+    method: 'post',
+    id: 'createOrganization',
+    summary: 'Create a free organization and assign the caller as owner',
+    input: 'OrganizationCreate',
+    output: 'OrganizationCreated',
+    status: 201,
   },
   {
     path: '/bootstrap',
@@ -431,6 +442,8 @@ const document = {
       Account: z.toJSONSchema(accountViewSchema),
       AccountBootstrap: z.toJSONSchema(accountBootstrapSchema),
       AccountPatch: z.toJSONSchema(accountPatchSchema),
+      OrganizationCreate: z.toJSONSchema(organizationCreateSchema),
+      OrganizationCreated: z.toJSONSchema(organizationCreatedSchema),
       Passkeys: z.toJSONSchema(passkeyListSchema),
       Registration: z.toJSONSchema(passkeyRegistrationSchema),
       PasskeyCreationOptions: {

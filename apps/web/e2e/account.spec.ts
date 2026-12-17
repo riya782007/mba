@@ -191,3 +191,59 @@ test('a separate Cognito relying party takes enrollment back to managed sign-in'
     '/auth/login?returnTo=%2Faccount&prompt=login',
   );
 });
+
+test('a newly signed-in user can create a free organization and explore the 14-day trial workspace', async ({
+  page,
+}, testInfo) => {
+  const slug = 'kesar-jewels-' + testInfo.project.name;
+  await signIn(page);
+  await expect(
+    page.getByRole('heading', { name: 'No organizations yet' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Create Organization' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Organization name').fill('Kesar Jewels');
+  await dialog.getByLabel('URL handle (optional)').fill('Bad Handle!');
+  await dialog.getByRole('button', { name: 'Create Organization' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('lowercase letters');
+
+  await dialog.getByLabel('URL handle (optional)').fill(slug);
+  await dialog.getByRole('button', { name: 'Create Organization' }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/orgs/${slug}\\?welcome=1$`));
+  await expect(
+    page.getByRole('heading', { name: 'Kesar Jewels', level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('14-day free trial');
+  await expect(page.getByText('Trial · 14 days left')).toBeVisible();
+  await expect(page.getByText(`Owner · free · ${slug}`)).toBeVisible();
+  await expect(page.getByRole('link', { name: /AI Labels/ })).toHaveAttribute(
+    'href',
+    /\/labels\?shop=/,
+  );
+  await expect(
+    page.getByRole('link', { name: /Counter Billing POS/ }),
+  ).toHaveAttribute('href', /\/billing\?shop=/);
+  await expect(
+    page.getByRole('link', { name: /Catalogue & Stock/ }),
+  ).toHaveAttribute('href', /\/catalogue\?shop=/);
+
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+
+  await page.getByRole('button', { name: 'Create Organization' }).click();
+  await dialog.getByLabel('Organization name').fill('Duplicate Shop');
+  await dialog.getByLabel('URL handle (optional)').fill(slug);
+  await dialog.getByRole('button', { name: 'Create Organization' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('already taken');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.reload();
+  await expect(
+    page.getByRole('heading', { name: 'Kesar Jewels', level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByText('Trial · 14 days left')).toBeVisible();
+});

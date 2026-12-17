@@ -7,14 +7,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { accountRequest } from './account/client';
 import { Profile } from './account/profile';
 import { Security } from './account/security';
+import { Icon } from './icon';
 import { StartShop } from './start-shop';
 import { TraderWorkspace } from './trader-workspace';
 
-export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
+export function AccountPanel({
+  page,
+  activeSlug,
+}: {
+  page: 'account' | 'orgs';
+  activeSlug?: string;
+}) {
   const t = useTranslations('account');
   const site = useTranslations('site');
   const [account, setAccount] = useState<AccountView>();
   const [error, setError] = useState(false);
+  const [welcome, setWelcome] = useState(false);
   const load = useCallback(async () => {
     setError(false);
     try {
@@ -26,6 +34,20 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('welcome') === '1'
+    )
+      setWelcome(true);
+  }, [activeSlug]);
+
+  const activeOrg = activeSlug
+    ? account?.memberships.find((org) => org.slug === activeSlug)
+    : undefined;
+  const heading =
+    page === 'account' ? t('account') : activeOrg ? activeOrg.name : t('orgs');
+
   return (
     <>
       <a className="skip" href="#main">
@@ -58,7 +80,12 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
         </nav>
       </header>
       <main id="main" className="account-shell container-shell">
-        <h1>{page === 'account' ? t('account') : t('orgs')}</h1>
+        {page === 'orgs' && activeSlug && (
+          <a className="org-back text-action" href="/orgs">
+            ← {t('allOrgs')}
+          </a>
+        )}
+        <h1>{heading}</h1>
         {!account ? (
           error ? (
             <div role="alert">
@@ -97,7 +124,7 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
                       <li key={org.slug}>
                         <a
                           className="text-action"
-                          href={'/orgs#org-' + encodeURIComponent(org.slug)}
+                          href={'/orgs/' + encodeURIComponent(org.slug)}
                         >
                           {org.name}
                         </a>
@@ -114,12 +141,74 @@ export function AccountPanel({ page }: { page: 'account' | 'orgs' }) {
               <Security account={account} onReload={load} />
             </div>
           </div>
+        ) : activeSlug ? (
+          <div className="org-overview">
+            {activeOrg ? (
+              <>
+                {welcome && (
+                  <div className="org-banner" role="status">
+                    {t('orgCreatedBanner', { name: activeOrg.name })}
+                  </div>
+                )}
+                <div className="org-toolbar">
+                  <a className="action-secondary" href="/plans">
+                    {t('shopPlans')}
+                  </a>
+                </div>
+                <TraderWorkspace
+                  selectedShopId={activeOrg.id}
+                  selectedShopName={activeOrg.name}
+                  refreshKey={account.memberships.length}
+                />
+                <ul className="org-list">
+                  <li id={'org-' + activeOrg.slug}>
+                    <div className="concept-icon">
+                      <Icon name="organization" />
+                    </div>
+                    <div>
+                      <h2>{activeOrg.name}</h2>
+                      <p>
+                        {t('role.' + activeOrg.role)} · {activeOrg.plan} ·{' '}
+                        {activeOrg.slug}
+                      </p>
+                      {activeOrg.role === 'owner' && (
+                        <details>
+                          <summary>{t('transfer')}</summary>
+                          <p>{t('transferHelp')}</p>
+                        </details>
+                      )}
+                    </div>
+                  </li>
+                </ul>
+              </>
+            ) : (
+              <section className="org-empty">
+                <div className="concept-icon">
+                  <Icon name="organization" />
+                </div>
+                <h2>{t('orgNotFound')}</h2>
+                <p>{t('orgNotFoundDetail')}</p>
+                <div className="org-actions">
+                  <a href="/orgs" className="action-primary">
+                    {t('allOrgs')}
+                  </a>
+                </div>
+              </section>
+            )}
+          </div>
         ) : (
           <div className="org-overview">
             {account.memberships.length === 0 ? (
               <StartShop onReady={() => window.location.reload()} />
             ) : (
-              <TraderWorkspace />
+              <>
+                <div className="org-toolbar">
+                  <a className="action-secondary" href="/plans">
+                    {t('shopPlans')}
+                  </a>
+                </div>
+                <TraderWorkspace refreshKey={account.memberships.length} />
+              </>
             )}
           </div>
         )}

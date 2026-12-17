@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
 import { can } from '@mba/authz';
-import { hostName,siteSettings, websiteCheckout } from '@mba/contracts';
+import { hostName, siteSettings, websiteCheckout } from '@mba/contracts';
 import { DEFAULT_FORMULA, priceProduct } from '@mba/pricing';
-import { afterEach,expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import {
   allocateStock,

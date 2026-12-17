@@ -201,8 +201,8 @@ const p0Cases = [
   name,
   keyColumn: 'org_id',
   key: (actor: Actor) => actor.orgId,
-  updateColumn: 'id',
-  insertOnly: true,
+  updateColumn: name === 'website_page' ? 'platform' : 'id',
+  insertOnly: name !== 'website_page',
   fixture: (actor: Actor) => ({
     text:
       'INSERT INTO ' +

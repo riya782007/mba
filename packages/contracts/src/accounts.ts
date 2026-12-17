@@ -25,6 +25,16 @@ export const accountPatchSchema = z
     theme: accountTheme.optional(),
   })
   .refine((value) => Object.keys(value).length > 0);
+export const organizationSlugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/);
+export const organizationCreateSchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  slug: organizationSlugSchema.optional(),
+  timezone: timeZone.optional(),
+});
 export const organizationSummarySchema = z.object({
   slug: z.string(),
   name: z.string(),
@@ -38,6 +48,7 @@ export const accountViewSchema = z.object({
   theme: accountTheme,
   memberships: z.array(
     organizationSummarySchema.extend({
+      id: z.uuid().optional(),
       role: z.enum([
         'owner',
         'admin',
@@ -67,8 +78,18 @@ export const accountViewSchema = z.object({
     }),
   ),
 });
+export const organizationCreatedSchema = z.object({
+  organization: organizationSummarySchema.extend({
+    id: z.uuid(),
+    role: z.literal('owner'),
+    plan: z.string(),
+  }),
+  account: accountViewSchema,
+});
 export type AccountView = z.infer<typeof accountViewSchema>;
 export type AccountPatch = z.infer<typeof accountPatchSchema>;
+export type OrganizationCreate = z.infer<typeof organizationCreateSchema>;
+export type OrganizationCreated = z.infer<typeof organizationCreatedSchema>;
 export const passkeyListSchema = z.object({
   passkeys: z.array(
     z.object({

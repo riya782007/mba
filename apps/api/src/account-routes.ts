@@ -1,8 +1,13 @@
-import type { AccountPatch, Registration } from '@mba/contracts';
+import type {
+  AccountPatch,
+  OrganizationCreate,
+  Registration,
+} from '@mba/contracts';
 import {
   accountBootstrapSchema,
   accountPatchSchema,
   credentialIdSchema,
+  organizationCreateSchema,
   passkeyRegistrationSchema,
 } from '@mba/contracts';
 import type { createDatabase } from '@mba/db';
@@ -32,6 +37,7 @@ import {
 } from './access-token';
 import type { createCognitoProvider } from './cognito-account';
 import { AccountProblem, ZodValidationPipe } from './errors';
+import { trial } from './shop';
 
 export const ACCOUNT = Symbol('accounts');
 export type AccountDependencies = {
@@ -116,6 +122,22 @@ export class AccountController {
     @Body(new ZodValidationPipe(accountPatchSchema)) changes: AccountPatch,
   ) {
     return this.auth.accounts.update(req.principal.identity.sub, changes);
+  }
+
+  @Post('organizations')
+  @HttpCode(201)
+  createOrganization(
+    @Req() req: AccountRequest,
+    @Body(new ZodValidationPipe(organizationCreateSchema))
+    body: OrganizationCreate,
+  ) {
+    return this.auth.accounts.createOrganization(
+      req.principal.identity.sub,
+      body,
+      meta(req),
+      (tx, orgId, userId) =>
+        trial({ tx, user: userId, platform: orgId, request: req.id }, orgId),
+    );
   }
 
   @Delete()

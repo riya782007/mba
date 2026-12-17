@@ -39,7 +39,8 @@ export function middleware(request: NextRequest) {
     path === '/console' ||
     path === '/plans' ||
     path === '/account' ||
-    path === '/orgs';
+    path === '/orgs' ||
+    path.startsWith('/orgs/');
   const locale = canonicalAccountRoute
     ? request.cookies.get('mba-locale')?.value === 'hi'
       ? 'hi'
@@ -68,6 +69,7 @@ export const config = {
     '/',
     '/account',
     '/orgs',
+    '/orgs/:path*',
     '/(en|hi)/:path*',
   ],
 };

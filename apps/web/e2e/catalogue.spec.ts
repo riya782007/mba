@@ -111,7 +111,9 @@ test('new designs inherit shop pricing, preview a physical count and show a runn
   await expect(item).toContainText('₹339');
   await page.getByRole('button', { name: 'Import stock' }).click();
   await page.getByLabel('Reason').fill('Opening day');
-  await page.locator('textarea').fill('sku,rack,pieces\nRUBY01,A1,12');
+  await page
+    .locator('textarea[name="paste"]')
+    .fill('sku,rack,pieces\nRUBY01,A1,12');
   await page.getByRole('button', { name: 'Preview changes' }).click();
   await expect(page.getByRole('table')).toContainText('RUBY01');
   await page.getByRole('button', { name: 'Confirm changes' }).click();
