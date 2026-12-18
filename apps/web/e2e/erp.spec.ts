@@ -61,6 +61,42 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
   await expect(page.getByText('12 SKUs will be created')).toBeVisible();
   await expect(page.getByText(/18% GST/)).toBeVisible();
 
+  // E10: import from Excel. Cells pasted from Excel are checked by the server
+  // first; nothing is imported while any row has an error.
+  const cells = [
+    'Style code\tStyle name\tHSN\tSize\tColour\tMRP\tWSP',
+    'TEE101\t\t\tL\tBlack\t999\t600',
+    'TEE101\t\t\tM\tBlack\t999\t600',
+    'POLO7\tPique polo\t6105\tM\tNavy\t1499\t1600',
+  ];
+  await page.getByLabel('Or paste cells from Excel').fill(cells.join('\n'));
+  await page.getByRole('button', { name: 'Read pasted cells' }).click();
+  await page.getByRole('button', { name: 'Check 3 rows' }).click();
+  await expect(page.getByText('Prices must be WSP ≤ RSP ≤ MRP')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Import/ })).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath('import-errors.png'),
+    fullPage: true,
+  });
+  const importAxe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(importAxe.violations).toEqual([]);
+  await page
+    .getByLabel('Or paste cells from Excel')
+    .fill(cells.join('\n').replace('\t1600', '\t900'));
+  await page.getByRole('button', { name: 'Read pasted cells' }).click();
+  await page.getByRole('button', { name: 'Check 3 rows' }).click();
+  await page.getByLabel('Show only rows with errors or notes').uncheck();
+  await expect(page.getByRole('cell', { name: 'Already there' })).toBeVisible();
+  await page.getByRole('button', { name: 'Import 2 items' }).click();
+  await expect(
+    page.getByText('Imported 2 items · new styles: 1'),
+  ).toBeVisible();
+
   // Receiving a transfer with a shortage demands a reason.
   await page.getByRole('button', { name: 'Transfers', exact: true }).click();
   await page.getByRole('button', { name: 'Receive', exact: true }).click();

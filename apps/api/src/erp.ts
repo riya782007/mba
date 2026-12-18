@@ -4,7 +4,7 @@ import {
   type ScopedTransaction,
   writeAudit,
 } from '@mba/db';
-import { ErpError, parseGstin } from '@mba/erp-core';
+import { ErpError, parseGstin, skuPart as coreSkuPart } from '@mba/erp-core';
 import {
   Body,
   Controller,
@@ -30,6 +30,7 @@ import { databaseToken } from './console';
 import * as books from './erp-books';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
+import * as itemImport from './erp-import';
 import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
@@ -94,14 +95,14 @@ async function rows<T extends Record<string, unknown>>(
 }
 
 // SKU part from a size or colour: uppercase letters/digits only.
+// Shared with the Excel import so both build the same SKUs.
 export function skuPart(value: string, max: number) {
-  const out = value
-    .normalize('NFKD')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, max);
-  if (!out) fail('INVALID_SIZE_OR_COLOUR');
-  return out;
+  try {
+    return coreSkuPart(value, max);
+  } catch (e) {
+    if (e instanceof ErpError) fail(e.code);
+    throw e;
+  }
 }
 
 export function matrix(style: StyleInput) {
@@ -286,6 +287,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return lock(c, x);
     case 'style':
       return style(c, x.style);
+    case 'importItems':
+      return itemImport.importItems(c, x);
     case 'styles':
       return {
         styles: await rows(
@@ -474,8 +477,11 @@ export class Erp {
           )[0]?.role;
           if (!role) return fail('FORBIDDEN', 403);
           await assertFeature(tx, 'erp');
-          const write = !READS.has(x.action);
-          if (write && !mayWrite(role, x.action)) return fail('FORBIDDEN', 403);
+          // An import dry run writes nothing but is still owner/admin only.
+          const dryRun = x.action === 'importItems' && x.dryRun;
+          const write = !READS.has(x.action) && !dryRun;
+          if ((write || dryRun) && !mayWrite(role, x.action))
+            return fail('FORBIDDEN', 403);
           const ctx = { tx, org, user, role };
           const result = await run(ctx, x);
           // Stock documents post their journals in the same transaction once

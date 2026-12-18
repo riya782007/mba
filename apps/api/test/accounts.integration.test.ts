@@ -2044,6 +2044,103 @@ describe('authenticated account API', () => {
       v.sites.find((s: { code: string }) => s.code === 'MUM1').policy,
     ).toMatchObject({ maxManualDiscountBp: 1000, negativeStock: false });
     expect(v.styles).toBe(1);
+
+    // E10: item import from Excel with a dry run first.
+    const row = (r: Record<string, string>) => ({
+      styleCode: 'POLO-7',
+      styleName: 'Pique polo',
+      hsn: '6105',
+      mrp: '1,499',
+      wsp: '900',
+      ...r,
+    });
+    const file = [
+      // Existing style: XXL is new, M/Black already exists.
+      { styleCode: 'tee-101', size: 'XXL', colour: 'Black', mrp: '999' },
+      { styleCode: 'TEE-101', size: 'M', colour: 'Black', mrp: '999' },
+      row({ size: 'M', colour: 'Navy', barcode: '8901234500017' }),
+      row({ size: 'L', colour: 'Navy', styleName: '', hsn: '' }),
+    ];
+    const bad = [...file, row({ size: 'XL', colour: 'Navy', rsp: '1600' })];
+    const dryBad = (
+      await erp({ action: 'importItems', dryRun: true, rows: bad })
+    ).json();
+    expect(dryBad.committed).toBe(false);
+    expect(dryBad.summary).toMatchObject({ rows: 5, errors: 1, existing: 1 });
+    expect(dryBad.results[4]).toMatchObject({
+      line: 6,
+      errors: ['PRICE_ORDER'],
+    });
+    expect(
+      (await erp({ action: 'importItems', dryRun: false, rows: bad })).json(),
+    ).toMatchObject({ code: 'IMPORT_HAS_ERRORS' });
+    const dry = (
+      await erp({ action: 'importItems', dryRun: true, rows: file })
+    ).json();
+    expect(dry.summary).toEqual({
+      rows: 4,
+      newStyles: 1,
+      newItems: 3,
+      existing: 1,
+      errors: 0,
+      warnings: 0,
+    });
+    // A dry run writes nothing.
+    expect((await erp({ action: 'view' })).json().styles).toBe(1);
+    const done = await erp({
+      action: 'importItems',
+      dryRun: false,
+      rows: file,
+    });
+    expect(done.statusCode).toBe(200);
+    expect(done.json()).toMatchObject({
+      committed: true,
+      summary: { newStyles: 1, newItems: 3 },
+    });
+    expect((await erp({ action: 'view' })).json().styles).toBe(2);
+    expect(
+      (await erp({ action: 'items', style: created.id })).json().items,
+    ).toHaveLength(13);
+    const polo = (await erp({ action: 'styles', q: 'polo' })).json().styles as {
+      id: string;
+      hsn: string;
+      items: number;
+    }[];
+    expect(polo).toMatchObject([{ hsn: '6105', items: 2 }]);
+    const poloItems = (
+      await erp({ action: 'items', style: polo[0]?.id ?? '' })
+    ).json().items as {
+      sku: string;
+      barcode: string | null;
+      mrp: number;
+      rsp: number;
+      wsp: number;
+    }[];
+    expect(poloItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sku: 'POLO-7-M-NAVY',
+          barcode: '8901234500017',
+          mrp: 149900,
+          rsp: 149900,
+          wsp: 90000,
+        }),
+      ]),
+    );
+    // Importing the same file again finds everything already there.
+    expect(
+      (await erp({ action: 'importItems', dryRun: false, rows: file })).json(),
+    ).toMatchObject({ code: 'NOTHING_TO_IMPORT' });
+    // The barcode now belongs to POLO-7-M-NAVY.
+    expect(
+      (
+        await erp({
+          action: 'importItems',
+          dryRun: true,
+          rows: [row({ size: 'S', colour: 'Red', barcode: '8901234500017' })],
+        })
+      ).json().results[0].errors,
+    ).toEqual(['DUPLICATE_BARCODE']);
     vi.unstubAllEnvs();
   }, 60000);
   it('ERP stock: PO maker-checker, GRC against PO, FIFO transfers, shortages and locks', async () => {
@@ -4192,6 +4289,18 @@ describe('authenticated account API', () => {
       },
     });
     expect(promoAsCashier.statusCode).toBe(403);
+    // Item import, even a dry run, is owner/admin only.
+    const importAsCashier = await app.inject({
+      method: 'POST',
+      url: `/v1/me/erp/${shop}`,
+      headers: bearer(cashier.sub),
+      payload: {
+        action: 'importItems',
+        dryRun: true,
+        rows: [{ styleCode: 'X1', size: 'M', colour: 'Red', mrp: '10' }],
+      },
+    });
+    expect(importAsCashier.statusCode).toBe(403);
     identity = owner;
 
     // Petty cash and day end with a ₹1 shortage.

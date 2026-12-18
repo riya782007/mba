@@ -1,0 +1,345 @@
+'use client';
+
+import {
+  ErpError,
+  type ImportPlan,
+  type ImportRow,
+  parseDelimited,
+  tableToRows,
+} from '@mba/erp-core';
+import { useState } from 'react';
+
+import { AccountRequestError } from './account/client';
+
+// E10: import styles and size x colour items from Excel. The file is read in
+// the browser, the server checks every row (dry run), and Import is offered
+// only when the check finds no errors.
+
+type Bi = (en: string, hi: string) => string;
+type Call = (body: Record<string, unknown>) => Promise<unknown>;
+type Checked = { committed: false } & ImportPlan;
+
+const TEMPLATE =
+  'Style code,Style name,HSN,UOM,Department,Category,Brand,Size,Colour,MRP,RSP,WSP,Barcode\r\n' +
+  'TEE-101,Crew neck tee,6109,PCS,Men,Tees,Kapda,M,Navy,999,899,600,8901234500017\r\n' +
+  'TEE-101,,,,,,,L,Navy,999,899,600,\r\n';
+
+export function importMessage(bi: Bi, code: string) {
+  const m: Record<string, [string, string]> = {
+    INVALID_STYLE_CODE: [
+      'Style code: letters, digits, . _ / - (max 24)',
+      'स्टाइल कोड: अक्षर, अंक, . _ / - (अधिकतम 24)',
+    ],
+    INVALID_SIZE: ['Size missing or longer than 12', 'साइज़ खाली या 12 से लंबा'],
+    INVALID_COLOUR: ['Colour missing or longer than 30', 'रंग खाली या 30 से लंबा'],
+    INVALID_UOM: [
+      'Unit must be PCS, PAIR, SET, MTR or KG',
+      'यूनिट PCS, PAIR, SET, MTR या KG हो',
+    ],
+    INVALID_HSN: ['HSN must be 4, 6 or 8 digits', 'HSN 4, 6 या 8 अंक का हो'],
+    INVALID_NAME: ['Name must be 2 to 120 letters', 'नाम 2 से 120 अक्षर का हो'],
+    INVALID_DEPARTMENT: ['Department longer than 40', 'विभाग 40 से लंबा'],
+    INVALID_CATEGORY: ['Category longer than 40', 'कैटेगरी 40 से लंबी'],
+    INVALID_BRAND: ['Brand longer than 40', 'ब्रांड 40 से लंबा'],
+    NAME_REQUIRED: [
+      'New style needs a name on at least one row',
+      'नई स्टाइल का नाम कम से कम एक लाइन में चाहिए',
+    ],
+    HSN_REQUIRED: [
+      'New style needs an HSN on at least one row',
+      'नई स्टाइल का HSN कम से कम एक लाइन में चाहिए',
+    ],
+    STYLE_DETAILS_DIFFER: [
+      'Name, HSN or group differs from the first row of this style',
+      'नाम, HSN या ग्रुप इस स्टाइल की पहली लाइन से अलग है',
+    ],
+    STYLE_EXISTS_DETAILS_KEPT: [
+      'Style already exists; its saved name, HSN and groups are kept',
+      'स्टाइल पहले से है; उसका सहेजा नाम, HSN और ग्रुप ही रहेंगे',
+    ],
+    MRP_REQUIRED: ['MRP missing', 'MRP नहीं है'],
+    INVALID_MRP: ['MRP is not a price', 'MRP सही कीमत नहीं'],
+    INVALID_RSP: ['RSP is not a price', 'RSP सही कीमत नहीं'],
+    INVALID_WSP: ['WSP is not a price', 'WSP सही कीमत नहीं'],
+    PRICE_ORDER: [
+      'Prices must be WSP ≤ RSP ≤ MRP',
+      'कीमत WSP ≤ RSP ≤ MRP होनी चाहिए',
+    ],
+    BARCODE_SCIENTIFIC: [
+      'Excel turned the barcode into 8.9E+12; format that column as Text and save again',
+      'Excel ने बारकोड को 8.9E+12 बना दिया; कॉलम को Text करके फिर सेव करें',
+    ],
+    INVALID_BARCODE: [
+      'Barcode: 4 to 32 letters or digits',
+      'बारकोड: 4 से 32 अक्षर या अंक',
+    ],
+    BARCODE_NOT_UPDATED: [
+      'Item exists; its barcode is not changed by an import',
+      'आइटम पहले से है; इम्पोर्ट से बारकोड नहीं बदलेगा',
+    ],
+    DUPLICATE_BARCODE: [
+      'Barcode already used by another item',
+      'यह बारकोड किसी और आइटम पर है',
+    ],
+    DUPLICATE_ROW: [
+      'Same style, size and colour appears earlier in the file',
+      'यही स्टाइल, साइज़ और रंग फ़ाइल में पहले आ चुका है',
+    ],
+    SKU_CLASH: [
+      'Makes the same SKU as another size or colour; rename one',
+      'दूसरे साइज़/रंग जैसा ही SKU बनता है; एक का नाम बदलें',
+    ],
+    INVALID_SIZE_OR_COLOUR: [
+      'Size or colour needs a letter or digit',
+      'साइज़ या रंग में अक्षर या अंक चाहिए',
+    ],
+    SKU_TOO_LONG: ['SKU would be longer than 40', 'SKU 40 से लंबा होगा'],
+    MISSING_COLUMN: [
+      'The file needs Style code, Size, Colour and MRP columns',
+      'फ़ाइल में Style code, Size, Colour और MRP कॉलम चाहिए',
+    ],
+    DUPLICATE_COLUMN: [
+      'Two columns mean the same field',
+      'दो कॉलम एक ही चीज़ के हैं',
+    ],
+    TOO_MANY_ROWS: [
+      'At most 1,000 rows per file; split it',
+      'एक फ़ाइल में अधिकतम 1,000 लाइनें; फ़ाइल बाँटें',
+    ],
+    EMPTY_FILE: ['The file is empty', 'फ़ाइल खाली है'],
+    UNCLOSED_QUOTE: [
+      'A quote mark is never closed',
+      'कोई कोटेशन चिह्न बंद नहीं हुआ',
+    ],
+    IMPORT_HAS_ERRORS: [
+      'Something changed since the check; check again',
+      'जाँच के बाद कुछ बदला; फिर जाँचें',
+    ],
+    NOTHING_TO_IMPORT: ['Every row already exists', 'हर लाइन पहले से मौजूद है'],
+  };
+  const t = m[code];
+  return t ? bi(t[0], t[1]) : code;
+}
+
+export function ImportCard({
+  bi,
+  call,
+  done,
+}: {
+  bi: Bi;
+  call: Call;
+  done: () => Promise<void>;
+}) {
+  const [rows, setRows] = useState<ImportRow[]>([]),
+    [name, setName] = useState(''),
+    [paste, setPaste] = useState(''),
+    [checked, setChecked] = useState<Checked>(),
+    [msg, say] = useState(''),
+    [busy, wait] = useState(false),
+    [errorsOnly, setErrorsOnly] = useState(true);
+
+  const read = (text: string, label: string) => {
+    setChecked(undefined);
+    say('');
+    try {
+      const out = tableToRows(parseDelimited(text)).rows;
+      if (!out.length) throw new ErpError('EMPTY_FILE');
+      setRows(out);
+      setName(label);
+    } catch (e) {
+      setRows([]);
+      setName('');
+      say(importMessage(bi, e instanceof ErpError ? e.code : 'EMPTY_FILE'));
+    }
+  };
+  const submit = async (dryRun: boolean) => {
+    wait(true);
+    say('');
+    try {
+      const res = (await call({ action: 'importItems', dryRun, rows })) as
+        Checked | { committed: true; summary: ImportPlan['summary'] };
+      if (res.committed) {
+        say(
+          bi(
+            `Imported ${res.summary.newItems} items · new styles: ${res.summary.newStyles}`,
+            `${res.summary.newItems} आइटम आयात हुए · नई स्टाइल: ${res.summary.newStyles}`,
+          ),
+        );
+        setRows([]);
+        setName('');
+        setPaste('');
+        setChecked(undefined);
+        await done();
+      } else setChecked(res);
+    } catch (e) {
+      say(
+        importMessage(
+          bi,
+          e instanceof AccountRequestError ? e.code : 'SAVE_FAILED',
+        ),
+      );
+      if (!dryRun) setChecked(undefined);
+    } finally {
+      wait(false);
+    }
+  };
+
+  const s = checked?.summary;
+  const shown = (checked?.results ?? []).filter(
+    (r) => !errorsOnly || r.errors.length || r.warnings.length,
+  );
+  const status = (st: string) =>
+    st === 'new'
+      ? bi('New', 'नया')
+      : st === 'exists'
+        ? bi('Already there', 'पहले से')
+        : bi('Error', 'गलती');
+
+  return (
+    <section className="nejCard erpImport" aria-busy={busy}>
+      <h3>{bi('Import from Excel', 'Excel से इम्पोर्ट')}</h3>
+      <p>
+        {bi(
+          'One row per size and colour. Save the sheet as CSV and choose it, or copy the cells and paste them. We check every row before anything is saved; existing items are never changed.',
+          'हर साइज़ और रंग की एक लाइन। शीट को CSV में सेव करके चुनें, या सेल कॉपी करके पेस्ट करें। सेव से पहले हर लाइन जाँची जाती है; पहले से मौजूद आइटम नहीं बदलते।',
+        )}
+      </p>
+      <a
+        href={'data:text/csv;charset=utf-8,' + encodeURIComponent(TEMPLATE)}
+        download="item-import-template.csv"
+      >
+        {bi('Download the template', 'टेम्पलेट डाउनलोड करें')}
+      </a>
+      <label>
+        <span>{bi('CSV file', 'CSV फ़ाइल')}</span>
+        <input
+          type="file"
+          accept=".csv,.tsv,.txt,text/csv,text/plain"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (f) read(await f.text(), f.name);
+          }}
+        />
+      </label>
+      <label>
+        <span>{bi('Or paste cells from Excel', 'या Excel से सेल पेस्ट करें')}</span>
+        <textarea
+          rows={4}
+          value={paste}
+          onChange={(e) => setPaste(e.target.value)}
+          placeholder={'Style code\tSize\tColour\tMRP'}
+        />
+      </label>
+      <div className="erpImportActions">
+        <button
+          type="button"
+          disabled={!paste.trim()}
+          onClick={() => read(paste, bi('Pasted cells', 'पेस्ट किए सेल'))}
+        >
+          {bi('Read pasted cells', 'पेस्ट किए सेल पढ़ें')}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={!rows.length || busy}
+          onClick={() => void submit(true)}
+        >
+          {bi(`Check ${rows.length} rows`, `${rows.length} लाइनें जाँचें`)}
+        </button>
+      </div>
+      {name && !checked && (
+        <p>
+          {name}: {rows.length} {bi('rows read', 'लाइनें पढ़ी गईं')}
+        </p>
+      )}
+      <p role="status" aria-live="polite">
+        {msg}
+      </p>
+      {s && (
+        <>
+          <dl className="erpImportSummary">
+            <div>
+              <dt>{bi('New styles', 'नई स्टाइल')}</dt>
+              <dd>{s.newStyles}</dd>
+            </div>
+            <div>
+              <dt>{bi('New items', 'नए आइटम')}</dt>
+              <dd>{s.newItems}</dd>
+            </div>
+            <div>
+              <dt>{bi('Already there', 'पहले से')}</dt>
+              <dd>{s.existing}</dd>
+            </div>
+            <div>
+              <dt>{bi('Rows with errors', 'गलती वाली लाइनें')}</dt>
+              <dd>{s.errors}</dd>
+            </div>
+          </dl>
+          {s.errors > 0 ? (
+            <p role="alert">
+              {bi(
+                'Fix the rows below in Excel and check again. Nothing is saved until every row is right.',
+                'नीचे की लाइनें Excel में ठीक करें और फिर जाँचें। हर लाइन सही होने तक कुछ सेव नहीं होगा।',
+              )}
+            </p>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !s.newItems}
+              onClick={() => void submit(false)}
+            >
+              {bi(`Import ${s.newItems} items`, `${s.newItems} आइटम इम्पोर्ट करें`)}
+            </button>
+          )}
+          <label className="erpCheck">
+            <input
+              type="checkbox"
+              checked={errorsOnly}
+              onChange={(e) => setErrorsOnly(e.target.checked)}
+            />
+            <span>
+              {bi(
+                'Show only rows with errors or notes',
+                'सिर्फ़ गलती या नोट वाली लाइनें दिखाएँ',
+              )}
+            </span>
+          </label>
+          {shown.length > 0 && (
+            <div
+              className="gstTable"
+              role="region"
+              aria-label={bi('Checked rows', 'जाँची गई लाइनें')}
+              tabIndex={0}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{bi('Line', 'लाइन')}</th>
+                    <th scope="col">SKU</th>
+                    <th scope="col">{bi('Result', 'नतीजा')}</th>
+                    <th scope="col">{bi('Notes', 'नोट')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.slice(0, 300).map((r) => (
+                    <tr key={r.line}>
+                      <td>{r.line}</td>
+                      <td>{r.sku ?? r.styleCode}</td>
+                      <td>{status(r.status)}</td>
+                      <td>
+                        {[...r.errors, ...r.warnings]
+                          .map((c) => importMessage(bi, c))
+                          .join('; ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

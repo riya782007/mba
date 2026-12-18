@@ -60,6 +60,7 @@ export const sitePolicy = z.strictObject({
 export type SitePolicy = z.infer<typeof sitePolicy>;
 
 const sizeOrColour = (max: number) => z.string().trim().min(1).max(max);
+const importCell = z.string().max(200).optional();
 export const styleInput = z.strictObject({
   code: z
     .string()
@@ -129,6 +130,32 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('items'),
     style: id,
+  }),
+  // E10: item master import from Excel (CSV or pasted cells). Raw cell text;
+  // the server parses and checks every row. dryRun only reports.
+  z.strictObject({
+    action: z.literal('importItems'),
+    dryRun: z.boolean(),
+    rows: z
+      .array(
+        z.strictObject({
+          styleCode: importCell,
+          styleName: importCell,
+          hsn: importCell,
+          uom: importCell,
+          department: importCell,
+          category: importCell,
+          brand: importCell,
+          size: importCell,
+          colour: importCell,
+          mrp: importCell,
+          rsp: importCell,
+          wsp: importCell,
+          barcode: importCell,
+        }),
+      )
+      .min(1)
+      .max(1000),
   }),
   z.strictObject({
     action: z.literal('vendor'),

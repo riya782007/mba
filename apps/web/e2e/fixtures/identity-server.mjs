@@ -2,6 +2,7 @@
 // login, the token service, and the account API; application code never imports it.
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 const issuer = 'http://127.0.0.1:3101';
@@ -17,6 +18,8 @@ const accessTokens = new Map(),
   refreshTokens = new Map();
 const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
+// The item import plan comes from the real engine against the fixture master.
+const { planItemImport } = createRequire(import.meta.url)('@mba/erp-core');
 
 function json(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -532,6 +535,35 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'importItems': {
+          const plan = planItemImport(x.rows, {
+            styles: [
+              {
+                code: 'TEE101',
+                name: 'Crew Neck Tee',
+                hsn: '6109',
+                uom: 'PCS',
+                department: null,
+                category: 'Tees',
+                brand: 'Kapda',
+              },
+            ],
+            items: [
+              {
+                styleCode: 'TEE101',
+                size: 'M',
+                colour: 'Black',
+                sku: 'TEE101-M-BLACK',
+                barcode: null,
+              },
+            ],
+          });
+          if (x.dryRun) return json(res, 200, { committed: false, ...plan });
+          if (plan.summary.errors)
+            return json(res, 422, { status: 422, code: 'IMPORT_HAS_ERRORS' });
+          actor.erpImported = plan.summary;
+          return json(res, 200, { committed: true, summary: plan.summary });
+        }
         case 'voucherSell':
           return json(res, 200, {
             id: randomUUID(),

@@ -19,6 +19,7 @@ import { accountRequest, AccountRequestError } from './account/client';
 import { BooksTab } from './erp-books';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
+import { ImportCard } from './erp-import';
 import { ProductionTab } from './erp-production';
 import { ReportsTab } from './erp-reports';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
@@ -614,6 +615,7 @@ export function ErpSetup({ org }: { org: string }) {
             search={search}
             send={send}
             call={call}
+            refresh={refresh}
           />
         )}
         {tab === 'vendors' && (
@@ -849,6 +851,7 @@ function ItemsTab({
   search,
   send,
   call,
+  refresh,
 }: {
   bi: Bi;
   styles: Style[];
@@ -856,6 +859,7 @@ function ItemsTab({
   search: (q: string) => void;
   send: SendFn;
   call: (body: Record<string, unknown>) => Promise<unknown>;
+  refresh: () => Promise<void>;
 }) {
   const [sizes, setSizes] = useState('S, M, L, XL'),
     [colours, setColours] = useState(''),
@@ -1017,6 +1021,7 @@ function ItemsTab({
           {bi('Create style', 'स्टाइल बनाएँ')}
         </button>
       </form>
+      <ImportCard bi={bi} call={call} done={refresh} />
     </div>
   );
 }
