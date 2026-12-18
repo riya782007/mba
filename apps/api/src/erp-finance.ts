@@ -53,6 +53,7 @@ export const CHART: [
   ['2302', 'Output IGST', 'liability', 'GST_OUT_IGST'],
   ['2400', 'Gift vouchers outstanding', 'liability', 'GIFT_VOUCHERS'],
   ['3000', "Owner's capital", 'equity', 'CAPITAL'],
+  ['3100', 'Retained earnings', 'equity', 'RETAINED_EARNINGS'],
   ['4000', 'Sales', 'income', 'SALES'],
   ['5000', 'Cost of goods sold', 'expense', 'COGS'],
   ['5100', 'Purchase price variance', 'expense', 'PURCHASE_PRICE_VARIANCE'],
@@ -71,6 +72,7 @@ const PROTECTED = new Set([
   'ACCOUNTS_PAYABLE',
   'CUSTOMER_RECEIVABLE',
   'WIP_AT_JOBBER',
+  'RETAINED_EARNINGS',
 ]);
 
 type Key = string;
@@ -165,7 +167,10 @@ export async function post(
       | 'job_issue'
       | 'job_receipt'
       | 'job_return'
-      | 'job_close';
+      | 'job_close'
+      | 'debit_note'
+      | 'bank'
+      | 'year_close';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -657,6 +662,16 @@ export async function invoice(c: Ctx, x: Cmd<'invoice'>) {
     cgst = 0,
     sgst = 0,
     igst = 0;
+  const billed: {
+    grcLine: string;
+    qty: number;
+    rate: number;
+    taxable: number;
+    bp: number;
+    cgst: number;
+    sgst: number;
+    igst: number;
+  }[] = [];
   for (const l of lines) {
     const o = overrides.get(l.id);
     const rate = o?.rate ?? Number(l.rate);
@@ -674,6 +689,14 @@ export async function invoice(c: Ctx, x: Cmd<'invoice'>) {
     // An unregistered supplier cannot charge GST on its bill.
     if (!vendor.gstin && bp) fail('UNREGISTERED_VENDOR_CANNOT_CHARGE_GST');
     const t = splitTax(value, bp as number, vendor.state, unit.state);
+    billed.push({
+      grcLine: l.id,
+      qty: Number(l.qty),
+      rate,
+      taxable: value,
+      bp: bp as number,
+      ...t,
+    });
     grni += Number(l.value);
     taxable += value;
     cgst += t.cgst;
@@ -692,6 +715,11 @@ export async function invoice(c: Ctx, x: Cmd<'invoice'>) {
   await c.tx.execute(
     sql`insert into erp_purchase_invoice(id,org_id,created_by,ou_id,vendor_id,doc_no,doc_date,vendor_invoice_no,vendor_invoice_key,vendor_invoice_date,grni,taxable,cgst,sgst,igst,tds,tds_section,payable,due_date)values(${id},${c.org},${c.user},${x.unit},${x.vendor},${no},${x.date},${x.vendorInvoiceNo},${key},${x.vendorInvoiceDate},${grni},${taxable},${cgst},${sgst},${igst},${tds},${x.tdsSection ?? null},${payable},${due})`,
   );
+  // Billed lines are kept so goods can later go back on a debit note.
+  for (const b of billed)
+    await c.tx.execute(
+      sql`insert into erp_purchase_invoice_line(id,org_id,invoice_id,grc_line_id,qty,rate,taxable,tax_bp,cgst,sgst,igst)values(${v7()},${c.org},${id},${b.grcLine},${b.qty},${b.rate},${b.taxable},${b.bp},${b.cgst},${b.sgst},${b.igst})`,
+    );
   await c.tx.execute(
     sql`update erp_grc set invoice_id=${id} where id in (${sql.join(
       x.grcs.map((g) => sql`${g}::uuid`),

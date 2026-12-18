@@ -203,7 +203,7 @@ export async function issue(
     site: string;
     item: string;
     date: string;
-    docType: 'transfer_out' | 'sale' | 'production';
+    docType: 'transfer_out' | 'sale' | 'production' | 'purchase_return';
     doc: string;
     qty: number;
     allowNegative?: boolean;

@@ -113,6 +113,13 @@
       "when": 1797800000000,
       "tag": "0015_erp_production",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0016_erp_books",
+      "breakpoints": true
     }
   ]
 }

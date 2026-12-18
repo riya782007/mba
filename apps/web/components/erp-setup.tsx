@@ -16,6 +16,7 @@ import {
 } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { BooksTab } from './erp-books';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { ProductionTab } from './erp-production';
@@ -98,6 +99,7 @@ const TABS = [
   'counter',
   'day',
   'finance',
+  'books',
   'gst',
   'reports',
 ] as const;
@@ -263,6 +265,7 @@ export function ErpSetup({ org }: { org: string }) {
     counter: bi('Billing counter', 'बिलिंग काउंटर'),
     day: bi('Store day', 'स्टोर का दिन'),
     finance: bi('Finance', 'फ़ाइनेंस'),
+    books: bi('Bank & year end', 'बैंक व वर्षांत'),
     gst: bi('GST returns', 'GST रिटर्न'),
     reports: bi('Reports', 'रिपोर्ट'),
   };
@@ -656,6 +659,15 @@ export function ErpSetup({ org }: { org: string }) {
             units={v.units}
             sites={v.sites}
             vendors={v.vendors}
+            call={call}
+          />
+        )}
+        {tab === 'books' && (
+          <BooksTab
+            bi={bi}
+            units={v.units}
+            accounts={v.accounts}
+            role={v.role}
             call={call}
           />
         )}

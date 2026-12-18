@@ -27,6 +27,7 @@ import {
 } from './account-routes';
 import { fail } from './billing-book';
 import { databaseToken } from './console';
+import * as books from './erp-books';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
 import * as production from './erp-production';
@@ -66,6 +67,9 @@ const READS = new Set([
   'boms',
   'jobs',
   'report',
+  'billLines',
+  'purchaseBills',
+  'brs',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -307,6 +311,26 @@ async function run(c: Ctx, x: ErpCommand) {
       return finance.trial(c, x);
     case 'report':
       return reports.report(c, x);
+    case 'purchaseReturn':
+      return books.purchaseReturn(c, x);
+    case 'billLines':
+      return books.billLines(c, x);
+    case 'purchaseBills':
+      return books.purchaseBills(c);
+    case 'bankImport':
+      return books.bankImport(c, x);
+    case 'bankAutoMatch':
+      return books.bankAutoMatch(c, x);
+    case 'bankMatch':
+      return books.bankMatch(c, x);
+    case 'bankUnmatch':
+      return books.bankUnmatch(c, x);
+    case 'bankBook':
+      return books.bankBook(c, x);
+    case 'brs':
+      return books.brs(c, x);
+    case 'yearClose':
+      return books.yearClose(c, x);
     case 'bom':
       return production.bom(c, x);
     case 'boms':

@@ -447,3 +447,55 @@ test('reports: sales register, cross-tab, ageing and statements', async ({
     fullPage: true,
   });
 });
+
+test('bank and year end: statement upload, booking charges, debit note', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch on finance' }).click();
+  await page
+    .getByRole('button', { name: 'Bank & year end', exact: true })
+    .click();
+  await expect(page.getByText('Balance as per bank')).toBeVisible();
+  await page.getByLabel(/Bank statement/).setInputFiles({
+    name: 'statement.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'Date,Narration,Chq/Ref No,Withdrawal Amt,Deposit Amt\n01/12/2026,Capital,,,"10,000.00"\n11/12/2026,NEFT Tiruppur Knits,UTR123,2000.00,\n31/12/2026,Account charges,,2.50,\n',
+    ),
+  });
+  await expect(page.getByText(/matched automatically/)).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Book to account' })
+    .selectOption({ label: "3000 · Owner's capital" });
+  await page.getByRole('button', { name: 'Book', exact: true }).click();
+  await expect(
+    page.getByText('Everything on the statement is in the books.'),
+  ).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Vendor bill' })
+    .selectOption({ index: 1 });
+  await page.getByRole('spinbutton', { name: 'Pieces back' }).fill('2');
+  await page.getByLabel('Reason').fill('Stitching defect');
+  await page.getByRole('button', { name: 'Make debit note' }).click();
+  await expect(page.getByText('Debit note made · DN/00001')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Close the financial year' }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({ path: info.outputPath('books.png'), fullPage: true });
+});

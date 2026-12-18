@@ -638,6 +638,58 @@ export const erpCommand = z.discriminatedUnion('action', [
       .enum(['day', 'month', 'store', 'style', 'brand', 'category'])
       .default('day'),
   }),
+  // ---- Books (E8) ----
+  z.strictObject({
+    action: z.literal('purchaseReturn'),
+    invoice: id,
+    date,
+    reason: z.string().trim().min(2).max(120),
+    lines: lines({ line: id, qty }),
+  }),
+  z.strictObject({ action: z.literal('billLines'), invoice: id }),
+  z.strictObject({ action: z.literal('purchaseBills') }),
+  z.strictObject({
+    action: z.literal('bankImport'),
+    account: id,
+    lines: z
+      .array(
+        z.strictObject({
+          date,
+          description: z.string().trim().min(1).max(200),
+          reference: z.string().trim().max(60).optional(),
+          amount: z
+            .int()
+            .min(-100_000_000_000)
+            .max(100_000_000_000)
+            .refine((v) => v !== 0),
+        }),
+      )
+      .min(1)
+      .max(5000),
+  }),
+  z.strictObject({ action: z.literal('bankAutoMatch'), account: id }),
+  z.strictObject({
+    action: z.literal('bankMatch'),
+    bankLine: id,
+    journalLine: id,
+  }),
+  z.strictObject({ action: z.literal('bankUnmatch'), bankLine: id }),
+  z.strictObject({
+    action: z.literal('bankBook'),
+    bankLine: id,
+    unit: id,
+    against: id,
+  }),
+  z.strictObject({
+    action: z.literal('brs'),
+    account: id,
+    asOf: date.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('yearClose'),
+    unit: id,
+    fiscalYear: z.string().regex(/^20[0-9]{2}-[0-9]{2}$/),
+  }),
   z.strictObject({
     action: z.literal('styles'),
     q: z.string().trim().max(40).default(''),

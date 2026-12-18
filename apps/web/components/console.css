@@ -1042,3 +1042,16 @@
   background: #11493f;
   color: #fff;
 }
+.posBank {
+  grid-template-columns: minmax(0, 1fr) auto minmax(140px, 220px) auto;
+}
+@media (max-width: 640px) {
+  .posBank {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+.booksMsg {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-weight: 600;
+}

@@ -532,6 +532,81 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'brs':
+          return json(res, 200, {
+            asOf: x.asOf,
+            bookBalance: -200250,
+            bankBalance: 799750,
+            notInBank: [
+              {
+                id: randomUUID(),
+                date: '2026-12-02',
+                amount: -1000000,
+                ref: 'REV',
+                narration: 'Reversal of capital',
+              },
+            ],
+            notInBooks: actor.erpBanked
+              ? []
+              : [
+                  {
+                    id: randomUUID(),
+                    date: '2026-12-31',
+                    amount: -250,
+                    ref: null,
+                    description: 'Account charges',
+                  },
+                ],
+          });
+        case 'bankImport':
+          return json(res, 200, { added: x.lines.length, skipped: 0 });
+        case 'bankAutoMatch':
+          return json(res, 200, { matched: 2, left: 1 });
+        case 'bankBook':
+        case 'bankMatch':
+          actor.erpBanked = true;
+          return json(res, 200, { ok: true });
+        case 'purchaseBills':
+          return json(res, 200, {
+            bills: [
+              {
+                id: randomUUID(),
+                docNo: 'PI/00001',
+                date: '2026-12-06',
+                vendorNo: 'TK/2026/0042',
+                vendor: 'Tiruppur Knits',
+                total: 325500,
+                returned: 0,
+              },
+            ],
+          });
+        case 'billLines':
+          return json(res, 200, {
+            lines: [
+              {
+                id: randomUUID(),
+                sku: items[0].sku,
+                qty: 10000,
+                rate: 31000,
+                taxable: 310000,
+                taxBp: 500,
+                returned: 0,
+              },
+            ],
+          });
+        case 'purchaseReturn':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'DN/00001',
+            total: 65100,
+            tds: 62,
+            cost: 60000,
+          });
+        case 'yearClose':
+          return json(res, 200, {
+            profit: 4201181,
+            lockedThrough: '2027-03-31',
+          });
         case 'report': {
           const reports = {
             sales: {

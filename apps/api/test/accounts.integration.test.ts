@@ -2497,6 +2497,7 @@ describe('authenticated account API', () => {
       'purchase_invoice',
       'payment',
       'journal',
+      'debit_note',
     ])
       await ok({
         action: 'series',
@@ -2563,11 +2564,11 @@ describe('authenticated account API', () => {
     });
     // ...are posted in order when it is.
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 26,
+      accounts: 27,
       posted: 2,
     });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 26,
+      accounts: 27,
       posted: 0,
     });
     const tr = (
@@ -2816,6 +2817,132 @@ describe('authenticated account API', () => {
         );
       }),
     ).rejects.toThrow();
+
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+    // Goods back to the vendor: debit note at billed value, stock out at FIFO.
+    const pinv = await db.withTenant(
+      { userId: me.id, orgId: shop },
+      async (tx) =>
+        String(
+          (
+            await tx.execute(
+              sql`select id from erp_purchase_invoice where vendor_invoice_no='TK/2026/0042'`,
+            )
+          ).rows[0]?.id,
+        ),
+    );
+    const bl = (await ok({ action: 'billLines', invoice: pinv })).lines as {
+      id: string;
+      qty: string;
+    }[];
+    expect(bl).toHaveLength(1);
+    await refused(
+      {
+        action: 'purchaseReturn',
+        invoice: pinv,
+        date: '2026-12-15',
+        reason: 'Too many',
+        lines: [{ line: bl[0]?.id, qty: 11000 }],
+      },
+      'RETURN_EXCEEDS_SOLD',
+    );
+    const dn = await ok({
+      action: 'purchaseReturn',
+      invoice: pinv,
+      date: '2026-12-15',
+      reason: 'Stitching defect',
+      lines: [{ line: bl[0]?.id, qty: 2000 }],
+    });
+    expect(dn).toMatchObject({ total: 65100, tds: 62 });
+    const after = (await ok({ action: 'ledger', vendor: knits })).lines as {
+      balance: string;
+    }[];
+    expect(Number(after.at(-1)?.balance)).toBe(-125190 + 65100 - 62);
+
+    // Bank statement: import once, auto-match, book the charges, reconcile.
+    const statement = {
+      action: 'bankImport',
+      account: acc('BANK'),
+      lines: [
+        {
+          date: '2026-12-01',
+          description: 'Capital from owner',
+          amount: 1000000,
+        },
+        {
+          date: '2026-12-11',
+          description: 'NEFT Tiruppur Knits',
+          reference: 'UTR123',
+          amount: -200000,
+        },
+        { date: '2026-12-31', description: 'Account charges', amount: -250 },
+      ],
+    };
+    expect(await ok(statement)).toEqual({ added: 3, skipped: 0 });
+    expect(await ok(statement)).toEqual({ added: 0, skipped: 3 });
+    expect(await ok({ action: 'bankAutoMatch', account: acc('BANK') })).toEqual(
+      { matched: 2, left: 1 },
+    );
+    const open = (
+      await ok({ action: 'brs', account: acc('BANK'), asOf: '2026-12-31' })
+    ).notInBooks as { id: string }[];
+    await refused(
+      {
+        action: 'bankBook',
+        bankLine: open[0]?.id,
+        unit,
+        against: acc('INVENTORY'),
+      },
+      'SYSTEM_ACCOUNT_LOCKED',
+    );
+    await ok({
+      action: 'bankBook',
+      bankLine: open[0]?.id,
+      unit,
+      against: acc('ROUND_OFF'),
+    });
+    const rec = await ok({
+      action: 'brs',
+      account: acc('BANK'),
+      asOf: '2026-12-31',
+    });
+    expect(rec.notInBooks).toEqual([]);
+    expect(rec.bankBalance).toBe(1000000 - 200000 - 250);
+
+    // Year-end close: profit moves to retained earnings and the year locks.
+    const before = (await ok({ action: 'trial', unit })).profit as number;
+    expect(
+      await ok({ action: 'yearClose', unit, fiscalYear: '2026-27' }),
+    ).toEqual({ profit: before, lockedThrough: '2027-03-31' });
+    await refused(
+      { action: 'yearClose', unit, fiscalYear: '2026-27' },
+      'YEAR_ALREADY_CLOSED',
+    );
+    const closed = await ok({ action: 'trial', unit });
+    expect(closed.profit).toBe(0);
+    expect(closed.debit).toBe(closed.credit);
+    await refused(
+      {
+        action: 'journal',
+        unit,
+        date: '2027-01-02',
+        narration: 'Late',
+        lines: [
+          { account: acc('BANK'), debit: 1, credit: 0 },
+          { account: acc('CAPITAL'), debit: 0, credit: 1 },
+        ],
+      },
+      'FINANCE_PERIOD_LOCKED',
+    );
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+    });
     vi.unstubAllEnvs();
   }, 90000);
   it('ERP sales: price list, credit hold, challans, GST invoice, credit note, receipts and service invoice', async () => {
@@ -3365,7 +3492,7 @@ describe('authenticated account API', () => {
         prefix: docType.slice(0, 3).toUpperCase() + '/',
         width: 5,
       });
-    expect((await ok({ action: 'financeSetup' })).accounts).toBe(26);
+    expect((await ok({ action: 'financeSetup' })).accounts).toBe(27);
     for (const [code, hsn, uom, price] of [
       ['FABRIC', '5208', 'MTR', 30000],
       ['BUTTON', '9606', 'PCS', 500],
@@ -3680,7 +3807,7 @@ describe('authenticated account API', () => {
         width: 5,
       });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 26,
+      accounts: 27,
       posted: 0,
     });
     for (const [code, hsn, mrp] of [
