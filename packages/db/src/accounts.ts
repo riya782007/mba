@@ -193,6 +193,12 @@ export function createAccounts(runner: ReturnType<typeof createScopeRunner>) {
       const name =
         z.string().max(2048).nullish().parse(identity.fullName) ?? null;
       return run(identity.sub, async (tx) => {
+        // Two first logins for one subject can race; with unique sub and
+        // email, the loser of the insert race may fail on the email index
+        // instead of taking the ON CONFLICT(sub) path. Serialize per subject.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${'account-sub:' + identity.sub},0))`,
+        );
         await tx.execute(
           sql`SELECT set_config('app.new_user_id',${v7()},true)`,
         );
