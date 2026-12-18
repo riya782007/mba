@@ -596,19 +596,27 @@ const billLines = (
  (select coalesce(json_agg(json_build_object('mode',t.mode,'amount',t.amount,'reference',t.reference)),'[]') from erp_bill_tender t where t.bill_id=b.id) tenders
  from erp_bill b join erp_site st on st.id=b.site_id where ${where}`;
 
+// Staff given particular stores see only those stores' bills.
+function billScope(c: Ctx) {
+  if (c.role === 'owner' || c.role === 'admin') return sql`true`;
+  return sql`(not exists(select 1 from erp_site_user u where u.user_id=${c.user}) or b.site_id in (select site_id from erp_site_user u where u.user_id=${c.user}))`;
+}
+
 export async function findBill(c: Ctx, x: Cmd<'findBill'>) {
   const q = x.q.trim();
+  const scope = billScope(c);
   return {
     bills: await rows(
       c.tx,
       DIGITS.test(q)
-        ? sql`${billLines(sql`b.customer_phone=${q}`)} order by b.created_at desc limit 20`
-        : sql`${billLines(sql`upper(b.doc_no)=${q.toUpperCase()}`)} order by b.created_at desc limit 20`,
+        ? sql`${billLines(sql`b.customer_phone=${q} and ${scope}`)} order by b.created_at desc limit 20`
+        : sql`${billLines(sql`upper(b.doc_no)=${q.toUpperCase()} and ${scope}`)} order by b.created_at desc limit 20`,
     ),
   };
 }
 
 export async function bills(c: Ctx, x: Cmd<'bills'>) {
+  await store(c, x.site);
   return {
     bills: await rows(
       c.tx,
@@ -710,6 +718,7 @@ export async function dayClose(c: Ctx, x: Cmd<'dayClose'>) {
 }
 
 export async function dayReport(c: Ctx, x: Cmd<'day'>) {
+  await store(c, x.site);
   const d = (
     await rows<Record<string, unknown>>(
       c.tx,

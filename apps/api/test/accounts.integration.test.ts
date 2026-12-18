@@ -4501,6 +4501,24 @@ describe('authenticated account API', () => {
       },
     });
     expect(importAsCashier.statusCode).toBe(403);
+    // Cashiers read what the counter needs, never the books or the staff list.
+    for (const [payload, status] of [
+      [{ action: 'trial' }, 403],
+      [{ action: 'staff' }, 403],
+      [{ action: 'purchaseBills' }, 403],
+      [{ action: 'lookup', q: 'TEE' }, 200],
+      [{ action: 'bills', site: mum, date: '2026-12-10' }, 403],
+      [{ action: 'day', site: mum }, 403],
+      [{ action: 'bills', site: pun, date: '2026-12-10' }, 200],
+    ] as const) {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers: bearer(cashier.sub),
+        payload,
+      });
+      expect([payload.action, r.statusCode]).toEqual([payload.action, status]);
+    }
     identity = owner;
 
     // Petty cash and day end with a ₹1 shortage.

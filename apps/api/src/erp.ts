@@ -90,6 +90,31 @@ function mayWrite(role: string, action: string) {
   if (action === 'dayClose') return retail.MANAGERS.has(role);
   return false;
 }
+// Counter staff (managers and cashiers) read only what the counter and day
+// screens need. Books, GST, TDS, purchase costs, reports and the staff list
+// stay with back-office roles (owner, admin, accountant, viewer).
+const COUNTER_READS = new Set([
+  'view',
+  'styles',
+  'items',
+  'lookup',
+  'stock',
+  'price',
+  'promotions',
+  'findBill',
+  'bills',
+  'day',
+  'customers',
+  'voucher',
+]);
+function mayRead(role: string, action: string) {
+  return (
+    !retail.POS_ROLES.has(role) ||
+    role === 'owner' ||
+    role === 'admin' ||
+    COUNTER_READS.has(action)
+  );
+}
 const conflict = (code = 'VERSION_CONFLICT'): never => fail(code, 409);
 
 type Ctx = { tx: ScopedTransaction; org: string; user: string; role: string };
@@ -503,6 +528,7 @@ export class Erp {
           const write = !READS.has(x.action) && !dryRun;
           if ((write || dryRun) && !mayWrite(role, x.action))
             return fail('FORBIDDEN', 403);
+          if (!write && !mayRead(role, x.action)) return fail('FORBIDDEN', 403);
           const ctx = { tx, org, user, role };
           const result = await run(ctx, x);
           // Stock documents post their journals in the same transaction once
