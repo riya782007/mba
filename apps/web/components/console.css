@@ -1094,3 +1094,20 @@
   align-items: center;
   gap: 0.5em;
 }
+
+/* E12 TDS return: a fieldset grows to its widest content unless told not
+   to (phones already set this), so wide tables scroll inside their own box
+   instead of widening the page; long notes wrap. */
+.nej fieldset {
+  min-width: 0;
+}
+.erpTds {
+  min-width: 0;
+  max-width: 100%;
+}
+.gstTable td .erpWrapCell {
+  display: inline-block;
+  min-width: 14em;
+  max-width: 28em;
+  white-space: normal;
+}
