@@ -2761,11 +2761,11 @@ describe('authenticated account API', () => {
     });
     // ...are posted in order when it is.
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 27,
+      accounts: 28,
       posted: 2,
     });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 27,
+      accounts: 28,
       posted: 0,
     });
     const tr = (
@@ -3169,6 +3169,69 @@ describe('authenticated account API', () => {
       },
       'FINANCE_PERIOD_LOCKED',
     );
+
+    // E13: opening stock from Excel, credited to the opening balance account.
+    const tees = (await ok({ action: 'lookup', q: 'TEE' })).items as {
+      id: string;
+      sku: string;
+    }[];
+    const sku = tees[0]?.sku as string;
+    const openStock = (
+      rows: Record<string, string>[],
+      dryRun: boolean,
+      date = '2027-04-01',
+    ) => erp({ action: 'openingStock', dryRun, unit, site: wh, date, rows });
+    const bad = (
+      await openStock(
+        [
+          { sku: sku.toLowerCase(), qty: '10', rate: '250' },
+          { sku: 'NOPE', qty: '1', rate: '1' },
+        ],
+        true,
+      )
+    ).body;
+    expect(bad.summary).toMatchObject({ rows: 2, ok: 1, errors: 1 });
+    expect(bad.results[1].errors).toEqual(['UNKNOWN_SKU']);
+    expect(
+      (
+        await openStock(
+          [
+            { sku, qty: '1', rate: '1' },
+            { sku: 'NOPE', qty: '1', rate: '1' },
+          ],
+          false,
+        )
+      ).body,
+    ).toMatchObject({ code: 'IMPORT_HAS_ERRORS' });
+    // The closed year stays closed for stock too.
+    expect(
+      (await openStock([{ sku, qty: '10', rate: '250' }], false, '2027-03-31'))
+        .body,
+    ).toMatchObject({ code: 'PERIOD_LOCKED' });
+    expect(
+      await ok({
+        action: 'openingStock',
+        dryRun: false,
+        unit,
+        site: wh,
+        date: '2027-04-01',
+        rows: [{ sku, qty: '10', rate: '250' }],
+      }),
+    ).toMatchObject({
+      committed: true,
+      summary: { value: 250000, qty: 10000 },
+    });
+    expect(
+      (await openStock([{ sku, qty: '1', rate: '1' }], true)).body.results[0]
+        .errors,
+    ).toEqual(['ALREADY_OPENED']);
+    expect((await ok({ action: 'openings' })).openings).toMatchObject([
+      { date: '2027-04-01', lines: 1, value: '250000' },
+    ]);
+    const openingLedger = (
+      await ok({ action: 'ledger', account: acc('OPENING_BALANCE') })
+    ).lines as { credit: string; debit: string }[];
+    expect(openingLedger).toMatchObject([{ credit: '250000', debit: '0' }]);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
@@ -3726,7 +3789,7 @@ describe('authenticated account API', () => {
         prefix: docType.slice(0, 3).toUpperCase() + '/',
         width: 5,
       });
-    expect((await ok({ action: 'financeSetup' })).accounts).toBe(27);
+    expect((await ok({ action: 'financeSetup' })).accounts).toBe(28);
     for (const [code, hsn, uom, price] of [
       ['FABRIC', '5208', 'MTR', 30000],
       ['BUTTON', '9606', 'PCS', 500],
@@ -4041,7 +4104,7 @@ describe('authenticated account API', () => {
         width: 5,
       });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 27,
+      accounts: 28,
       posted: 0,
     });
     for (const [code, hsn, mrp] of [

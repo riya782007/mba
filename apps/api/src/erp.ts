@@ -31,6 +31,7 @@ import * as books from './erp-books';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
 import * as itemImport from './erp-import';
+import * as opening from './erp-opening';
 import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
@@ -68,6 +69,7 @@ const READS = new Set([
   'gstr3b',
   'recon2b',
   'tds',
+  'openings',
   'boms',
   'jobs',
   'report',
@@ -294,6 +296,10 @@ async function run(c: Ctx, x: ErpCommand) {
       return style(c, x.style);
     case 'importItems':
       return itemImport.importItems(c, x);
+    case 'openingStock':
+      return opening.openingStock(c, x);
+    case 'openings':
+      return opening.openings(c);
     case 'styles':
       return {
         styles: await rows(
@@ -491,7 +497,9 @@ export class Erp {
           if (!role) return fail('FORBIDDEN', 403);
           await assertFeature(tx, 'erp');
           // An import dry run writes nothing but is still owner/admin only.
-          const dryRun = x.action === 'importItems' && x.dryRun;
+          const dryRun =
+            (x.action === 'importItems' || x.action === 'openingStock') &&
+            x.dryRun;
           const write = !READS.has(x.action) && !dryRun;
           if ((write || dryRun) && !mayWrite(role, x.action))
             return fail('FORBIDDEN', 403);

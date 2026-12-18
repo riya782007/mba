@@ -131,6 +131,26 @@ export const erpCommand = z.discriminatedUnion('action', [
     action: z.literal('items'),
     style: id,
   }),
+  // E13: opening stock at one store or warehouse, from Excel (SKU or
+  // barcode, quantity, cost per unit). dryRun only reports.
+  z.strictObject({
+    action: z.literal('openingStock'),
+    dryRun: z.boolean(),
+    unit: id,
+    site: id,
+    date,
+    rows: z
+      .array(
+        z.strictObject({
+          sku: importCell,
+          qty: importCell,
+          rate: importCell,
+        }),
+      )
+      .min(1)
+      .max(1000),
+  }),
+  z.strictObject({ action: z.literal('openings') }),
   // E10: item master import from Excel (CSV or pasted cells). Raw cell text;
   // the server parses and checks every row. dryRun only reports.
   z.strictObject({

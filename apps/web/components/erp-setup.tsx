@@ -20,6 +20,7 @@ import { BooksTab } from './erp-books';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { ImportCard } from './erp-import';
+import { OpeningStockCard } from './erp-opening';
 import { ProductionTab } from './erp-production';
 import { ReportsTab } from './erp-reports';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
@@ -651,7 +652,12 @@ export function ErpSetup({ org }: { org: string }) {
             reload={() => void loadDocs()}
           />
         )}
-        {tab === 'stock' && <StockTab bi={bi} sites={v.sites} call={call} />}
+        {tab === 'stock' && (
+          <>
+            <StockTab bi={bi} sites={v.sites} call={call} />
+            <OpeningStockCard bi={bi} sites={v.sites} call={call} />
+          </>
+        )}
         {tab === 'sales' && (
           <SalesTab
             bi={bi}

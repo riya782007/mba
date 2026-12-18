@@ -120,6 +120,31 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     fullPage: true,
   });
 
+  // E13: opening stock from pasted cells, checked before it is saved.
+  await page.getByRole('button', { name: 'Stock', exact: true }).click();
+  await page
+    .getByLabel('Or paste stock cells from Excel')
+    .fill('SKU\tQty\tRate\nTEE101-M-BLACK\t12\t300\nNOPE\t1\t1');
+  await page.getByRole('button', { name: 'Read pasted stock' }).click();
+  await page.getByRole('button', { name: 'Check stock rows: 2' }).click();
+  await expect(
+    page.getByText('No item with this SKU or barcode; import items first'),
+  ).toBeVisible();
+  await page
+    .getByLabel('Or paste stock cells from Excel')
+    .fill('SKU\tQty\tRate\nTEE101-M-BLACK\t12\t300');
+  await page.getByRole('button', { name: 'Read pasted stock' }).click();
+  await page.getByRole('button', { name: 'Check stock rows: 1' }).click();
+  await page
+    .getByRole('button', { name: 'Save opening stock (₹3,600.00)' })
+    .click();
+  await expect(
+    page.getByText('Opening stock saved · items: 1 · value ₹3,600.00'),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+
   // Receiving a transfer with a shortage demands a reason.
   await page.getByRole('button', { name: 'Transfers', exact: true }).click();
   await page.getByRole('button', { name: 'Receive', exact: true }).click();

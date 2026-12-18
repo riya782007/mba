@@ -54,6 +54,8 @@ export const CHART: [
   ['2400', 'Gift vouchers outstanding', 'liability', 'GIFT_VOUCHERS'],
   ['3000', "Owner's capital", 'equity', 'CAPITAL'],
   ['3100', 'Retained earnings', 'equity', 'RETAINED_EARNINGS'],
+  // E13: opening stock lands here; the accountant moves it into capital.
+  ['3200', 'Opening balance', 'equity', 'OPENING_BALANCE'],
   ['4000', 'Sales', 'income', 'SALES'],
   ['5000', 'Cost of goods sold', 'expense', 'COGS'],
   ['5100', 'Purchase price variance', 'expense', 'PURCHASE_PRICE_VARIANCE'],
@@ -171,7 +173,8 @@ export async function post(
       | 'debit_note'
       | 'bank'
       | 'year_close'
-      | 'voucher_sale';
+      | 'voucher_sale'
+      | 'opening';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -268,6 +271,23 @@ async function postEvent(c: Ctx, e: Event) {
         lines: [
           dr('INVENTORY', value, { site: String(p.site) }),
           cr('GRNI', value, { vendor: String(p.vendor) }),
+        ],
+      });
+    return true;
+  }
+  if (e.event === 'opening.posted') {
+    const value = Number(p.value);
+    if (value)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'opening',
+        sourceId: e.doc,
+        reference: 'OPENING',
+        narration: 'Opening stock',
+        lines: [
+          dr('INVENTORY', value, { site: String(p.site) }),
+          cr('OPENING_BALANCE', value),
         ],
       });
     return true;

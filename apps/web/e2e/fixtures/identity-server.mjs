@@ -19,7 +19,9 @@ const accessTokens = new Map(),
 const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
-const { planItemImport } = createRequire(import.meta.url)('@mba/erp-core');
+const { planItemImport, planOpeningStock } = createRequire(import.meta.url)(
+  '@mba/erp-core',
+);
 
 function json(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -535,6 +537,19 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'openingStock': {
+          const plan = planOpeningStock(
+            x.rows,
+            items.map((i) => ({ ...i, uom: 'PCS' })),
+            new Set(),
+          );
+          if (x.dryRun) return json(res, 200, { committed: false, ...plan });
+          return json(res, 200, {
+            committed: true,
+            id: randomUUID(),
+            summary: plan.summary,
+          });
+        }
         case 'importItems': {
           const plan = planItemImport(x.rows, {
             styles: [
