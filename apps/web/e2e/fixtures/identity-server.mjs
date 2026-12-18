@@ -532,6 +532,103 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'report': {
+          const reports = {
+            sales: {
+              rows: [
+                {
+                  key: 'DNM220',
+                  qty: 14,
+                  taxable: 2998800,
+                  tax: 539784,
+                  cost: 1540000,
+                  margin: 1458800,
+                  marginBp: 4865,
+                },
+                {
+                  key: 'TEE101',
+                  qty: 61,
+                  taxable: 4572381,
+                  tax: 228619,
+                  cost: 1830000,
+                  margin: 2742381,
+                  marginBp: 5998,
+                },
+              ],
+              total: {
+                qty: 75,
+                taxable: 7571181,
+                tax: 768403,
+                cost: 3370000,
+                margin: 4201181,
+              },
+            },
+            crossTab: {
+              months: ['2026-11', '2026-12'],
+              rows: [
+                { store: 'MUM1', values: [3100000, 4572381] },
+                { store: 'WH1', values: [0, 959520] },
+              ],
+            },
+            stockAge: {
+              asOf: '2026-12-17',
+              buckets: ['0–30', '31–60', '61–90', '91–180', '180+'],
+              rows: [
+                {
+                  key: 'TEE101',
+                  qty: [40, 12, 0, 0, 3],
+                  value: [1200000, 360000, 0, 0, 90000],
+                },
+              ],
+            },
+            receivables: {
+              asOf: '2026-12-17',
+              buckets: ['Not due', '1–30', '31–60', '61–90', '90+'],
+              rows: [
+                {
+                  party: 'Bengaluru Traders',
+                  buckets: [0, 0, 507526, 0, 0],
+                  total: 507526,
+                  open: [],
+                },
+              ],
+            },
+            payables: {
+              asOf: '2026-12-17',
+              buckets: ['Not due', '1–30', '31–60', '61–90', '90+'],
+              rows: [
+                {
+                  party: 'Tiruppur Knits',
+                  buckets: [125190, 0, 0, 0, 0],
+                  total: 125190,
+                  open: [],
+                },
+              ],
+            },
+            statements: {
+              pnl: {
+                income: [{ code: '4000', name: 'Sales', amount: 7571181 }],
+                expense: [
+                  { code: '5000', name: 'Cost of goods sold', amount: 3370000 },
+                ],
+                profit: 4201181,
+              },
+              balanceSheet: {
+                assets: [
+                  { code: '1100', name: 'Cash in hand', amount: 5201181 },
+                ],
+                liabilities: [],
+                equity: [
+                  { code: '3000', name: "Owner's capital", amount: 1000000 },
+                  { code: '—', name: 'Profit to date', amount: 4201181 },
+                ],
+                totalAssets: 5201181,
+                totalLiabilitiesAndEquity: 5201181,
+              },
+            },
+          };
+          return json(res, 200, reports[x.kind]);
+        }
         case 'jobs':
           return json(res, 200, {
             jobs: [

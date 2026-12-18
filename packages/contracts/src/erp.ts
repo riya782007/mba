@@ -619,6 +619,25 @@ export const erpCommand = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('jobClose'), job: id, version, date }),
   z.strictObject({ action: z.literal('jobs') }),
+  // ---- Reports (E7) ----
+  z.strictObject({
+    action: z.literal('report'),
+    kind: z.enum([
+      'sales',
+      'crossTab',
+      'stockAge',
+      'receivables',
+      'payables',
+      'statements',
+    ]),
+    unit: id.optional(),
+    site: id.optional(),
+    from: date.optional(),
+    to: date.optional(),
+    by: z
+      .enum(['day', 'month', 'store', 'style', 'brand', 'category'])
+      .default('day'),
+  }),
   z.strictObject({
     action: z.literal('styles'),
     q: z.string().trim().max(40).default(''),

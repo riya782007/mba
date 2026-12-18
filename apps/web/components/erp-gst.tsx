@@ -65,7 +65,7 @@ const lastMonth = () => {
 const errText = (e: unknown) =>
   e && typeof e === 'object' && 'code' in e ? String(e.code) : 'LOAD_FAILED';
 
-function csv(name: string, head: string[], body: (string | number)[][]) {
+export function csv(name: string, head: string[], body: (string | number)[][]) {
   const esc = (v: string | number) =>
     /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
   const blob = new Blob(
@@ -114,7 +114,7 @@ export function parse2B(text: string) {
   }
 }
 
-function Table({
+export function Table({
   head,
   rows,
   empty,

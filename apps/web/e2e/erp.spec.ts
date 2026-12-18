@@ -410,3 +410,40 @@ test('production: BOM, job order, receive at landed cost and close', async ({
     fullPage: true,
   });
 });
+
+test('reports: sales register, cross-tab, ageing and statements', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  await page.getByRole('button', { name: 'Show report' }).click();
+  await expect(page.getByRole('cell', { name: 'TEE101' })).toBeVisible();
+  for (const [name, cell] of [
+    ['Store × month', '2026-12'],
+    ['Stock ageing', '180+ days'],
+    ['Customer dues', 'Bengaluru Traders'],
+    ['P&L and balance sheet', 'Profit to date'],
+  ] as [string, string][]) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: 'Show report' }).click();
+    await expect(page.getByText(cell, { exact: true }).first()).toBeVisible();
+  }
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('reports.png'),
+    fullPage: true,
+  });
+});

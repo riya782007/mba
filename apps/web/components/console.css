@@ -1038,3 +1038,7 @@
 .nej h4 {
   margin: 1.2em 0 0.3em;
 }
+.nej .erpFilters [aria-pressed='true'] {
+  background: #11493f;
+  color: #fff;
+}

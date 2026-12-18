@@ -3197,6 +3197,50 @@ describe('authenticated account API', () => {
     });
     expect(r2b.summary).toMatchObject({ onlyInPortal: 1, match: 0 });
 
+    // Reports from the same books.
+    const reg = await ok({ action: 'report', kind: 'sales', by: 'style' });
+    expect(reg.rows).toEqual([
+      {
+        key: 'SHIRT',
+        qty: 8,
+        taxable: 959520,
+        tax: 47976,
+        cost: 480000,
+        margin: 479520,
+        marginBp: 4997,
+      },
+    ]);
+    const aged = await ok({
+      action: 'report',
+      kind: 'receivables',
+      to: '2027-02-20',
+    });
+    expect(
+      aged.rows.find((r: { party: string }) => r.party === 'Bengaluru Traders'),
+    ).toMatchObject({ total: owed, buckets: [0, 0, owed, 0, 0] });
+    expect(
+      aged.rows.find(
+        (r: { party: string }) => r.party === 'Andheri Alterations',
+      )?.total,
+    ).toBe(59000);
+    const fs = await ok({ action: 'report', kind: 'statements' });
+    expect(fs.balanceSheet.totalAssets).toBe(
+      fs.balanceSheet.totalLiabilitiesAndEquity,
+    );
+    const ageStock = await ok({
+      action: 'report',
+      kind: 'stockAge',
+      by: 'store',
+      to: '2026-12-31',
+    });
+    expect(ageStock.rows[0]).toMatchObject({
+      key: 'WH1',
+      qty: [12, 0, 0, 0, 0],
+    });
+    const ct = await ok({ action: 'report', kind: 'crossTab' });
+    expect(ct.months).toEqual(['2026-12']);
+    expect(ct.rows).toEqual([{ store: 'WH1', values: [959520] }]);
+
     // The receivable belongs to documents; the books tie out.
     const recv = (
       (await ok({ action: 'view' })).accounts as {

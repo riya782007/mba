@@ -30,6 +30,7 @@ import { databaseToken } from './console';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
 import * as production from './erp-production';
+import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
 import * as stock from './erp-stock';
@@ -64,6 +65,7 @@ const READS = new Set([
   'recon2b',
   'boms',
   'jobs',
+  'report',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -303,6 +305,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return finance.ledger(c, x);
     case 'trial':
       return finance.trial(c, x);
+    case 'report':
+      return reports.report(c, x);
     case 'bom':
       return production.bom(c, x);
     case 'boms':
