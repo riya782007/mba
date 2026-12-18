@@ -926,6 +926,60 @@ async function route(req, res) {
             },
           });
         }
+        case 'tds':
+          return json(res, 200, {
+            period: {
+              from: '2026-10-01',
+              to: '2026-12-31',
+              returnDue: '2027-01-31',
+            },
+            rows: [
+              {
+                kind: 'bill',
+                date: '2026-12-06',
+                vendor: 'TK',
+                vendorName: 'Tiruppur Knits',
+                docNo: 'PI/00001',
+                pan: 'AAPFU0939F',
+                section: '194Q',
+                amount: 310000,
+                tds: 310,
+                rateBp: 10,
+                notes: [],
+              },
+              {
+                kind: 'bill',
+                date: '2026-12-09',
+                vendor: 'SL',
+                vendorName: 'Sharma Labels',
+                docNo: 'PI/00002',
+                pan: null,
+                section: '194C',
+                amount: 50000,
+                tds: 500,
+                rateBp: 100,
+                notes: ['PAN_MISSING'],
+              },
+            ],
+            months: [
+              {
+                month: '2026-12',
+                section: '194C',
+                deducted: 500,
+                depositDue: '2027-01-07',
+              },
+              {
+                month: '2026-12',
+                section: '194Q',
+                deducted: 310,
+                depositDue: '2027-01-07',
+              },
+            ],
+            sections: [],
+            total: 810,
+            flagged: 1,
+            payableAtEnd: 810,
+          });
         case 'gstr3b':
           return json(res, 200, {
             period: {},

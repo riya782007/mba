@@ -168,7 +168,7 @@ export function GstTab({
 }) {
   const [unit, setUnit] = useState(units[0]?.id ?? '');
   const [month, setMonth] = useState(lastMonth());
-  const [view, go] = useState<'r1' | 'r3' | 'r2b'>('r1');
+  const [view, go] = useState<'r1' | 'r3' | 'r2b' | 'tds'>('r1');
   const [r1, set1] = useState<R1 | null>(null);
   const [r3, set3] = useState<R3 | null>(null);
   const [recon, setRecon] = useState<Recon | null>(null);
@@ -243,7 +243,7 @@ export function GstTab({
             setRecon(null)
           )}
         />
-        {(['r1', 'r3', 'r2b'] as const).map((v) => (
+        {(['r1', 'r3', 'r2b', 'tds'] as const).map((v) => (
           <button
             key={v}
             type="button"
@@ -254,7 +254,9 @@ export function GstTab({
               ? 'GSTR-1'
               : v === 'r3'
                 ? 'GSTR-3B'
-                : bi('GSTR-2B match', 'GSTR-2B मिलान')}
+                : v === 'r2b'
+                  ? bi('GSTR-2B match', 'GSTR-2B मिलान')
+                  : bi('TDS return (26Q)', 'TDS रिटर्न (26Q)')}
           </button>
         ))}
       </div>
@@ -543,6 +545,7 @@ export function GstTab({
         </div>
       )}
 
+      {view === 'tds' && <TdsReturn bi={bi} call={call} unit={unit} />}
       {view === 'r2b' && (
         <section className="nejCard">
           <h3>
@@ -634,5 +637,197 @@ export function GstTab({
         </section>
       )}
     </>
+  );
+}
+
+// E12: TDS deducted on vendor bills for a quarter (Form 26Q data), with the
+// deposit due each month and a CSV for the accountant or the return utility.
+type Tds = {
+  period: { from: string; to: string; returnDue: string };
+  rows: {
+    kind: 'bill' | 'debit_note';
+    date: string;
+    vendor: string;
+    vendorName: string;
+    docNo: string;
+    pan: string | null;
+    section: string | null;
+    amount: number;
+    tds: number;
+    rateBp: number;
+    notes: string[];
+  }[];
+  months: {
+    month: string;
+    section: string;
+    deducted: number;
+    depositDue: string;
+  }[];
+  sections: { section: string; amount: number; tds: number }[];
+  total: number;
+  flagged: number;
+  payableAtEnd: number;
+};
+const thisQuarter = (d = new Date()) => {
+  const m = d.getMonth() + 1,
+    y = m < 4 ? d.getFullYear() - 1 : d.getFullYear();
+  const q = m >= 4 && m <= 6 ? 1 : m <= 9 && m > 6 ? 2 : m > 9 ? 3 : 4;
+  return `${y}-${String((y + 1) % 100).padStart(2, '0')} Q${q}`;
+};
+
+function TdsReturn({ bi, call, unit }: { bi: Bi; call: Call; unit: string }) {
+  const [quarter, setQuarter] = useState(thisQuarter()),
+    [data, setData] = useState<Tds | null>(null),
+    [msg, say] = useState('');
+  const quarters = (() => {
+    const [y] = thisQuarter().split('-').map(Number) as [number];
+    return [y, y - 1].flatMap((fy) =>
+      [4, 3, 2, 1].map(
+        (q) => `${fy}-${String((fy + 1) % 100).padStart(2, '0')} Q${q}`,
+      ),
+    );
+  })();
+  const note = (n: string) =>
+    n === 'PAN_MISSING'
+      ? bi(
+          'No PAN: vendor has no GSTIN. Get the PAN; without it TDS is due at 20% (section 206AA).',
+          'PAN नहीं: वेंडर का GSTIN नहीं है। PAN लें; उसके बिना TDS 20% पर (धारा 206AA)।',
+        )
+      : bi('No TDS section on the bill', 'बिल पर TDS धारा नहीं');
+  const prepare = async () => {
+    say('');
+    try {
+      setData((await call({ action: 'tds', unit, quarter })) as Tds);
+    } catch (e) {
+      setData(null);
+      say(errText(e));
+    }
+  };
+  const head = [
+    bi('Date', 'तारीख'),
+    bi('Vendor', 'वेंडर'),
+    'PAN',
+    bi('Section', 'धारा'),
+    bi('Document', 'दस्तावेज़'),
+    bi('Amount', 'राशि'),
+    bi('Rate', 'दर'),
+    'TDS',
+    bi('Notes', 'नोट'),
+  ];
+  return (
+    <section className="nejCard">
+      <h3>{bi('TDS return (Form 26Q data)', 'TDS रिटर्न (फ़ॉर्म 26Q डेटा)')}</h3>
+      <div className="erpFilters">
+        <select
+          aria-label={bi('Quarter', 'तिमाही')}
+          value={quarter}
+          onChange={(e) => (setQuarter(e.target.value), setData(null))}
+        >
+          {quarters.map((q) => (
+            <option key={q} value={q}>
+              {q}
+            </option>
+          ))}
+        </select>
+        <button
+          className="primary"
+          type="button"
+          disabled={!unit}
+          onClick={() => void prepare()}
+        >
+          {bi('Prepare TDS return', 'TDS रिटर्न तैयार करें')}
+        </button>
+      </div>
+      {msg && (
+        <p role="alert" className="erpWarn">
+          {msg}
+        </p>
+      )}
+      {data && (
+        <>
+          <dl className="posTotals">
+            <dt>{bi('TDS deducted', 'काटा गया TDS')}</dt>
+            <dd>₹{r(data.total)}</dd>
+            <dt>{bi('Still payable at quarter end', 'तिमाही अंत में बाकी')}</dt>
+            <dd>₹{r(data.payableAtEnd)}</dd>
+            <dt>{bi('Return due', 'रिटर्न की आखिरी तारीख')}</dt>
+            <dd>{data.period.returnDue}</dd>
+          </dl>
+          {data.flagged > 0 && (
+            <p role="alert" className="erpWarn">
+              {bi(
+                `Rows needing attention before filing: ${data.flagged}`,
+                `फ़ाइल से पहले ध्यान देने वाली लाइनें: ${data.flagged}`,
+              )}
+            </p>
+          )}
+          <h4>{bi('Deposit by month', 'महीने के हिसाब से जमा')}</h4>
+          <Table
+            head={[
+              bi('Month', 'महीना'),
+              bi('Section', 'धारा'),
+              'TDS',
+              bi('Deposit by', 'जमा की तारीख'),
+            ]}
+            rows={data.months.map((m) => [
+              m.month,
+              m.section,
+              '₹' + r(m.deducted),
+              m.depositDue,
+            ])}
+            empty={bi('No TDS this quarter', 'इस तिमाही में कोई TDS नहीं')}
+          />
+          <h4>{bi('Deductees', 'कटौती वाले')}</h4>
+          <Table
+            head={head}
+            rows={data.rows.map((x) => [
+              x.date,
+              x.vendorName,
+              x.pan ?? '—',
+              x.section ?? '—',
+              (x.kind === 'debit_note' ? bi('Debit note ', 'डेबिट नोट ') : '') +
+                x.docNo,
+              '₹' + r(x.amount),
+              x.rateBp / 100 + '%',
+              '₹' + r(x.tds),
+              x.notes.map(note).join(' '),
+            ])}
+            empty={bi('No TDS this quarter', 'इस तिमाही में कोई TDS नहीं')}
+          />
+          {data.rows.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                csv(
+                  `tds-26q-${quarter.replace(' ', '-')}.csv`,
+                  [
+                    'Date',
+                    'Vendor',
+                    'PAN',
+                    'Section',
+                    'Document',
+                    'Amount',
+                    'Rate %',
+                    'TDS',
+                  ],
+                  data.rows.map((x) => [
+                    x.date,
+                    x.vendorName,
+                    x.pan ?? '',
+                    x.section ?? '',
+                    x.docNo,
+                    rupee(x.amount),
+                    x.rateBp / 100,
+                    rupee(x.tds),
+                  ]),
+                )
+              }
+            >
+              {bi('Download CSV', 'CSV डाउनलोड करें')}
+            </button>
+          )}
+        </>
+      )}
+    </section>
   );
 }

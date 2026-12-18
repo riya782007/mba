@@ -587,6 +587,12 @@ export const erpCommand = z.discriminatedUnion('action', [
     unit: id,
     month: z.string().regex(/^20[0-9]{2}-(0[1-9]|1[0-2])$/),
   }),
+  // E12: TDS return (Form 26Q data) for a quarter, e.g. "2026-27 Q3".
+  z.strictObject({
+    action: z.literal('tds'),
+    unit: id,
+    quarter: z.string().regex(/^20[0-9]{2}-[0-9]{2} Q[1-4]$/),
+  }),
   z.strictObject({
     action: z.literal('gstr3b'),
     unit: id,

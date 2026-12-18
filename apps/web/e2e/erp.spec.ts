@@ -435,6 +435,18 @@ test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', asy
     page.getByRole('cell', { name: 'TK/2026/0042 · Tiruppur Knits' }),
   ).toBeVisible();
   await check('gstr2b');
+
+  // E12: TDS return for the quarter with the deposit due dates.
+  await page.getByRole('button', { name: 'TDS return (26Q)' }).click();
+  await page.getByRole('button', { name: 'Prepare TDS return' }).click();
+  await expect(page.getByRole('cell', { name: 'AAPFU0939F' })).toBeVisible();
+  await expect(
+    page.getByRole('cell', { name: '2027-01-07' }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Rows needing attention before filing: 1'),
+  ).toBeVisible();
+  await check('tds');
 });
 
 test('production: BOM, job order, receive at landed cost and close', async ({

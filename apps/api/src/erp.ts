@@ -36,6 +36,7 @@ import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
 import * as stock from './erp-stock';
+import * as tdsReport from './erp-tds';
 import * as vendorPrices from './erp-vendor-prices';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
@@ -66,6 +67,7 @@ const READS = new Set([
   'gstr1',
   'gstr3b',
   'recon2b',
+  'tds',
   'boms',
   'jobs',
   'report',
@@ -369,6 +371,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return gst.gstr1(c, x);
     case 'gstr3b':
       return gst.gstr3b(c, x);
+    case 'tds':
+      return tdsReport.tds(c, x);
     case 'recon2b':
       return gst.recon2b(c, x);
     case 'customer':

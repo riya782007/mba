@@ -2815,6 +2815,43 @@ describe('authenticated account API', () => {
       (await erp({ ...bill, vendorInvoiceNo: 'tk-2026-42' })).body,
     ).toMatchObject({ code: 'VENDOR_BILL_ALREADY_BOOKED' });
 
+    // E12: the TDS return for the quarter (Form 26Q data).
+    expect(
+      (await erp({ action: 'tds', unit, quarter: '2026-27 Q9' })).status,
+    ).toBe(400);
+    expect(
+      (await erp({ action: 'tds', unit, quarter: '2026-28 Q1' })).body,
+    ).toMatchObject({ code: 'INVALID_QUARTER' });
+    expect(
+      await ok({ action: 'tds', unit, quarter: '2026-27 Q3' }),
+    ).toMatchObject({
+      period: { from: '2026-10-01', to: '2026-12-31', returnDue: '2027-01-31' },
+      rows: [
+        {
+          kind: 'bill',
+          date: '2026-12-06',
+          vendor: 'TK',
+          pan: 'AAPFU0939F',
+          section: '194Q',
+          amount: 310000,
+          tds: 310,
+          rateBp: 10,
+          notes: [],
+        },
+      ],
+      months: [
+        {
+          month: '2026-12',
+          section: '194Q',
+          deducted: 310,
+          depositDue: '2027-01-07',
+        },
+      ],
+      total: 310,
+      flagged: 0,
+      payableAtEnd: 310,
+    });
+
     // An unregistered supplier cannot charge GST.
     const g2 = await ok({
       action: 'grc',
