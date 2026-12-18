@@ -1057,11 +1057,12 @@ async function route(req, res) {
               },
             ],
           });
+        // Stable ids: the screen reloads this list and keeps its selection by id.
         case 'salesDocs': {
           const docs = {
             so: [
               {
-                id: randomUUID(),
+                id: '88888888-8888-4888-8888-000000000001',
                 docNo: 'SO/00007',
                 date: '2026-12-16',
                 status: 'held',
@@ -1072,7 +1073,7 @@ async function route(req, res) {
                 customerId: '88888888-8888-4888-8888-888888888881',
                 lines: [
                   {
-                    id: randomUUID(),
+                    id: '88888888-8888-4888-8888-000000000002',
                     item: items[0].id,
                     sku: items[0].sku,
                     qty: 10000,
@@ -1084,7 +1085,7 @@ async function route(req, res) {
                 ],
               },
               {
-                id: randomUUID(),
+                id: '88888888-8888-4888-8888-000000000003',
                 docNo: 'SO/00006',
                 date: '2026-12-15',
                 status: 'open',
@@ -1095,7 +1096,7 @@ async function route(req, res) {
                 customerId: '88888888-8888-4888-8888-888888888881',
                 lines: [
                   {
-                    id: randomUUID(),
+                    id: '88888888-8888-4888-8888-000000000004',
                     item: items[0].id,
                     sku: items[0].sku,
                     qty: 5000,
@@ -1109,7 +1110,7 @@ async function route(req, res) {
             ],
             challan: [
               {
-                id: randomUUID(),
+                id: '88888888-8888-4888-8888-000000000005',
                 docNo: 'DC/00011',
                 date: '2026-12-16',
                 cost: 120000,
@@ -1121,7 +1122,7 @@ async function route(req, res) {
             ],
             invoice: [
               {
-                id: randomUUID(),
+                id: '88888888-8888-4888-8888-000000000006',
                 docNo: 'INV/00031',
                 date: '2026-12-05',
                 dueDate: '2027-01-19',
@@ -1136,7 +1137,7 @@ async function route(req, res) {
                 customerId: '88888888-8888-4888-8888-888888888881',
                 lines: [
                   {
-                    id: randomUUID(),
+                    id: '88888888-8888-4888-8888-000000000007',
                     sku: items[0].sku,
                     qty: 10000,
                     taxable: 1199400,
@@ -1147,7 +1148,7 @@ async function route(req, res) {
             ],
             receipt: [
               {
-                id: randomUUID(),
+                id: '88888888-8888-4888-8888-000000000008',
                 docNo: 'RC/00004',
                 date: '2026-12-10',
                 amount: 500000,
