@@ -19,9 +19,9 @@ const accessTokens = new Map(),
 const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
-const { planItemImport, planOpeningStock } = createRequire(import.meta.url)(
-  '@mba/erp-core',
-);
+const { planItemImport, planOpeningStock, planSisSale } = createRequire(
+  import.meta.url,
+)('@mba/erp-core');
 
 function json(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -547,6 +547,50 @@ async function route(req, res) {
           return json(res, 200, {
             committed: true,
             id: randomUUID(),
+            summary: plan.summary,
+          });
+        }
+        case 'sisTerms':
+          return json(res, 200, {
+            terms: [
+              {
+                id: randomUUID(),
+                site: sites[2].id,
+                siteCode: 'MUM2',
+                siteName: 'Phoenix Palladium',
+                customer: '88888888-8888-4888-8888-888888888881',
+                customerName: 'Bengaluru Traders',
+                marginBp: 2500,
+                from: '2026-12-01',
+              },
+            ],
+          });
+        case 'sisTerm':
+          return json(res, 200, { id: randomUUID() });
+        case 'sisSales':
+          return json(res, 200, { sales: [] });
+        case 'sisSale': {
+          const plan = planSisSale(
+            x.rows,
+            items.map((i) => ({ ...i, uom: 'PCS' })),
+            new Map(items.map((i) => [i.id, 10_000])),
+            {
+              marginBp: 2500,
+              date: x.to,
+              supplierState: '27',
+              placeOfSupply: '29',
+            },
+          );
+          if (x.dryRun)
+            return json(res, 200, {
+              committed: false,
+              marginBp: 2500,
+              ...plan,
+            });
+          return json(res, 200, {
+            committed: true,
+            id: randomUUID(),
+            invoice: { docNo: 'INV/00033', total: 134900 },
             summary: plan.summary,
           });
         }

@@ -384,6 +384,33 @@ test('sales and distribution: credit hold, pick and dispatch, invoices, credit n
     page.getByRole('heading', { name: 'New price list' }),
   ).toBeVisible();
   await check('sales-prices');
+
+  // Shop-in-shop: the department store's sales report bills the store.
+  await page.getByRole('button', { name: 'Shop-in-shop', exact: true }).click();
+  await expect(page.getByRole('cell', { name: '25.00%' })).toBeVisible();
+  await page
+    .getByRole('textbox', { name: 'Store report number' })
+    .fill('PHX-DEC-1');
+  await page
+    .getByRole('textbox', { name: 'Or paste report cells from Excel' })
+    .fill('SKU\tQty\tValue\nTEE101-M-BLACK\t2\t1798\nNOPE\t1\t10');
+  await page.getByRole('button', { name: 'Read pasted report' }).click();
+  await page.getByRole('button', { name: 'Check report rows: 2' }).click();
+  await expect(
+    page.getByText('No item with this SKU or barcode'),
+  ).toBeVisible();
+  await check('sales-sis');
+  await page
+    .getByRole('textbox', { name: 'Or paste report cells from Excel' })
+    .fill('SKU\tQty\tValue\nTEE101-M-BLACK\t2\t1798');
+  await page.getByRole('button', { name: 'Read pasted report' }).click();
+  await page.getByRole('button', { name: 'Check report rows: 1' }).click();
+  await page
+    .getByRole('button', { name: 'Save report and bill the store (₹1,348.50)' })
+    .click();
+  await expect(
+    page.getByText('Sales report saved · invoice INV/00033 for ₹1,349.00'),
+  ).toBeVisible();
 });
 
 test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', async ({

@@ -3232,6 +3232,168 @@ describe('authenticated account API', () => {
       await ok({ action: 'ledger', account: acc('OPENING_BALANCE') })
     ).lines as { credit: string; debit: string }[];
     expect(openingLedger).toMatchObject([{ credit: '250000', debit: '0' }]);
+
+    // E14: a shop-in-shop counter in a department store that keeps 25%.
+    const counter = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'SIS1',
+        name: 'Phoenix counter',
+        kind: 'shop_in_shop',
+        stateCode: '27',
+      })
+    ).id;
+    const store = (
+      await ok({
+        action: 'customer',
+        code: 'PHX',
+        name: 'Phoenix Stores',
+        stateCode: '27',
+      })
+    ).id;
+    await ok({
+      action: 'series',
+      unit,
+      docType: 'sales_invoice',
+      fiscalYear: '2027-28',
+      prefix: 'SI/',
+      width: 5,
+    });
+    await ok({
+      action: 'openingStock',
+      dryRun: false,
+      unit,
+      site: counter,
+      date: '2027-04-01',
+      rows: [{ sku, qty: '5', rate: '250' }],
+    });
+    const report = (
+      rows: Record<string, string>[],
+      dryRun: boolean,
+      reportRef = 'PHX-APR-1',
+      from = '2027-04-01',
+    ) =>
+      erp({
+        action: 'sisSale',
+        dryRun,
+        site: counter,
+        reportRef,
+        from,
+        to: '2027-04-15',
+        rows,
+      });
+    expect(
+      (await report([{ sku, qty: '2', value: '1798' }], true)).body,
+    ).toMatchObject({ code: 'SIS_TERMS_MISSING' });
+    expect(
+      (
+        await erp({
+          action: 'sisTerm',
+          site: wh,
+          customer: store,
+          marginBp: 2500,
+          from: '2027-04-01',
+        })
+      ).body,
+    ).toMatchObject({ code: 'NOT_A_SIS_COUNTER' });
+    await ok({
+      action: 'sisTerm',
+      site: counter,
+      customer: store,
+      marginBp: 2500,
+      from: '2027-04-01',
+    });
+    expect((await ok({ action: 'sisTerms' })).terms).toMatchObject([
+      { siteCode: 'SIS1', customerName: 'Phoenix Stores', marginBp: 2500 },
+    ]);
+    const sisCheck = (
+      await report(
+        [
+          { sku, qty: '2', value: '1798' },
+          { sku: 'NOPE', qty: '1', value: '1' },
+        ],
+        true,
+      )
+    ).body;
+    expect(sisCheck.summary).toMatchObject({
+      rows: 2,
+      ok: 1,
+      errors: 1,
+      saleValue: 179800,
+      margin: 44950,
+    });
+    expect(sisCheck.results[1].errors).toEqual(['UNKNOWN_SKU']);
+    expect(
+      (await report([{ sku, qty: '6', value: '5000' }], true)).body.results[0]
+        .errors,
+    ).toEqual(['NOT_ENOUGH_STOCK']);
+    // ₹1,798 sold less 25% = ₹1,348.50 billed with 5% GST inside, rounded.
+    expect(
+      (await report([{ sku, qty: '2', value: '1798' }], false)).body,
+    ).toMatchObject({
+      committed: true,
+      cost: 50000,
+      invoice: { total: 134900 },
+    });
+    expect(
+      (await report([{ sku, qty: '1', value: '999' }], false)).body,
+    ).toMatchObject({ code: 'REPORT_ALREADY_ENTERED' });
+    expect(
+      (
+        await report(
+          [{ sku, qty: '1', value: '999' }],
+          false,
+          'PHX-APR-2',
+          '2027-04-10',
+        )
+      ).body,
+    ).toMatchObject({ code: 'PERIOD_ALREADY_REPORTED' });
+    expect((await ok({ action: 'sisSales' })).sales).toMatchObject([
+      {
+        reportRef: 'PHX-APR-1',
+        site: 'SIS1',
+        qty: '2000',
+        saleValue: '179800',
+        margin: '44950',
+        cost: '50000',
+        invoiceTotal: '134900',
+      },
+    ]);
+    // The store sends one piece back: a credit note puts it on the counter.
+    await ok({
+      action: 'series',
+      unit,
+      docType: 'sales_return',
+      fiscalYear: '2027-28',
+      prefix: 'CN/',
+      width: 5,
+    });
+    const sisInvoice = (
+      (await ok({ action: 'salesDocs', kind: 'invoice', customer: store }))
+        .documents as { id: string; lines: { id: string }[] }[]
+    )[0];
+    await ok({
+      action: 'salesReturn',
+      invoice: sisInvoice?.id,
+      date: '2027-04-20',
+      reason: 'Shopper returned it',
+      lines: [{ line: sisInvoice?.lines[0]?.id, qty: 1000 }],
+    });
+    expect(
+      (await ok({ action: 'stock', site: counter, q: '' })).stock,
+    ).toMatchObject([{ qty: '4000' }]);
+    expect(
+      (
+        await ok({
+          action: 'report',
+          kind: 'sales',
+          by: 'store',
+          site: counter,
+          from: '2027-04-01',
+        })
+      ).rows,
+    ).toMatchObject([{ key: 'SIS1', qty: 1, cost: 25000 }]);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,

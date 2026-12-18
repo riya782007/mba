@@ -393,7 +393,7 @@ export async function challan(c: Ctx, x: Cmd<'challan'>) {
 
 // ---- GST invoices -----------------------------------------------------------------
 
-type InvLine = {
+export type InvLine = {
   challanLine: string | null;
   item: string | null;
   description: string | null;
@@ -409,7 +409,7 @@ type InvLine = {
   igst: number;
 };
 
-async function writeInvoice(
+export async function writeInvoice(
   c: Ctx,
   x: {
     unit: string;
@@ -612,7 +612,7 @@ export async function salesReturn(c: Ctx, x: Cmd<'salesReturn'>) {
   if (x.date < inv.date) fail('RETURN_BEFORE_INVOICE');
   const found = await rows<Record<string, string | null>>(
     c.tx,
-    sql`select l.id,l.item_id item,l.qty,l.taxable,l.cgst,l.sgst,l.igst,l.cost,ch.site_id site,
+    sql`select l.id,l.item_id item,l.qty,l.taxable,l.cgst,l.sgst,l.igst,l.cost,coalesce(ch.site_id,ss.site_id) site,
       coalesce((select sum(r.qty) from erp_sales_return_line r where r.invoice_line_id=l.id),0) bq,
       coalesce((select sum(r.taxable) from erp_sales_return_line r where r.invoice_line_id=l.id),0) bt,
       coalesce((select sum(r.cgst) from erp_sales_return_line r where r.invoice_line_id=l.id),0) bc,
@@ -620,6 +620,7 @@ export async function salesReturn(c: Ctx, x: Cmd<'salesReturn'>) {
       coalesce((select sum(r.igst) from erp_sales_return_line r where r.invoice_line_id=l.id),0) bi,
       coalesce((select sum(r.cost) from erp_sales_return_line r where r.invoice_line_id=l.id),0) bk
       from erp_sales_invoice_line l left join erp_challan_line cl on cl.id=l.challan_line_id left join erp_challan ch on ch.id=cl.challan_id
+      left join erp_sis_sale ss on ss.invoice_id=l.invoice_id
       where l.invoice_id=${x.invoice}`,
   );
   const map = new Map(found.map((r) => [r.id as string, r]));

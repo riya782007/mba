@@ -2,6 +2,8 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
+import { SisTab } from './erp-sis';
+
 // ERP E4 sales and distribution screens: customers with credit limits, B2B
 // price lists, sales orders (credit hold and release, pick list), delivery
 // challans, GST invoices, credit notes, receipts and service invoices.
@@ -75,6 +77,7 @@ const VIEWS = [
   'receipts',
   'customers',
   'prices',
+  'sis',
 ] as const;
 
 export function SalesTab({
@@ -128,6 +131,7 @@ export function SalesTab({
     receipts: bi('Receipts', 'प्राप्तियाँ'),
     customers: bi('Customers', 'ग्राहक'),
     prices: bi('Price lists', 'प्राइस लिस्ट'),
+    sis: bi('Shop-in-shop', 'शॉप-इन-शॉप'),
   };
   return (
     <>
@@ -152,6 +156,9 @@ export function SalesTab({
         <Customers bi={bi} customers={customers} lists={lists} run={run} />
       )}
       {view === 'prices' && <Prices bi={bi} lists={lists} run={run} />}
+      {view === 'sis' && (
+        <SisTab bi={bi} sites={sites} customers={customers} call={call} />
+      )}
       {view === 'orders' && (
         <Orders
           bi={bi}

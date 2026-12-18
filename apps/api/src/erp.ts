@@ -36,6 +36,7 @@ import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
+import * as sis from './erp-sis';
 import * as stock from './erp-stock';
 import * as tdsReport from './erp-tds';
 import * as vendorPrices from './erp-vendor-prices';
@@ -80,6 +81,8 @@ const READS = new Set([
   'staff',
   'vendorPrices',
   'purchaseRates',
+  'sisTerms',
+  'sisSales',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -325,6 +328,14 @@ async function run(c: Ctx, x: ErpCommand) {
       return opening.openingStock(c, x);
     case 'openings':
       return opening.openings(c);
+    case 'sisTerm':
+      return sis.sisTerm(c, x);
+    case 'sisTerms':
+      return sis.sisTerms(c, x);
+    case 'sisSale':
+      return sis.sisSale(c, x);
+    case 'sisSales':
+      return sis.sisSales(c, x);
     case 'styles':
       return {
         styles: await rows(
@@ -523,7 +534,9 @@ export class Erp {
           await assertFeature(tx, 'erp');
           // An import dry run writes nothing but is still owner/admin only.
           const dryRun =
-            (x.action === 'importItems' || x.action === 'openingStock') &&
+            (x.action === 'importItems' ||
+              x.action === 'openingStock' ||
+              x.action === 'sisSale') &&
             x.dryRun;
           const write = !READS.has(x.action) && !dryRun;
           if ((write || dryRun) && !mayWrite(role, x.action))

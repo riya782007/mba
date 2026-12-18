@@ -21,7 +21,7 @@ function salesLines(x: Cmd<'report'>) {
   return sql`(
     select b.bill_date d,b.site_id site,b.ou_id ou,l.item_id item,l.qty,l.taxable,l.cgst+l.sgst+l.igst tax,l.cost from erp_bill_line l join erp_bill b on b.id=l.bill_id where b.bill_date between ${from}::date and ${to}::date
     union all
-    select i.doc_date,ch.site_id,i.ou_id,l.item_id,l.qty,l.taxable,l.cgst+l.sgst+l.igst,l.cost from erp_sales_invoice_line l join erp_sales_invoice i on i.id=l.invoice_id join erp_challan_line cl on cl.id=l.challan_line_id join erp_challan ch on ch.id=cl.challan_id where i.doc_date between ${from}::date and ${to}::date
+    select i.doc_date,coalesce(ch.site_id,ss.site_id),i.ou_id,l.item_id,l.qty,l.taxable,l.cgst+l.sgst+l.igst,l.cost from erp_sales_invoice_line l join erp_sales_invoice i on i.id=l.invoice_id left join erp_challan_line cl on cl.id=l.challan_line_id left join erp_challan ch on ch.id=cl.challan_id left join erp_sis_sale ss on ss.invoice_id=i.id where l.item_id is not null and i.doc_date between ${from}::date and ${to}::date
     union all
     select r.doc_date,r.site_id,r.ou_id,l.item_id,-rl.qty,-rl.taxable,-(rl.cgst+rl.sgst+rl.igst),-rl.cost from erp_sales_return_line rl join erp_sales_return r on r.id=rl.return_id join erp_sales_invoice_line l on l.id=rl.invoice_line_id where l.item_id is not null and r.doc_date between ${from}::date and ${to}::date
   )`;

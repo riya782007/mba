@@ -151,6 +151,36 @@ export const erpCommand = z.discriminatedUnion('action', [
       .max(1000),
   }),
   z.strictObject({ action: z.literal('openings') }),
+  // E14: shop-in-shop counters. Terms are the department store (a customer)
+  // and its margin from a date; a sales report bills the store for what it
+  // sold less the margin. Raw cell text; dryRun only reports.
+  z.strictObject({
+    action: z.literal('sisTerm'),
+    site: id,
+    customer: id,
+    marginBp: z.number().int().min(0).max(9999),
+    from: date,
+  }),
+  z.strictObject({ action: z.literal('sisTerms'), site: id.optional() }),
+  z.strictObject({
+    action: z.literal('sisSale'),
+    dryRun: z.boolean(),
+    site: id,
+    reportRef: z.string().trim().min(1).max(40),
+    from: date,
+    to: date,
+    rows: z
+      .array(
+        z.strictObject({
+          sku: importCell,
+          qty: importCell,
+          value: importCell,
+        }),
+      )
+      .min(1)
+      .max(1000),
+  }),
+  z.strictObject({ action: z.literal('sisSales'), site: id.optional() }),
   // E10: item master import from Excel (CSV or pasted cells). Raw cell text;
   // the server parses and checks every row. dryRun only reports.
   z.strictObject({

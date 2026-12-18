@@ -174,7 +174,8 @@ export async function post(
       | 'bank'
       | 'year_close'
       | 'voucher_sale'
-      | 'opening';
+      | 'opening'
+      | 'sis_sale';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -288,6 +289,23 @@ async function postEvent(c: Ctx, e: Event) {
         lines: [
           dr('INVENTORY', value, { site: String(p.site) }),
           cr('OPENING_BALANCE', value),
+        ],
+      });
+    return true;
+  }
+  if (e.event === 'sis.posted') {
+    const cost = Number(p.cost);
+    if (cost)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'sis_sale',
+        sourceId: e.doc,
+        reference: String(p.no),
+        narration: 'Shop-in-shop sales report',
+        lines: [
+          dr('COGS', cost, { site: String(p.site) }),
+          cr('INVENTORY', cost, { site: String(p.site) }),
         ],
       });
     return true;
