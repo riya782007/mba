@@ -178,7 +178,26 @@ export const erpCommand = z.discriminatedUnion('action', [
     site: id,
     vendor: id,
     date,
-    lines: lines({ item: id, qty, rate: paise }),
+    // Without a rate the line takes the vendor's list rate for the date.
+    lines: lines({ item: id, qty, rate: paise.optional() }),
+  }),
+  // E11: vendor price lists (insert-only; a later date replaces a rate).
+  z.strictObject({
+    action: z.literal('vendorPrice'),
+    vendor: id,
+    target: z.union([
+      z.strictObject({ item: id }),
+      z.strictObject({ style: id }),
+    ]),
+    rate: paise,
+    from: date,
+  }),
+  z.strictObject({ action: z.literal('vendorPrices'), vendor: id }),
+  z.strictObject({
+    action: z.literal('purchaseRates'),
+    vendor: id,
+    date,
+    items: z.array(id).min(1).max(200),
   }),
   z.strictObject({ action: z.literal('approve'), po: id, version }),
   z.strictObject({ action: z.literal('cancel'), po: id, version }),

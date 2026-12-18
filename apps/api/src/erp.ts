@@ -36,6 +36,7 @@ import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
 import * as stock from './erp-stock';
+import * as vendorPrices from './erp-vendor-prices';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { platformId } from './shop';
@@ -73,6 +74,8 @@ const READS = new Set([
   'brs',
   'voucher',
   'staff',
+  'vendorPrices',
+  'purchaseRates',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -416,6 +419,12 @@ async function run(c: Ctx, x: ErpCommand) {
       return retail.dayReport(c, x);
     case 'vendor':
       return stock.vendor(c, x);
+    case 'vendorPrice':
+      return vendorPrices.vendorPrice(c, x);
+    case 'vendorPrices':
+      return vendorPrices.vendorPrices(c, x);
+    case 'purchaseRates':
+      return vendorPrices.purchaseRates(c, x);
     case 'po':
       return stock.po(c, x);
     case 'approve':

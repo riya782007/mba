@@ -1314,6 +1314,43 @@ async function route(req, res) {
           });
         case 'lookup':
           return json(res, 200, { items });
+        case 'vendorPrices':
+          return json(res, 200, {
+            prices: (actor.erpPrices ?? []).concat([
+              {
+                id: '77777777-7777-4777-8777-777777777771',
+                from: '2026-11-01',
+                rate: 30000,
+                code: 'TEE101',
+                name: 'Crew Neck Tee',
+                basis: 'style',
+              },
+            ]),
+          });
+        case 'vendorPrice':
+          actor.erpPrices = [
+            {
+              id: randomUUID(),
+              from: x.from,
+              rate: x.rate,
+              code: 'TEE101-M-BLACK',
+              name: 'Crew Neck Tee',
+              basis: 'item' in x.target ? 'item' : 'style',
+            },
+          ];
+          return json(res, 200, { id: randomUUID() });
+        case 'purchaseRates':
+          return json(res, 200, {
+            rates: x.items.map((item) => ({
+              item,
+              list: {
+                id: randomUUID(),
+                rate: 30000,
+                from: '2026-11-01',
+                basis: 'style',
+              },
+            })),
+          });
         case 'documents':
           if (x.kind === 'po')
             return json(res, 200, {
@@ -1334,6 +1371,7 @@ async function route(req, res) {
                     qty: 120000,
                     received: n ? 0 : 60000,
                     rate: 31000,
+                    listRate: 30000,
                   })),
                 },
                 {

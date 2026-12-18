@@ -97,6 +97,29 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     page.getByText('Imported 2 items · new styles: 1'),
   ).toBeVisible();
 
+  // E11: vendor price lists fill purchase order rates.
+  await page.getByRole('button', { name: 'Vendors', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Vendor price list' }),
+  ).toBeVisible();
+  await page.getByLabel('Style code or SKU').fill('tee101-m-black');
+  await page.getByLabel('Purchase rate ₹ (before GST)').fill('290');
+  await page.getByRole('button', { name: 'Save rate' }).click();
+  await expect(page.getByText('Rate saved')).toBeVisible();
+  await expect(page.getByText('TEE101-M-BLACK')).toBeVisible();
+  await page.getByRole('button', { name: 'Purchasing', exact: true }).click();
+  await expect(page.getByText('Above list rate')).toBeVisible();
+  await page.getByLabel('Add item (SKU, barcode or name)').fill('TEE');
+  await page.getByRole('button', { name: /TEE101-L-BLACK/ }).click();
+  await expect(page.getByLabel('Rate ₹')).toHaveValue('300');
+  await expect(page.getByText('List ₹300.00')).toBeVisible();
+  await page.getByLabel('Rate ₹').fill('320');
+  await expect(page.getByText('Above list ₹300.00')).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('po-list-rate.png'),
+    fullPage: true,
+  });
+
   // Receiving a transfer with a shortage demands a reason.
   await page.getByRole('button', { name: 'Transfers', exact: true }).click();
   await page.getByRole('button', { name: 'Receive', exact: true }).click();

@@ -2501,6 +2501,106 @@ describe('authenticated account API', () => {
         'transfer.sent',
       ]);
     });
+
+    // E11: vendor price lists. A style rate, then an SKU rate from a later
+    // date; purchase orders take the rate in force on their date.
+    const style = (await ok({ action: 'styles', q: 'TEE' })).styles[0].id;
+    await ok({
+      action: 'vendorPrice',
+      vendor,
+      target: { style },
+      rate: 9500,
+      from: '2026-11-01',
+    });
+    await ok({
+      action: 'vendorPrice',
+      vendor,
+      target: { item: A },
+      rate: 9000,
+      from: '2026-12-10',
+    });
+    // One rate per target and date: a change takes a new date.
+    expect(
+      (
+        await erp({
+          action: 'vendorPrice',
+          vendor,
+          target: { item: A },
+          rate: 8800,
+          from: '2026-12-10',
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await ok({
+          action: 'purchaseRates',
+          vendor,
+          date: '2026-12-09',
+          items: [A, B],
+        })
+      ).rates,
+    ).toEqual([
+      {
+        item: A,
+        list: expect.objectContaining({ rate: 9500, basis: 'style' }),
+      },
+      {
+        item: B,
+        list: expect.objectContaining({ rate: 9500, basis: 'style' }),
+      },
+    ]);
+    const listed = await ok({
+      action: 'po',
+      unit: mh,
+      site: wh,
+      vendor,
+      date: '2026-12-12',
+      lines: [
+        { item: A, qty: 2000 },
+        { item: B, qty: 1000, rate: 9900 },
+      ],
+    });
+    const po2 = (
+      (await ok({ action: 'documents', kind: 'po' })).documents as {
+        id: string;
+        lines: { item: string; rate: number; listRate: number | null }[];
+      }[]
+    ).find((p) => p.id === listed.id);
+    expect(po2?.lines).toEqual([
+      expect.objectContaining({ item: A, rate: 9000, listRate: 9000 }),
+      expect.objectContaining({ item: B, rate: 9900, listRate: 9500 }),
+    ]);
+    const other = (
+      await ok({
+        action: 'vendor',
+        code: 'V2',
+        name: 'Surat Prints',
+        stateCode: '24',
+      })
+    ).id;
+    expect(
+      (
+        await erp({
+          action: 'po',
+          unit: mh,
+          site: wh,
+          vendor: other,
+          date: '2026-12-12',
+          lines: [{ item: A, qty: 1000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'RATE_REQUIRED' });
+    const prices = (await ok({ action: 'vendorPrices', vendor })).prices;
+    expect(prices).toEqual([
+      expect.objectContaining({ code: 'TEE', basis: 'style', rate: 9500 }),
+      expect.objectContaining({
+        code: 'TEE-M-BLACK',
+        basis: 'item',
+        rate: 9000,
+        from: '2026-12-10',
+      }),
+    ]);
     vi.unstubAllEnvs();
   }, 90000);
   it('ERP finance: backfilled stock journals, vendor bills, payments, journals, locks and a balanced ledger', async () => {

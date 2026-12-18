@@ -39,6 +39,8 @@ type Line = {
   qty: string;
   rate: string;
   poLine?: string;
+  /** Vendor's list rate in paise, when one applies (purchase orders). */
+  list?: number | null;
 };
 
 const milli = (v: string) => Math.round(Number(v || 0) * 1000);
@@ -95,12 +97,15 @@ function Lines({
   lines,
   set,
   withRate,
+  listRate,
 }: {
   bi: Bi;
   call: Call;
   lines: Line[];
   set: (l: Line[]) => void;
   withRate: boolean;
+  /** Looks up the vendor's list rate (paise) for an item, if any. */
+  listRate?: (item: string) => Promise<number | null>;
 }) {
   const [q, setQ] = useState(''),
     [found, setFound] = useState<Found[]>([]);
@@ -136,19 +141,21 @@ function Lines({
               type="button"
               className="erpRow"
               key={f.id}
-              onClick={() => {
-                if (!lines.some((l) => l.item === f.id))
-                  set([
-                    ...lines,
-                    {
-                      item: f.id,
-                      sku: f.sku,
-                      qty: '1',
-                      rate: withRate ? String(f.wsp / 100) : '',
-                    },
-                  ]);
+              onClick={async () => {
                 setQ('');
                 setFound([]);
+                if (lines.some((l) => l.item === f.id)) return;
+                const list = listRate ? await listRate(f.id) : null;
+                set([
+                  ...lines,
+                  {
+                    item: f.id,
+                    sku: f.sku,
+                    qty: '1',
+                    rate: withRate ? String((list ?? f.wsp) / 100) : '',
+                    list,
+                  },
+                ]);
               }}
             >
               <b>{f.sku}</b>
@@ -189,6 +196,20 @@ function Lines({
               }
             />
           )}
+          {withRate && typeof l.list === 'number' && (
+            <small
+              className={
+                paise(l.rate) > l.list ? 'erpAboveList' : 'erpListRate'
+              }
+            >
+              {paise(l.rate) > l.list
+                ? bi(
+                    `Above list ${rupees(l.list)}`,
+                    `सूची दर ${rupees(l.list)} से ज़्यादा`,
+                  )
+                : bi(`List ${rupees(l.list)}`, `सूची दर ${rupees(l.list)}`)}
+            </small>
+          )}
           <button
             type="button"
             aria-label={bi('Remove', 'हटाएँ')}
@@ -215,17 +236,31 @@ function Lines({
   );
 }
 
+type VendorPriceRow = {
+  id: string;
+  from: string;
+  rate: number;
+  code: string;
+  name: string;
+  basis: 'item' | 'style';
+};
+
 export function VendorsTab({
   bi,
   vendors,
   send,
+  call,
+  styles,
 }: {
   bi: Bi;
   vendors: Vendor[];
   send: SendFn;
+  call: Call;
+  styles: { id: string; code: string }[];
 }) {
   return (
     <div className="nejGrid">
+      <VendorPrices bi={bi} vendors={vendors} call={call} styles={styles} />
       <section className="nejCard">
         <h3>{bi('Vendors', 'वेंडर')}</h3>
         <div className="nejList">
@@ -295,6 +330,139 @@ export function VendorsTab({
   );
 }
 
+// E11: a vendor's agreed purchase rates, for a style (all sizes and colours)
+// or one SKU, from a date. A new rate from a later date replaces the old one.
+function VendorPrices({
+  bi,
+  vendors,
+  call,
+  styles,
+}: {
+  bi: Bi;
+  vendors: Vendor[];
+  call: Call;
+  styles: { id: string; code: string }[];
+}) {
+  const [vendor, setVendor] = useState(vendors[0]?.id ?? ''),
+    [prices, setPrices] = useState<VendorPriceRow[]>([]),
+    [msg, say] = useState('');
+  const load = async (id: string) => {
+    if (!id) return setPrices([]);
+    try {
+      setPrices(
+        (
+          (await call({ action: 'vendorPrices', vendor: id })) as {
+            prices: VendorPriceRow[];
+          }
+        ).prices,
+      );
+    } catch {
+      setPrices([]);
+    }
+  };
+  useEffect(() => {
+    void load(vendor);
+  }, [vendor]);
+  if (!vendors.length) return null;
+  return (
+    <section className="nejCard">
+      <h3>{bi('Vendor price list', 'वेंडर रेट सूची')}</h3>
+      <Pick
+        label={bi('Vendor', 'वेंडर')}
+        name="priceVendor"
+        list={vendors}
+        value={vendor}
+        onChange={setVendor}
+      />
+      <div className="nejList">
+        {prices.length === 0 && (
+          <p className="erpEmpty">
+            {bi('No agreed rates yet', 'अभी कोई तय रेट नहीं')}
+          </p>
+        )}
+        {prices.map((p) => (
+          <div className="erpRow" key={p.id}>
+            <b>{p.code}</b>
+            <span>
+              {p.basis === 'style'
+                ? bi('All sizes and colours', 'सभी साइज़ व रंग')
+                : bi('This SKU', 'यह SKU')}
+            </span>
+            <span>
+              {bi('from', 'से')} {p.from}
+            </span>
+            <span>{rupees(p.rate)}</span>
+          </div>
+        ))}
+      </div>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const el = e.currentTarget,
+            d = new FormData(el),
+            g = (n: string) => String(d.get(n) ?? '').trim(),
+            code = g('code').toUpperCase();
+          say('');
+          let target: { style: string } | { item: string } | undefined;
+          const st = styles.find((x) => x.code === code);
+          if (st) target = { style: st.id };
+          else {
+            const hit = (
+              (await call({ action: 'lookup', q: code })) as {
+                items: Found[];
+              }
+            ).items.find((i) => i.sku === code);
+            if (hit) target = { item: hit.id };
+          }
+          if (!target)
+            return say(
+              bi(
+                'No style or SKU with that code',
+                'इस कोड की कोई स्टाइल या SKU नहीं',
+              ),
+            );
+          try {
+            await call({
+              action: 'vendorPrice',
+              vendor,
+              target,
+              rate: paise(g('rate')),
+              from: g('from'),
+            });
+            say(bi('Rate saved', 'रेट सहेजा गया'));
+            el.reset();
+            await load(vendor);
+          } catch (err) {
+            const c = (err as { code?: string }).code;
+            say(
+              c === 'DUPLICATE'
+                ? bi(
+                    'A rate from that date already exists; use a later date',
+                    'उस तारीख से रेट पहले से है; बाद की तारीख चुनें',
+                  )
+                : (c ?? 'SAVE_FAILED'),
+            );
+          }
+        }}
+      >
+        <L label={bi('Style code or SKU', 'स्टाइल कोड या SKU')}>
+          <input name="code" required maxLength={40} />
+        </L>
+        <L label={bi('Purchase rate ₹ (before GST)', 'खरीद रेट ₹ (GST से पहले)')}>
+          <input name="rate" inputMode="decimal" required />
+        </L>
+        <L label={bi('From date', 'किस तारीख से')}>
+          <input name="from" type="date" defaultValue={today()} required />
+        </L>
+        <button className="primary" disabled={!vendor}>
+          {bi('Save rate', 'रेट सहेजें')}
+        </button>
+        <p role="status">{msg}</p>
+      </form>
+    </section>
+  );
+}
+
 type Po = {
   id: string;
   docNo: string;
@@ -311,6 +479,7 @@ type Po = {
     qty: number;
     received: number;
     rate: number;
+    listRate: number | null;
   }[];
 };
 type Grc = {
@@ -345,7 +514,20 @@ export function PurchaseTab({
 }) {
   const [lines, setLines] = useState<Line[]>([]),
     [unit, setUnit] = useState(units[0]?.id ?? ''),
+    [vendor, setVendor] = useState(vendors.find((v) => v.active)?.id ?? ''),
+    [date, setDate] = useState(today()),
     [against, setAgainst] = useState<Po>();
+  // New purchase orders take the vendor's list rate for the order date.
+  const listRate = async (item: string) => {
+    if (against || !vendor) return null;
+    const res = (await call({
+      action: 'purchaseRates',
+      vendor,
+      date,
+      items: [item],
+    })) as { rates: { list: { rate: number } | null }[] };
+    return res.rates[0]?.list?.rate ?? null;
+  };
   const managed = sites.filter((s) => s.unit === unit);
   const status: Record<string, string> = {
     draft: bi('Draft', 'ड्राफ़्ट'),
@@ -364,6 +546,14 @@ export function PurchaseTab({
               <span>{p.vendor}</span>
               <span>
                 {p.date} · {status[p.status]}
+                {p.lines.some(
+                  (l) => l.listRate !== null && l.rate > l.listRate,
+                ) && (
+                  <em className="erpAboveList">
+                    {' · '}
+                    {bi('Above list rate', 'सूची दर से ज़्यादा')}
+                  </em>
+                )}
               </span>
               <span>
                 {p.status === 'draft' && (
@@ -446,8 +636,8 @@ export function PurchaseTab({
               action: receipt ? 'grc' : 'po',
               unit,
               site: against?.site ?? g('site'),
-              vendor: against ? against.vendorId : g('vendor'),
-              date: g('date'),
+              vendor: against ? against.vendorId : vendor,
+              date,
               ...(receipt && against ? { po: against.id } : {}),
               ...(receipt && g('ref') ? { vendorRef: g('ref') } : {}),
               lines: lines.map((l) => ({
@@ -512,16 +702,31 @@ export function PurchaseTab({
               label={bi('Vendor', 'वेंडर')}
               name="vendor"
               list={vendors.filter((v) => v.active)}
+              value={vendor}
+              onChange={setVendor}
             />
           </>
         )}
         <L label={bi('Date', 'तारीख')}>
-          <input name="date" type="date" defaultValue={today()} required />
+          <input
+            name="date"
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            required
+          />
         </L>
         <L label={bi('Vendor bill no. (receipts)', 'वेंडर बिल नं. (प्राप्ति)')}>
           <input name="ref" maxLength={40} />
         </L>
-        <Lines bi={bi} call={call} lines={lines} set={setLines} withRate />
+        <Lines
+          bi={bi}
+          call={call}
+          lines={lines}
+          set={setLines}
+          withRate
+          listRate={listRate}
+        />
         <button className="primary" disabled={!lines.length}>
           {bi('Save', 'सहेजें')}
         </button>

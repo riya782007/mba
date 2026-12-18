@@ -10,3 +10,4 @@ export * from './pos';
 export * from './sales';
 export * from './returns';
 export * from './import';
+export * from './purchase';

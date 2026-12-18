@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { listRates } from './erp-vendor-prices';
 
 // ERP E1: vendors, purchase orders, goods receipts, stock transfers and the
 // FIFO layer + movement ledger. Every posting runs in the caller's transaction.
@@ -299,6 +300,14 @@ export async function po(c: Ctx, x: Cmd<'po'>) {
   );
   if (new Set(x.lines.map((l) => l.item)).size !== x.lines.length)
     fail('DUPLICATE_LINE_ITEM');
+  // E11: a line without a rate takes the vendor's list rate for the date; the
+  // list rate is kept on every line so approvers see orders above it.
+  const list = await listRates(
+    c,
+    x.vendor,
+    x.date,
+    x.lines.map((l) => l.item),
+  );
   const id = v7(),
     no = await docNo(c, x.unit, 'po', x.date);
   await c.tx.execute(
@@ -306,14 +315,17 @@ export async function po(c: Ctx, x: Cmd<'po'>) {
   );
   let n = 0;
   for (const l of x.lines) {
+    const listed = list.get(l.item)?.rate ?? null;
+    const rate = l.rate ?? listed;
+    if (rate === null) fail('RATE_REQUIRED');
     let tax: number | null = null;
     try {
-      tax = rateFor(meta.get(l.item)?.hsn as string, l.rate, x.date);
+      tax = rateFor(meta.get(l.item)?.hsn as string, rate, x.date);
     } catch {
       tax = null; // HSN outside the seeded rate master: taken from the vendor invoice
     }
     await c.tx.execute(
-      sql`insert into erp_po_line(id,org_id,po_id,line_no,item_id,qty,rate,tax_bp)values(${v7()},${c.org},${id},${++n},${l.item},${l.qty},${l.rate},${tax})`,
+      sql`insert into erp_po_line(id,org_id,po_id,line_no,item_id,qty,rate,tax_bp,list_rate)values(${v7()},${c.org},${id},${++n},${l.item},${l.qty},${rate},${tax},${listed})`,
     );
   }
   return { id, docNo: no };
@@ -652,7 +664,7 @@ export async function moves(c: Ctx, x: Cmd<'moves'>) {
 export async function documents(c: Ctx, x: Cmd<'documents'>) {
   const q =
     x.kind === 'po'
-      ? sql`select p.id,p.doc_no "docNo",p.doc_date::text date,p.status,p.version,v.name vendor,p.vendor_id "vendorId",p.site_id site,(select json_agg(json_build_object('id',l.id,'item',l.item_id,'sku',i.sku,'qty',l.qty,'received',l.received,'rate',l.rate) order by l.line_no) from erp_po_line l join erp_item i on i.id=l.item_id where l.po_id=p.id) lines from erp_po p join erp_vendor v on v.id=p.vendor_id order by p.created_at desc limit 50`
+      ? sql`select p.id,p.doc_no "docNo",p.doc_date::text date,p.status,p.version,v.name vendor,p.vendor_id "vendorId",p.site_id site,(select json_agg(json_build_object('id',l.id,'item',l.item_id,'sku',i.sku,'qty',l.qty,'received',l.received,'rate',l.rate,'listRate',l.list_rate) order by l.line_no) from erp_po_line l join erp_item i on i.id=l.item_id where l.po_id=p.id) lines from erp_po p join erp_vendor v on v.id=p.vendor_id order by p.created_at desc limit 50`
       : x.kind === 'grc'
         ? sql`select g.id,g.doc_no "docNo",g.doc_date::text date,g.value::text value,v.name vendor,g.site_id site,g.vendor_ref "vendorRef" from erp_grc g join erp_vendor v on v.id=g.vendor_id order by g.created_at desc limit 50`
         : sql`select t.id,t.doc_no "docNo",t.doc_date::text date,t.status,t.version,t.value::text value,t.from_site "from",t.to_site "to",t.received_no "receivedNo",(select json_agg(json_build_object('id',l.id,'sku',i.sku,'sent',l.qty_sent,'received',l.qty_received,'shortage',l.shortage_value) order by l.line_no) from erp_transfer_line l join erp_item i on i.id=l.item_id where l.transfer_id=t.id) lines from erp_transfer t order by t.created_at desc limit 50`;

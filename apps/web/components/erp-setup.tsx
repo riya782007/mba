@@ -619,7 +619,13 @@ export function ErpSetup({ org }: { org: string }) {
           />
         )}
         {tab === 'vendors' && (
-          <VendorsTab bi={bi} vendors={v.vendors} send={send} />
+          <VendorsTab
+            bi={bi}
+            vendors={v.vendors}
+            send={send}
+            call={call}
+            styles={styles}
+          />
         )}
         {tab === 'purchase' && (
           <PurchaseTab
