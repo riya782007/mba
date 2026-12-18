@@ -715,7 +715,7 @@ function TdsReturn({ bi, call, unit }: { bi: Bi; call: Call; unit: string }) {
     bi('Notes', 'नोट'),
   ];
   return (
-    <section className="nejCard">
+    <section className="nejCard erpTds">
       <h3>{bi('TDS return (Form 26Q data)', 'TDS रिटर्न (फ़ॉर्म 26Q डेटा)')}</h3>
       <div className="erpFilters">
         <select
@@ -790,7 +790,9 @@ function TdsReturn({ bi, call, unit }: { bi: Bi; call: Call; unit: string }) {
               '₹' + r(x.amount),
               x.rateBp / 100 + '%',
               '₹' + r(x.tds),
-              x.notes.map(note).join(' '),
+              <span className="erpWrapCell" key="notes">
+                {x.notes.map(note).join(' ')}
+              </span>,
             ])}
             empty={bi('No TDS this quarter', 'इस तिमाही में कोई TDS नहीं')}
           />
