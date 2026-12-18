@@ -532,6 +532,43 @@ async function route(req, res) {
           });
         case 'items':
           return json(res, 200, { items });
+        case 'voucherSell':
+          return json(res, 200, {
+            id: randomUUID(),
+            code: 'GVK7M2Q9X4PA',
+            value: x.value,
+            expiresOn: '2027-12-17',
+          });
+        case 'voucher':
+          return json(res, 200, {
+            code: x.code,
+            value: '50000',
+            balance: '50000',
+            soldOn: '2026-12-17',
+            expiresOn: '2027-12-17',
+          });
+        case 'staff':
+          return json(res, 200, {
+            staff: [
+              {
+                id: actor.id ?? randomUUID(),
+                name: 'Owner',
+                email: 'owner@example.com',
+                role: 'owner',
+                sites: [],
+              },
+              {
+                id: '66666666-6666-4666-8666-666666666661',
+                name: 'Priya (cashier)',
+                email: 'priya@example.com',
+                role: 'member',
+                sites: actor.erpAccess ?? [],
+              },
+            ],
+          });
+        case 'siteAccess':
+          actor.erpAccess = x.sites;
+          return json(res, 200, { user: x.user, sites: x.sites });
         case 'brs':
           return json(res, 200, {
             asOf: x.asOf,

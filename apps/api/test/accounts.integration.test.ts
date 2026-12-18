@@ -4042,6 +4042,158 @@ describe('authenticated account API', () => {
       .stock as { qty: string | number }[];
     expect(book.reduce((a, r) => a + Number(r.qty), 0)).toBe(1000);
 
+    // Gift voucher sold for cash, redeemed on a later bill; refunds never go
+    // onto a voucher; an expired or short voucher is refused.
+    const gv = await ok({
+      action: 'voucherSell',
+      site: mum,
+      value: 50000,
+      mode: 'cash',
+    });
+    expect(gv.code).toMatch(/^GV[A-Z0-9]{10}$/);
+    const small = await ok({
+      action: 'price',
+      site: mum,
+      date: '2026-12-10',
+      lines: [{ item: teeL, qty: 1000 }],
+    });
+    await refused(
+      {
+        action: 'bill',
+        site: mum,
+        date: '2026-12-10',
+        clientRef: 'counter1-gv-1',
+        lines: [{ item: teeL, qty: 1000 }],
+        tenders: [
+          { mode: 'gift_voucher', amount: small.payable, reference: gv.code },
+        ],
+      },
+      'PAYMENT_MODE_NOT_ALLOWED',
+    );
+    await ok({
+      action: 'site',
+      id: mum,
+      version: 1,
+      unit,
+      code: 'MUM1',
+      name: 'Andheri',
+      kind: 'store_coco',
+      stateCode: '27',
+      policy: {
+        negativeStock: true,
+        maxManualDiscountBp: 1000,
+        roundTo: 'rupee',
+        pettyCashHeads: ['Tea'],
+        paymentModes: ['cash', 'card', 'upi', 'gift_voucher'],
+        dayEndRequired: true,
+      },
+    });
+    await refused(
+      {
+        action: 'bill',
+        site: mum,
+        date: '2026-12-10',
+        clientRef: 'counter1-gv-1',
+        lines: [{ item: teeL, qty: 1000 }],
+        tenders: [
+          {
+            mode: 'gift_voucher',
+            amount: small.payable,
+            reference: 'GVAAAAAAAAAA',
+          },
+        ],
+      },
+      'VOUCHER_NOT_FOUND',
+    );
+    await refused(
+      {
+        action: 'bill',
+        site: mum,
+        date: '2026-12-10',
+        clientRef: 'counter1-gv-1',
+        lines: [{ item: teeL, qty: 1000 }],
+        tenders: [
+          { mode: 'gift_voucher', amount: small.payable, reference: gv.code },
+        ],
+      },
+      'VOUCHER_BALANCE_LOW',
+    );
+    await ok({
+      action: 'bill',
+      site: mum,
+      date: '2026-12-10',
+      clientRef: 'counter1-gv-2',
+      lines: [{ item: teeL, qty: 1000 }],
+      tenders: [
+        {
+          mode: 'gift_voucher',
+          amount: 50000,
+          reference: gv.code.toLowerCase(),
+        },
+        { mode: 'cash', amount: small.payable - 50000 },
+      ],
+    });
+    expect(await ok({ action: 'voucher', code: gv.code })).toMatchObject({
+      value: '50000',
+      balance: '0',
+    });
+
+    // Store access: a cashier given only Pune cannot bill in Mumbai.
+    const cashier = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = cashier;
+    const cashierView = accountViewSchema.parse(
+      (await bootstrap(bearer(cashier.sub))).json(),
+    );
+    identity = owner;
+    await postgres.addShopMember(shop, cashierView.id, 'member');
+    const team = (await ok({ action: 'staff' })).staff as {
+      id: string;
+      role: string;
+    }[];
+    expect(team.find((m) => m.id === cashierView.id)?.role).toBe('member');
+    await ok({ action: 'siteAccess', user: cashierView.id, sites: [pun] });
+    identity = cashier;
+    const asCashier = await app.inject({
+      method: 'POST',
+      url: `/v1/me/erp/${shop}`,
+      headers: bearer(cashier.sub),
+      payload: {
+        action: 'price',
+        site: mum,
+        date: '2026-12-10',
+        lines: [{ item: teeL, qty: 1000 }],
+      },
+    });
+    expect(asCashier.json()).toMatchObject({ code: 'STORE_NOT_ALLOWED' });
+    const inPune = await app.inject({
+      method: 'POST',
+      url: `/v1/me/erp/${shop}`,
+      headers: bearer(cashier.sub),
+      payload: {
+        action: 'price',
+        site: pun,
+        date: '2026-12-10',
+        lines: [{ item: teeL, qty: 1000 }],
+      },
+    });
+    expect(inPune.statusCode).toBe(200);
+    const promoAsCashier = await app.inject({
+      method: 'POST',
+      url: `/v1/me/erp/${shop}`,
+      headers: bearer(cashier.sub),
+      payload: {
+        action: 'siteAccess',
+        user: cashierView.id,
+        sites: [mum, pun],
+      },
+    });
+    expect(promoAsCashier.statusCode).toBe(403);
+    identity = owner;
+
     // Petty cash and day end with a ₹1 shortage.
     await refused(
       { action: 'pettyCash', site: mum, head: 'Parking', amount: 5000 },
@@ -4049,9 +4201,15 @@ describe('authenticated account API', () => {
     );
     await ok({ action: 'pettyCash', site: mum, head: 'Tea', amount: 5000 });
     const rep = await ok({ action: 'day', site: mum });
-    const expected = 200000 + (q.payable - 100000) + refund.payable - 5000;
+    const expected =
+      200000 +
+      (q.payable - 100000) +
+      refund.payable -
+      5000 +
+      50000 +
+      (small.payable - 50000);
     expect(rep.expected).toBe(expected);
-    expect(rep.totals.bills).toBe(2);
+    expect(rep.totals.bills).toBe(3);
     await refused(
       {
         action: 'dayClose',
@@ -4113,7 +4271,7 @@ describe('authenticated account API', () => {
     expect(bal('CASH')).toBe(
       expected - 100 - (expected - 100 - 200000) - 200000,
     );
-    expect(bal('COGS')).toBe(31000 + 120000); // tees sold and fully returned net to zero; the exchanged L tee and the jeans remain
+    expect(bal('COGS')).toBe(31000 + 120000 + 30000); // tees sold and fully returned net to zero; the exchanged L tee, the jeans and the voucher-paid L tee remain
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,

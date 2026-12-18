@@ -183,6 +183,7 @@ export function CounterTab({
   const [tenders, setTenders] = useState<Record<string, string>>({});
   const [given, setGiven] = useState('');
   const [phone, setPhone] = useState('');
+  const [gvCode, setGvCode] = useState('');
   const [reason, setReason] = useState('');
   const [testMode, setTest] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -293,6 +294,7 @@ export function CounterTab({
     setTenders({});
     setGiven('');
     setPhone('');
+    setGvCode('');
     setReason('');
     setFindQ('');
     setParity('');
@@ -326,7 +328,13 @@ export function CounterTab({
         manualBp: Math.round(Number(manual || 0) * 100),
         tenders: Object.entries(tenders)
           .filter(([, v]) => paise(v) !== 0)
-          .map(([mode, v]) => ({ mode, amount: sign * paise(v) })),
+          .map(([mode, v]) => ({
+            mode,
+            amount: sign * paise(v),
+            ...(mode === 'gift_voucher' && gvCode
+              ? { reference: gvCode.trim().toUpperCase() }
+              : {}),
+          })),
         ...(given && payable > 0 ? { cashGiven: paise(given) } : {}),
         ...(phone ? { customerPhone: phone } : {}),
         ...(reason ? { reason } : {}),
@@ -702,6 +710,16 @@ export function CounterTab({
                 </L>
               ))}
             </div>
+            {paise(tenders.gift_voucher ?? '') > 0 && (
+              <L label={bi('Gift voucher code', 'गिफ़्ट वाउचर कोड')}>
+                <input
+                  value={gvCode}
+                  maxLength={12}
+                  autoCapitalize="characters"
+                  onChange={(e) => setGvCode(e.target.value)}
+                />
+              </L>
+            )}
             {payable > 0 && cashTender > 0 && (
               <L label={bi('Cash handed over (₹)', 'ग्राहक ने दिया नकद (₹)')}>
                 <input
@@ -903,11 +921,13 @@ export function DayTab({
   sites,
   call,
   canClose,
+  manages = false,
 }: {
   bi: Bi;
   sites: Site[];
   call: Call;
   canClose: boolean;
+  manages?: boolean;
 }) {
   const stores = sites.filter((s) => STORE_KINDS.has(s.kind));
   const [site, pick] = useState(stores[0]?.id ?? '');
@@ -1144,6 +1164,54 @@ export function DayTab({
           <button className="primary">{bi('Close day', 'दिन बंद करें')}</button>
         </form>
       )}
+
+      <form
+        className="nejCard"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          const el = e.currentTarget;
+          void call({
+            action: 'voucherSell',
+            site,
+            value: paise(String(f.get('value'))),
+            mode: String(f.get('mode')),
+          })
+            .then((r) => {
+              const v = r as { code: string; expiresOn: string };
+              say(
+                bi(
+                  `Gift voucher ${v.code} valid till ${v.expiresOn}`,
+                  `गिफ़्ट वाउचर ${v.code}, ${v.expiresOn} तक मान्य`,
+                ),
+              );
+              el.reset();
+              return load();
+            })
+            .catch((x) => say(errText(x)));
+        }}
+      >
+        <h3>{bi('Sell a gift voucher', 'गिफ़्ट वाउचर बेचें')}</h3>
+        <p className="erpEmpty">
+          {bi(
+            'No GST now: GST is charged on the goods when the voucher is used.',
+            'अभी GST नहीं: वाउचर इस्तेमाल होने पर सामान पर GST लगता है।',
+          )}
+        </p>
+        <L label={bi('Value (₹)', 'मूल्य (₹)')}>
+          <input name="value" type="number" min={1} step="1" required />
+        </L>
+        <L label={bi('Paid by', 'भुगतान')}>
+          <select name="mode" defaultValue="cash">
+            <option value="cash">{bi('Cash', 'नकद')}</option>
+            <option value="card">{bi('Card', 'कार्ड')}</option>
+            <option value="upi">UPI</option>
+          </select>
+        </L>
+        <button className="primary">{bi('Sell voucher', 'वाउचर बेचें')}</button>
+      </form>
+
+      {manages && <StaffAccess bi={bi} stores={stores} call={call} />}
 
       {d?.day && (
         <section className="nejList">
@@ -1487,5 +1555,85 @@ export function PromotionsTab({
         {msg && <p role="status">{msg}</p>}
       </form>
     </div>
+  );
+}
+
+type Person = {
+  id: string;
+  name: string | null;
+  email: string;
+  role: string;
+  sites: string[];
+};
+
+function StaffAccess({
+  bi,
+  stores,
+  call,
+}: {
+  bi: Bi;
+  stores: Site[];
+  call: Call;
+}) {
+  const [people, setPeople] = useState<Person[]>([]);
+  const [msg, say] = useState('');
+  const load = useCallback(async () => {
+    try {
+      setPeople(
+        ((await call({ action: 'staff' })) as { staff: Person[] }).staff,
+      );
+    } catch (e) {
+      say(errText(e));
+    }
+  }, [call]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const counter = people.filter(
+    (p) => p.role !== 'owner' && p.role !== 'admin',
+  );
+  return (
+    <section className="nejCard">
+      <h3>{bi('Who can bill where', 'कौन कहाँ बिल कर सकता है')}</h3>
+      <p className="erpEmpty">
+        {bi(
+          'Staff with no store ticked can bill at every store.',
+          'जिनके लिए कोई स्टोर नहीं चुना, वे हर स्टोर पर बिल कर सकते हैं।',
+        )}
+      </p>
+      {!counter.length && (
+        <p className="erpEmpty">
+          {bi(
+            'No cashiers or managers in this shop yet.',
+            'इस दुकान में अभी कोई कैशियर या मैनेजर नहीं।',
+          )}
+        </p>
+      )}
+      {counter.map((p) => (
+        <fieldset className="posChecks" key={p.id}>
+          <legend>
+            {p.name ?? p.email} · {p.role}
+          </legend>
+          {stores.map((s) => (
+            <label key={s.id}>
+              <input
+                type="checkbox"
+                checked={p.sites.includes(s.id)}
+                onChange={() => {
+                  const sites = p.sites.includes(s.id)
+                    ? p.sites.filter((x) => x !== s.id)
+                    : [...p.sites, s.id];
+                  void call({ action: 'siteAccess', user: p.id, sites })
+                    .then(load)
+                    .catch((e) => say(errText(e)));
+                }}
+              />{' '}
+              {s.code}
+            </label>
+          ))}
+        </fieldset>
+      ))}
+      {msg && <p role="status">{msg}</p>}
+    </section>
   );
 }

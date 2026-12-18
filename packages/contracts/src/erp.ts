@@ -690,6 +690,29 @@ export const erpCommand = z.discriminatedUnion('action', [
     unit: id,
     fiscalYear: z.string().regex(/^20[0-9]{2}-[0-9]{2}$/),
   }),
+  // ---- Gift vouchers and store access (E9) ----
+  z.strictObject({
+    action: z.literal('voucherSell'),
+    site: id,
+    value: z.int().min(100).max(100_000_000),
+    validDays: z.int().min(30).max(1100).default(365),
+    mode: z.enum(['cash', 'card', 'upi']),
+    reference: z.string().trim().max(40).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('voucher'),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^GV[A-Z0-9]{10}$/),
+  }),
+  z.strictObject({ action: z.literal('staff') }),
+  z.strictObject({
+    action: z.literal('siteAccess'),
+    user: id,
+    sites: z.array(id).max(500),
+  }),
   z.strictObject({
     action: z.literal('styles'),
     q: z.string().trim().max(40).default(''),

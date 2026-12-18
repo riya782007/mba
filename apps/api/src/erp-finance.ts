@@ -170,7 +170,8 @@ export async function post(
       | 'job_close'
       | 'debit_note'
       | 'bank'
-      | 'year_close';
+      | 'year_close'
+      | 'voucher_sale';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -482,6 +483,23 @@ async function postEvent(c: Ctx, e: Event) {
         cr('CUSTOMER_RECEIVABLE', Number(r.total), { customer: r.customer }),
         dr('INVENTORY', Number(r.cost), { site: r.site ?? null }),
         cr('COGS', Number(r.cost), { site: r.site ?? null }),
+      ],
+    });
+    return true;
+  }
+  if (e.event === 'voucher.sold') {
+    const v = Number(p.value),
+      site = { site: String(p.site) };
+    await post(c, {
+      unit: String(p.unit),
+      date: String(p.date),
+      source: 'voucher_sale',
+      sourceId: e.doc,
+      reference: String(p.code),
+      narration: 'Gift voucher sold',
+      lines: [
+        dr(p.mode === 'cash' ? 'CASH' : 'CARD_UPI_CLEARING', v, site),
+        cr('GIFT_VOUCHERS', v, site),
       ],
     });
     return true;

@@ -687,6 +687,7 @@ export function ErpSetup({ org }: { org: string }) {
             sites={v.sites}
             call={call}
             canClose={manages || v.role === 'manager'}
+            manages={manages}
           />
         )}
         {tab === 'finance' && (

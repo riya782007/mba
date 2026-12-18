@@ -52,6 +52,15 @@ async function store(c: Ctx, id: string) {
   if (!s) fail('SITE_NOT_FOUND', 404);
   if (!s.active) fail('SITE_INACTIVE');
   if (!STORES.has(s.kind)) fail('NOT_A_STORE');
+  // Store access: staff given particular stores work only there.
+  if (c.role !== 'owner' && c.role !== 'admin') {
+    const mine = await rows<{ site: string }>(
+      c.tx,
+      sql`select site_id site from erp_site_user where user_id=${c.user}`,
+    );
+    if (mine.length && !mine.some((m) => m.site === id))
+      fail('STORE_NOT_ALLOWED', 403);
+  }
   return { ...s, policy: sitePolicy.parse(s.policy ?? {}) };
 }
 
@@ -466,6 +475,27 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     if (t.mode === 'credit' && !x.customerPhone) fail('CREDIT_NEEDS_CUSTOMER');
   }
   if (x.customerPhone && !DIGITS.test(x.customerPhone)) fail('INVALID_PHONE');
+  // Gift vouchers: the code goes in the tender's reference; the balance must
+  // cover it and the voucher must not have expired. Refunds never go onto a
+  // voucher.
+  const vouchers: { id: string; amount: number }[] = [];
+  for (const t of x.tenders.filter((t) => t.mode === 'gift_voucher')) {
+    if (payable < 0) fail('VOUCHER_REFUND_NOT_ALLOWED');
+    const code = (t.reference ?? '').trim().toUpperCase();
+    const v = (
+      await rows<{ id: string; balance: string; expires: string }>(
+        c.tx,
+        sql`select id,balance,expires_on::text expires from erp_gift_voucher where code=${code} for update`,
+      )
+    )[0];
+    if (!v) fail('VOUCHER_NOT_FOUND', 404);
+    if (v.expires < x.date) fail('VOUCHER_EXPIRED');
+    const used = vouchers
+      .filter((u) => u.id === v.id)
+      .reduce((a, u) => a + u.amount, 0);
+    if (Number(v.balance) - used < t.amount) fail('VOUCHER_BALANCE_LOW');
+    vouchers.push({ id: v.id, amount: t.amount });
+  }
   const { change } = guard(() =>
     settleTenders(payable, x.tenders, payable > 0 ? x.cashGiven : undefined),
   );
@@ -521,6 +551,18 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     await c.tx.execute(
       sql`insert into erp_bill_tender(id,org_id,bill_id,mode,amount,reference)values(${v7()},${c.org},${id},${t.mode},${t.amount},${t.reference ?? null})`,
     );
+  // One use row per voucher per bill, even when it was split across tenders.
+  const perVoucher = new Map<string, number>();
+  for (const v of vouchers)
+    perVoucher.set(v.id, (perVoucher.get(v.id) ?? 0) + v.amount);
+  for (const [voucherId, amount] of perVoucher) {
+    await c.tx.execute(
+      sql`update erp_gift_voucher set balance=balance-${amount} where id=${voucherId}`,
+    );
+    await c.tx.execute(
+      sql`insert into erp_voucher_use(id,org_id,voucher_id,bill_id,amount)values(${v7()},${c.org},${voucherId},${id},${amount})`,
+    );
+  }
   for (const d of short)
     await c.tx.execute(
       sql`insert into erp_stock_deficit(id,org_id,site_id,item_id,bill_id,on_date,qty,qty_left)values(${v7()},${c.org},${x.site},${d.item},${id},${x.date},${d.qty},${d.qty})`,
@@ -597,15 +639,21 @@ export async function dayOpen(c: Ctx, x: Cmd<'dayOpen'>) {
 
 async function expectedCash(c: Ctx, dayId: string) {
   const r = (
-    await rows<{ float: string; cash: string; petty: string }>(
+    await rows<{ float: string; cash: string; petty: string; gv: string }>(
       c.tx,
       sql`select d.opening_float float,
         coalesce((select sum(t.amount) from erp_bill_tender t join erp_bill b on b.id=t.bill_id where b.day_id=d.id and t.mode='cash'),0) cash,
-        coalesce((select sum(amount) from erp_petty_cash where day_id=d.id),0) petty
+        coalesce((select sum(amount) from erp_petty_cash where day_id=d.id),0) petty,
+        coalesce((select sum(value) from erp_gift_voucher where day_id=d.id and mode='cash'),0) gv
         from erp_pos_day d where d.id=${dayId}`,
     )
   )[0];
-  return Number(r?.float ?? 0) + Number(r?.cash ?? 0) - Number(r?.petty ?? 0);
+  return (
+    Number(r?.float ?? 0) +
+    Number(r?.cash ?? 0) +
+    Number(r?.gv ?? 0) -
+    Number(r?.petty ?? 0)
+  );
 }
 
 export async function pettyCash(c: Ctx, x: Cmd<'pettyCash'>) {
@@ -698,4 +746,89 @@ export async function dayReport(c: Ctx, x: Cmd<'day'>) {
     expected: await expectedCash(c, id),
     lastFloat: Number(lastFloat ?? 0),
   };
+}
+
+// ---- Gift vouchers and store access -----------------------------------------------
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function voucherCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return 'GV' + [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join('');
+}
+
+export async function voucherSell(c: Ctx, x: Cmd<'voucherSell'>) {
+  const s = await store(c, x.site);
+  const day = await openDay(c, x.site);
+  if (!day && s.policy.dayEndRequired) fail('DAY_NOT_OPEN', 409);
+  if (!s.policy.paymentModes.includes(x.mode)) fail('PAYMENT_MODE_NOT_ALLOWED');
+  const date = day?.date ?? new Date().toISOString().slice(0, 10);
+  await periodOpen(c, s.ou, date);
+  const expires = new Date(Date.parse(date) + x.validDays * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const id = v7(),
+    code = voucherCode();
+  await c.tx.execute(
+    sql`insert into erp_gift_voucher(id,org_id,created_by,code,site_id,day_id,sold_on,expires_on,value,balance,mode,reference)values(${id},${c.org},${c.user},${code},${x.site},${day?.id ?? null},${date},${expires},${x.value},${x.value},${x.mode},${x.reference ?? null})`,
+  );
+  await outbox(c, 'voucher.sold', id, {
+    unit: s.ou,
+    site: x.site,
+    date,
+    value: x.value,
+    mode: x.mode,
+    code,
+  });
+  return { id, code, value: x.value, expiresOn: expires };
+}
+
+export async function voucher(c: Ctx, x: Cmd<'voucher'>) {
+  const v = (
+    await rows<Record<string, unknown>>(
+      c.tx,
+      sql`select code,value,balance,sold_on::text "soldOn",expires_on::text "expiresOn" from erp_gift_voucher where code=${x.code}`,
+    )
+  )[0];
+  if (!v) fail('VOUCHER_NOT_FOUND', 404);
+  return v;
+}
+
+export async function staff(c: Ctx) {
+  const people = await rows<{
+    id: string;
+    name: string | null;
+    email: string;
+    role: string;
+  }>(
+    c.tx,
+    sql`select p.id,p.full_name name,p.email::text email,m.role from app_org_member_profiles(${c.org}) p join org_member m on m.user_id=p.id and m.org_id=${c.org} order by m.role,p.email`,
+  );
+  const access = await rows<{ user: string; site: string }>(
+    c.tx,
+    sql`select user_id "user",site_id site from erp_site_user`,
+  );
+  return {
+    staff: people.map((p) => ({
+      ...p,
+      sites: access.filter((a) => a.user === p.id).map((a) => a.site),
+    })),
+  };
+}
+
+export async function siteAccess(c: Ctx, x: Cmd<'siteAccess'>) {
+  const member = (
+    await rows<{ role: string }>(
+      c.tx,
+      sql`select role from org_member where org_id=${c.org} and user_id=${x.user}`,
+    )
+  )[0];
+  if (!member) fail('NOT_A_MEMBER', 404);
+  const sites = [...new Set(x.sites)];
+  for (const site of sites) await store(c, site);
+  await c.tx.execute(sql`delete from erp_site_user where user_id=${x.user}`);
+  for (const site of sites)
+    await c.tx.execute(
+      sql`insert into erp_site_user(org_id,site_id,user_id,created_by)values(${c.org},${site},${x.user},${c.user})`,
+    );
+  return { user: x.user, sites };
 }

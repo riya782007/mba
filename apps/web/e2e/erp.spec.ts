@@ -215,6 +215,19 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await expect(
     page.getByRole('heading', { name: 'Close the day' }),
   ).toBeVisible();
+  await page.getByLabel('Value (₹)').fill('500');
+  await page.getByRole('button', { name: 'Sell voucher' }).click();
+  await expect(
+    page.getByText('Gift voucher GVK7M2Q9X4PA valid till 2027-12-17'),
+  ).toBeVisible();
+  await page
+    .getByRole('group', { name: /Priya/ })
+    .getByRole('checkbox')
+    .first()
+    .click();
+  await expect(
+    page.getByRole('group', { name: /Priya/ }).getByRole('checkbox').first(),
+  ).toBeChecked();
   await page.getByLabel('Cash sent to bank (₹)').fill('2344');
   await page.getByLabel('Float kept for tomorrow (₹)').fill('2000');
   await expect(page.getByText('Short (−) / excess').last()).toBeVisible();
