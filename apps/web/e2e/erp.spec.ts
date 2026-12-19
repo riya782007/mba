@@ -411,28 +411,6 @@ test('sales and distribution: credit hold, pick and dispatch, invoices, credit n
   await expect(
     page.getByText('Sales report saved · invoice INV/00033 for ₹1,349.00'),
   ).toBeVisible();
-
-  // Franchise stores: kept for sell-through only.
-  await page
-    .getByRole('button', { name: 'Franchise stores', exact: true })
-    .click();
-  await page
-    .getByRole('textbox', { name: 'Franchise report number' })
-    .fill('NSK-DEC-1');
-  await page
-    .getByRole('textbox', { name: 'Or paste franchise report cells' })
-    .fill('SKU\tQty\tValue\nTEE101-M-BLACK\t3\t2500');
-  await page
-    .getByRole('button', { name: 'Read pasted franchise report' })
-    .click();
-  await page.getByRole('button', { name: 'Check franchise rows: 1' }).click();
-  await check('sales-franchise');
-  await page
-    .getByRole('button', { name: 'Save franchise report (₹2,500.00)' })
-    .click();
-  await expect(
-    page.getByText('Franchise report saved · sale value ₹2,500.00'),
-  ).toBeVisible();
 });
 
 test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', async ({

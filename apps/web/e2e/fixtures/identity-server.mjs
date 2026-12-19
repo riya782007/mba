@@ -19,14 +19,8 @@ const accessTokens = new Map(),
 const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
-const {
-  costSheet,
-  planFranchiseSale,
-  planItemImport,
-  planOpeningStock,
-  planSisSale,
-  rateFor,
-} = createRequire(import.meta.url)('@mba/erp-core');
+const { costSheet, planItemImport, planOpeningStock, planSisSale, rateFor } =
+  createRequire(import.meta.url)('@mba/erp-core');
 
 function json(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -302,12 +296,6 @@ async function route(req, res) {
           'Phoenix Palladium',
           'shop_in_shop',
         ],
-        [
-          '22222222-2222-4222-8222-222222222224',
-          'NSK1',
-          'Nashik Franchise',
-          'unmanaged',
-        ],
       ].map(([id, code, name, kind]) => ({
         id,
         unit: unit.id,
@@ -580,20 +568,6 @@ async function route(req, res) {
           return json(res, 200, { id: randomUUID() });
         case 'sisSales':
           return json(res, 200, { sales: [] });
-        case 'franchiseSales':
-          return json(res, 200, { sales: [] });
-        case 'franchiseSale': {
-          const plan = planFranchiseSale(
-            x.rows,
-            items.map((i) => ({ ...i, uom: 'PCS' })),
-          );
-          if (x.dryRun) return json(res, 200, { committed: false, ...plan });
-          return json(res, 200, {
-            committed: true,
-            id: randomUUID(),
-            summary: plan.summary,
-          });
-        }
         case 'sisSale': {
           const plan = planSisSale(
             x.rows,

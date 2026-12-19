@@ -102,29 +102,40 @@ function paise(value: string): number {
   return out;
 }
 
-type Checked = {
-  line: number;
-  code: string;
-  item?: SisItem;
-  qty: number;
-  saleValue: number;
-  errors: string[];
-};
-
-// Row checks shared by shop-in-shop and franchise reports: a known SKU or
-// barcode, each item once, a quantity, a sale value, not above MRP.
-function checkRows(
+/**
+ * Checks every row (known SKU or barcode, quantity, sale value, not above MRP,
+ * enough stock at the counter, each item once) and works out the store's
+ * margin, the amount billed to the store and its GST.
+ */
+export function planSisSale(
   rows: readonly SisRow[],
   items: readonly SisItem[],
-): Checked[] {
+  onHand: ReadonlyMap<string, number>,
+  terms: {
+    marginBp: number;
+    date: string;
+    supplierState: string;
+    placeOfSupply: string;
+    allowNegative?: boolean;
+  },
+  rules: readonly RateRule[] = APPAREL_RATES,
+) {
   if (rows.length > SIS_MAX_ROWS)
     throw new ErpError('TOO_MANY_ROWS', { max: SIS_MAX_ROWS });
+  if (
+    !Number.isInteger(terms.marginBp) ||
+    terms.marginBp < 0 ||
+    terms.marginBp >= 10_000
+  )
+    throw new ErpError('INVALID_MARGIN');
   const bySku = new Map(items.map((i) => [i.sku, i]));
   const byBarcode = new Map(
     items.filter((i) => i.barcode).map((i) => [i.barcode as string, i]),
   );
   const seen = new Set<string>();
-  return rows.map((r, index) => {
+  const lines: SisLine[] = [];
+  const results: SisResult[] = rows.map((r, index) => {
+    const line = index + 2;
     const code = (r.sku ?? '').trim().toUpperCase();
     const errors: string[] = [];
     const item = bySku.get(code) ?? byBarcode.get(code);
@@ -148,48 +159,12 @@ function checkRows(
       if (!(e instanceof ErpError)) throw e;
       errors.push(e.code);
     }
-    if (item && qty && saleValue && saleValue > mulDiv(item.mrp, qty, UNIT))
-      errors.push('VALUE_ABOVE_MRP');
-    return { line: index + 2, code, item, qty, saleValue, errors };
-  });
-}
-
-const result = (c: Checked): SisResult => ({
-  line: c.line,
-  sku: c.item?.sku ?? c.code,
-  status: c.errors.length ? 'error' : 'ok',
-  errors: c.errors,
-});
-
-/**
- * Shop-in-shop: the row checks, plus enough stock at the counter (unless the
- * counter allows negative stock); then the store's margin, the amount billed
- * to the store and its GST per line.
- */
-export function planSisSale(
-  rows: readonly SisRow[],
-  items: readonly SisItem[],
-  onHand: ReadonlyMap<string, number>,
-  terms: {
-    marginBp: number;
-    date: string;
-    supplierState: string;
-    placeOfSupply: string;
-    allowNegative?: boolean;
-  },
-  rules: readonly RateRule[] = APPAREL_RATES,
-) {
-  if (
-    !Number.isInteger(terms.marginBp) ||
-    terms.marginBp < 0 ||
-    terms.marginBp >= 10_000
-  )
-    throw new ErpError('INVALID_MARGIN');
-  const lines: SisLine[] = [];
-  const results = checkRows(rows, items).map((c) => {
-    const { item, qty, saleValue, errors } = c;
-    if (item && qty && !terms.allowNegative && qty > (onHand.get(item.id) ?? 0))
-      errors.push('NOT_ENOUGH_STOCK');
+    if (item && qty && saleValue) {
+      if (saleValue > mulDiv(item.mrp, qty, UNIT))
+        errors.push('VALUE_ABOVE_MRP');
+      if (!terms.allowNegative && qty > (onHand.get(item.id) ?? 0))
+        errors.push('NOT_ENOUGH_STOCK');
+    }
     if (!errors.length && item) {
       const margin = mulDiv(saleValue, terms.marginBp, 10_000);
       const billed = saleValue - margin;
@@ -209,7 +184,7 @@ export function planSisSale(
           terms.placeOfSupply,
         );
         lines.push({
-          line: c.line,
+          line,
           item: item.id,
           sku: item.sku,
           hsn: item.hsn,
@@ -228,7 +203,12 @@ export function planSisSale(
         errors.push(e.code);
       }
     }
-    return result(c);
+    return {
+      line,
+      sku: item?.sku ?? code,
+      status: errors.length ? 'error' : 'ok',
+      errors,
+    };
   });
   const sum = (k: keyof SisLine) =>
     lines.reduce((a, l) => a + (l[k] as number), 0);
@@ -244,47 +224,6 @@ export function planSisSale(
       margin: sum('margin'),
       taxable: sum('taxable'),
       gst: sum('cgst') + sum('sgst') + sum('igst'),
-    },
-  };
-}
-
-export type FranchiseLine = {
-  line: number;
-  item: string;
-  sku: string;
-  qty: number;
-  saleValue: number;
-};
-
-/**
- * Franchise (unmanaged) store: its stock is not in the brand's books, so the
- * report is kept for sell-through only. The row checks, no stock or GST.
- */
-export function planFranchiseSale(
-  rows: readonly SisRow[],
-  items: readonly SisItem[],
-) {
-  const lines: FranchiseLine[] = [];
-  const results = checkRows(rows, items).map((c) => {
-    if (!c.errors.length && c.item)
-      lines.push({
-        line: c.line,
-        item: c.item.id,
-        sku: c.item.sku,
-        qty: c.qty,
-        saleValue: c.saleValue,
-      });
-    return result(c);
-  });
-  return {
-    lines,
-    results,
-    summary: {
-      rows: rows.length,
-      ok: lines.length,
-      errors: results.filter((r) => r.status === 'error').length,
-      qty: lines.reduce((a, l) => a + l.qty, 0),
-      saleValue: lines.reduce((a, l) => a + l.saleValue, 0),
     },
   };
 }
