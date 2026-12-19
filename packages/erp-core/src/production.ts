@@ -162,3 +162,20 @@ export function costSheet(x: CostSheetInput) {
     current,
   };
 }
+
+type MaterialBalance = { qty: string; value: string };
+export function materialUnitCost(
+  stock?: MaterialBalance | null,
+  last?: MaterialBalance | null,
+) {
+  const balance = stock ?? last;
+  if (!balance) return { unitCost: null, source: null };
+  return {
+    unitCost: mulDiv(
+      int(Number(balance.value), 'value'),
+      UNIT,
+      int(Number(balance.qty), 'quantity', 1),
+    ),
+    source: stock ? ('stock' as const) : ('lastReceipt' as const),
+  };
+}

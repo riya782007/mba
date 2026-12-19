@@ -82,7 +82,14 @@ export function CostSheetCard({ bi, call }: { bi: Bi; call: Call }) {
     }
   };
   return (
-    <section className="nejCard erpImport" aria-busy={busy}>
+    <section
+      className="nejCard erpImport"
+      aria-busy={busy}
+      onChange={() => {
+        setSheet(undefined);
+        say('');
+      }}
+    >
       <h3>{bi('Cost sheet', 'कॉस्ट शीट')}</h3>
       <p>
         {bi(
@@ -101,7 +108,11 @@ export function CostSheetCard({ bi, call }: { bi: Bi; call: Call }) {
         <>
           <label>
             <span>{bi('Item to cost', 'किस आइटम की लागत')}</span>
-            <select value={item} onChange={(e) => setItem(e.target.value)}>
+            <select
+              disabled={busy}
+              value={item}
+              onChange={(e) => setItem(e.target.value)}
+            >
               {boms.map((b) => (
                 <option key={b.id} value={b.item}>
                   {b.sku} · BOM v{b.version}
@@ -112,6 +123,7 @@ export function CostSheetCard({ bi, call }: { bi: Bi; call: Call }) {
           <label>
             <span>{bi('Price by', 'कीमत किससे')}</span>
             <select
+              disabled={busy}
               value={mode}
               onChange={(e) => setMode(e.target.value as 'markup' | 'margin')}
             >
@@ -127,8 +139,11 @@ export function CostSheetCard({ bi, call }: { bi: Bi; call: Call }) {
             <span>{bi('Percent', 'प्रतिशत')}</span>
             <input
               type="number"
+              disabled={busy}
+              required
               min={0}
               step={0.01}
+              max={mode === 'margin' ? 99.99 : 1000}
               value={percent}
               onChange={(e) => setPercent(e.target.value)}
             />
@@ -137,17 +152,30 @@ export function CostSheetCard({ bi, call }: { bi: Bi; call: Call }) {
             <span>{bi('Overheads per piece ₹', 'प्रति पीस ओवरहेड ₹')}</span>
             <input
               type="number"
+              disabled={busy}
+              required
               min={0}
               step={0.01}
               value={overhead}
               onChange={(e) => setOverhead(e.target.value)}
             />
           </label>
+          {mode === 'margin' && Number(percent) >= 100 && (
+            <p role="alert">
+              {bi('Enter a margin below 100%', 'मार्जिन 100% से कम रखें')}
+            </p>
+          )}
           <div className="erpImportActions">
             <button
               type="button"
               className="primary"
-              disabled={!item || busy || percent === ''}
+              disabled={
+                !item ||
+                busy ||
+                !/^\d+(?:\.\d{1,2})?$/.test(percent) ||
+                Number(percent) > (mode === 'margin' ? 99.99 : 1000) ||
+                !/^\d+(?:\.\d{1,2})?$/.test(overhead)
+              }
               onClick={() => void show()}
             >
               {bi('Work out cost sheet', 'कॉस्ट शीट बनाएँ')}
@@ -197,7 +225,7 @@ export function CostSheetCard({ bi, call }: { bi: Bi; call: Call }) {
           <dl className="erpImportSummary">
             <div>
               <dt>{bi('Material', 'माल')}</dt>
-              <dd>{rupees(sheet.material)}</dd>
+              <dd>{sheet.missing.length ? '—' : rupees(sheet.material)}</dd>
             </div>
             <div>
               <dt>{bi('Job charge', 'जॉब चार्ज')}</dt>
@@ -209,7 +237,7 @@ export function CostSheetCard({ bi, call }: { bi: Bi; call: Call }) {
             </div>
             <div>
               <dt>{bi('Cost per piece', 'प्रति पीस लागत')}</dt>
-              <dd>{rupees(sheet.landed)}</dd>
+              <dd>{sheet.missing.length ? '—' : rupees(sheet.landed)}</dd>
             </div>
             {sheet.projected && (
               <div>

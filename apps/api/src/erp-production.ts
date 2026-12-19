@@ -3,6 +3,7 @@ import {
   type BomLine,
   costSheet as sheet,
   fromInclusive,
+  materialUnitCost,
   mulDiv,
   rateFor,
   requirement,
@@ -355,7 +356,14 @@ export async function jobs(c: Ctx) {
 // Cost sheet for a finished item from its latest BOM: each material at the
 // average cost of stock on hand, or its last receipt when none is left.
 export async function costSheet(c: Ctx, x: Cmd<'costSheet'>) {
-  const date = x.date ?? new Date().toISOString().slice(0, 10);
+  const date =
+    x.date ??
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
   const item = (
     await rows<{ sku: string; hsn: string; mrp: string; rsp: string }>(
       c.tx,
@@ -374,25 +382,29 @@ export async function costSheet(c: Ctx, x: Cmd<'costSheet'>) {
   const costs = await rows<{
     id: string;
     sku: string;
-    stock: string | null;
-    last: string | null;
+    stock: { qty: string; value: string } | null;
+    last: { qty: string; value: string } | null;
   }>(
     c.tx,
     sql`select m.id,m.sku,
-      (select case when sum(l.qty_left)>0 then (sum(l.value_left)*${UNIT}/sum(l.qty_left))::bigint end from erp_stock_layer l where l.item_id=m.id and l.qty_left>0)::text stock,
-      (select (l.value_in*${UNIT}/l.qty_in)::bigint from erp_stock_layer l where l.item_id=m.id and l.qty_in>0 order by l.received_on desc,l.id desc limit 1)::text last
+      (select json_build_object('qty',sum(l.qty_left)::text,'value',sum(l.value_left)::text)
+       from erp_stock_layer l where l.item_id=m.id and l.qty_left>0 having sum(l.qty_left)>0) stock,
+      (select json_build_object('qty',l.qty_in::text,'value',l.value_in::text)
+       from erp_stock_layer l where l.item_id=m.id and l.qty_in>0 order by l.received_on desc,l.id desc limit 1) last
       from erp_item m where m.id in (${sql.join(
         ids.map((i) => sql`${i}::uuid`),
         sql`,`,
       )})`,
   );
-  const byId = new Map(costs.map((r) => [r.id, r]));
-  const unitCost: Record<string, number | null> = {};
-  for (const id of ids) {
-    const r = byId.get(id);
-    const v = r?.stock ?? r?.last;
-    unitCost[id] = v === null || v === undefined ? null : Number(v);
-  }
+  const byId = new Map(
+    costs.map((r) => [
+      r.id,
+      { sku: r.sku, ...guard(() => materialUnitCost(r.stock, r.last)) },
+    ]),
+  );
+  const unitCost = Object.fromEntries(
+    ids.map((id) => [id, byId.get(id)?.unitCost ?? null]),
+  );
   const rsp = Number(item.rsp);
   const out = guard(() =>
     sheet({
@@ -417,7 +429,7 @@ export async function costSheet(c: Ctx, x: Cmd<'costSheet'>) {
       return {
         ...l,
         sku: r?.sku ?? l.material,
-        source: r?.stock ? 'stock' : r?.last ? 'lastReceipt' : null,
+        source: r?.source ?? null,
       };
     }),
     missing: out.missing.map((m) => byId.get(m)?.sku ?? m),
