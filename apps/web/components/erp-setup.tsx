@@ -17,6 +17,7 @@ import {
 
 import { accountRequest, AccountRequestError } from './account/client';
 import { BooksTab } from './erp-books';
+import { CostSheetCard } from './erp-cost-sheet';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { ImportCard } from './erp-import';
@@ -668,13 +669,16 @@ export function ErpSetup({ org }: { org: string }) {
           />
         )}
         {tab === 'production' && (
-          <ProductionTab
-            bi={bi}
-            units={v.units}
-            sites={v.sites}
-            vendors={v.vendors}
-            call={call}
-          />
+          <>
+            <ProductionTab
+              bi={bi}
+              units={v.units}
+              sites={v.sites}
+              vendors={v.vendors}
+              call={call}
+            />
+            <CostSheetCard bi={bi} call={call} />
+          </>
         )}
         {tab === 'books' && (
           <BooksTab
