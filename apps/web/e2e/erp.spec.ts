@@ -681,6 +681,7 @@ test('workbook import checks values, protects barcodes and invalidates the previ
   expect((await req).postData()).toContain('0012345678901');
   const save = page.getByRole('button', { name: /^Import 1 item/ });
   await expect(save).toBeVisible();
+  await expect(upload).toHaveValue(/items\.xlsx$/);
   await page.screenshot({
     path: info.outputPath('workbook.png'),
     fullPage: true,
@@ -711,5 +712,6 @@ test('workbook import checks values, protects barcodes and invalidates the previ
   await page.getByRole('button', { name: 'Check 1 row' }).click();
   await expect(save).toBeVisible();
   await page.getByLabel('Or paste cells from Excel').fill('different');
+  await expect(upload).toHaveValue('');
   await expect(save).toHaveCount(0);
 });
