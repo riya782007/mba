@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { costSheet, ErpError, rateFor } from '../src';
+import { costSheet, ErpError, rateFor, materialUnitCost } from '../src';
 
 const gst = (taxable: number) => rateFor('6109', taxable, '2026-12-10');
 const bom = [
@@ -99,5 +99,25 @@ describe('cost sheet', () => {
         }),
       ),
     ).not.toBe('NO_ERROR');
+  });
+});
+
+it('rounds material cost consistently for on-hand stock and the last depleted receipt', () => {
+  const last = { qty: '3000', value: '302' };
+  expect(materialUnitCost(undefined, last)).toEqual({
+    unitCost: 101,
+    source: 'lastReceipt',
+  });
+  expect(materialUnitCost(last, undefined)).toEqual({
+    unitCost: 101,
+    source: 'stock',
+  });
+  expect(materialUnitCost({ qty: '1000', value: '0' }, last)).toEqual({
+    unitCost: 0,
+    source: 'stock',
+  });
+  expect(materialUnitCost(undefined, undefined)).toEqual({
+    unitCost: null,
+    source: null,
   });
 });
