@@ -10,6 +10,7 @@ import {
 import { useState } from 'react';
 
 import { AccountRequestError } from './account/client';
+import { importTable } from './erp-workbook';
 
 // E10: import styles and size x colour items from Excel. The file is read in
 // the browser, the server checks every row (dry run), and Import is offered
@@ -26,6 +27,30 @@ const TEMPLATE =
 
 export function importMessage(bi: Bi, code: string) {
   const m: Record<string, [string, string]> = {
+    WORKBOOK_INVALID: [
+      'Cannot read this workbook. Choose an .xlsx or CSV file.',
+      'फ़ाइल पढ़ नहीं सके। .xlsx या CSV फ़ाइल चुनें।',
+    ],
+    WORKBOOK_SIZE: [
+      'Choose a file smaller than 2 MB with at most 1,000 data rows.',
+      '2 MB से छोटी फ़ाइल चुनें जिसमें अधिकतम 1,000 डेटा लाइनें हों।',
+    ],
+    WORKBOOK_FORMULA: [
+      'This sheet contains formulas. Paste values into a new sheet first.',
+      'शीट में फ़ॉर्मूले हैं। पहले नई शीट में केवल वैल्यू पेस्ट करें।',
+    ],
+    WORKBOOK_SHEETS: [
+      'Use a workbook with just one visible sheet.',
+      'केवल एक दिखने वाली शीट की फ़ाइल चुनें।',
+    ],
+    WORKBOOK_LAYOUT: [
+      'Remove hidden rows or columns, blank gaps and merged cells. Use up to 64 columns.',
+      'छिपी हुई पंक्तियाँ या कॉलम, खाली पंक्तियाँ और जुड़े सेल हटाएँ। अधिकतम 64 कॉलम रखें।',
+    ],
+    WORKBOOK_NUMBER: [
+      'Use plain numbers for amounts and text for codes. Check dates, percentages and long numbers.',
+      'रकम के लिए सामान्य संख्या और कोड के लिए टेक्स्ट रखें। तारीख, प्रतिशत और लंबी संख्या जाँचें।',
+    ],
     INVALID_STYLE_CODE: [
       'Style code: letters, digits, . _ / - (max 24)',
       'स्टाइल कोड: अक्षर, अंक, . _ / - (अधिकतम 24)',
@@ -138,11 +163,17 @@ export function ImportCard({
     [busy, wait] = useState(false),
     [errorsOnly, setErrorsOnly] = useState(true);
 
-  const read = (text: string, label: string) => {
+  const read = async (text: string | File, label: string) => {
     setChecked(undefined);
     say('');
+    wait(true);
+    if (typeof text !== 'string') setPaste('');
     try {
-      const out = tableToRows(parseDelimited(text)).rows;
+      const table =
+        typeof text === 'string'
+          ? parseDelimited(text)
+          : await importTable(text);
+      const out = tableToRows(table).rows;
       if (!out.length) throw new ErpError('EMPTY_FILE');
       setRows(out);
       setName(label);
@@ -150,9 +181,12 @@ export function ImportCard({
       setRows([]);
       setName('');
       say(importMessage(bi, e instanceof ErpError ? e.code : 'EMPTY_FILE'));
+    } finally {
+      wait(false);
     }
   };
   const submit = async (dryRun: boolean) => {
+    setChecked(undefined);
     wait(true);
     say('');
     try {
@@ -178,7 +212,6 @@ export function ImportCard({
           e instanceof AccountRequestError ? e.code : 'SAVE_FAILED',
         ),
       );
-      if (!dryRun) setChecked(undefined);
     } finally {
       wait(false);
     }
@@ -200,8 +233,8 @@ export function ImportCard({
       <h3>{bi('Import from Excel', 'Excel से इम्पोर्ट')}</h3>
       <p>
         {bi(
-          'One row per size and colour. Save the sheet as CSV and choose it, or copy the cells and paste them. We check every row before anything is saved; existing items are never changed.',
-          'हर साइज़ और रंग की एक लाइन। शीट को CSV में सेव करके चुनें, या सेल कॉपी करके पेस्ट करें। सेव से पहले हर लाइन जाँची जाती है; पहले से मौजूद आइटम नहीं बदलते।',
+          'One row per size and colour. Choose an Excel or CSV file, or paste cells. We check every row before saving and leave existing items unchanged.',
+          'हर साइज़ और रंग की एक लाइन। Excel या CSV फ़ाइल चुनें, या सेल कॉपी करके पेस्ट करें। सेव से पहले हर लाइन जाँची जाती है; पहले से मौजूद आइटम नहीं बदलते।',
         )}
       </p>
       <a
@@ -211,13 +244,21 @@ export function ImportCard({
         {bi('Download the template', 'टेम्पलेट डाउनलोड करें')}
       </a>
       <label>
-        <span>{bi('CSV file', 'CSV फ़ाइल')}</span>
+        <span>{bi('Excel or CSV file', 'Excel या CSV फ़ाइल')}</span>
+        <small>
+          {bi(
+            'Use a single .xlsx sheet with values only. Keep barcodes as text.',
+            'एक .xlsx शीट में केवल वैल्यू रखें। बारकोड टेक्स्ट में रखें।',
+          )}
+        </small>
         <input
           type="file"
-          accept=".csv,.tsv,.txt,text/csv,text/plain"
+          disabled={busy}
+          accept=".xlsx,.csv,.tsv,.txt,text/csv,text/plain"
           onChange={async (e) => {
             const f = e.target.files?.[0];
-            if (f) read(await f.text(), f.name);
+            e.target.value = '';
+            if (f) await read(f, f.name);
           }}
         />
       </label>
@@ -226,15 +267,22 @@ export function ImportCard({
         <textarea
           rows={4}
           value={paste}
-          onChange={(e) => setPaste(e.target.value)}
+          disabled={busy}
+          onChange={(e) => {
+            setPaste(e.target.value);
+            setRows([]);
+            setChecked(undefined);
+            say('');
+            setName('');
+          }}
           placeholder={'Style code\tSize\tColour\tMRP'}
         />
       </label>
       <div className="erpImportActions">
         <button
           type="button"
-          disabled={!paste.trim()}
-          onClick={() => read(paste, bi('Pasted cells', 'पेस्ट किए सेल'))}
+          disabled={busy || !paste.trim()}
+          onClick={() => void read(paste, bi('Pasted cells', 'पेस्ट किए सेल'))}
         >
           {bi('Read pasted cells', 'पेस्ट किए सेल पढ़ें')}
         </button>
@@ -244,7 +292,10 @@ export function ImportCard({
           disabled={!rows.length || busy}
           onClick={() => void submit(true)}
         >
-          {bi(`Check ${rows.length} rows`, `${rows.length} लाइनें जाँचें`)}
+          {bi(
+            `Check ${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`,
+            `${rows.length} लाइनें जाँचें`,
+          )}
         </button>
       </div>
       {name && !checked && (
@@ -289,7 +340,10 @@ export function ImportCard({
               disabled={busy || !s.newItems}
               onClick={() => void submit(false)}
             >
-              {bi(`Import ${s.newItems} items`, `${s.newItems} आइटम इम्पोर्ट करें`)}
+              {bi(
+                `Import ${s.newItems} ${s.newItems === 1 ? 'item' : 'items'}`,
+                `${s.newItems} आइटम इम्पोर्ट करें`,
+              )}
             </button>
           )}
           <label className="erpCheck">

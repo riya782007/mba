@@ -677,7 +677,7 @@ test('workbook import checks values, protects barcodes and invalidates the previ
   const req = page.waitForRequest(
     (r) => r.postData()?.includes('importItems') === true,
   );
-  await page.getByRole('button', { name: 'Check 1 rows' }).click();
+  await page.getByRole('button', { name: 'Check 1 row' }).click();
   expect((await req).postData()).toContain('0012345678901');
   const save = page.getByRole('button', { name: /^Import 1 item/ });
   await expect(save).toBeVisible();
@@ -689,9 +689,9 @@ test('workbook import checks values, protects barcodes and invalidates the previ
     ['formula', 'Paste values'],
     ['multiple', 'one visible sheet'],
     ['hidden', 'hidden rows'],
-  ]) {
+  ] as const) {
     await upload.setInputFiles(workbook(rows, fault));
-    await expect(page.getByText(msg!, { exact: false }).first()).toBeVisible();
+    await expect(page.getByText(msg, { exact: false }).first()).toBeVisible();
     await expect(save).toHaveCount(0);
   }
   await upload.setInputFiles({
@@ -708,7 +708,7 @@ test('workbook import checks values, protects barcodes and invalidates the previ
       'Style code,Style name,HSN,Size,Colour,MRP\nTWILL8,Twill,6105,L,Blue,1299',
     ),
   });
-  await page.getByRole('button', { name: 'Check 1 rows' }).click();
+  await page.getByRole('button', { name: 'Check 1 row' }).click();
   await expect(save).toBeVisible();
   await page.getByLabel('Or paste cells from Excel').fill('different');
   await expect(save).toHaveCount(0);
