@@ -4024,6 +4024,24 @@ describe('authenticated account API', () => {
         ],
       }),
     ).toMatchObject({ version: 1 });
+    // Cost sheet: 1.575 m of fabric at ₹200, 8 buttons at ₹2, ₹150 job
+    // charge and ₹10 overheads = ₹491 a shirt; 100% markup, 5% GST.
+    expect(
+      await ok({
+        action: 'costSheet',
+        item: shirt,
+        pricing: { markupBp: 10000 },
+        overheadPerPiece: 1000,
+        date: '2026-12-10',
+      }),
+    ).toMatchObject({
+      bomVersion: 1,
+      missing: [],
+      material: 33100,
+      landed: 49100,
+      projected: { taxable: 98200, rate: 500, rsp: 103110 },
+      current: { rsp: 129900, taxable: 123714, marginBp: 6031 },
+    });
     const jo = await ok({
       action: 'jobOrder',
       unit,

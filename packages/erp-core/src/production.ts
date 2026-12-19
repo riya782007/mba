@@ -87,3 +87,95 @@ export function projectedPrice(
   const rate = gstRateFor(taxable);
   return { taxable, rate, rsp: taxable + mulDiv(taxable, rate, 10_000) };
 }
+
+// ---- Cost sheet --------------------------------------------------------------
+
+export interface CostSheetInput {
+  bom: readonly BomLine[];
+  /** Paise per whole unit of each material, or null when no cost is known. */
+  unitCost: Readonly<Record<string, number | null>>;
+  /** Job work charge per finished piece, paise. */
+  chargePerPiece: number;
+  /** Other costs per finished piece (overheads, freight), paise. */
+  overheadPerPiece: number;
+  pricing: { markupBp: number } | { marginBp: number };
+  /** Picks the GST rate for a pre-tax price per piece. */
+  gstRateFor: (taxablePerPiece: number) => number;
+  /** Today's RSP, GST included, to compare against. */
+  currentRsp?: number;
+  /** Today's GST rate at that RSP, basis points. */
+  currentRate?: number;
+}
+
+/**
+ * Cost per finished piece from the BOM (wastage included, sub-assemblies
+ * exploded), the job charge and overheads; then the projected RSP and the
+ * margin today's RSP leaves. A material with no known cost is listed in
+ * `missing` and no price is projected.
+ */
+export function costSheet(x: CostSheetInput) {
+  int(x.chargePerPiece, 'charge');
+  int(x.overheadPerPiece, 'overheads');
+  // Requirement for 1,000 pieces keeps the per-piece wastage exact to the
+  // milli-unit, instead of rounding one piece up.
+  const need = requirement(1000, x.bom);
+  const missing: string[] = [];
+  const lines = Object.entries(need)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([material, per1000]) => {
+      const unit = x.unitCost[material];
+      if (unit === null || unit === undefined) missing.push(material);
+      else int(unit, 'unit_cost');
+      const qty = per1000 / 1000; // milli-units per piece, may be fractional
+      const cost =
+        unit === null || unit === undefined
+          ? null
+          : mulDiv(per1000, unit, UNIT * 1000);
+      return { material, qtyPerPiece: qty, unitCost: unit ?? null, cost };
+    });
+  const material = lines.reduce((a, l) => a + (l.cost ?? 0), 0);
+  const landed = material + x.chargePerPiece + x.overheadPerPiece;
+  const projected = missing.length
+    ? null
+    : projectedPrice(landed, x.pricing, x.gstRateFor);
+  let current: { rsp: number; taxable: number; marginBp: number } | null = null;
+  if (x.currentRsp !== undefined && x.currentRate !== undefined) {
+    int(x.currentRsp, 'rsp');
+    const taxable = mulDiv(x.currentRsp, 10_000, 10_000 + x.currentRate);
+    current = {
+      rsp: x.currentRsp,
+      taxable,
+      marginBp:
+        !missing.length && taxable
+          ? mulDiv(taxable - landed, 10_000, taxable)
+          : 0,
+    };
+  }
+  return {
+    lines,
+    missing,
+    material,
+    charge: x.chargePerPiece,
+    overhead: x.overheadPerPiece,
+    landed,
+    projected,
+    current,
+  };
+}
+
+type MaterialBalance = { qty: string; value: string };
+export function materialUnitCost(
+  stock?: MaterialBalance | null,
+  last?: MaterialBalance | null,
+) {
+  const balance = stock ?? last;
+  if (!balance) return { unitCost: null, source: null };
+  return {
+    unitCost: mulDiv(
+      int(Number(balance.value), 'value'),
+      UNIT,
+      int(Number(balance.qty), 'quantity', 1),
+    ),
+    source: stock ? ('stock' as const) : ('lastReceipt' as const),
+  };
+}

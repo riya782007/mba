@@ -19,9 +19,8 @@ const accessTokens = new Map(),
 const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
-const { planItemImport, planOpeningStock, planSisSale } = createRequire(
-  import.meta.url,
-)('@mba/erp-core');
+const { costSheet, planItemImport, planOpeningStock, planSisSale, rateFor } =
+  createRequire(import.meta.url)('@mba/erp-core');
 
 function json(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -889,6 +888,31 @@ async function route(req, res) {
               },
             ],
           });
+        case 'costSheet': {
+          const sheet = costSheet({
+            bom: [
+              { material: items[1].id, perPiece: 1500, shrinkBp: 500 },
+              { material: items[2].id, perPiece: 8000, shrinkBp: 0 },
+            ],
+            unitCost: { [items[1].id]: 20000, [items[2].id]: 200 },
+            chargePerPiece: 15000,
+            overheadPerPiece: x.overheadPerPiece ?? 0,
+            pricing: x.pricing,
+            gstRateFor: (t) => rateFor('6205', t, '2026-12-10'),
+            currentRsp: 129900,
+            currentRate: 500,
+          });
+          return json(res, 200, {
+            sku: 'SHIRT-STD-WHITE',
+            bomVersion: 1,
+            ...sheet,
+            lines: sheet.lines.map((l, n) => ({
+              ...l,
+              sku: n ? 'BUTTON-STD' : 'FABRIC-STD',
+              source: 'stock',
+            })),
+          });
+        }
         case 'bom':
           return json(res, 200, { id: randomUUID(), version: 2 });
         case 'jobOrder':
