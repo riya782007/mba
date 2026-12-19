@@ -3455,6 +3455,23 @@ describe('authenticated account API', () => {
         })
       ).rows,
     ).toEqual([{ key: 'FR1', qty: 3, value: 250000 }]);
+    // The sell-through export must include every group, even after 1,000 days.
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      await tx.execute(sql`with history as (
+        insert into erp_franchise_sale(id,org_id,site_id,report_ref,period_from,period_to,qty,sale_value)
+        select gen_random_uuid(),${shop},${franchisee},'FR-'||n,date '2027-04-30'+n,date '2027-04-30'+n,1000,100
+        from generate_series(1,1000) n returning id
+      ) insert into erp_franchise_sale_line(id,org_id,sale_id,line_no,item_id,qty,sale_value)
+        select gen_random_uuid(),${shop},id,1,${tees[0]?.id},1000,100 from history`);
+    });
+    const history = await ok({
+      action: 'report',
+      kind: 'franchise',
+      site: franchisee,
+      by: 'day',
+    });
+    expect(history.rows).toHaveLength(1001);
+    expect(history.total).toEqual({ qty: 1003, value: 350000 });
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
