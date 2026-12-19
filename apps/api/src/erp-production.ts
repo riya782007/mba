@@ -1,5 +1,13 @@
 import type { ErpCommand } from '@mba/contracts';
-import { type BomLine, mulDiv, requirement, UNIT } from '@mba/erp-core';
+import {
+  type BomLine,
+  costSheet as sheet,
+  fromInclusive,
+  mulDiv,
+  rateFor,
+  requirement,
+  UNIT,
+} from '@mba/erp-core';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
@@ -342,4 +350,76 @@ export async function jobs(c: Ctx) {
   );
   for (const j of list) j.wip = await wip(c, j.id as string);
   return { jobs: list };
+}
+
+// Cost sheet for a finished item from its latest BOM: each material at the
+// average cost of stock on hand, or its last receipt when none is left.
+export async function costSheet(c: Ctx, x: Cmd<'costSheet'>) {
+  const date = x.date ?? new Date().toISOString().slice(0, 10);
+  const item = (
+    await rows<{ sku: string; hsn: string; mrp: string; rsp: string }>(
+      c.tx,
+      sql`select i.sku,s.hsn,i.mrp,i.rsp from erp_item i join erp_style s on s.id=i.style_id where i.id=${x.item}`,
+    )
+  )[0];
+  if (!item) fail('ITEM_NOT_FOUND', 404);
+  const b = (
+    await rows<{ version: number; lines: BomLine[]; charge: string }>(
+      c.tx,
+      sql`select version,lines,charge_per_piece charge from erp_bom where item_id=${x.item} order by version desc limit 1`,
+    )
+  )[0];
+  if (!b) fail('BOM_NOT_FOUND', 404);
+  const ids = [...new Set(b.lines.map((l) => l.material))];
+  const costs = await rows<{
+    id: string;
+    sku: string;
+    stock: string | null;
+    last: string | null;
+  }>(
+    c.tx,
+    sql`select m.id,m.sku,
+      (select case when sum(l.qty_left)>0 then (sum(l.value_left)*${UNIT}/sum(l.qty_left))::bigint end from erp_stock_layer l where l.item_id=m.id and l.qty_left>0)::text stock,
+      (select (l.value_in*${UNIT}/l.qty_in)::bigint from erp_stock_layer l where l.item_id=m.id and l.qty_in>0 order by l.received_on desc,l.id desc limit 1)::text last
+      from erp_item m where m.id in (${sql.join(
+        ids.map((i) => sql`${i}::uuid`),
+        sql`,`,
+      )})`,
+  );
+  const byId = new Map(costs.map((r) => [r.id, r]));
+  const unitCost: Record<string, number | null> = {};
+  for (const id of ids) {
+    const r = byId.get(id);
+    const v = r?.stock ?? r?.last;
+    unitCost[id] = v === null || v === undefined ? null : Number(v);
+  }
+  const rsp = Number(item.rsp);
+  const out = guard(() =>
+    sheet({
+      bom: b.lines,
+      unitCost,
+      chargePerPiece: Number(b.charge),
+      overheadPerPiece: x.overheadPerPiece,
+      pricing: x.pricing,
+      gstRateFor: (t) => rateFor(item.hsn, t, date),
+      currentRsp: rsp,
+      currentRate: fromInclusive(item.hsn, rsp, date).rate,
+    }),
+  );
+  return {
+    item: x.item,
+    sku: item.sku,
+    mrp: Number(item.mrp),
+    bomVersion: b.version,
+    ...out,
+    lines: out.lines.map((l) => {
+      const r = byId.get(l.material);
+      return {
+        ...l,
+        sku: r?.sku ?? l.material,
+        source: r?.stock ? 'stock' : r?.last ? 'lastReceipt' : null,
+      };
+    }),
+    missing: out.missing.map((m) => byId.get(m)?.sku ?? m),
+  };
 }

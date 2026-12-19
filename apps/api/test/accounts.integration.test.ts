@@ -3394,6 +3394,67 @@ describe('authenticated account API', () => {
         })
       ).rows,
     ).toMatchObject([{ key: 'SIS1', qty: 1, cost: 25000 }]);
+
+    // E15: a franchise store's report is kept for sell-through only.
+    const franchisee = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'FR1',
+        name: 'Nashik franchise',
+        kind: 'unmanaged',
+        stateCode: '27',
+      })
+    ).id;
+    const franchiseReport = (
+      site: string,
+      reportRef: string,
+      dryRun: boolean,
+      from = '2027-04-01',
+    ) =>
+      erp({
+        action: 'franchiseSale',
+        dryRun,
+        site,
+        reportRef,
+        from,
+        to: '2027-04-30',
+        rows: [{ sku, qty: '3', value: '2500' }],
+      });
+    expect((await franchiseReport(counter, 'FR-APR', true)).body).toMatchObject(
+      { code: 'NOT_A_FRANCHISE_STORE' },
+    );
+    expect(
+      (await franchiseReport(franchisee, 'FR-APR', true)).body,
+    ).toMatchObject({
+      committed: false,
+      summary: { ok: 1, errors: 0, qty: 3000, saleValue: 250000 },
+    });
+    const stockBefore = (await ok({ action: 'stock', q: '' })).stock;
+    expect(
+      (await franchiseReport(franchisee, 'FR-APR', false)).body,
+    ).toMatchObject({ committed: true });
+    expect(
+      (await franchiseReport(franchisee, 'FR-APR', false)).body,
+    ).toMatchObject({ code: 'REPORT_ALREADY_ENTERED' });
+    expect(
+      (await franchiseReport(franchisee, 'FR-APR-B', false, '2027-04-30')).body,
+    ).toMatchObject({ code: 'PERIOD_ALREADY_REPORTED' });
+    // No stock moves and nothing is posted.
+    expect((await ok({ action: 'stock', q: '' })).stock).toEqual(stockBefore);
+    expect((await ok({ action: 'franchiseSales' })).sales).toMatchObject([
+      { reportRef: 'FR-APR', site: 'FR1', qty: '3000', saleValue: '250000' },
+    ]);
+    expect(
+      (
+        await ok({
+          action: 'report',
+          kind: 'franchise',
+          by: 'store',
+          from: '2027-04-01',
+        })
+      ).rows,
+    ).toEqual([{ key: 'FR1', qty: 3, value: 250000 }]);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
@@ -4024,6 +4085,24 @@ describe('authenticated account API', () => {
         ],
       }),
     ).toMatchObject({ version: 1 });
+    // Cost sheet: 1.575 m of fabric at ₹200, 8 buttons at ₹2, ₹150 job
+    // charge and ₹10 overheads = ₹491 a shirt; 100% markup, 5% GST.
+    expect(
+      await ok({
+        action: 'costSheet',
+        item: shirt,
+        pricing: { markupBp: 10000 },
+        overheadPerPiece: 1000,
+        date: '2026-12-10',
+      }),
+    ).toMatchObject({
+      bomVersion: 1,
+      missing: [],
+      material: 33100,
+      landed: 49100,
+      projected: { taxable: 98200, rate: 500, rsp: 103110 },
+      current: { rsp: 129900, taxable: 123714, marginBp: 6031 },
+    });
     const jo = await ok({
       action: 'jobOrder',
       unit,

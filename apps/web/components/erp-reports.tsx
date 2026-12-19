@@ -11,7 +11,13 @@ type Bi = (en: string, hi: string) => string;
 type Call = (body: Record<string, unknown>) => Promise<unknown>;
 type Named = { id: string; code: string; name?: string; kind?: string };
 type Kind =
-  'sales' | 'crossTab' | 'stockAge' | 'receivables' | 'payables' | 'statements';
+  | 'sales'
+  | 'franchise'
+  | 'crossTab'
+  | 'stockAge'
+  | 'receivables'
+  | 'payables'
+  | 'statements';
 type Line = { code: string; name: string; amount: number };
 
 const r = (p: number) =>
@@ -58,6 +64,7 @@ export function ReportsTab({
   const [msg, say] = useState('');
   const names: Record<Kind, string> = {
     sales: bi('Sales register & margin', 'बिक्री रजिस्टर व मार्जिन'),
+    franchise: bi('Franchise sell-through', 'फ्रैंचाइज़ी बिक्री'),
     crossTab: bi('Store × month', 'स्टोर × महीना'),
     stockAge: bi('Stock ageing', 'स्टॉक की उम्र'),
     receivables: bi('Customer dues', 'ग्राहकों का बकाया'),
@@ -74,7 +81,7 @@ export function ReportsTab({
           by,
           ...(unit ? { unit } : {}),
           ...(site ? { site } : {}),
-          ...(['sales', 'crossTab', 'statements'].includes(kind)
+          ...(['sales', 'franchise', 'crossTab', 'statements'].includes(kind)
             ? { from }
             : {}),
           to,
@@ -122,7 +129,7 @@ export function ReportsTab({
         ))}
       </div>
       <div className="erpFilters">
-        {(kind === 'sales' || kind === 'stockAge') && (
+        {(kind === 'sales' || kind === 'franchise' || kind === 'stockAge') && (
           <L label={bi('Group by', 'समूह')}>
             <select value={by} onChange={(e) => setBy(e.target.value)}>
               {groups.map((g) => (
@@ -143,7 +150,7 @@ export function ReportsTab({
             ))}
           </select>
         </L>
-        {(kind === 'sales' || kind === 'stockAge') && (
+        {(kind === 'sales' || kind === 'franchise' || kind === 'stockAge') && (
           <L label={bi('Store', 'स्टोर')}>
             <select value={site} onChange={(e) => setSite(e.target.value)}>
               <option value="">{bi('All', 'सभी')}</option>
@@ -155,7 +162,7 @@ export function ReportsTab({
             </select>
           </L>
         )}
-        {['sales', 'crossTab', 'statements'].includes(kind) && (
+        {['sales', 'franchise', 'crossTab', 'statements'].includes(kind) && (
           <L label={bi('From', 'से')}>
             <input
               type="date"
@@ -267,6 +274,41 @@ function Result({
                 x.cost / 100,
                 x.margin / 100,
               ]),
+            )
+          }
+        >
+          CSV
+        </button>
+      </>
+    );
+  }
+  if (kind === 'franchise') {
+    const rows = data.rows as { key: string; qty: number; value: number }[];
+    const t = data.total as { qty: number; value: number };
+    return (
+      <>
+        <Table
+          head={[
+            bi('Group', 'समूह'),
+            bi('Qty sold', 'बिकी मात्रा'),
+            bi('Sale value (with GST)', 'बिक्री रकम (GST सहित)'),
+          ]}
+          rows={[
+            ...rows.map((x) => [x.key, x.qty, r(x.value)]),
+            [bi('Total', 'कुल'), t.qty, r(t.value)],
+          ]}
+          empty={bi(
+            'No franchise sales reported in this period.',
+            'इस अवधि में फ्रैंचाइज़ी की कोई बिक्री दर्ज नहीं।',
+          )}
+        />
+        <button
+          type="button"
+          onClick={() =>
+            csv(
+              'franchise-sales.csv',
+              ['group', 'qty', 'value'],
+              rows.map((x) => [x.key, x.qty, x.value / 100]),
             )
           }
         >
