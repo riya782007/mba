@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { ErpError, planSisSale, SIS_MAX_ROWS, sisRows } from '../src';
+import {
+  ErpError,
+  planFranchiseSale,
+  planSisSale,
+  SIS_MAX_ROWS,
+  sisRows,
+} from '../src';
 
 const items = [
   {
@@ -186,5 +192,44 @@ describe('shop-in-shop secondary sales', () => {
       terms,
     );
     expect(plan.results[0]?.errors).toEqual(['NO_GST_RATE']);
+  });
+
+  it('keeps a franchise report for sell-through: row checks only', () => {
+    const plan = planFranchiseSale(
+      [
+        { sku: 'TEE-M-BLACK', qty: '3', value: '2500' },
+        { sku: 'FAB-COTTON-WHITE', qty: '2.5', value: '600' },
+        { sku: 'JKT-L-NAVY', qty: '9', value: '1' },
+        { sku: 'TEE-M-BLACK', qty: '1', value: '999' },
+        { sku: 'JKT-L-NAVY', qty: '1', value: '6000' },
+      ],
+      items,
+    );
+    expect(plan.lines).toEqual([
+      { line: 2, item: 'a', sku: 'TEE-M-BLACK', qty: 3000, saleValue: 250_000 },
+      {
+        line: 3,
+        item: 'c',
+        sku: 'FAB-COTTON-WHITE',
+        qty: 2500,
+        saleValue: 60_000,
+      },
+      { line: 4, item: 'b', sku: 'JKT-L-NAVY', qty: 9000, saleValue: 100 },
+    ]);
+    // No stock check and no GST rate needed; MRP and duplicates still count.
+    expect(plan.results.map((r) => r.errors)).toEqual([
+      [],
+      [],
+      [],
+      ['DUPLICATE_ROW'],
+      ['DUPLICATE_ROW', 'VALUE_ABOVE_MRP'],
+    ]);
+    expect(plan.summary).toEqual({
+      rows: 5,
+      ok: 3,
+      errors: 2,
+      qty: 14_500,
+      saleValue: 310_100,
+    });
   });
 });

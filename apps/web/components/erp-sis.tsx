@@ -91,6 +91,10 @@ function message(bi: Bi, code: string) {
       'Set the store and its margin for this counter first',
       'पहले इस काउंटर का स्टोर और मार्जिन भरें',
     ],
+    NOT_A_FRANCHISE_STORE: [
+      'That site is not a franchise store',
+      'यह साइट फ्रैंचाइज़ी स्टोर नहीं है',
+    ],
     NOT_A_SIS_COUNTER: [
       'That site is not a shop-in-shop counter',
       'यह साइट शॉप-इन-शॉप काउंटर नहीं है',
@@ -538,5 +542,312 @@ export function SisTab({
         )}
       </section>
     </>
+  );
+}
+
+// E15: a franchise (unmanaged) store's sales report, kept for sell-through.
+// Nothing moves in stock and nothing is billed or posted.
+type FranchiseSale = {
+  id: string;
+  reportRef: string;
+  from: string;
+  to: string;
+  site: string;
+  siteName: string;
+  qty: string;
+  saleValue: string;
+};
+type FranchisePlan = {
+  committed: false;
+  results: { line: number; sku: string; errors: string[] }[];
+  summary: {
+    rows: number;
+    ok: number;
+    errors: number;
+    qty: number;
+    saleValue: number;
+  };
+};
+
+export function FranchiseTab({
+  bi,
+  sites,
+  call,
+}: {
+  bi: Bi;
+  sites: Site[];
+  call: Call;
+}) {
+  const stores = sites.filter((s) => s.kind === 'unmanaged');
+  const [site, setSite] = useState(stores[0]?.id ?? ''),
+    [ref, setRef] = useState(''),
+    [from, setFrom] = useState(today()),
+    [to, setTo] = useState(today()),
+    [rows, setRows] = useState<Row[]>([]),
+    [paste, setPaste] = useState(''),
+    [plan, setPlan] = useState<FranchisePlan>(),
+    [sales, setSales] = useState<FranchiseSale[]>([]),
+    [msg, say] = useState(''),
+    [busy, wait] = useState(false);
+  const fail = (e: unknown) =>
+    say(message(bi, e instanceof AccountRequestError ? e.code : 'SAVE_FAILED'));
+  const load = useCallback(async () => {
+    try {
+      setSales(
+        (
+          (await call({ action: 'franchiseSales' })) as {
+            sales: FranchiseSale[];
+          }
+        ).sales,
+      );
+    } catch (e) {
+      say(
+        message(bi, e instanceof AccountRequestError ? e.code : 'LOAD_FAILED'),
+      );
+    }
+  }, [call, bi]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (!stores.length)
+    return (
+      <section className="nejCard">
+        <h3>{bi('Franchise store sales', 'फ्रैंचाइज़ी स्टोर बिक्री')}</h3>
+        <p>
+          {bi(
+            'Add a site of the kind "Unmanaged" in Setup for each franchise store.',
+            'हर फ्रैंचाइज़ी स्टोर के लिए सेटअप में "अनमैनेज्ड" साइट जोड़ें।',
+          )}
+        </p>
+      </section>
+    );
+  const read = (text: string) => {
+    setPlan(undefined);
+    say('');
+    try {
+      const out = sisRows(parseDelimited(text));
+      if (!out.length) throw new ErpError('EMPTY_FILE');
+      setRows(out);
+    } catch (e) {
+      setRows([]);
+      say(message(bi, e instanceof ErpError ? e.code : 'EMPTY_FILE'));
+    }
+  };
+  const submit = async (dryRun: boolean) => {
+    wait(true);
+    say('');
+    try {
+      const res = (await call({
+        action: 'franchiseSale',
+        dryRun,
+        site,
+        reportRef: ref,
+        from,
+        to,
+        rows,
+      })) as
+        FranchisePlan | { committed: true; summary: FranchisePlan['summary'] };
+      if (res.committed) {
+        say(
+          bi(
+            `Franchise report saved · sale value ${rupees(res.summary.saleValue)}`,
+            `फ्रैंचाइज़ी रिपोर्ट सहेजी · बिक्री रकम ${rupees(res.summary.saleValue)}`,
+          ),
+        );
+        setRows([]);
+        setPaste('');
+        setPlan(undefined);
+        setRef('');
+        await load();
+      } else setPlan(res);
+    } catch (e) {
+      fail(e);
+      if (!dryRun) setPlan(undefined);
+    } finally {
+      wait(false);
+    }
+  };
+  const s = plan?.summary;
+  return (
+    <section className="nejCard erpImport" aria-busy={busy}>
+      <h3>{bi('Franchise store sales report', 'फ्रैंचाइज़ी स्टोर बिक्री रिपोर्ट')}</h3>
+      <p>
+        {bi(
+          "What a franchise store sold: SKU or barcode, quantity and sale value with GST. It is kept for sell-through reports only; the franchisee's stock and money are not in your books.",
+          'फ्रैंचाइज़ी स्टोर ने क्या बेचा: SKU या बारकोड, मात्रा और GST सहित बिक्री रकम। यह सिर्फ़ बिक्री रिपोर्ट के लिए रखी जाती है; फ्रैंचाइज़ी का स्टॉक और पैसा आपकी किताबों में नहीं है।',
+        )}
+      </p>
+      <label>
+        <span>{bi('Franchise store', 'फ्रैंचाइज़ी स्टोर')}</span>
+        <select
+          value={site}
+          onChange={(e) => (setSite(e.target.value), setPlan(undefined))}
+        >
+          {stores.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.code} · {x.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span>{bi('Franchise report number', 'फ्रैंचाइज़ी रिपोर्ट नंबर')}</span>
+        <input
+          value={ref}
+          maxLength={40}
+          onChange={(e) => setRef(e.target.value)}
+        />
+      </label>
+      <label>
+        <span>{bi('Sales from', 'बिक्री कब से')}</span>
+        <input
+          type="date"
+          value={from}
+          onChange={(e) => (setFrom(e.target.value), setPlan(undefined))}
+        />
+      </label>
+      <label>
+        <span>{bi('Sales to', 'बिक्री कब तक')}</span>
+        <input
+          type="date"
+          value={to}
+          onChange={(e) => (setTo(e.target.value), setPlan(undefined))}
+        />
+      </label>
+      <label>
+        <span>{bi('CSV file', 'CSV फ़ाइल')}</span>
+        <input
+          type="file"
+          accept=".csv,.tsv,.txt,text/csv,text/plain"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (f) read(await f.text());
+          }}
+        />
+      </label>
+      <label>
+        <span>
+          {bi('Or paste franchise report cells', 'या फ्रैंचाइज़ी रिपोर्ट सेल पेस्ट करें')}
+        </span>
+        <textarea
+          rows={4}
+          value={paste}
+          onChange={(e) => setPaste(e.target.value)}
+          placeholder={'SKU\tQty\tValue'}
+        />
+      </label>
+      <div className="erpImportActions">
+        <button
+          type="button"
+          disabled={!paste.trim()}
+          onClick={() => read(paste)}
+        >
+          {bi('Read pasted franchise report', 'पेस्ट की फ्रैंचाइज़ी रिपोर्ट पढ़ें')}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={!rows.length || !site || !ref.trim() || busy}
+          onClick={() => void submit(true)}
+        >
+          {bi(
+            `Check franchise rows: ${rows.length}`,
+            `फ्रैंचाइज़ी लाइनें जाँचें: ${rows.length}`,
+          )}
+        </button>
+      </div>
+      <p role="status" aria-live="polite">
+        {msg}
+      </p>
+      {s && plan && (
+        <>
+          <dl className="erpImportSummary">
+            <div>
+              <dt>{bi('Sale value', 'बिक्री रकम')}</dt>
+              <dd>{rupees(s.saleValue)}</dd>
+            </div>
+            <div>
+              <dt>{bi('Rows with errors', 'गलती वाली लाइनें')}</dt>
+              <dd>{s.errors}</dd>
+            </div>
+          </dl>
+          {s.errors > 0 ? (
+            <div
+              className="gstTable"
+              role="region"
+              aria-label={bi('Rows with errors', 'गलती वाली लाइनें')}
+              tabIndex={0}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{bi('Line', 'लाइन')}</th>
+                    <th scope="col">SKU</th>
+                    <th scope="col">{bi('Problem', 'समस्या')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.results
+                    .filter((r) => r.errors.length)
+                    .slice(0, 300)
+                    .map((r) => (
+                      <tr key={r.line}>
+                        <td>{r.line}</td>
+                        <td>{r.sku}</td>
+                        <td>
+                          {r.errors.map((c) => message(bi, c)).join('; ')}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !s.ok}
+              onClick={() => void submit(false)}
+            >
+              {bi(
+                `Save franchise report (${rupees(s.saleValue)})`,
+                `फ्रैंचाइज़ी रिपोर्ट सहेजें (${rupees(s.saleValue)})`,
+              )}
+            </button>
+          )}
+        </>
+      )}
+      {sales.length > 0 && (
+        <div
+          className="gstTable"
+          role="region"
+          tabIndex={0}
+          aria-label={bi('Franchise reports entered', 'दर्ज फ्रैंचाइज़ी रिपोर्ट')}
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{bi('Report', 'रिपोर्ट')}</th>
+                <th scope="col">{bi('Dates', 'तारीखें')}</th>
+                <th scope="col">{bi('Store', 'स्टोर')}</th>
+                <th scope="col">{bi('Sale value', 'बिक्री रकम')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sales.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.reportRef}</td>
+                  <td>
+                    {r.from} – {r.to}
+                  </td>
+                  <td>{r.site}</td>
+                  <td>{rupees(r.saleValue)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

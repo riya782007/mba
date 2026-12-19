@@ -2,7 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
-import { SisTab } from './erp-sis';
+import { FranchiseTab, SisTab } from './erp-sis';
 
 // ERP E4 sales and distribution screens: customers with credit limits, B2B
 // price lists, sales orders (credit hold and release, pick list), delivery
@@ -78,6 +78,7 @@ const VIEWS = [
   'customers',
   'prices',
   'sis',
+  'franchise',
 ] as const;
 
 export function SalesTab({
@@ -132,6 +133,7 @@ export function SalesTab({
     customers: bi('Customers', 'ग्राहक'),
     prices: bi('Price lists', 'प्राइस लिस्ट'),
     sis: bi('Shop-in-shop', 'शॉप-इन-शॉप'),
+    franchise: bi('Franchise stores', 'फ्रैंचाइज़ी स्टोर'),
   };
   return (
     <>
@@ -158,6 +160,9 @@ export function SalesTab({
       {view === 'prices' && <Prices bi={bi} lists={lists} run={run} />}
       {view === 'sis' && (
         <SisTab bi={bi} sites={sites} customers={customers} call={call} />
+      )}
+      {view === 'franchise' && (
+        <FranchiseTab bi={bi} sites={sites} call={call} />
       )}
       {view === 'orders' && (
         <Orders
