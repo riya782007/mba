@@ -110,6 +110,14 @@ type Bill = {
   payable: number;
   lines: BillLine[];
   tenders: { mode: string; amount: number }[];
+  phone?: string | null;
+};
+type Points = {
+  points: number;
+  value: number;
+  expiringSoon: number;
+  max: { points: number; amount: number };
+  program: { pointValue: number } | null;
 };
 type Quote = {
   gross: number;
@@ -144,6 +152,15 @@ type Receipt = {
   promoDiscount: number;
   manualDiscount: number;
   deficits: number;
+  points?: {
+    earned: number;
+    redeemed: number;
+    refunded: number;
+    reversed: number;
+    notRecovered: number;
+    balance: number;
+    balanceValue: number;
+  } | null;
 };
 
 const MODE: Record<string, [string, string]> = {
@@ -153,6 +170,42 @@ const MODE: Record<string, [string, string]> = {
   gift_voucher: ['Gift voucher', 'गिफ़्ट वाउचर'],
   wallet: ['Wallet', 'वॉलेट'],
   credit: ['On account', 'उधार'],
+  loyalty: ['Points', 'पॉइंट'],
+};
+// Plain words for what the points tender can refuse.
+const POINT_PROBLEM: Record<string, [string, string]> = {
+  LOYALTY_NEEDS_CUSTOMER: [
+    'Enter the customer mobile to use points',
+    'पॉइंट के लिए ग्राहक का मोबाइल डालें',
+  ],
+  LOYALTY_NOT_SET_UP: [
+    'Loyalty points are not set up yet',
+    'लॉयल्टी पॉइंट अभी सेट नहीं हैं',
+  ],
+  POINTS_BALANCE_LOW: [
+    'The customer does not have that many points',
+    'ग्राहक के पास इतने पॉइंट नहीं हैं',
+  ],
+  POINTS_AMOUNT_NOT_EXACT: [
+    'Tap the points button to fill an amount in whole points',
+    'पूरे पॉइंट की रकम के लिए "पॉइंट इस्तेमाल करें" दबाएँ',
+  ],
+  POINTS_BELOW_MINIMUM: [
+    'Fewer points than the least a customer can use',
+    'कम से कम इस्तेमाल होने वाले पॉइंट से कम',
+  ],
+  POINTS_OVER_LIMIT: [
+    'Points can pay only part of this bill',
+    'पॉइंट से इस बिल का सिर्फ़ एक हिस्सा दिया जा सकता है',
+  ],
+  LOYALTY_REFUND_OVER_PAID: [
+    'More points back than the bill was paid with',
+    'बिल में जितने पॉइंट दिए गए उससे ज़्यादा वापसी',
+  ],
+  LOYALTY_OTHER_CUSTOMER: [
+    'Points go back only to the customer on the original bill',
+    'पॉइंट सिर्फ़ मूल बिल के ग्राहक को वापस होते हैं',
+  ],
 };
 
 export function CounterTab({
@@ -184,6 +237,7 @@ export function CounterTab({
   const [given, setGiven] = useState('');
   const [phone, setPhone] = useState('');
   const [gvCode, setGvCode] = useState('');
+  const [points, setPoints] = useState<Points | null>(null);
   const [reason, setReason] = useState('');
   const [testMode, setTest] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -280,6 +334,7 @@ export function CounterTab({
       };
       if (!r.bills.length) return setProblem('BILL_NOT_FOUND');
       setRef(r.bills[0] as Bill);
+      setPhone((p) => p || (r.bills[0]?.phone ?? ''));
       setReturns({});
       setProblem('');
     } catch (e) {
@@ -295,6 +350,7 @@ export function CounterTab({
     setGiven('');
     setPhone('');
     setGvCode('');
+    setPoints(null);
     setReason('');
     setFindQ('');
     setParity('');
@@ -308,7 +364,49 @@ export function CounterTab({
     sign * Object.values(tenders).reduce((a, v) => a + paise(v), 0);
   const cashTender = paise(tenders.cash ?? '');
   const change = paise(given) > cashTender ? paise(given) - cashTender : 0;
-  const modes = quote?.modes ?? ['cash', 'card', 'upi'];
+  // Points show as a tender when the customer can use them, or when a bill
+  // paid with points comes back.
+  const pointsBack =
+    payable < 0 && !!refBill?.tenders.some((t) => t.mode === 'loyalty');
+  const modes = [
+    ...(quote?.modes ?? ['cash', 'card', 'upi']),
+    ...((payable > 0 && (points?.max.amount ?? 0) > 0) ||
+    pointsBack ||
+    tenders.loyalty
+      ? ['loyalty']
+      : []),
+  ];
+  const problemText = POINT_PROBLEM[problem]
+    ? bi(...(POINT_PROBLEM[problem] as [string, string]))
+    : problem;
+
+  // The customer's points at this store's company, and the most this bill
+  // can take in whole points.
+  useEffect(() => {
+    if (!site || !/^[6-9][0-9]{9}$/.test(phone)) {
+      setPoints(null);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      call({
+        action: 'loyalty',
+        site,
+        phone,
+        date,
+        payable: Math.max(payable, 0),
+      })
+        .then(
+          (r) =>
+            live && setPoints((r as Points).program ? (r as Points) : null),
+        )
+        .catch(() => live && setPoints(null));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [call, site, phone, date, payable]);
 
   async function save() {
     wait(true);
@@ -683,7 +781,7 @@ export function CounterTab({
         )}
         {problem && (
           <p role="alert" className="erpWarn">
-            {problem}
+            {problemText}
           </p>
         )}
         {quote && payable !== 0 && (
@@ -753,6 +851,34 @@ export function CounterTab({
             onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
           />
         </L>
+        {points && (
+          <p className="posStatus">
+            {bi('Points', 'पॉइंट')}: <b>{points.points}</b> (
+            {rupees(points.value)})
+            {points.expiringSoon > 0 &&
+              ' · ' +
+                bi(
+                  `${points.expiringSoon} expire within 30 days`,
+                  `${points.expiringSoon} अगले 30 दिन में खत्म`,
+                )}{' '}
+            {payable > 0 && points.max.amount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTenders((t) => ({
+                    ...t,
+                    loyalty: (points.max.amount / 100).toFixed(2),
+                  }))
+                }
+              >
+                {bi(
+                  `Use ${points.max.points} points (${rupees(points.max.amount)})`,
+                  `${points.max.points} पॉइंट इस्तेमाल करें (${rupees(points.max.amount)})`,
+                )}
+              </button>
+            )}
+          </p>
+        )}
         <button
           className="primary"
           disabled={
@@ -871,6 +997,46 @@ function ReceiptCard({
           />
         )}
       </dl>
+      {r.points && (
+        <p className="posStatus">
+          {[
+            r.points.redeemed > 0 &&
+              bi(
+                `${r.points.redeemed} points used`,
+                `${r.points.redeemed} पॉइंट इस्तेमाल`,
+              ),
+            r.points.refunded > 0 &&
+              bi(
+                `${r.points.refunded} points given back`,
+                `${r.points.refunded} पॉइंट वापस`,
+              ),
+            r.points.reversed > 0 &&
+              bi(
+                `${r.points.reversed} points taken back`,
+                `${r.points.reversed} पॉइंट वापस लिए`,
+              ),
+            r.points.earned > 0 &&
+              bi(
+                `${r.points.earned} points earned`,
+                `${r.points.earned} पॉइंट मिले`,
+              ),
+            bi(
+              `balance ${r.points.balance} points (${rupees(r.points.balanceValue)})`,
+              `बाकी ${r.points.balance} पॉइंट (${rupees(r.points.balanceValue)})`,
+            ),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      )}
+      {r.points && r.points.notRecovered > 0 && (
+        <p className="erpWarn">
+          {bi(
+            `${r.points.notRecovered} points from the original bill were already used and could not be taken back.`,
+            `मूल बिल के ${r.points.notRecovered} पॉइंट पहले ही इस्तेमाल हो चुके थे, वापस नहीं लिए जा सके।`,
+          )}
+        </p>
+      )}
       {r.deficits > 0 && (
         <p className="erpWarn">
           {bi(

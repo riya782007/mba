@@ -22,6 +22,7 @@ import { StockCountCard } from './erp-count';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { ImportCard } from './erp-import';
+import { LoyaltyCard } from './erp-loyalty';
 import { OpeningStockCard } from './erp-opening';
 import { ProductionTab } from './erp-production';
 import { ReportsTab } from './erp-reports';
@@ -266,7 +267,7 @@ export function ErpSetup({ org }: { org: string }) {
     stock: bi('Stock', 'स्टॉक'),
     sales: bi('Sales & distribution', 'बिक्री व वितरण'),
     production: bi('Production', 'उत्पादन'),
-    promotions: bi('Promotions', 'ऑफ़र'),
+    promotions: bi('Offers and points', 'ऑफ़र व पॉइंट'),
     counter: bi('Billing counter', 'बिलिंग काउंटर'),
     day: bi('Store day', 'स्टोर का दिन'),
     finance: bi('Finance', 'फ़ाइनेंस'),
@@ -700,7 +701,15 @@ export function ErpSetup({ org }: { org: string }) {
         )}
         {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}
         {tab === 'promotions' && (
-          <PromotionsTab bi={bi} sites={v.sites} styles={styles} call={call} />
+          <>
+            <PromotionsTab
+              bi={bi}
+              sites={v.sites}
+              styles={styles}
+              call={call}
+            />
+            <LoyaltyCard bi={bi} call={call} />
+          </>
         )}
         {tab === 'counter' && (
           <CounterTab bi={bi} sites={v.sites} call={call} canTest={manages} />

@@ -52,6 +52,7 @@ export const CHART: [
   ['2301', 'Output SGST', 'liability', 'GST_OUT_SGST'],
   ['2302', 'Output IGST', 'liability', 'GST_OUT_IGST'],
   ['2400', 'Gift vouchers outstanding', 'liability', 'GIFT_VOUCHERS'],
+  ['2410', 'Loyalty points outstanding', 'liability', 'LOYALTY_POINTS'],
   ['3000', "Owner's capital", 'equity', 'CAPITAL'],
   ['3100', 'Retained earnings', 'equity', 'RETAINED_EARNINGS'],
   // E13: opening stock lands here; the accountant moves it into capital.
@@ -62,6 +63,7 @@ export const CHART: [
   ['5200', 'Stock shortage and damage', 'expense', 'STOCK_SHORTAGE'],
   ['5210', 'Production wastage', 'expense', 'PRODUCTION_WASTAGE'],
   ['5300', 'Store petty expenses', 'expense', 'PETTY_CASH'],
+  ['5400', 'Loyalty points cost', 'expense', 'LOYALTY_EXPENSE'],
   ['5900', 'Rounding off', 'expense', 'ROUND_OFF'],
   ['5910', 'Cash short and excess', 'expense', 'CASH_SHORT_EXCESS'],
 ];
@@ -75,6 +77,7 @@ const PROTECTED = new Set([
   'CUSTOMER_RECEIVABLE',
   'WIP_AT_JOBBER',
   'RETAINED_EARNINGS',
+  'LOYALTY_POINTS',
 ]);
 
 type Key = string;
@@ -176,7 +179,8 @@ export async function post(
       | 'voucher_sale'
       | 'opening'
       | 'sis_sale'
-      | 'stock_count';
+      | 'stock_count'
+      | 'loyalty';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -402,6 +406,7 @@ async function postEvent(c: Ctx, e: Event) {
       wallet: 'CARD_UPI_CLEARING',
       gift_voucher: 'GIFT_VOUCHERS',
       credit: 'CUSTOMER_RECEIVABLE',
+      loyalty: 'LOYALTY_POINTS',
     };
     await post(c, {
       unit: String(p.unit),
@@ -547,6 +552,32 @@ async function postEvent(c: Ctx, e: Event) {
         cr('COGS', Number(r.cost), { site: r.site ?? null }),
       ],
     });
+    return true;
+  }
+  // Points earned are a cost of the sale and a debt to the customer until
+  // used; points taken back on a return or past their date undo that.
+  if (e.event === 'loyalty.posted' || e.event === 'loyalty.expired') {
+    const site = p.site ? { site: String(p.site) } : {};
+    const net =
+      e.event === 'loyalty.posted'
+        ? Number(p.earned) - Number(p.reversed)
+        : -Number(p.value);
+    if (net)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'loyalty',
+        sourceId: e.doc,
+        reference: e.event === 'loyalty.posted' ? 'POINTS' : 'POINTS-EXPIRY',
+        narration:
+          e.event === 'loyalty.posted'
+            ? 'Loyalty points earned and taken back'
+            : 'Loyalty points expired',
+        lines: [
+          signed('LOYALTY_EXPENSE', net, site),
+          signed('LOYALTY_POINTS', -net, site),
+        ],
+      });
     return true;
   }
   if (e.event === 'voucher.sold') {

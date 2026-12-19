@@ -517,6 +517,7 @@ export const erpCommand = z.discriminatedUnion('action', [
             'gift_voucher',
             'wallet',
             'credit',
+            'loyalty',
           ]),
           amount: z
             .int()
@@ -879,6 +880,28 @@ export const erpCommand = z.discriminatedUnion('action', [
       .trim()
       .toUpperCase()
       .regex(/^GV[A-Z0-9]{10}$/),
+  }),
+  // ---- Loyalty points ----
+  z.strictObject({
+    action: z.literal('loyaltyRule'),
+    from: date,
+    pointsPer100: z.int().min(0).max(1000),
+    pointValue: z.int().min(1).max(100_000),
+    expiryDays: z.int().min(0).max(3650),
+    minRedeem: z.int().min(0).max(1_000_000).default(0),
+    maxRedeemBp: z.int().min(0).max(10_000).default(10_000),
+  }),
+  z.strictObject({ action: z.literal('loyaltyProgram') }),
+  z.strictObject({
+    action: z.literal('loyalty'),
+    site: id,
+    phone: z.string().regex(/^[6-9][0-9]{9}$/),
+    payable: z.int().min(0).max(100_000_000_000).optional(),
+    date: date.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('loyaltyExpire'),
+    asOf: date.optional(),
   }),
   z.strictObject({ action: z.literal('staff') }),
   z.strictObject({

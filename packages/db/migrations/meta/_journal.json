@@ -162,6 +162,13 @@
       "when": 1798500000000,
       "tag": "0022_erp_stock_count",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798600000000,
+      "tag": "0023_erp_loyalty",
+      "breakpoints": true
     }
   ]
 }
