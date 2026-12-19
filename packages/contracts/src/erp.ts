@@ -151,6 +151,30 @@ export const erpCommand = z.discriminatedUnion('action', [
       .max(1000),
   }),
   z.strictObject({ action: z.literal('openings') }),
+  // E16: stock count at one store or warehouse (SKU or barcode, counted
+  // quantity, optional cost for an excess). A full count also zeroes what the
+  // books hold but the file leaves out. dryRun only reports.
+  z.strictObject({
+    action: z.literal('stockCount'),
+    dryRun: z.boolean(),
+    unit: id,
+    site: id,
+    date,
+    full: z.boolean(),
+    note: z.string().trim().max(200).optional(),
+    rows: z
+      .array(
+        z.strictObject({
+          sku: importCell,
+          qty: importCell,
+          rate: importCell,
+        }),
+      )
+      .min(1)
+      .max(2000),
+  }),
+  z.strictObject({ action: z.literal('stockCounts'), site: id.optional() }),
+  z.strictObject({ action: z.literal('stockCountLines'), id }),
   // E14: shop-in-shop counters. Terms are the department store (a customer)
   // and its margin from a date; a sales report bills the store for what it
   // sold less the margin. Raw cell text; dryRun only reports.

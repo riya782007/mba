@@ -3472,6 +3472,114 @@ describe('authenticated account API', () => {
     });
     expect(history.rows).toHaveLength(1001);
     expect(history.total).toEqual({ qty: 1003, value: 350000 });
+
+    // E16: a stock count at the warehouse. Two tees are missing and one tee of
+    // another size turns up that the books never had.
+    const held = (await ok({ action: 'stock', site: wh, q: sku })).stock as {
+      sku: string;
+      qty: string;
+      value: string;
+    }[];
+    const bookQty = Number(held.find((r) => r.sku === sku)?.qty) / 1000;
+    expect(bookQty).toBeGreaterThan(2);
+    await ok({
+      action: 'style',
+      style: {
+        code: 'CAP',
+        name: 'Cap',
+        hsn: '6505',
+        sizes: ['FREE'],
+        colours: ['Red'],
+        mrp: 49900,
+        rsp: 49900,
+        wsp: 25000,
+      },
+    });
+    const other = (
+      (await ok({ action: 'lookup', q: 'CAP' })).items as { sku: string }[]
+    )[0]?.sku as string;
+    const count = (
+      rows: Record<string, string>[],
+      dryRun: boolean,
+      full = false,
+      date = '2027-04-20',
+    ) =>
+      erp({ action: 'stockCount', dryRun, unit, site: wh, date, full, rows });
+    const check = (
+      await count(
+        [
+          { sku, qty: String(bookQty - 2) },
+          { sku: other, qty: '1' },
+        ],
+        true,
+      )
+    ).body;
+    expect(check.results[1].errors).toEqual(['NO_COST']);
+    expect(
+      (await count([{ sku, qty: String(bookQty) }], false, false, '2027-03-31'))
+        .body,
+    ).toMatchObject({ code: 'PERIOD_LOCKED' });
+    // A full count also lists what the file leaves out, at zero.
+    const full = (await count([{ sku, qty: String(bookQty) }], true, true))
+      .body;
+    expect(full.summary.matched).toBe(1);
+    for (const l of full.lines.filter((l: { line: number | null }) => !l.line))
+      expect(l).toMatchObject({ counted: 0 });
+    const counted = await ok({
+      action: 'stockCount',
+      dryRun: false,
+      unit,
+      site: wh,
+      date: '2027-04-20',
+      full: false,
+      note: 'Rack A',
+      rows: [
+        { sku, qty: String(bookQty - 2) },
+        { sku: other, qty: '1', rate: '200' },
+      ],
+    });
+    expect(counted).toMatchObject({
+      committed: true,
+      summary: { shortQty: 2000, excessQty: 1000, excessValue: 20000 },
+    });
+    const shortValue = (counted.summary as { shortValue: number }).shortValue;
+    expect(shortValue).toBeGreaterThan(0);
+    const counted2 = (await ok({ action: 'stock', site: wh, q: '' })).stock as {
+      sku: string;
+      qty: string;
+    }[];
+    expect(Number(counted2.find((r) => r.sku === sku)?.qty)).toBe(
+      (bookQty - 2) * 1000,
+    );
+    expect(Number(counted2.find((r) => r.sku === other)?.qty)).toBe(1000);
+    expect(
+      (await ok({ action: 'stockCounts', site: wh })).counts,
+    ).toMatchObject([
+      {
+        date: '2027-04-20',
+        full: false,
+        note: 'Rack A',
+        lines: 2,
+        shortValue: String(shortValue),
+        excessValue: '20000',
+      },
+    ]);
+    const countId = (counted as { id: string }).id;
+    expect(
+      (await ok({ action: 'stockCountLines', id: countId })).lines,
+    ).toMatchObject([
+      { sku, diff: '-2000', value: String(-shortValue) },
+      { sku: other, book: '0', counted: '1000', diff: '1000', value: '20000' },
+    ]);
+    const shrink = (
+      await ok({ action: 'ledger', account: acc('STOCK_SHORTAGE') })
+    ).lines as { reference: string; debit: string; credit: string }[];
+    expect(
+      shrink.filter((l) => l.reference === 'COUNT 2027-04-20'),
+    ).toMatchObject([
+      { debit: String(shortValue), credit: '0' },
+      { debit: '0', credit: '20000' },
+    ]);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,

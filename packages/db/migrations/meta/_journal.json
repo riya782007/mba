@@ -155,6 +155,13 @@
       "when": 1798400000000,
       "tag": "0021_erp_franchise_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0022_erp_stock_count",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,7 @@ const accounts = new Map(),
   codes = new Map();
 const accessTokens = new Map(),
   refreshTokens = new Map();
+const stockCounts = [];
 const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
@@ -25,6 +26,7 @@ const {
   planItemImport,
   planOpeningStock,
   planSisSale,
+  planStockCount,
   rateFor,
 } = createRequire(import.meta.url)('@mba/erp-core');
 
@@ -561,6 +563,38 @@ async function route(req, res) {
             summary: plan.summary,
           });
         }
+        case 'stockCount': {
+          // Books: 10 black M tees at ₹300 and 4 black L tees at ₹250.
+          const book = new Map([
+            [items[0].id, { qty: 10_000, value: 300_000 }],
+            [items[1].id, { qty: 4_000, value: 100_000 }],
+          ]);
+          const plan = planStockCount(
+            x.rows,
+            items.map((i) => ({ ...i, uom: 'PCS' })),
+            book,
+            new Map(),
+            { full: x.full, skus: new Map(items.map((i) => [i.id, i.sku])) },
+          );
+          if (x.dryRun) return json(res, 200, { committed: false, ...plan });
+          stockCounts.unshift({
+            id: randomUUID(),
+            date: x.date,
+            site: sites.find((s) => s.id === x.site)?.code ?? 'WH1',
+            full: x.full,
+            note: x.note ?? null,
+            lines: plan.lines.length,
+            shortValue: String(plan.summary.shortValue),
+            excessValue: String(plan.summary.excessValue),
+          });
+          return json(res, 200, {
+            committed: true,
+            id: stockCounts[0].id,
+            summary: plan.summary,
+          });
+        }
+        case 'stockCounts':
+          return json(res, 200, { counts: stockCounts });
         case 'sisTerms':
           return json(res, 200, {
             terms: [

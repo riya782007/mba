@@ -117,7 +117,7 @@ async function items(c: Ctx, ids: string[]) {
 
 // ---- Stock core --------------------------------------------------------------
 
-async function lockItem(c: Ctx, site: string, item: string) {
+export async function lockItem(c: Ctx, site: string, item: string) {
   await c.tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${'erp-stock:' + site + ':' + item},0))`,
   );
@@ -129,7 +129,13 @@ export async function receive(
     site: string;
     item: string;
     date: string;
-    source: 'grc' | 'transfer_in' | 'opening' | 'sale_return' | 'production';
+    source:
+      | 'grc'
+      | 'transfer_in'
+      | 'opening'
+      | 'sale_return'
+      | 'production'
+      | 'adjustment';
     doc: string;
     qty: number;
     value: number;
@@ -204,7 +210,8 @@ export async function issue(
     site: string;
     item: string;
     date: string;
-    docType: 'transfer_out' | 'sale' | 'production' | 'purchase_return';
+    docType:
+      'transfer_out' | 'sale' | 'production' | 'purchase_return' | 'adjustment';
     doc: string;
     qty: number;
     allowNegative?: boolean;
