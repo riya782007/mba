@@ -632,6 +632,17 @@ test('reports: sales register, cross-tab, ageing and statements', async ({
     await page.getByRole('button', { name: 'Show report' }).click();
     await expect(page.getByText(cell, { exact: true }).first()).toBeVisible();
   }
+  // Restock: Andheri needs 21 days of black M tees; the warehouse's 5 go
+  // first, the rest is to buy, and Phoenix's unsold tees show as idle.
+  await page.getByRole('button', { name: 'Show suggestions' }).click();
+  const restock = page.getByRole('region', { name: 'Restock suggestions' });
+  await expect(restock.getByRole('cell', { name: 'WH1' })).toBeVisible();
+  await expect(restock.getByRole('cell', { name: 'Buy' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Idle stock' })
+      .getByRole('cell', { name: '₹900.00' }),
+  ).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);

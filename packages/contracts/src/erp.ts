@@ -778,6 +778,16 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('jobClose'), job: id, version, date }),
   z.strictObject({ action: z.literal('jobs') }),
   // ---- Reports (E7) ----
+  // Restock suggestions: transfers from warehouses or slow stores, then
+  // quantities to buy, from each store's sales over the last windowDays.
+  z.strictObject({
+    action: z.literal('restock'),
+    unit: id.optional(),
+    site: id.optional(),
+    windowDays: z.int().min(7).max(365).default(28),
+    coverDays: z.int().min(1).max(180).default(21),
+    asOf: date.optional(),
+  }),
   z.strictObject({
     action: z.literal('report'),
     kind: z.enum([

@@ -4965,6 +4965,38 @@ describe('authenticated account API', () => {
       expected - 100 - (expected - 100 - 200000) - 200000,
     );
     expect(bal('COGS')).toBe(31000 + 120000 + 30000); // tees sold and fully returned net to zero; the exchanged L tee, the jeans and the voucher-paid L tee remain
+    // Restock suggestions from these sales, as of a fixed date.
+    const restock = await ok({
+      action: 'restock',
+      windowDays: 14,
+      coverDays: 180,
+      asOf: '2026-12-20',
+    });
+    // Mumbai sold one M tee in the fortnight; Pune's unsold one moves
+    // there first (no warehouse holds any), and the rest is bought.
+    expect(
+      (
+        restock.suggestions as {
+          sku: string;
+          toCode: string;
+          fromCode: string | null;
+          qty: number;
+        }[]
+      ).map((s) => [s.sku, s.toCode, s.fromCode, s.qty]),
+    ).toEqual([
+      ['JEANS-M-BLUE', 'MUM1', null, 12000],
+      ['TEE-L-BLUE', 'PUN1', null, 12000],
+      ['TEE-L-BLUE', 'MUM1', null, 9000],
+      ['TEE-M-BLUE', 'MUM1', 'PUN1', 1000],
+      ['TEE-M-BLUE', 'MUM1', null, 3000],
+    ]);
+    expect(restock.idle).toMatchObject([
+      { code: 'PUN1', sku: 'TEE-M-BLUE', qty: 1000, value: 30000 },
+    ]);
+    expect(
+      (await ok({ action: 'restock', asOf: '2026-12-20', site: pun }))
+        .suggestions,
+    ).toEqual([]);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
