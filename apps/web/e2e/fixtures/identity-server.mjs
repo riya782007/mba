@@ -25,6 +25,7 @@ const {
   planFranchiseSale,
   planItemImport,
   planOpeningStock,
+  planRestock,
   planSisSale,
   planStockCount,
   rateFor,
@@ -561,6 +562,40 @@ async function route(req, res) {
             committed: true,
             id: randomUUID(),
             summary: plan.summary,
+          });
+        }
+        case 'restock': {
+          // Andheri sold 28 black M tees in 28 days and holds 2; the warehouse
+          // holds 5. Phoenix holds 3 off-white tees it has not sold.
+          const plan = planRestock(
+            sites
+              .filter((s) => s.kind !== 'unmanaged')
+              .map((s) => ({
+                id: s.id,
+                code: s.code,
+                unit: s.unit,
+                sells: s.kind !== 'warehouse',
+              })),
+            [
+              [sites[1].id, items[0], 28, 2, 0],
+              [sites[0].id, items[0], 0, 5, 0],
+              [sites[2].id, items[2], 0, 3, 0],
+            ].map(([site, item, sold, onHand]) => ({
+              site,
+              item: item.id,
+              sku: item.sku,
+              uom: 'PCS',
+              sold: sold * 1000,
+              onHand: onHand * 1000,
+              inTransit: 0,
+              value: onHand * 30000,
+            })),
+            { windowDays: x.windowDays ?? 28, coverDays: x.coverDays ?? 21 },
+          );
+          return json(res, 200, {
+            asOf: '2026-12-19',
+            from: '2026-11-22',
+            ...plan,
           });
         }
         case 'stockCount': {

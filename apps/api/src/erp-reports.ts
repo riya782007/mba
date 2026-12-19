@@ -1,6 +1,8 @@
 import type { ErpCommand } from '@mba/contracts';
+import { ErpError, planRestock } from '@mba/erp-core';
 import { sql } from 'drizzle-orm';
 
+import { fail } from './billing-book';
 import { trial } from './erp-finance';
 import { type Ctx, rows } from './erp-stock';
 
@@ -15,7 +17,7 @@ const days = (from: string, to: string) =>
   Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 // Every sale line once: store bills, goods invoices, and credit notes negative.
-function salesLines(x: Cmd<'report'>) {
+function salesLines(x: { from?: string; to?: string }) {
   const from = x.from ?? '1900-01-01',
     to = x.to ?? '2999-12-31';
   return sql`(
@@ -331,4 +333,90 @@ export async function report(c: Ctx, x: Cmd<'report'>) {
     case 'statements':
       return statements(c, x);
   }
+}
+
+// Restock suggestions: recent sales per store against stock on hand and on
+// the way, filled from warehouses and slow stores of the same legal entity
+// before anything is bought. Rules in @mba/erp-core (restock.ts).
+export async function restock(c: Ctx, x: Cmd<'restock'>) {
+  const asOf =
+    x.asOf ??
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  const from = new Date(Date.parse(asOf) - (x.windowDays - 1) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const sites = await rows<{
+    id: string;
+    code: string;
+    unit: string;
+    kind: string;
+  }>(
+    c.tx,
+    sql`select id,code,ou_id unit,kind from erp_site where active and kind<>'unmanaged' and (${x.unit ?? null}::uuid is null or ou_id=${x.unit ?? null}::uuid)`,
+  );
+  const list = await rows<{
+    site: string;
+    item: string;
+    sku: string;
+    uom: string;
+    sold: string;
+    on_hand: string;
+    transit: string;
+    value: string;
+  }>(
+    c.tx,
+    sql`with sold as (
+          select s.site,s.item,sum(s.qty) qty from ${salesLines({ from, to: asOf })} s where s.site is not null group by 1,2),
+        held as (
+          select site_id site,item_id item,sum(qty_left) qty,sum(value_left) value from erp_stock_layer where qty_left>0 group by 1,2),
+        short as (
+          select site_id site,item_id item,sum(qty_left) qty from erp_stock_deficit where qty_left>0 group by 1,2),
+        moving as (
+          select t.to_site site,l.item_id item,sum(l.qty_sent) qty from erp_transfer_line l join erp_transfer t on t.id=l.transfer_id where t.status='in_transit' group by 1,2),
+        keys as (select site,item from sold union select site,item from held union select site,item from short union select site,item from moving)
+        select k.site,k.item,i.sku,y.uom,coalesce(so.qty,0)::text sold,(coalesce(h.qty,0)-coalesce(sh.qty,0))::text on_hand,coalesce(m.qty,0)::text transit,coalesce(h.value,0)::text value
+        from keys k join erp_item i on i.id=k.item join erp_style y on y.id=i.style_id
+        left join sold so on so.site=k.site and so.item=k.item
+        left join held h on h.site=k.site and h.item=k.item
+        left join short sh on sh.site=k.site and sh.item=k.item
+        left join moving m on m.site=k.site and m.item=k.item`,
+  );
+  let plan;
+  try {
+    plan = planRestock(
+      sites.map((s) => ({
+        id: s.id,
+        code: s.code,
+        unit: s.unit,
+        sells: ['store_coco', 'store_fofo', 'shop_in_shop'].includes(s.kind),
+      })),
+      list.map((r) => ({
+        site: r.site,
+        item: r.item,
+        sku: r.sku,
+        uom: r.uom,
+        sold: Number(r.sold),
+        onHand: Number(r.on_hand),
+        inTransit: Number(r.transit),
+        value: Number(r.value),
+      })),
+      { windowDays: x.windowDays, coverDays: x.coverDays },
+    );
+  } catch (e) {
+    if (e instanceof ErpError) return fail(e.code);
+    throw e;
+  }
+  const only = (s: { to: string }) => !x.site || s.to === x.site;
+  return {
+    asOf,
+    from,
+    suggestions: plan.suggestions.filter(only).slice(0, 1000),
+    idle: plan.idle.filter((r) => !x.site || r.site === x.site).slice(0, 500),
+    summary: plan.summary,
+  };
 }

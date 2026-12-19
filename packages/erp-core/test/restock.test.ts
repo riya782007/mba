@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+
+import { ErpError, planRestock } from '../src';
+
+const sites = [
+  { id: 'wh', code: 'WH1', unit: 'u1', sells: false },
+  { id: 'pune', code: 'PUN1', unit: 'u1', sells: true },
+  { id: 'mum', code: 'MUM1', unit: 'u1', sells: true },
+  { id: 'blr', code: 'BLR1', unit: 'u2', sells: true },
+];
+const row = (
+  site: string,
+  item: string,
+  sold: number,
+  onHand: number,
+  inTransit = 0,
+  value = onHand * 300,
+) => ({
+  site,
+  item,
+  sku: item.toUpperCase(),
+  uom: 'PCS',
+  sold: sold * 1000,
+  onHand: onHand * 1000,
+  inTransit: inTransit * 1000,
+  value,
+});
+const opts = { windowDays: 28, coverDays: 14 };
+const code = (f: () => unknown) => {
+  try {
+    f();
+  } catch (e) {
+    if (e instanceof ErpError) return e.code;
+    throw e;
+  }
+  return 'NO_ERROR';
+};
+
+describe('restock', () => {
+  it('fills a store from the warehouse first, then buys the rest', () => {
+    // Pune sold 28 in 28 days: 14 days need 14; it has 2 and 1 on the way.
+    const plan = planRestock(
+      sites,
+      [row('pune', 'tee', 28, 2, 1), row('wh', 'tee', 0, 5)],
+      opts,
+    );
+    expect(plan.suggestions).toEqual([
+      expect.objectContaining({
+        to: 'pune',
+        from: 'wh',
+        fromCode: 'WH1',
+        qty: 5000,
+        coverDays: 3,
+        perWeek: 7000,
+      }),
+      expect.objectContaining({ to: 'pune', from: null, qty: 6000 }),
+    ]);
+    expect(plan.summary).toMatchObject({
+      transferLines: 1,
+      transferQty: 5000,
+      buyLines: 1,
+      buyQty: 6000,
+    });
+  });
+
+  it('moves spare stock from a slow store of the same entity only', () => {
+    const plan = planRestock(
+      sites,
+      [
+        row('pune', 'tee', 28, 0),
+        // Mumbai sold 4: needs 2 for 14 days, so 8 of its 10 are spare.
+        row('mum', 'tee', 4, 10),
+        // Bengaluru is another legal entity: never a source.
+        row('blr', 'tee', 0, 50),
+      ],
+      opts,
+    );
+    expect(plan.suggestions.map((s) => [s.to, s.fromCode, s.qty])).toEqual([
+      ['pune', 'MUM1', 8000],
+      ['pune', null, 6000],
+    ]);
+    expect(plan.idle).toEqual([
+      {
+        site: 'blr',
+        code: 'BLR1',
+        item: 'tee',
+        sku: 'TEE',
+        qty: 50000,
+        value: 15000,
+      },
+    ]);
+    expect(plan.summary.idleValue).toBe(15000);
+  });
+
+  it('serves the store with the least cover first and leaves full stores alone', () => {
+    const plan = planRestock(
+      sites,
+      [
+        row('pune', 'tee', 28, 10),
+        row('mum', 'tee', 28, 0),
+        row('wh', 'tee', 0, 3),
+        row('pune', 'cap', 2, 5),
+        // Unknown site rows are ignored.
+        row('nowhere', 'tee', 99, 0),
+      ],
+      opts,
+    );
+    expect(
+      plan.suggestions.map((s) => [s.item, s.to, s.fromCode, s.qty]),
+    ).toEqual([
+      ['tee', 'mum', 'WH1', 3000],
+      ['tee', 'mum', null, 11000],
+      ['tee', 'pune', null, 4000],
+    ]);
+  });
+
+  it('keeps metres fractional and refuses odd windows', () => {
+    const plan = planRestock(
+      sites,
+      [{ ...row('pune', 'fab', 0, 0), uom: 'MTR', sold: 2_500 }],
+      { windowDays: 7, coverDays: 7 },
+    );
+    expect(plan.suggestions[0]).toMatchObject({ qty: 2_500, from: null });
+    expect(
+      code(() => planRestock(sites, [], { windowDays: 3, coverDays: 7 })),
+    ).toBe('INVALID_RESTOCK_WINDOW');
+    expect(
+      code(() => planRestock(sites, [], { windowDays: 28, coverDays: 0 })),
+    ).toBe('INVALID_RESTOCK_WINDOW');
+  });
+});

@@ -25,6 +25,7 @@ import { ImportCard } from './erp-import';
 import { OpeningStockCard } from './erp-opening';
 import { ProductionTab } from './erp-production';
 import { ReportsTab } from './erp-reports';
+import { RestockCard } from './erp-restock';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
 import {
@@ -692,7 +693,10 @@ export function ErpSetup({ org }: { org: string }) {
           />
         )}
         {tab === 'reports' && (
-          <ReportsTab bi={bi} units={v.units} sites={v.sites} call={call} />
+          <>
+            <ReportsTab bi={bi} units={v.units} sites={v.sites} call={call} />
+            <RestockCard bi={bi} sites={v.sites} call={call} />
+          </>
         )}
         {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}
         {tab === 'promotions' && (
