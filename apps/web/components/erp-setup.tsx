@@ -18,6 +18,7 @@ import {
 import { accountRequest, AccountRequestError } from './account/client';
 import { BooksTab } from './erp-books';
 import { CostSheetCard } from './erp-cost-sheet';
+import { StockCountCard } from './erp-count';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { ImportCard } from './erp-import';
@@ -657,6 +658,7 @@ export function ErpSetup({ org }: { org: string }) {
           <>
             <StockTab bi={bi} sites={v.sites} call={call} />
             <OpeningStockCard bi={bi} sites={v.sites} call={call} />
+            <StockCountCard bi={bi} sites={v.sites} call={call} />
           </>
         )}
         {tab === 'sales' && (

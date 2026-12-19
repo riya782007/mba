@@ -141,6 +141,29 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
   await expect(
     page.getByText('Opening stock saved · items: 1 · value ₹3,600.00'),
   ).toBeVisible();
+
+  // E16: a stock count shows every difference from the books before saving.
+  await page
+    .getByLabel('Or paste counted cells from Excel')
+    .fill('SKU\tQty\nTEE101-M-BLACK\t8\nTEE101-L-BLACK\t5');
+  await page.getByRole('button', { name: 'Read pasted count' }).click();
+  await page
+    .getByRole('button', { name: 'Compare with the books: 2 rows' })
+    .click();
+  await expect(page.getByText('2 · ₹600.00')).toBeVisible();
+  await expect(page.getByText('1 · ₹250.00')).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Save count and adjust 2 items' })
+    .click();
+  await expect(
+    page.getByText('Count saved · short 2 (₹600.00) · extra 1 (₹250.00)'),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('table', { name: 'Past counts' })
+      .getByText('₹600.00')
+      .first(),
+  ).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);

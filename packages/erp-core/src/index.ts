@@ -14,3 +14,4 @@ export * from './purchase';
 export * from './tds';
 export * from './opening';
 export * from './sis';
+export * from './count';

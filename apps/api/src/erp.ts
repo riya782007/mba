@@ -28,6 +28,7 @@ import {
 import { fail } from './billing-book';
 import { databaseToken } from './console';
 import * as books from './erp-books';
+import * as count from './erp-count';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
 import * as itemImport from './erp-import';
@@ -71,6 +72,8 @@ const READS = new Set([
   'recon2b',
   'tds',
   'openings',
+  'stockCounts',
+  'stockCountLines',
   'boms',
   'jobs',
   'report',
@@ -330,6 +333,12 @@ async function run(c: Ctx, x: ErpCommand) {
       return opening.openingStock(c, x);
     case 'openings':
       return opening.openings(c);
+    case 'stockCount':
+      return count.stockCount(c, x);
+    case 'stockCounts':
+      return count.stockCounts(c, x);
+    case 'stockCountLines':
+      return count.stockCountLines(c, x);
     case 'sisTerm':
       return sis.sisTerm(c, x);
     case 'sisTerms':
@@ -544,6 +553,7 @@ export class Erp {
           const dryRun =
             (x.action === 'importItems' ||
               x.action === 'openingStock' ||
+              x.action === 'stockCount' ||
               x.action === 'sisSale' ||
               x.action === 'franchiseSale') &&
             x.dryRun;

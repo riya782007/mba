@@ -175,7 +175,8 @@ export async function post(
       | 'year_close'
       | 'voucher_sale'
       | 'opening'
-      | 'sis_sale';
+      | 'sis_sale'
+      | 'stock_count';
     sourceId: string | null;
     reference: string;
     narration?: string;
@@ -272,6 +273,29 @@ async function postEvent(c: Ctx, e: Event) {
         lines: [
           dr('INVENTORY', value, { site: String(p.site) }),
           cr('GRNI', value, { vendor: String(p.vendor) }),
+        ],
+      });
+    return true;
+  }
+  // E16: a stock count's shortage and excess against Stock shortage and
+  // damage, at the store or warehouse counted.
+  if (e.event === 'count.posted') {
+    const site = { site: String(p.site) };
+    const short = Number(p.short),
+      excess = Number(p.excess);
+    if (short || excess)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'stock_count',
+        sourceId: e.doc,
+        reference: 'COUNT ' + String(p.date),
+        narration: 'Stock count difference',
+        lines: [
+          dr('STOCK_SHORTAGE', short, site),
+          cr('INVENTORY', short, site),
+          dr('INVENTORY', excess, site),
+          cr('STOCK_SHORTAGE', excess, site),
         ],
       });
     return true;
