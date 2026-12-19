@@ -3,6 +3,7 @@ import { sitePolicy } from '@mba/contracts';
 import {
   ErpError,
   mulDiv,
+  planFranchiseSale,
   planSisSale,
   type SisItem,
   type SisRow,
@@ -98,17 +99,7 @@ export async function sisSale(c: Ctx, x: Cmd<'sisSale'>) {
         : 'PERIOD_ALREADY_REPORTED',
       409,
     );
-  const codes = JSON.stringify([
-    ...new Set(x.rows.map((r) => (r.sku ?? '').trim().toUpperCase())),
-  ]);
-  const items = (
-    await rows<Omit<SisItem, 'mrp'> & { mrp: string }>(
-      c.tx,
-      sql`select i.id,i.sku,i.barcode,s.uom,s.hsn,i.mrp from erp_item i join erp_style s on s.id=i.style_id
-          where i.sku = any(array(select jsonb_array_elements_text(${codes}::jsonb)))
-             or i.barcode = any(array(select jsonb_array_elements_text(${codes}::jsonb)))`,
-    )
-  ).map((i) => ({ ...i, mrp: Number(i.mrp) }));
+  const items = await reportItems(c, x.rows);
   const onHand = new Map(
     (
       await rows<{ item: string; qty: string }>(
@@ -202,6 +193,81 @@ export async function sisSales(c: Ctx, x: Cmd<'sisSales'>) {
       c.tx,
       sql`select r.id,r.report_ref "reportRef",r.period_from::text "from",r.period_to::text "to",s.code site,cu.name customer,r.margin_bp "marginBp",r.qty::text qty,r.sale_value::text "saleValue",r.margin::text margin,r.cost::text cost,i.doc_no "invoiceNo",i.total::text "invoiceTotal"
           from erp_sis_sale r join erp_site s on s.id=r.site_id join erp_customer cu on cu.id=r.customer_id join erp_sales_invoice i on i.id=r.invoice_id
+          where (${x.site ?? null}::uuid is null or r.site_id=${x.site ?? null}::uuid)
+          order by r.period_to desc,r.created_at desc limit 100`,
+    ),
+  };
+}
+
+// ---- E15: franchise (unmanaged) store sales reports ------------------------------
+
+async function reportItems(c: Ctx, list: { sku?: string }[]) {
+  const codes = JSON.stringify([
+    ...new Set(list.map((r) => (r.sku ?? '').trim().toUpperCase())),
+  ]);
+  return (
+    await rows<Omit<SisItem, 'mrp'> & { mrp: string }>(
+      c.tx,
+      sql`select i.id,i.sku,i.barcode,s.uom,s.hsn,i.mrp from erp_item i join erp_style s on s.id=i.style_id
+          where i.sku = any(array(select jsonb_array_elements_text(${codes}::jsonb)))
+             or i.barcode = any(array(select jsonb_array_elements_text(${codes}::jsonb)))`,
+    )
+  ).map((i) => ({ ...i, mrp: Number(i.mrp) }));
+}
+
+export async function franchiseSale(c: Ctx, x: Cmd<'franchiseSale'>) {
+  if (x.from > x.to) fail('INVALID_PERIOD');
+  const s = (
+    await rows<{ kind: string; active: boolean }>(
+      c.tx,
+      sql`select kind,active from erp_site where id=${x.site}`,
+    )
+  )[0];
+  if (!s) fail('SITE_NOT_FOUND', 404);
+  if (s.kind !== 'unmanaged') fail('NOT_A_FRANCHISE_STORE');
+  if (!s.active) fail('SITE_INACTIVE');
+  await c.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'erp-franchise:' + x.site},0))`,
+  );
+  const ref = x.reportRef.trim();
+  const before = await rows<{ ref: string }>(
+    c.tx,
+    sql`select report_ref ref from erp_franchise_sale where site_id=${x.site} and (report_ref=${ref} or (period_from<=${x.to}::date and period_to>=${x.from}::date)) limit 1`,
+  );
+  if (before.length)
+    fail(
+      before[0]?.ref === ref
+        ? 'REPORT_ALREADY_ENTERED'
+        : 'PERIOD_ALREADY_REPORTED',
+      409,
+    );
+  let plan;
+  try {
+    plan = planFranchiseSale(x.rows as SisRow[], await reportItems(c, x.rows));
+  } catch (e) {
+    if (e instanceof ErpError) fail(e.code);
+    throw e;
+  }
+  if (x.dryRun) return { committed: false, ...plan };
+  if (plan.summary.errors) fail('IMPORT_HAS_ERRORS');
+  if (!plan.lines.length) fail('NOTHING_TO_IMPORT');
+  const id = v7();
+  await c.tx.execute(
+    sql`insert into erp_franchise_sale(id,org_id,created_by,site_id,report_ref,period_from,period_to,qty,sale_value)values(${id},${c.org},${c.user},${x.site},${ref},${x.from},${x.to},${plan.summary.qty},${plan.summary.saleValue})`,
+  );
+  for (const [i, l] of plan.lines.entries())
+    await c.tx.execute(
+      sql`insert into erp_franchise_sale_line(id,org_id,sale_id,line_no,item_id,qty,sale_value)values(${v7()},${c.org},${id},${i + 1},${l.item},${l.qty},${l.saleValue})`,
+    );
+  return { committed: true, id, summary: plan.summary };
+}
+
+export async function franchiseSales(c: Ctx, x: Cmd<'franchiseSales'>) {
+  return {
+    sales: await rows(
+      c.tx,
+      sql`select r.id,r.report_ref "reportRef",r.period_from::text "from",r.period_to::text "to",s.code site,s.name "siteName",r.qty::text qty,r.sale_value::text "saleValue"
+          from erp_franchise_sale r join erp_site s on s.id=r.site_id
           where (${x.site ?? null}::uuid is null or r.site_id=${x.site ?? null}::uuid)
           order by r.period_to desc,r.created_at desc limit 100`,
     ),

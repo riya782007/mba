@@ -37,6 +37,32 @@ const keyOf = (by: Cmd<'report'>['by']) =>
     category: sql`coalesce(y.category,'—')`,
   })[by];
 
+// E15: what franchise stores report selling, by the same groupings. Their
+// stock and money are not in the books, so there is no cost or margin.
+async function franchise(c: Ctx, x: Cmd<'report'>) {
+  const from = x.from ?? '1900-01-01',
+    to = x.to ?? '2999-12-31';
+  const list = await rows<Record<string, string>>(
+    c.tx,
+    sql`select ${keyOf(x.by)} key,sum(s.qty)::bigint qty,sum(s.value)::bigint value
+      from (select r.period_to d,r.site_id site,l.item_id item,l.qty,l.sale_value value from erp_franchise_sale_line l join erp_franchise_sale r on r.id=l.sale_id where r.period_to between ${from}::date and ${to}::date) s
+      join erp_item i on i.id=s.item join erp_style y on y.id=i.style_id left join erp_site st on st.id=s.site
+      where (${x.site ?? null}::uuid is null or s.site=${x.site ?? null}::uuid) and (${x.unit ?? null}::uuid is null or st.ou_id=${x.unit ?? null}::uuid)
+      group by 1 order by 1`,
+  );
+  // Sum before converting milli-units for display. The CSV uses the same rows.
+  const qty = list.reduce((sum, r) => sum + Number(r.qty), 0);
+  const value = list.reduce((sum, r) => sum + Number(r.value), 0);
+  return {
+    rows: list.map((r) => ({
+      key: r.key,
+      qty: Number(r.qty) / 1000,
+      value: Number(r.value),
+    })),
+    total: { qty: qty / 1000, value },
+  };
+}
+
 async function sales(c: Ctx, x: Cmd<'report'>) {
   const list = await rows<Record<string, string>>(
     c.tx,
@@ -292,6 +318,8 @@ export async function report(c: Ctx, x: Cmd<'report'>) {
   switch (x.kind) {
     case 'sales':
       return sales(c, x);
+    case 'franchise':
+      return franchise(c, x);
     case 'crossTab':
       return crossTab(c, x);
     case 'stockAge':

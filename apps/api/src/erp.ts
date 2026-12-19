@@ -83,6 +83,7 @@ const READS = new Set([
   'purchaseRates',
   'sisTerms',
   'sisSales',
+  'franchiseSales',
   'costSheet',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
@@ -337,6 +338,10 @@ async function run(c: Ctx, x: ErpCommand) {
       return sis.sisSale(c, x);
     case 'sisSales':
       return sis.sisSales(c, x);
+    case 'franchiseSale':
+      return sis.franchiseSale(c, x);
+    case 'franchiseSales':
+      return sis.franchiseSales(c, x);
     case 'styles':
       return {
         styles: await rows(
@@ -539,7 +544,8 @@ export class Erp {
           const dryRun =
             (x.action === 'importItems' ||
               x.action === 'openingStock' ||
-              x.action === 'sisSale') &&
+              x.action === 'sisSale' ||
+              x.action === 'franchiseSale') &&
             x.dryRun;
           const write = !READS.has(x.action) && !dryRun;
           if ((write || dryRun) && !mayWrite(role, x.action))
