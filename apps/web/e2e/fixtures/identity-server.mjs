@@ -17,10 +17,6 @@ const accounts = new Map(),
 const accessTokens = new Map(),
   refreshTokens = new Map();
 const stockCounts = [];
-// Loyalty: rules saved from the settings screen; the counter customer holds
-// 120 points at ₹1, and 40 more that ran out and wait to be closed.
-const loyaltyRules = [];
-let loyaltyExpired = 40;
 const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
@@ -723,6 +719,9 @@ async function route(req, res) {
           actor.erpImported = plan.summary;
           return json(res, 200, { committed: true, summary: plan.summary });
         }
+        // Loyalty, per browser context: rules saved from the settings screen;
+        // the counter customer holds 120 points at ₹1, and 40 more that ran
+        // out and wait to be closed.
         case 'loyaltyRule': {
           try {
             checkLoyaltyRule(x);
@@ -738,15 +737,15 @@ async function route(req, res) {
             minRedeem: x.minRedeem ?? 0,
             maxRedeemBp: x.maxRedeemBp ?? 10000,
           };
-          loyaltyRules.unshift(rule);
+          (actor.loyaltyRules ??= []).unshift(rule);
           return json(res, 200, rule);
         }
         case 'loyaltyProgram':
           return json(res, 200, {
             today: '2026-12-19',
-            current: loyaltyRules[0] ?? null,
-            rules: loyaltyRules,
-            outstanding: loyaltyRules.length
+            current: actor.loyaltyRules?.[0] ?? null,
+            rules: actor.loyaltyRules ?? [],
+            outstanding: actor.loyaltyRules?.length
               ? [
                   {
                     unit: unit.id,
@@ -755,15 +754,15 @@ async function route(req, res) {
                     members: 1,
                     points: '120',
                     value: '12000',
-                    expiredPoints: String(loyaltyExpired),
-                    expiredValue: String(loyaltyExpired * 100),
+                    expiredPoints: String(actor.loyaltyExpired ?? 40),
+                    expiredValue: String((actor.loyaltyExpired ?? 40) * 100),
                   },
                 ]
               : [],
           });
         case 'loyaltyExpire': {
-          const points = loyaltyExpired;
-          loyaltyExpired = 0;
+          const points = actor.loyaltyExpired ?? 40;
+          actor.loyaltyExpired = 0;
           return json(res, 200, {
             asOf: '2026-12-19',
             lots: points ? 1 : 0,
@@ -772,7 +771,7 @@ async function route(req, res) {
           });
         }
         case 'loyalty': {
-          const rule = loyaltyRules[0];
+          const rule = actor.loyaltyRules?.[0];
           const lots = [
             {
               id: 'lot-1',
