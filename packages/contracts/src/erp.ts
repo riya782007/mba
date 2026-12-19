@@ -181,6 +181,27 @@ export const erpCommand = z.discriminatedUnion('action', [
       .max(1000),
   }),
   z.strictObject({ action: z.literal('sisSales'), site: id.optional() }),
+  // E15: a franchise (unmanaged) store's sales report, kept for
+  // sell-through only; no stock or invoice.
+  z.strictObject({
+    action: z.literal('franchiseSale'),
+    dryRun: z.boolean(),
+    site: id,
+    reportRef: z.string().trim().min(1).max(40),
+    from: date,
+    to: date,
+    rows: z
+      .array(
+        z.strictObject({
+          sku: importCell,
+          qty: importCell,
+          value: importCell,
+        }),
+      )
+      .min(1)
+      .max(1000),
+  }),
+  z.strictObject({ action: z.literal('franchiseSales'), site: id.optional() }),
   // E10: item master import from Excel (CSV or pasted cells). Raw cell text;
   // the server parses and checks every row. dryRun only reports.
   z.strictObject({
@@ -731,6 +752,7 @@ export const erpCommand = z.discriminatedUnion('action', [
       'receivables',
       'payables',
       'statements',
+      'franchise',
     ]),
     unit: id.optional(),
     site: id.optional(),
