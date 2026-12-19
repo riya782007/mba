@@ -21,7 +21,9 @@ const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
 const {
+  checkLoyaltyRule,
   costSheet,
+  maxRedeem,
   planFranchiseSale,
   planItemImport,
   planOpeningStock,
@@ -716,6 +718,80 @@ async function route(req, res) {
             return json(res, 422, { status: 422, code: 'IMPORT_HAS_ERRORS' });
           actor.erpImported = plan.summary;
           return json(res, 200, { committed: true, summary: plan.summary });
+        }
+        // Loyalty, per browser context: rules saved from the settings screen;
+        // the counter customer holds 120 points at ₹1, and 40 more that ran
+        // out and wait to be closed.
+        case 'loyaltyRule': {
+          try {
+            checkLoyaltyRule(x);
+          } catch (e) {
+            return json(res, 422, { status: 422, code: e.code });
+          }
+          const rule = {
+            id: randomUUID(),
+            from: x.from,
+            pointsPer100: x.pointsPer100,
+            pointValue: x.pointValue,
+            expiryDays: x.expiryDays,
+            minRedeem: x.minRedeem ?? 0,
+            maxRedeemBp: x.maxRedeemBp ?? 10000,
+          };
+          (actor.loyaltyRules ??= []).unshift(rule);
+          return json(res, 200, rule);
+        }
+        case 'loyaltyProgram':
+          return json(res, 200, {
+            today: '2026-12-19',
+            current: actor.loyaltyRules?.[0] ?? null,
+            rules: actor.loyaltyRules ?? [],
+            outstanding: actor.loyaltyRules?.length
+              ? [
+                  {
+                    unit: unit.id,
+                    code: 'MH',
+                    name: 'Northwind Apparel LLP',
+                    members: 1,
+                    points: '120',
+                    value: '12000',
+                    expiredPoints: String(actor.loyaltyExpired ?? 40),
+                    expiredValue: String((actor.loyaltyExpired ?? 40) * 100),
+                  },
+                ]
+              : [],
+          });
+        case 'loyaltyExpire': {
+          const points = actor.loyaltyExpired ?? 40;
+          actor.loyaltyExpired = 0;
+          return json(res, 200, {
+            asOf: '2026-12-19',
+            lots: points ? 1 : 0,
+            points,
+            value: points * 100,
+          });
+        }
+        case 'loyalty': {
+          const rule = actor.loyaltyRules?.[0];
+          const lots = [
+            {
+              id: 'lot-1',
+              earned: '2026-12-01',
+              expires: '2026-12-31',
+              points: 120,
+              pointValue: 100,
+            },
+          ];
+          return json(res, 200, {
+            phone: x.phone,
+            program: rule ?? null,
+            points: 120,
+            value: 12000,
+            expiringSoon: 120,
+            max: rule
+              ? maxRedeem(rule, lots, x.payable ?? 0, '2026-12-19')
+              : { points: 0, amount: 0 },
+            history: [],
+          });
         }
         case 'voucherSell':
           return json(res, 200, {
@@ -1544,6 +1620,23 @@ async function route(req, res) {
             promoDiscount: 35960,
             manualDiscount: 0,
             deficits: 0,
+            points: x.customerPhone
+              ? (() => {
+                  const used = (x.tenders ?? [])
+                    .filter((t) => t.mode === 'loyalty')
+                    .reduce((a, t) => a + t.amount, 0);
+                  const earned = Math.floor(((143800 - used) * 5) / 10000);
+                  return {
+                    earned,
+                    redeemed: used / 100,
+                    refunded: 0,
+                    reversed: 0,
+                    notRecovered: 0,
+                    balance: 120 - used / 100 + earned,
+                    balanceValue: (120 - used / 100 + earned) * 100,
+                  };
+                })()
+              : null,
           });
         case 'alternates':
           return json(res, 200, {

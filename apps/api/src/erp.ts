@@ -32,6 +32,7 @@ import * as count from './erp-count';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
 import * as itemImport from './erp-import';
+import * as loyaltyPoints from './erp-loyalty';
 import * as opening from './erp-opening';
 import * as production from './erp-production';
 import * as reports from './erp-reports';
@@ -90,6 +91,8 @@ const READS = new Set([
   'costSheet',
   'restock',
   'alternates',
+  'loyaltyProgram',
+  'loyalty',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -116,6 +119,7 @@ const COUNTER_READS = new Set([
   'day',
   'customers',
   'voucher',
+  'loyalty',
 ]);
 function mayRead(role: string, action: string) {
   return (
@@ -378,6 +382,14 @@ async function run(c: Ctx, x: ErpCommand) {
       return finance.ledger(c, x);
     case 'trial':
       return finance.trial(c, x);
+    case 'loyaltyRule':
+      return loyaltyPoints.loyaltyRule(c, x);
+    case 'loyaltyProgram':
+      return loyaltyPoints.loyaltyProgram(c);
+    case 'loyalty':
+      return loyaltyPoints.loyalty(c, x);
+    case 'loyaltyExpire':
+      return loyaltyPoints.loyaltyExpire(c, x);
     case 'voucherSell':
       return retail.voucherSell(c, x);
     case 'voucher':

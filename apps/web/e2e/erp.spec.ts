@@ -283,7 +283,9 @@ test('store counter: promotions, a bill with change, a return and the day end', 
       ).violations,
     ).toEqual([]);
 
-  await page.getByRole('button', { name: 'Promotions', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Offers and points', exact: true })
+    .click();
   await expect(
     page.getByRole('heading', { name: 'New promotion' }),
   ).toBeVisible();
@@ -292,6 +294,29 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await axe();
   await page.screenshot({
     path: info.outputPath('promotions.png'),
+    fullPage: true,
+  });
+
+  // Loyalty points: set the program, then close points that ran out.
+  await expect(page.getByText(/Not set up yet/)).toBeVisible();
+  await page.getByLabel('Points per ₹100 paid').fill('5');
+  await page.getByLabel('Value of 1 point (₹)').fill('1');
+  await page.getByLabel('Days points last (0 = never)').fill('365');
+  await page.getByLabel('Fewest points a customer can use').fill('50');
+  await page.getByLabel('Most of a bill points can pay (%)').fill('50');
+  await page.getByRole('button', { name: 'Save rules' }).click();
+  await expect(page.getByText('Loyalty rules saved')).toBeVisible();
+  await expect(
+    page.getByText(/Running now: 5 points per ₹100 · 1 point = ₹1\.00/),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Close expired points' }).click();
+  await expect(
+    page.getByText('Closed 40 expired points worth ₹40.00'),
+  ).toBeVisible();
+  await fits();
+  await axe();
+  await page.screenshot({
+    path: info.outputPath('loyalty-settings.png'),
     fullPage: true,
   });
 
@@ -306,6 +331,12 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await page.getByRole('button', { name: /TEE101-M-BLACK/ }).click();
   await page.getByRole('spinbutton', { name: 'Quantity' }).fill('2');
   await expect(page.getByText('Offer TEE2')).toBeVisible();
+  // The customer pays ₹120 of it with points.
+  await page.getByLabel('Customer mobile (optional)').fill('9876543210');
+  await page.getByRole('button', { name: 'Use 120 points (₹120.00)' }).click();
+  await expect(
+    page.getByRole('spinbutton', { name: 'Points', exact: true }),
+  ).toHaveValue('120.00');
   await page.getByRole('spinbutton', { name: 'Cash', exact: true }).focus();
   await page.getByLabel('Cash handed over (₹)').fill('1500');
   await expect(page.getByText('Change to return')).toBeVisible();
@@ -317,6 +348,11 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   });
   await page.getByRole('button', { name: 'Save bill' }).click();
   await expect(page.getByText('Bill saved · MB/00043')).toBeVisible();
+  await expect(
+    page.getByText(
+      '120 points used · 65 points earned · balance 65 points (₹65.00)',
+    ),
+  ).toBeVisible();
   await page.screenshot({
     path: info.outputPath('counter-receipt.png'),
     fullPage: true,

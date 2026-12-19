@@ -2824,11 +2824,11 @@ describe('authenticated account API', () => {
     });
     // ...are posted in order when it is.
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 28,
+      accounts: 30,
       posted: 2,
     });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 28,
+      accounts: 30,
       posted: 0,
     });
     const tr = (
@@ -4200,7 +4200,7 @@ describe('authenticated account API', () => {
         prefix: docType.slice(0, 3).toUpperCase() + '/',
         width: 5,
       });
-    expect((await ok({ action: 'financeSetup' })).accounts).toBe(28);
+    expect((await ok({ action: 'financeSetup' })).accounts).toBe(30);
     for (const [code, hsn, uom, price] of [
       ['FABRIC', '5208', 'MTR', 30000],
       ['BUTTON', '9606', 'PCS', 500],
@@ -4533,7 +4533,7 @@ describe('authenticated account API', () => {
         width: 5,
       });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 28,
+      accounts: 30,
       posted: 0,
     });
     for (const [code, hsn, mrp] of [
@@ -5060,6 +5060,189 @@ describe('authenticated account API', () => {
       (await ok({ action: 'restock', asOf: '2026-12-20', site: pun }))
         .suggestions,
     ).toEqual([]);
+
+    // Loyalty points: 10 points per ₹100, ₹1 a point, 30 days, at least 10
+    // points a time and at most half a bill. Earned on what is paid other than
+    // with points, used as a tender, given back and taken back on a return,
+    // and closed when they expire, with the books owing exactly what is left.
+    const phone = '9812345678';
+    await refused(
+      {
+        action: 'loyaltyRule',
+        from: '2026-12-01',
+        pointsPer100: 10,
+        pointValue: 0,
+        expiryDays: 30,
+      },
+      'INVALID_REQUEST',
+    );
+    await ok({
+      action: 'loyaltyRule',
+      from: '2026-12-01',
+      pointsPer100: 10,
+      pointValue: 100,
+      expiryDays: 30,
+      minRedeem: 10,
+      maxRedeemBp: 5000,
+    });
+    await ok({
+      action: 'grc',
+      unit,
+      site: pun,
+      vendor,
+      date: '2026-12-11',
+      lines: [{ item: teeL, qty: 3000, rate: 31000 }],
+    });
+    const one = await ok({
+      action: 'price',
+      site: pun,
+      date: '2026-12-11',
+      lines: [{ item: teeL, qty: 1000 }],
+    });
+    const earn1 = Math.floor((one.payable * 10) / 10000);
+    const p1 = await ok({
+      action: 'bill',
+      site: pun,
+      date: '2026-12-11',
+      clientRef: 'loyalty-0001',
+      customerPhone: phone,
+      lines: [{ item: teeL, qty: 1000 }],
+      tenders: [{ mode: 'card', amount: one.payable }],
+    });
+    expect(p1.points).toMatchObject({ earned: earn1, balance: earn1 });
+    const card = await ok({
+      action: 'loyalty',
+      site: pun,
+      phone,
+      payable: one.payable,
+      date: '2026-12-11',
+    });
+    const use = Math.min(earn1, Math.floor(one.payable / 2 / 100));
+    expect(card).toMatchObject({
+      points: earn1,
+      value: earn1 * 100,
+      max: { points: use, amount: use * 100 },
+    });
+    const second = {
+      action: 'bill',
+      site: pun,
+      date: '2026-12-11',
+      clientRef: 'loyalty-0002',
+      customerPhone: phone,
+      lines: [{ item: teeL, qty: 1000 }],
+      tenders: [
+        { mode: 'loyalty', amount: use * 100 },
+        { mode: 'card', amount: one.payable - use * 100 },
+      ],
+    };
+    await refused(
+      { ...second, customerPhone: undefined },
+      'LOYALTY_NEEDS_CUSTOMER',
+    );
+    await refused(
+      {
+        ...second,
+        tenders: [
+          { mode: 'loyalty', amount: 1050 },
+          { mode: 'card', amount: one.payable - 1050 },
+        ],
+      },
+      'POINTS_AMOUNT_NOT_EXACT',
+    );
+    await refused(
+      {
+        ...second,
+        tenders: [
+          { mode: 'loyalty', amount: 500 },
+          { mode: 'card', amount: one.payable - 500 },
+        ],
+      },
+      'POINTS_BELOW_MINIMUM',
+    );
+    const p2 = await ok(second);
+    const earn2 = Math.floor(((one.payable - use * 100) * 10) / 10000);
+    expect(p2.points).toMatchObject({
+      redeemed: use,
+      earned: earn2,
+      balance: earn1 - use + earn2,
+    });
+
+    // The second bill comes back: points it paid go back as points, and the
+    // points it earned are taken back.
+    const p2Line = (await ok({ action: 'findBill', q: p2.no })).bills[0]
+      .lines[0];
+    const back2 = await ok({
+      action: 'price',
+      site: pun,
+      date: '2026-12-11',
+      returns: [{ line: p2Line.id, qty: 1000 }],
+    });
+    const returnBill = {
+      action: 'bill',
+      site: pun,
+      date: '2026-12-11',
+      clientRef: 'loyalty-0003',
+      customerPhone: phone,
+      reason: 'Did not fit',
+      returns: [{ line: p2Line.id, qty: 1000 }],
+      tenders: [
+        { mode: 'loyalty', amount: -use * 100 - 100 },
+        { mode: 'card', amount: back2.payable + use * 100 + 100 },
+      ],
+    };
+    await refused(returnBill, 'LOYALTY_REFUND_OVER_PAID');
+    await refused(
+      { ...returnBill, customerPhone: '9800000000' },
+      'LOYALTY_OTHER_CUSTOMER',
+    );
+    const r2 = await ok({
+      ...returnBill,
+      tenders: [
+        { mode: 'loyalty', amount: -use * 100 },
+        { mode: 'card', amount: back2.payable + use * 100 },
+      ],
+    });
+    expect(r2.points).toMatchObject({
+      refunded: use,
+      reversed: earn2,
+      notRecovered: 0,
+      balance: earn1,
+    });
+
+    // A month later the points have expired; the books owe nothing.
+    const program = await ok({ action: 'loyaltyProgram' });
+    expect(program.current).toMatchObject({
+      pointsPer100: 10,
+      pointValue: 100,
+    });
+    const expired = await ok({ action: 'loyaltyExpire', asOf: '2027-01-31' });
+    expect(expired).toMatchObject({ points: earn1, value: earn1 * 100 });
+    expect(
+      await ok({ action: 'loyaltyExpire', asOf: '2027-01-31' }),
+    ).toMatchObject({ lots: 0, points: 0 });
+    const tbPoints = await ok({ action: 'trial' });
+    const pointsBal = (k: string) => {
+      const id = keyed.find((a) => a.systemKey === k)?.id;
+      const a = (
+        tbPoints.accounts as { id: string; debit: string; credit: string }[]
+      ).find((r) => r.id === id);
+      return Number(a?.debit ?? 0) - Number(a?.credit ?? 0);
+    };
+    // Everything earned was either taken back or expired, so the books owe
+    // nothing and the cost nets to zero.
+    expect(pointsBal('LOYALTY_POINTS')).toBe(0);
+    expect(pointsBal('LOYALTY_EXPENSE')).toBe(0);
+    const kinds = (
+      await ok({ action: 'loyalty', site: pun, phone, date: '2027-01-31' })
+    ).history.map((h: { kind: string }) => h.kind) as string[];
+    expect(kinds[0]).toBe('expire');
+    expect([...new Set(kinds)].sort()).toEqual([
+      'earn',
+      'expire',
+      'redeem',
+      'refund',
+      'reverse',
+    ]);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
       expect(
         (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,

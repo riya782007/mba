@@ -16,3 +16,4 @@ export * from './opening';
 export * from './sis';
 export * from './count';
 export * from './restock';
+export * from './loyalty';

@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import * as loyalty from './erp-loyalty';
 import {
   type Ctx,
   docNo,
@@ -469,7 +470,8 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
   const roundOff = payable - net;
 
   for (const t of x.tenders) {
-    if (!s.policy.paymentModes.includes(t.mode))
+    // Points are a tender wherever the loyalty program runs.
+    if (t.mode !== 'loyalty' && !s.policy.paymentModes.includes(t.mode))
       fail('PAYMENT_MODE_NOT_ALLOWED');
     if (Math.sign(t.amount) !== Math.sign(payable)) fail('TENDER_SIGN');
     if (t.mode === 'credit' && !x.customerPhone) fail('CREDIT_NEEDS_CUSTOMER');
@@ -499,6 +501,15 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
   const { change } = guard(() =>
     settleTenders(payable, x.tenders, payable > 0 ? x.cashGiven : undefined),
   );
+  const points = await loyalty.planBill(c, {
+    ou: s.ou,
+    date: x.date,
+    phone: x.customerPhone,
+    payable,
+    tenders: x.tenders,
+    refBill: [...refs][0],
+    returned: back.reduce((a, b) => a + b.net, 0),
+  });
 
   const id = v7();
   const no = await docNo(c, s.ou, 'pos_bill', x.date);
@@ -563,6 +574,9 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
       sql`insert into erp_voucher_use(id,org_id,voucher_id,bill_id,amount)values(${v7()},${c.org},${voucherId},${id},${amount})`,
     );
   }
+  const loyaltyPoints = points
+    ? await loyalty.applyBill(c, points, id, x.site)
+    : null;
   for (const d of short)
     await c.tx.execute(
       sql`insert into erp_stock_deficit(id,org_id,site_id,item_id,bill_id,on_date,qty,qty_left)values(${v7()},${c.org},${x.site},${d.item},${id},${x.date},${d.qty},${d.qty})`,
@@ -586,6 +600,7 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     promoDiscount: p?.promoDiscount ?? 0,
     manualDiscount: p?.manualDiscount ?? 0,
     deficits: short.length,
+    points: loyaltyPoints,
   };
 }
 
