@@ -553,6 +553,20 @@ test('production: BOM, job order, receive at landed cost and close', async ({
     .getByRole('button', { name: /TEE101-M-BLACK/ })
     .first()
     .click();
+  // Cost sheet: ₹331 of material + ₹150 job charge + ₹10 overheads.
+  await page
+    .getByRole('spinbutton', { name: 'Overheads per piece ₹' })
+    .fill('10');
+  await page.getByRole('button', { name: 'Work out cost sheet' }).click();
+  await expect(page.getByText('₹491.00')).toBeVisible();
+  await expect(page.getByText('₹1,031.10')).toBeVisible();
+  // Editing any input must hide the old price until the new calculation returns.
+  await page
+    .getByRole('spinbutton', { name: 'Overheads per piece ₹' })
+    .fill('20');
+  await expect(page.getByText('₹1,031.10')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Work out cost sheet' }).click();
+  await expect(page.getByText('₹1,052.10')).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);

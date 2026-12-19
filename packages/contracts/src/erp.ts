@@ -705,6 +705,17 @@ export const erpCommand = z.discriminatedUnion('action', [
     chargePerPiece: paise.default(0),
   }),
   z.strictObject({ action: z.literal('boms') }),
+  // Cost sheet: cost per piece from the latest BOM and the projected RSP.
+  z.strictObject({
+    action: z.literal('costSheet'),
+    item: id,
+    pricing: z.union([
+      z.strictObject({ markupBp: z.int().min(0).max(100_000) }),
+      z.strictObject({ marginBp: z.int().min(0).max(9_999) }),
+    ]),
+    overheadPerPiece: paise.default(0),
+    date: date.optional(),
+  }),
   z.strictObject({
     action: z.literal('jobOrder'),
     unit: id,
