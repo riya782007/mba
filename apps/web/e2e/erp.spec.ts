@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
+import { workbook } from './fixtures/workbook';
 import { signIn } from './sign-in';
 
 const shop = '66666666-6666-4666-8666-666666666666';
@@ -130,10 +131,12 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
   await expect(
     page.getByText('No item with this SKU or barcode; import items first'),
   ).toBeVisible();
-  await page
-    .getByLabel('Or paste stock cells from Excel')
-    .fill('SKU\tQty\tRate\nTEE101-M-BLACK\t12\t300');
-  await page.getByRole('button', { name: 'Read pasted stock' }).click();
+  await page.getByLabel('Excel or CSV file').setInputFiles(
+    workbook([
+      ['SKU', 'Qty', 'Rate'],
+      ['TEE101-M-BLACK', 12, 300],
+    ]),
+  );
   await page.getByRole('button', { name: 'Check stock rows: 1' }).click();
   await page
     .getByRole('button', { name: 'Save opening stock (₹3,600.00)' })
@@ -400,10 +403,12 @@ test('sales and distribution: credit hold, pick and dispatch, invoices, credit n
     page.getByText('No item with this SKU or barcode'),
   ).toBeVisible();
   await check('sales-sis');
-  await page
-    .getByRole('textbox', { name: 'Or paste report cells from Excel' })
-    .fill('SKU\tQty\tValue\nTEE101-M-BLACK\t2\t1798');
-  await page.getByRole('button', { name: 'Read pasted report' }).click();
+  await page.getByLabel('Excel or CSV file').setInputFiles(
+    workbook([
+      ['SKU', 'Qty', 'Value'],
+      ['TEE101-M-BLACK', 2, 1798],
+    ]),
+  );
   await page.getByRole('button', { name: 'Check report rows: 1' }).click();
   await page
     .getByRole('button', { name: 'Save report and bill the store (₹1,348.50)' })
@@ -634,4 +639,77 @@ test('bank and year end: statement upload, booking charges, debit note', async (
     ).violations,
   ).toEqual([]);
   await page.screenshot({ path: info.outputPath('books.png'), fullPage: true });
+});
+
+test('workbook import checks values, protects barcodes and invalidates the previous dry run', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Items', exact: true }).click();
+  const upload = page.getByLabel('Excel or CSV file');
+  const rows = [
+    [
+      'Style code',
+      'Style name',
+      'HSN',
+      'Brand',
+      'Size',
+      'Colour',
+      'MRP',
+      'Barcode',
+    ],
+    [
+      'LINEN7',
+      'Linen, woven',
+      '6105',
+      null,
+      'M',
+      'Beige',
+      1799.5,
+      '0012345678901',
+    ],
+  ];
+  await upload.setInputFiles(workbook(rows));
+  const req = page.waitForRequest(
+    (r) => r.postData()?.includes('importItems') === true,
+  );
+  await page.getByRole('button', { name: 'Check 1 rows' }).click();
+  expect((await req).postData()).toContain('0012345678901');
+  const save = page.getByRole('button', { name: /^Import 1 item/ });
+  await expect(save).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('workbook.png'),
+    fullPage: true,
+  });
+  for (const [fault, msg] of [
+    ['formula', 'Paste values'],
+    ['multiple', 'one visible sheet'],
+    ['hidden', 'hidden rows'],
+  ]) {
+    await upload.setInputFiles(workbook(rows, fault));
+    await expect(page.getByText(msg!, { exact: false }).first()).toBeVisible();
+    await expect(save).toHaveCount(0);
+  }
+  await upload.setInputFiles({
+    ...workbook(rows),
+    buffer: Buffer.alloc(2 * 1024 * 1024 + 1),
+  });
+  await expect(page.getByText(/smaller than 2 MB/)).toBeVisible();
+  await upload.setInputFiles({ ...workbook(rows), buffer: Buffer.from('bad') });
+  await expect(page.getByText(/Cannot read this workbook/)).toBeVisible();
+  await upload.setInputFiles({
+    name: 'items.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'Style code,Style name,HSN,Size,Colour,MRP\nTWILL8,Twill,6105,L,Blue,1299',
+    ),
+  });
+  await page.getByRole('button', { name: 'Check 1 rows' }).click();
+  await expect(save).toBeVisible();
+  await page.getByLabel('Or paste cells from Excel').fill('different');
+  await expect(save).toHaveCount(0);
 });

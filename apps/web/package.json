@@ -24,6 +24,7 @@
     "@mba/pricing": "workspace:*",
     "@mba/scan": "workspace:*",
     "@mba/ui": "workspace:*",
+    "fflate": "^0.8.4",
     "jose": "^6.1.3",
     "jsqr": "^1.4.0",
     "next": "^15.5.12",
