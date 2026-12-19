@@ -4,7 +4,7 @@ import { ErpError, parseDelimited, sisRows } from '@mba/erp-core';
 import { useCallback, useEffect, useState } from 'react';
 
 import { AccountRequestError } from './account/client';
-import { importMessage } from './erp-import';
+import { ImportFile, importMessage } from './erp-import';
 import { importTable } from './erp-workbook';
 
 // E14: shop-in-shop counters. Terms name the department store and the margin
@@ -406,25 +406,12 @@ export function SisTab({
             onChange={(e) => (setPTo(e.target.value), setPlan(undefined))}
           />
         </label>
-        <label>
-          <span>{bi('Excel or CSV file', 'Excel या CSV फ़ाइल')}</span>
-          <small>
-            {bi(
-              'Use a single .xlsx sheet with values only. Keep barcodes as text.',
-              'एक .xlsx शीट में केवल वैल्यू रखें। बारकोड टेक्स्ट में रखें।',
-            )}
-          </small>
-          <input
-            type="file"
-            disabled={busy}
-            accept=".xlsx,.csv,.tsv,.txt,text/csv,text/plain"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) await read(f);
-            }}
-          />
-        </label>
+        <ImportFile
+          bi={bi}
+          busy={busy}
+          clear={!!paste || (!busy && !rows.length)}
+          onRead={read}
+        />
         <label>
           <span>
             {bi(

@@ -7,7 +7,7 @@ import {
   parseDelimited,
   tableToRows,
 } from '@mba/erp-core';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { AccountRequestError } from './account/client';
 import { importTable } from './erp-workbook';
@@ -146,6 +146,44 @@ export function importMessage(bi: Bi, code: string) {
   return t ? bi(t[0], t[1]) : code;
 }
 
+export function ImportFile({
+  bi,
+  busy,
+  clear,
+  onRead,
+}: {
+  bi: Bi;
+  busy: boolean;
+  clear: boolean;
+  onRead: (file: File, label: string) => Promise<void>;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (clear && input.current) input.current.value = '';
+  }, [clear]);
+  return (
+    <label>
+      <span>{bi('Excel or CSV file', 'Excel या CSV फ़ाइल')}</span>
+      <small>
+        {bi(
+          'Use a single .xlsx sheet with values only. Keep barcodes as text.',
+          'एक .xlsx शीट में केवल वैल्यू रखें। बारकोड टेक्स्ट में रखें।',
+        )}
+      </small>
+      <input
+        ref={input}
+        type="file"
+        disabled={busy}
+        accept=".xlsx,.csv,.tsv,.txt,text/csv,text/plain"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (f) await onRead(f, f.name);
+        }}
+      />
+    </label>
+  );
+}
+
 export function ImportCard({
   bi,
   call,
@@ -243,25 +281,12 @@ export function ImportCard({
       >
         {bi('Download the template', 'टेम्पलेट डाउनलोड करें')}
       </a>
-      <label>
-        <span>{bi('Excel or CSV file', 'Excel या CSV फ़ाइल')}</span>
-        <small>
-          {bi(
-            'Use a single .xlsx sheet with values only. Keep barcodes as text.',
-            'एक .xlsx शीट में केवल वैल्यू रखें। बारकोड टेक्स्ट में रखें।',
-          )}
-        </small>
-        <input
-          type="file"
-          disabled={busy}
-          accept=".xlsx,.csv,.tsv,.txt,text/csv,text/plain"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            e.target.value = '';
-            if (f) await read(f, f.name);
-          }}
-        />
-      </label>
+      <ImportFile
+        bi={bi}
+        busy={busy}
+        clear={!!paste || (!busy && !rows.length)}
+        onRead={read}
+      />
       <label>
         <span>{bi('Or paste cells from Excel', 'या Excel से सेल पेस्ट करें')}</span>
         <textarea
