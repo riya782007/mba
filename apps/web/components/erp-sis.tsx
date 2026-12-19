@@ -4,7 +4,8 @@ import { ErpError, parseDelimited, sisRows } from '@mba/erp-core';
 import { useCallback, useEffect, useState } from 'react';
 
 import { AccountRequestError } from './account/client';
-import { importMessage } from './erp-import';
+import { ImportFile, importMessage } from './erp-import';
+import { importTable } from './erp-workbook';
 
 // E14: shop-in-shop counters. Terms name the department store and the margin
 // it keeps; its sales report (CSV or pasted cells) is checked first, then
@@ -180,6 +181,7 @@ export function SisTab({
     );
 
   const saveTerms = async () => {
+    setPlan(undefined);
     wait(true);
     say('');
     try {
@@ -198,19 +200,28 @@ export function SisTab({
       wait(false);
     }
   };
-  const read = (text: string) => {
+  const read = async (text: string | File) => {
     setPlan(undefined);
     say('');
+    wait(true);
+    if (typeof text !== 'string') setPaste('');
     try {
-      const out = sisRows(parseDelimited(text));
+      const table =
+        typeof text === 'string'
+          ? parseDelimited(text)
+          : await importTable(text);
+      const out = sisRows(table);
       if (!out.length) throw new ErpError('EMPTY_FILE');
       setRows(out);
     } catch (e) {
       setRows([]);
       say(message(bi, e instanceof ErpError ? e.code : 'EMPTY_FILE'));
+    } finally {
+      wait(false);
     }
   };
   const submit = async (dryRun: boolean) => {
+    setPlan(undefined);
     wait(true);
     say('');
     try {
@@ -238,7 +249,6 @@ export function SisTab({
       } else setPlan(res);
     } catch (e) {
       fail(e);
-      if (!dryRun) setPlan(undefined);
     } finally {
       wait(false);
     }
@@ -256,7 +266,14 @@ export function SisTab({
         </p>
         <label>
           <span>{bi('Counter', 'काउंटर')}</span>
-          <select value={site} onChange={(e) => setSite(e.target.value)}>
+          <select
+            disabled={busy}
+            value={site}
+            onChange={(e) => {
+              setSite(e.target.value);
+              setPlan(undefined);
+            }}
+          >
             {counters.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.code} · {x.name}
@@ -352,6 +369,7 @@ export function SisTab({
         <label>
           <span>{bi('Counter', 'काउंटर')}</span>
           <select
+            disabled={busy}
             value={site}
             onChange={(e) => (setSite(e.target.value), setPlan(undefined))}
           >
@@ -365,14 +383,19 @@ export function SisTab({
         <label>
           <span>{bi('Store report number', 'स्टोर रिपोर्ट नंबर')}</span>
           <input
+            disabled={busy}
             value={ref}
             maxLength={40}
-            onChange={(e) => setRef(e.target.value)}
+            onChange={(e) => {
+              setRef(e.target.value);
+              setPlan(undefined);
+            }}
           />
         </label>
         <label>
           <span>{bi('Sales from', 'बिक्री कब से')}</span>
           <input
+            disabled={busy}
             type="date"
             value={pFrom}
             onChange={(e) => (setPFrom(e.target.value), setPlan(undefined))}
@@ -381,22 +404,18 @@ export function SisTab({
         <label>
           <span>{bi('Sales to', 'बिक्री कब तक')}</span>
           <input
+            disabled={busy}
             type="date"
             value={pTo}
             onChange={(e) => (setPTo(e.target.value), setPlan(undefined))}
           />
         </label>
-        <label>
-          <span>{bi('CSV file', 'CSV फ़ाइल')}</span>
-          <input
-            type="file"
-            accept=".csv,.tsv,.txt,text/csv,text/plain"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (f) read(await f.text());
-            }}
-          />
-        </label>
+        <ImportFile
+          bi={bi}
+          busy={busy}
+          clear={!!paste || (!busy && !rows.length)}
+          onRead={read}
+        />
         <label>
           <span>
             {bi(
@@ -407,15 +426,21 @@ export function SisTab({
           <textarea
             rows={4}
             value={paste}
-            onChange={(e) => setPaste(e.target.value)}
+            disabled={busy}
+            onChange={(e) => {
+              setPaste(e.target.value);
+              setRows([]);
+              setPlan(undefined);
+              say('');
+            }}
             placeholder={'SKU\tQty\tValue'}
           />
         </label>
         <div className="erpImportActions">
           <button
             type="button"
-            disabled={!paste.trim()}
-            onClick={() => read(paste)}
+            disabled={busy || !paste.trim()}
+            onClick={() => void read(paste)}
           >
             {bi('Read pasted report', 'पेस्ट की रिपोर्ट पढ़ें')}
           </button>

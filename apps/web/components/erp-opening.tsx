@@ -4,7 +4,8 @@ import { ErpError, openingRows, parseDelimited } from '@mba/erp-core';
 import { useState } from 'react';
 
 import { AccountRequestError } from './account/client';
-import { importMessage } from './erp-import';
+import { ImportFile, importMessage } from './erp-import';
+import { importTable } from './erp-workbook';
 
 // E13: opening stock at one store or warehouse from Excel. The server checks
 // every row first; Import is offered only when none has an error. The value
@@ -84,19 +85,28 @@ export function OpeningStockCard({
     [busy, wait] = useState(false);
   const unit = managed.find((s) => s.id === site)?.unit ?? '';
 
-  const read = (text: string) => {
+  const read = async (text: string | File) => {
     setPlan(undefined);
     say('');
+    wait(true);
+    if (typeof text !== 'string') setPaste('');
     try {
-      const out = openingRows(parseDelimited(text));
+      const table =
+        typeof text === 'string'
+          ? parseDelimited(text)
+          : await importTable(text);
+      const out = openingRows(table);
       if (!out.length) throw new ErpError('EMPTY_FILE');
       setRows(out);
     } catch (e) {
       setRows([]);
       say(message(bi, e instanceof ErpError ? e.code : 'EMPTY_FILE'));
+    } finally {
+      wait(false);
     }
   };
   const submit = async (dryRun: boolean) => {
+    setPlan(undefined);
     wait(true);
     say('');
     try {
@@ -123,7 +133,6 @@ export function OpeningStockCard({
       say(
         message(bi, e instanceof AccountRequestError ? e.code : 'SAVE_FAILED'),
       );
-      if (!dryRun) setPlan(undefined);
     } finally {
       wait(false);
     }
@@ -147,6 +156,7 @@ export function OpeningStockCard({
       <label>
         <span>{bi('Store or warehouse', 'स्टोर या गोदाम')}</span>
         <select
+          disabled={busy}
           value={site}
           onChange={(e) => (setSite(e.target.value), setPlan(undefined))}
         >
@@ -160,22 +170,18 @@ export function OpeningStockCard({
       <label>
         <span>{bi('Stock as on', 'किस तारीख का स्टॉक')}</span>
         <input
+          disabled={busy}
           type="date"
           value={date}
           onChange={(e) => (setDate(e.target.value), setPlan(undefined))}
         />
       </label>
-      <label>
-        <span>{bi('CSV file', 'CSV फ़ाइल')}</span>
-        <input
-          type="file"
-          accept=".csv,.tsv,.txt,text/csv,text/plain"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            if (f) read(await f.text());
-          }}
-        />
-      </label>
+      <ImportFile
+        bi={bi}
+        busy={busy}
+        clear={!!paste || (!busy && !rows.length)}
+        onRead={read}
+      />
       <label>
         <span>
           {bi('Or paste stock cells from Excel', 'या Excel से स्टॉक सेल पेस्ट करें')}
@@ -183,15 +189,21 @@ export function OpeningStockCard({
         <textarea
           rows={4}
           value={paste}
-          onChange={(e) => setPaste(e.target.value)}
+          disabled={busy}
+          onChange={(e) => {
+            setPaste(e.target.value);
+            setRows([]);
+            setPlan(undefined);
+            say('');
+          }}
           placeholder={'SKU\tQty\tRate'}
         />
       </label>
       <div className="erpImportActions">
         <button
           type="button"
-          disabled={!paste.trim()}
-          onClick={() => read(paste)}
+          disabled={busy || !paste.trim()}
+          onClick={() => void read(paste)}
         >
           {bi('Read pasted stock', 'पेस्ट किया स्टॉक पढ़ें')}
         </button>
