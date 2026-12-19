@@ -1,0 +1,824 @@
+import { z } from 'zod';
+
+// ERP Foundation (E0) commands: Admin -> Organization (units, sites),
+// numbering series, period locks, and the style x size x colour item master.
+
+const id = z.uuid();
+const version = z.int().positive();
+const code = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9][A-Z0-9-]{0,11}$/);
+const stateCode = z.string().regex(/^(0[1-9]|[12][0-9]|3[0-8]|97|99)$/);
+const paise = z.int().min(0).max(1_000_000_000);
+const date = z.iso.date();
+
+export const siteKind = z.enum([
+  'head_office',
+  'warehouse',
+  'distribution_center',
+  'store_coco',
+  'store_fofo',
+  'shop_in_shop',
+  'unmanaged',
+]);
+export const docType = z.enum([
+  'job_receipt',
+  'receipt',
+  'po',
+  'grc',
+  'purchase_invoice',
+  'purchase_return',
+  'debit_note',
+  'credit_note',
+  'transfer_out',
+  'transfer_in',
+  'sales_order',
+  'delivery_challan',
+  'sales_invoice',
+  'sales_return',
+  'service_invoice',
+  'pos_bill',
+  'journal',
+  'job_order',
+  'payment',
+]);
+
+// POS master policy enforced at every counter of the site.
+export const sitePolicy = z.strictObject({
+  negativeStock: z.boolean().default(false),
+  maxManualDiscountBp: z.int().min(0).max(10_000).default(0),
+  roundTo: z.enum(['paise', 'rupee']).default('rupee'),
+  pettyCashHeads: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
+  paymentModes: z
+    .array(z.enum(['cash', 'card', 'upi', 'gift_voucher', 'wallet', 'credit']))
+    .min(1)
+    .default(['cash', 'card', 'upi']),
+  dayEndRequired: z.boolean().default(true),
+});
+export type SitePolicy = z.infer<typeof sitePolicy>;
+
+const sizeOrColour = (max: number) => z.string().trim().min(1).max(max);
+const importCell = z.string().max(200).optional();
+export const styleInput = z.strictObject({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9][A-Z0-9._/-]{0,23}$/),
+  name: z.string().trim().min(2).max(120),
+  hsn: z.string().regex(/^[0-9]{4}([0-9]{2}){0,2}$/),
+  uom: z.enum(['PCS', 'PAIR', 'SET', 'MTR', 'KG']).default('PCS'),
+  department: z.string().trim().max(40).optional(),
+  category: z.string().trim().max(40).optional(),
+  brand: z.string().trim().max(40).optional(),
+  sizes: z.array(sizeOrColour(12)).min(1).max(40),
+  colours: z.array(sizeOrColour(30)).min(1).max(40),
+  mrp: paise,
+  rsp: paise,
+  wsp: paise,
+});
+export type StyleInput = z.infer<typeof styleInput>;
+
+// Quantities in milli-units (1 piece = 1000), money in paise.
+const qty = z.int().min(1).max(1_000_000_000);
+const lines = <T extends z.ZodRawShape>(shape: T) =>
+  z.array(z.strictObject(shape)).min(1).max(200);
+
+export const erpCommand = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('view') }),
+  z.strictObject({
+    action: z.literal('unit'),
+    id: id.optional(),
+    version: version.optional(),
+    code,
+    legalName: z.string().trim().min(2).max(100),
+    gstin: z.string().trim().toUpperCase().optional(),
+    stateCode: stateCode.optional(),
+    address: z.string().trim().max(300).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('site'),
+    id: id.optional(),
+    version: version.optional(),
+    unit: id,
+    code,
+    name: z.string().trim().min(2).max(80),
+    kind: siteKind,
+    stateCode,
+    city: z.string().trim().max(60).optional(),
+    active: z.boolean().default(true),
+    policy: sitePolicy.default(sitePolicy.parse({})),
+  }),
+  z.strictObject({
+    action: z.literal('series'),
+    unit: id,
+    docType,
+    fiscalYear: z.string().regex(/^20[0-9]{2}-[0-9]{2}$/),
+    prefix: z.string().regex(/^[A-Za-z0-9/-]{0,12}$/),
+    width: z.int().min(1).max(10),
+    startAt: z.int().min(1).default(1),
+  }),
+  z.strictObject({
+    action: z.literal('lock'),
+    unit: id,
+    module: z.enum(['inventory', 'finance']),
+    lockedThrough: date,
+  }),
+  z.strictObject({ action: z.literal('style'), style: styleInput }),
+  z.strictObject({
+    action: z.literal('items'),
+    style: id,
+  }),
+  // E13: opening stock at one store or warehouse, from Excel (SKU or
+  // barcode, quantity, cost per unit). dryRun only reports.
+  z.strictObject({
+    action: z.literal('openingStock'),
+    dryRun: z.boolean(),
+    unit: id,
+    site: id,
+    date,
+    rows: z
+      .array(
+        z.strictObject({
+          sku: importCell,
+          qty: importCell,
+          rate: importCell,
+        }),
+      )
+      .min(1)
+      .max(1000),
+  }),
+  z.strictObject({ action: z.literal('openings') }),
+  // E14: shop-in-shop counters. Terms are the department store (a customer)
+  // and its margin from a date; a sales report bills the store for what it
+  // sold less the margin. Raw cell text; dryRun only reports.
+  z.strictObject({
+    action: z.literal('sisTerm'),
+    site: id,
+    customer: id,
+    marginBp: z.number().int().min(0).max(9999),
+    from: date,
+  }),
+  z.strictObject({ action: z.literal('sisTerms'), site: id.optional() }),
+  z.strictObject({
+    action: z.literal('sisSale'),
+    dryRun: z.boolean(),
+    site: id,
+    reportRef: z.string().trim().min(1).max(40),
+    from: date,
+    to: date,
+    rows: z
+      .array(
+        z.strictObject({
+          sku: importCell,
+          qty: importCell,
+          value: importCell,
+        }),
+      )
+      .min(1)
+      .max(1000),
+  }),
+  z.strictObject({ action: z.literal('sisSales'), site: id.optional() }),
+  // E10: item master import from Excel (CSV or pasted cells). Raw cell text;
+  // the server parses and checks every row. dryRun only reports.
+  z.strictObject({
+    action: z.literal('importItems'),
+    dryRun: z.boolean(),
+    rows: z
+      .array(
+        z.strictObject({
+          styleCode: importCell,
+          styleName: importCell,
+          hsn: importCell,
+          uom: importCell,
+          department: importCell,
+          category: importCell,
+          brand: importCell,
+          size: importCell,
+          colour: importCell,
+          mrp: importCell,
+          rsp: importCell,
+          wsp: importCell,
+          barcode: importCell,
+        }),
+      )
+      .min(1)
+      .max(1000),
+  }),
+  z.strictObject({
+    action: z.literal('vendor'),
+    id: id.optional(),
+    version: version.optional(),
+    code,
+    name: z.string().trim().min(2).max(100),
+    gstin: z.string().trim().toUpperCase().optional(),
+    stateCode: stateCode.optional(),
+    paymentDays: z.int().min(0).max(365).default(30),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({
+    action: z.literal('lookup'),
+    q: z.string().trim().min(1).max(40),
+  }),
+  z.strictObject({
+    action: z.literal('po'),
+    unit: id,
+    site: id,
+    vendor: id,
+    date,
+    // Without a rate the line takes the vendor's list rate for the date.
+    lines: lines({ item: id, qty, rate: paise.optional() }),
+  }),
+  // E11: vendor price lists (insert-only; a later date replaces a rate).
+  z.strictObject({
+    action: z.literal('vendorPrice'),
+    vendor: id,
+    target: z.union([
+      z.strictObject({ item: id }),
+      z.strictObject({ style: id }),
+    ]),
+    rate: paise,
+    from: date,
+  }),
+  z.strictObject({ action: z.literal('vendorPrices'), vendor: id }),
+  z.strictObject({
+    action: z.literal('purchaseRates'),
+    vendor: id,
+    date,
+    items: z.array(id).min(1).max(200),
+  }),
+  z.strictObject({ action: z.literal('approve'), po: id, version }),
+  z.strictObject({ action: z.literal('cancel'), po: id, version }),
+  z.strictObject({
+    action: z.literal('grc'),
+    unit: id,
+    site: id,
+    vendor: id,
+    po: id.optional(),
+    date,
+    vendorRef: z.string().trim().max(40).optional(),
+    lines: lines({
+      item: id,
+      qty,
+      rate: paise.optional(),
+      poLine: id.optional(),
+    }),
+  }),
+  z.strictObject({
+    action: z.literal('send'),
+    unit: id,
+    from: id,
+    to: id,
+    date,
+    lines: lines({ item: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('receive'),
+    transfer: id,
+    version,
+    date,
+    lines: lines({
+      line: id,
+      qty: z.int().min(0).max(1_000_000_000),
+      reason: z.string().trim().min(2).max(200).optional(),
+    }),
+  }),
+  z.strictObject({
+    action: z.literal('stock'),
+    site: id.optional(),
+    q: z.string().trim().max(40).default(''),
+  }),
+  z.strictObject({ action: z.literal('moves'), item: id, site: id.optional() }),
+  z.strictObject({
+    action: z.literal('documents'),
+    kind: z.enum(['po', 'grc', 'transfer']),
+  }),
+  // ---- Finance (E2) ----
+  z.strictObject({ action: z.literal('financeSetup') }),
+  z.strictObject({
+    action: z.literal('account'),
+    id: id.optional(),
+    version: version.optional(),
+    code: z.string().regex(/^[0-9]{3,6}$/),
+    name: z.string().trim().min(2).max(80),
+    kind: z.enum(['asset', 'liability', 'equity', 'income', 'expense']),
+    isCash: z.boolean().default(false),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({ action: z.literal('uninvoiced'), vendor: id }),
+  z.strictObject({
+    action: z.literal('invoice'),
+    unit: id,
+    vendor: id,
+    grcs: z.array(id).min(1).max(50),
+    vendorInvoiceNo: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9/-]{1,16}$/),
+    vendorInvoiceDate: date,
+    date,
+    // Per GRC line: the vendor's billed rate and GST rate when they differ.
+    lines: z
+      .array(
+        z.strictObject({
+          grcLine: id,
+          rate: paise.optional(),
+          taxBp: z.int().min(0).max(2800).optional(),
+        }),
+      )
+      .max(500)
+      .default([]),
+    tdsBp: z.int().min(0).max(3000).default(0),
+    tdsSection: z
+      .string()
+      .regex(/^[0-9]{3}[A-Z]{0,2}$/)
+      .optional(),
+  }),
+  z.strictObject({
+    action: z.literal('payment'),
+    unit: id,
+    vendor: id,
+    account: id,
+    date,
+    amount: z.int().min(1).max(100_000_000_000),
+    mode: z.enum(['neft', 'rtgs', 'imps', 'upi', 'cheque', 'cash']),
+    reference: z.string().trim().max(40).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('journal'),
+    unit: id,
+    date,
+    narration: z.string().trim().min(2).max(200),
+    lines: z
+      .array(
+        z.strictObject({
+          account: id,
+          debit: z.int().min(0).max(100_000_000_000),
+          credit: z.int().min(0).max(100_000_000_000),
+        }),
+      )
+      .min(2)
+      .max(100),
+  }),
+  z.strictObject({
+    action: z.literal('reverse'),
+    journal: id,
+    date,
+    narration: z.string().trim().min(2).max(200),
+  }),
+  z.strictObject({
+    action: z.literal('ledger'),
+    unit: id.optional(),
+    account: id.optional(),
+    vendor: id.optional(),
+    customer: id.optional(),
+    from: date.optional(),
+    to: date.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('trial'),
+    unit: id.optional(),
+    from: date.optional(),
+    to: date.optional(),
+  }),
+  // ---- Retail and POS (E3) ----
+  z.strictObject({
+    action: z.literal('promotion'),
+    id: id.optional(),
+    version: version.optional(),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9][A-Z0-9-]{0,15}$/),
+    name: z.string().trim().min(2).max(80),
+    basis: z.enum(['mrp', 'net']).default('net'),
+    buyStyles: z.array(id).min(1).max(500),
+    getStyles: z.array(id).min(1).max(500).optional(),
+    slabs: z
+      .array(
+        z
+          .strictObject({
+            min: z.int().min(0).max(100_000_000_000),
+            max: z.int().min(0).max(100_000_000_000).optional(),
+            percentBp: z.int().min(1).max(10_000).optional(),
+            amount: z.int().min(1).max(100_000_000_000).optional(),
+          })
+          .refine(
+            (s) => (s.percentBp === undefined) !== (s.amount === undefined),
+            {
+              message: 'Give a percent or an amount',
+            },
+          ),
+      )
+      .min(1)
+      .max(10),
+    sites: z.array(id).min(1).max(500),
+    startsOn: date,
+    endsOn: date,
+    priority: z.int().min(1).max(999).default(100),
+    status: z.enum(['test', 'active', 'stopped']).default('test'),
+  }),
+  z.strictObject({ action: z.literal('promotions') }),
+  z.strictObject({
+    action: z.literal('dayOpen'),
+    site: id,
+    date,
+    openingFloat: z.int().min(0).max(100_000_000),
+  }),
+  z.strictObject({
+    action: z.literal('price'),
+    site: id,
+    date,
+    lines: z
+      .array(z.strictObject({ item: id, qty, parityOf: id.optional() }))
+      .max(200)
+      .default([]),
+    returns: z
+      .array(z.strictObject({ line: id, qty }))
+      .max(200)
+      .default([]),
+    manualBp: z.int().min(0).max(10_000).default(0),
+    // HQ test mode: also apply promotions still in test, without saving anything.
+    includeTest: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('bill'),
+    site: id,
+    date,
+    clientRef: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+    lines: z
+      .array(z.strictObject({ item: id, qty, parityOf: id.optional() }))
+      .max(200)
+      .default([]),
+    returns: z
+      .array(z.strictObject({ line: id, qty }))
+      .max(200)
+      .default([]),
+    manualBp: z.int().min(0).max(10_000).default(0),
+    tenders: z
+      .array(
+        z.strictObject({
+          mode: z.enum([
+            'cash',
+            'card',
+            'upi',
+            'gift_voucher',
+            'wallet',
+            'credit',
+          ]),
+          amount: z
+            .int()
+            .min(-100_000_000_000)
+            .max(100_000_000_000)
+            .refine((v) => v !== 0),
+          reference: z.string().trim().max(40).optional(),
+        }),
+      )
+      .max(10)
+      .default([]),
+    cashGiven: z.int().min(0).max(100_000_000_000).optional(),
+    customerPhone: z
+      .string()
+      .regex(/^[6-9][0-9]{9}$/)
+      .optional(),
+    customerName: z.string().trim().max(80).optional(),
+    reason: z.string().trim().min(2).max(120).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('findBill'),
+    q: z.string().trim().min(3).max(16),
+  }),
+  z.strictObject({ action: z.literal('bills'), site: id, date }),
+  z.strictObject({
+    action: z.literal('pettyCash'),
+    site: id,
+    head: z.string().trim().min(1).max(40),
+    amount: z.int().min(1).max(10_000_000),
+    narration: z.string().trim().max(120).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('dayClose'),
+    site: id,
+    counted: z.int().min(0).max(100_000_000_000),
+    deposited: z.int().min(0).max(100_000_000_000),
+    floatRetained: z.int().min(0).max(100_000_000),
+    note: z.string().trim().max(200).optional(),
+  }),
+  z.strictObject({ action: z.literal('day'), site: id, date: date.optional() }),
+  // ---- Sales and distribution (E4) ----
+  z.strictObject({
+    action: z.literal('customer'),
+    id: id.optional(),
+    version: version.optional(),
+    code,
+    name: z.string().trim().min(2).max(100),
+    gstin: z.string().trim().toUpperCase().optional(),
+    stateCode: stateCode.optional(),
+    creditLimit: z.int().min(0).max(100_000_000_000).nullable().default(null),
+    creditDays: z.int().min(0).max(365).default(30),
+    priceList: id.nullable().optional(),
+    phone: z
+      .string()
+      .regex(/^[6-9][0-9]{9}$/)
+      .optional(),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({
+    action: z.literal('customers'),
+    q: z.string().trim().max(40).default(''),
+  }),
+  z.strictObject({
+    action: z.literal('priceList'),
+    id: id.optional(),
+    version: version.optional(),
+    code,
+    name: z.string().trim().min(2).max(80),
+    rules: z
+      .array(
+        z
+          .strictObject({
+            id: z.string().regex(/^[A-Za-z0-9_-]{1,20}$/),
+            priority: z.int().min(1).max(999),
+            from: date.optional(),
+            to: date.optional(),
+            match: z
+              .strictObject({
+                category: z.string().trim().min(1).max(40).optional(),
+                brand: z.string().trim().min(1).max(40).optional(),
+                style: z.string().trim().min(1).max(24).optional(),
+              })
+              .default({}),
+            mode: z.enum(['fixed', 'markup', 'markdown']),
+            price: paise.optional(),
+            basis: z.enum(['rsp', 'wsp']).optional(),
+            bp: z.int().min(0).max(100_000).optional(),
+          })
+          .refine(
+            (r) =>
+              r.mode === 'fixed'
+                ? r.price !== undefined
+                : r.basis !== undefined && r.bp !== undefined,
+            {
+              message:
+                'Fixed needs a price; markup or markdown needs a basis and percent',
+            },
+          ),
+      )
+      .max(500),
+  }),
+  z.strictObject({ action: z.literal('priceLists') }),
+  z.strictObject({
+    action: z.literal('so'),
+    unit: id,
+    site: id,
+    customer: id,
+    date,
+    lines: lines({
+      item: id,
+      qty,
+      rate: paise.optional(),
+      discountBp: z.int().min(0).max(10_000).default(0),
+    }),
+  }),
+  z.strictObject({ action: z.literal('soRelease'), so: id, version }),
+  z.strictObject({ action: z.literal('soCancel'), so: id, version }),
+  z.strictObject({
+    action: z.literal('challan'),
+    so: id,
+    date,
+    lines: lines({ soLine: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('salesInvoice'),
+    challans: z.array(id).min(1).max(50),
+    date,
+  }),
+  z.strictObject({
+    action: z.literal('serviceInvoice'),
+    unit: id,
+    customer: id,
+    date,
+    lines: lines({
+      description: z.string().trim().min(2).max(120),
+      sac: z.string().regex(/^99[0-9]{4}$/),
+      qty: qty.default(1000),
+      rate: paise,
+      taxBp: z.int().min(0).max(2800),
+    }),
+  }),
+  z.strictObject({
+    action: z.literal('receipt'),
+    unit: id,
+    customer: id,
+    account: id,
+    date,
+    amount: z.int().min(1).max(100_000_000_000),
+    mode: z.enum(['neft', 'rtgs', 'imps', 'upi', 'cheque', 'cash']),
+    reference: z.string().trim().max(40).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('salesReturn'),
+    invoice: id,
+    date,
+    reason: z.string().trim().min(2).max(120),
+    lines: lines({ line: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('salesDocs'),
+    kind: z.enum(['so', 'challan', 'invoice', 'return', 'receipt']),
+    customer: id.optional(),
+  }),
+  // ---- GST returns (E5) ----
+  z.strictObject({
+    action: z.literal('gstr1'),
+    unit: id,
+    month: z.string().regex(/^20[0-9]{2}-(0[1-9]|1[0-2])$/),
+  }),
+  // E12: TDS return (Form 26Q data) for a quarter, e.g. "2026-27 Q3".
+  z.strictObject({
+    action: z.literal('tds'),
+    unit: id,
+    quarter: z.string().regex(/^20[0-9]{2}-[0-9]{2} Q[1-4]$/),
+  }),
+  z.strictObject({
+    action: z.literal('gstr3b'),
+    unit: id,
+    month: z.string().regex(/^20[0-9]{2}-(0[1-9]|1[0-2])$/),
+  }),
+  z.strictObject({
+    action: z.literal('recon2b'),
+    unit: id,
+    month: z.string().regex(/^20[0-9]{2}-(0[1-9]|1[0-2])$/),
+    portal: z
+      .array(
+        z.strictObject({
+          gstin: z
+            .string()
+            .trim()
+            .toUpperCase()
+            .regex(/^[0-9]{2}[A-Z0-9]{13}$/),
+          number: z.string().trim().min(1).max(16),
+          taxable: z.int().min(-100_000_000_000).max(100_000_000_000),
+          tax: z.int().min(-100_000_000_000).max(100_000_000_000),
+        }),
+      )
+      .max(5000),
+  }),
+  // ---- Production (E6) ----
+  z.strictObject({
+    action: z.literal('bom'),
+    item: id,
+    lines: z
+      .array(
+        z.strictObject({
+          material: id,
+          perPiece: z.int().min(1).max(1_000_000_000),
+          shrinkBp: z.int().min(0).max(9_999).default(0),
+        }),
+      )
+      .min(1)
+      .max(100),
+    chargePerPiece: paise.default(0),
+  }),
+  z.strictObject({ action: z.literal('boms') }),
+  z.strictObject({
+    action: z.literal('jobOrder'),
+    unit: id,
+    site: id,
+    jobber: id,
+    item: id,
+    date,
+    pieces: z.int().min(1).max(10_000_000),
+    rate: paise.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('jobIssue'),
+    job: id,
+    date,
+    lines: lines({ material: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('jobReceive'),
+    job: id,
+    date,
+    pieces: z.int().min(1).max(10_000_000),
+  }),
+  z.strictObject({
+    action: z.literal('jobReturn'),
+    job: id,
+    date,
+    lines: lines({ material: id, qty }),
+  }),
+  z.strictObject({
+    action: z.literal('jobCancel'),
+    job: id,
+    version,
+    date,
+    pieces: z.int().min(1).max(10_000_000),
+  }),
+  z.strictObject({ action: z.literal('jobClose'), job: id, version, date }),
+  z.strictObject({ action: z.literal('jobs') }),
+  // ---- Reports (E7) ----
+  z.strictObject({
+    action: z.literal('report'),
+    kind: z.enum([
+      'sales',
+      'crossTab',
+      'stockAge',
+      'receivables',
+      'payables',
+      'statements',
+    ]),
+    unit: id.optional(),
+    site: id.optional(),
+    from: date.optional(),
+    to: date.optional(),
+    by: z
+      .enum(['day', 'month', 'store', 'style', 'brand', 'category'])
+      .default('day'),
+  }),
+  // ---- Books (E8) ----
+  z.strictObject({
+    action: z.literal('purchaseReturn'),
+    invoice: id,
+    date,
+    reason: z.string().trim().min(2).max(120),
+    lines: lines({ line: id, qty }),
+  }),
+  z.strictObject({ action: z.literal('billLines'), invoice: id }),
+  z.strictObject({ action: z.literal('purchaseBills') }),
+  z.strictObject({
+    action: z.literal('bankImport'),
+    account: id,
+    lines: z
+      .array(
+        z.strictObject({
+          date,
+          description: z.string().trim().min(1).max(200),
+          reference: z.string().trim().max(60).optional(),
+          amount: z
+            .int()
+            .min(-100_000_000_000)
+            .max(100_000_000_000)
+            .refine((v) => v !== 0),
+        }),
+      )
+      .min(1)
+      .max(5000),
+  }),
+  z.strictObject({ action: z.literal('bankAutoMatch'), account: id }),
+  z.strictObject({
+    action: z.literal('bankMatch'),
+    bankLine: id,
+    journalLine: id,
+  }),
+  z.strictObject({ action: z.literal('bankUnmatch'), bankLine: id }),
+  z.strictObject({
+    action: z.literal('bankBook'),
+    bankLine: id,
+    unit: id,
+    against: id,
+  }),
+  z.strictObject({
+    action: z.literal('brs'),
+    account: id,
+    asOf: date.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('yearClose'),
+    unit: id,
+    fiscalYear: z.string().regex(/^20[0-9]{2}-[0-9]{2}$/),
+  }),
+  // ---- Gift vouchers and store access (E9) ----
+  z.strictObject({
+    action: z.literal('voucherSell'),
+    site: id,
+    value: z.int().min(100).max(100_000_000),
+    validDays: z.int().min(30).max(1100).default(365),
+    mode: z.enum(['cash', 'card', 'upi']),
+    reference: z.string().trim().max(40).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('voucher'),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^GV[A-Z0-9]{10}$/),
+  }),
+  z.strictObject({ action: z.literal('staff') }),
+  z.strictObject({
+    action: z.literal('siteAccess'),
+    user: id,
+    sites: z.array(id).max(500),
+  }),
+  z.strictObject({
+    action: z.literal('styles'),
+    q: z.string().trim().max(40).default(''),
+    page: z.int().min(0).max(1000).default(0),
+  }),
+]);
+export type ErpCommand = z.infer<typeof erpCommand>;

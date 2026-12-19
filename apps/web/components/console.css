@@ -747,3 +747,367 @@
     transition: none;
   }
 }
+
+/* ERP line entry */
+.erpLines {
+  display: grid;
+  gap: 8px;
+}
+.erpLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 110px 40px;
+  gap: 8px;
+  align-items: center;
+}
+.erpLine b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.erpFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* ERP list rows: few fields, never break a word, wrap onto a second line on phones */
+.nej .erpRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35em 1.2em;
+  width: 100%;
+  min-height: 0;
+  padding: 0.85em 1.1em;
+  font-size: 0.91em;
+  font-weight: 500;
+  color: inherit;
+  text-align: left;
+  justify-content: flex-start;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+}
+.nej .erpRow:first-child {
+  border-top: 0;
+}
+.erpRow > b {
+  flex: 0 0 auto;
+  min-width: 9.5em;
+  overflow-wrap: anywhere;
+}
+.erpRow > span {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.erpRow > span:last-child {
+  margin-left: auto;
+  display: flex;
+  gap: 0.4em;
+  color: inherit;
+}
+.nej .erpRow button {
+  min-height: 36px;
+  padding: 0.3em 0.8em;
+  white-space: nowrap;
+}
+.nej .erpLine button {
+  min-height: 40px;
+}
+@media (max-width: 560px) {
+  .erpRow > b {
+    flex-basis: 100%;
+  }
+  .erpRow > span:last-child {
+    margin-left: 0;
+  }
+  .erpLine {
+    grid-template-columns: minmax(0, 1fr) 72px 88px 40px;
+  }
+}
+.nej .erpLine.erpReceive {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+.erpLine.erpReceive b {
+  grid-column: 1 / -1;
+  white-space: normal;
+}
+.erpLines + button,
+.erpLine + button,
+.nejCard form > button + button,
+.nejGrid > form > button + button {
+  margin-top: 0.6em;
+}
+.nejGrid > form > .primary {
+  margin-top: 0.8em;
+}
+.nejGrid > form > button + button {
+  margin-left: 0.5em;
+}
+.erpVoucherLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.erpEmpty {
+  padding: 1em 1.1em;
+  color: var(--muted);
+}
+@media (max-width: 560px) {
+  .erpVoucherLine {
+    grid-template-columns: 1fr 1fr;
+  }
+  .erpVoucherLine select {
+    grid-column: 1 / -1;
+  }
+}
+.erpWarn {
+  color: #b42318;
+  font-weight: 650;
+}
+.erpFilters > select,
+.erpFilters > input {
+  width: auto;
+  flex: 0 1 220px;
+  min-width: 0;
+}
+
+/* ERP store counter */
+.posGrid {
+  display: grid;
+  gap: 1em;
+  margin: 1em 0 2em;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+  align-items: start;
+}
+@media (max-width: 950px) {
+  .posGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.posPay {
+  position: sticky;
+  top: 1em;
+}
+.posStatus {
+  margin: 0 0 1em;
+  color: var(--muted);
+}
+.posHits {
+  margin: 0.5em 0 1em;
+  max-height: 18em;
+  overflow: auto;
+}
+.posLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 0.4em 0;
+  border-bottom: 1px solid var(--line);
+}
+.posLine b {
+  overflow-wrap: anywhere;
+}
+.posLine small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.posLine > span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.posReturn {
+  margin-top: 1.2em;
+}
+.posReturn summary {
+  cursor: pointer;
+  font-weight: 650;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.posTotals {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.35em 1em;
+  margin: 0.8em 0 1em;
+}
+.posTotals dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.posTotals .posDue {
+  font-weight: 750;
+  font-size: 1.25em;
+  border-top: 1px solid var(--line);
+  padding-top: 0.35em;
+}
+.posModes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0 8px;
+}
+.posChange {
+  font-size: 1.1em;
+}
+.posChecks,
+.posSlabs {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.6em 0.9em;
+  margin: 0 0 0.9em;
+}
+.posChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1em;
+}
+.posChecks label {
+  margin: 0.2em 0;
+  color: inherit;
+}
+.posSlabs .erpVoucherLine {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 8px;
+}
+.posReceipt {
+  margin-top: 1em;
+  padding: 1em;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .posReceipt,
+  .posReceipt * {
+    visibility: visible;
+  }
+  .posReceipt {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 80mm;
+    border: 0;
+  }
+  .posReceipt button {
+    display: none;
+  }
+}
+.nej .posToggle,
+.nej .posChecks label {
+  display: flex;
+  gap: 0.5em;
+  align-items: flex-start;
+}
+.nej .posToggle input,
+.nej .posChecks input {
+  width: 1.2em;
+  height: 1.2em;
+  min-height: 0;
+  flex: none;
+  margin-top: 0.15em;
+}
+.gstTable {
+  overflow-x: auto;
+  margin: 0.4em 0 1.2em;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.gstTable table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+}
+.gstTable th,
+.gstTable td {
+  padding: 0.5em 0.7em;
+  text-align: left;
+  white-space: nowrap;
+  border-top: 1px solid var(--line);
+}
+.gstTable th {
+  border-top: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+.nej h4 {
+  margin: 1.2em 0 0.3em;
+}
+.nej .erpFilters [aria-pressed='true'] {
+  background: #11493f;
+  color: #fff;
+}
+.posBank {
+  grid-template-columns: minmax(0, 1fr) auto minmax(140px, 220px) auto;
+}
+@media (max-width: 640px) {
+  .posBank {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+.booksMsg {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-weight: 600;
+}
+
+/* E10 item import */
+.erpImport {
+  grid-column: 1 / -1;
+}
+.erpImport textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.erpImportActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6em;
+  margin: 0.6em 0;
+}
+.erpImportSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 0.6em;
+  margin: 0.8em 0;
+}
+.erpImportSummary > div {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.6em 0.8em;
+}
+.erpImportSummary dt {
+  font-size: 0.85em;
+}
+.erpImportSummary dd {
+  margin: 0;
+  font-size: 1.4em;
+  font-weight: 600;
+}
+.erpImport .erpCheck {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+/* E12 TDS return: a fieldset grows to its widest content unless told not
+   to (phones already set this), so wide tables scroll inside their own box
+   instead of widening the page; long notes wrap. */
+.nej fieldset {
+  min-width: 0;
+}
+.erpTds {
+  min-width: 0;
+  max-width: 100%;
+}
+.gstTable td .erpWrapCell {
+  display: inline-block;
+  min-width: 14em;
+  max-width: 28em;
+  white-space: normal;
+}

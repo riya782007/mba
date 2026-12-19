@@ -2,6 +2,7 @@
 // login, the token service, and the account API; application code never imports it.
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
 const issuer = 'http://127.0.0.1:3101';
@@ -17,6 +18,10 @@ const accessTokens = new Map(),
   refreshTokens = new Map();
 const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
+// The item import plan comes from the real engine against the fixture master.
+const { planItemImport, planOpeningStock, planSisSale } = createRequire(
+  import.meta.url,
+)('@mba/erp-core');
 
 function json(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -114,6 +119,7 @@ async function route(req, res) {
     // This test-only control is scoped by the cookie of this browser context.
     const actor = identity(req, res);
     if (path === '/test/staff') actor.staff = true;
+    if (path === '/test/erp') actor.erp = true;
     if (path === '/test/short-lived' && req.method === 'POST')
       actor.lifetime = 5;
     if (path === '/test/revoke' && req.method === 'POST') {
@@ -255,6 +261,1337 @@ async function route(req, res) {
       );
       return json(res, status, payload);
     }
+    if (path.startsWith('/v1/me/erp/') && req.method === 'POST') {
+      const x = JSON.parse(await body(req));
+      if (!actor.erp)
+        return json(res, 402, {
+          status: 402,
+          code: 'feature_locked',
+          plan: 'erp',
+        });
+      const unit = {
+        id: '11111111-1111-4111-8111-111111111111',
+        code: 'MH',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: '27AAPFU0939F1ZV',
+        stateCode: '27',
+        address: null,
+        version: 1,
+      };
+      const sites = [
+        [
+          '22222222-2222-4222-8222-222222222221',
+          'WH1',
+          'Bhiwandi Warehouse',
+          'warehouse',
+        ],
+        [
+          '22222222-2222-4222-8222-222222222222',
+          'MUM1',
+          'Andheri West',
+          'store_coco',
+        ],
+        [
+          '22222222-2222-4222-8222-222222222223',
+          'MUM2',
+          'Phoenix Palladium',
+          'shop_in_shop',
+        ],
+      ].map(([id, code, name, kind]) => ({
+        id,
+        unit: unit.id,
+        code,
+        name,
+        kind,
+        stateCode: '27',
+        city: 'Mumbai',
+        active: true,
+        policy: { negativeStock: false, maxManualDiscountBp: 1000 },
+        version: 1,
+      }));
+      const vendors = [
+        {
+          id: '33333333-3333-4333-8333-333333333331',
+          code: 'TK',
+          name: 'Tiruppur Knits',
+          gstin: null,
+          stateCode: '33',
+          paymentDays: 45,
+          active: true,
+          version: 1,
+        },
+        {
+          id: '33333333-3333-4333-8333-333333333332',
+          code: 'SD',
+          name: 'Surat Denim House',
+          gstin: null,
+          stateCode: '24',
+          paymentDays: 30,
+          active: true,
+          version: 1,
+        },
+      ];
+      const chart = [
+        ['1100', 'Cash in hand', 'asset', 'CASH', true],
+        ['1110', 'Bank', 'asset', 'BANK', true],
+        ['1200', 'Inventory', 'asset', 'INVENTORY', false],
+        ['1210', 'Goods in transit', 'asset', 'GOODS_IN_TRANSIT', false],
+        ['1300', 'Input CGST', 'asset', 'GST_IN_CGST', false],
+        ['1301', 'Input SGST', 'asset', 'GST_IN_SGST', false],
+        ['1302', 'Input IGST', 'asset', 'GST_IN_IGST', false],
+        [
+          '2100',
+          'Accounts payable (vendors)',
+          'liability',
+          'ACCOUNTS_PAYABLE',
+          false,
+        ],
+        ['2110', 'Goods received not invoiced', 'liability', 'GRNI', false],
+        ['2200', 'TDS payable', 'liability', 'TDS_PAYABLE', false],
+        ['3000', "Owner's capital", 'equity', 'CAPITAL', false],
+        ['4000', 'Sales', 'income', 'SALES', false],
+        [
+          '5100',
+          'Purchase price variance',
+          'expense',
+          'PURCHASE_PRICE_VARIANCE',
+          false,
+        ],
+        [
+          '5200',
+          'Stock shortage and damage',
+          'expense',
+          'STOCK_SHORTAGE',
+          false,
+        ],
+      ].map(([code, name, kind, systemKey, isCash], i) => ({
+        id: '77777777-7777-4777-8777-7777777777' + String(10 + i),
+        code,
+        name,
+        kind,
+        systemKey,
+        isCash,
+        active: true,
+        version: 1,
+      }));
+      const item = (id, sku, size, colour) => ({
+        id,
+        sku,
+        size,
+        colour,
+        style: 'Crew Neck Tee',
+        hsn: '6109',
+        mrp: 99900,
+        wsp: 54000,
+        barcode: null,
+        rsp: 89900,
+        active: true,
+      });
+      const items = [
+        item(
+          '44444444-4444-4444-8444-444444444441',
+          'TEE101-M-BLACK',
+          'M',
+          'Black',
+        ),
+        item(
+          '44444444-4444-4444-8444-444444444442',
+          'TEE101-L-BLACK',
+          'L',
+          'Black',
+        ),
+        item(
+          '44444444-4444-4444-8444-444444444443',
+          'TEE101-M-OFFWHITE',
+          'M',
+          'Off White',
+        ),
+      ];
+      switch (x.action) {
+        case 'view':
+          return json(res, 200, {
+            units: [unit],
+            sites,
+            series: ['po', 'grc', 'transfer_out', 'sales_invoice'].map(
+              (docType, i) => ({
+                id: randomUUID(),
+                unit: unit.id,
+                docType,
+                fiscalYear: '2026-27',
+                prefix: 'MUM/2627/',
+                width: 5,
+                nextNo: [12, 31, 7, 1520][i],
+              }),
+            ),
+            locks: [
+              { unit: unit.id, module: 'finance', lockedThrough: '2026-11-30' },
+            ],
+            vendors,
+            accounts: actor.erpFinance ? chart : [],
+            finance: Boolean(actor.erpFinance),
+            role: 'owner',
+            styles: 2,
+          });
+        case 'financeSetup':
+          actor.erpFinance = true;
+          return json(res, 200, { accounts: chart.length, posted: 7 });
+        case 'trial': {
+          const amounts = {
+            CASH: 1000000,
+            INVENTORY: 2700000,
+            GST_IN_IGST: 15500,
+            PURCHASE_PRICE_VARIANCE: 10000,
+            STOCK_SHORTAGE: 30000,
+            BANK: -200000,
+            ACCOUNTS_PAYABLE: -125190,
+            TDS_PAYABLE: -310,
+            CAPITAL: -1000000,
+            GRNI: -2430000,
+          };
+          const rows = chart.map((a) => {
+            const v = amounts[a.systemKey] ?? 0;
+            return {
+              ...a,
+              debit: String(Math.max(v, 0)),
+              credit: String(Math.max(-v, 0)),
+            };
+          });
+          return json(res, 200, {
+            accounts: rows,
+            debit: 3755500,
+            credit: 3755500,
+            profit: -40000,
+            assets: 3515500,
+            liabilities: 2555500,
+            equity: 1000000,
+          });
+        }
+        case 'uninvoiced':
+          return json(res, 200, {
+            grcs: [
+              {
+                id: randomUUID(),
+                docNo: 'MUM/2627/00030',
+                date: '2026-12-16',
+                value: '1860000',
+                vendorRef: 'TK/881',
+                lines: [
+                  {
+                    id: randomUUID(),
+                    sku: 'TEE101-M-BLACK',
+                    hsn: '6109',
+                    qty: 60000,
+                    rate: 31000,
+                    value: 1860000,
+                  },
+                ],
+              },
+            ],
+          });
+        case 'ledger':
+          return json(res, 200, {
+            opening: 0,
+            lines: [
+              {
+                date: '2026-12-06',
+                reference: 'PU/00001',
+                narration: 'Vendor bill TK/2026/0042',
+                debit: '0',
+                credit: '325190',
+                balance: '-325190',
+                journal: randomUUID(),
+              },
+              {
+                date: '2026-12-10',
+                reference: 'PA/00001',
+                narration: 'Paid by NEFT UTR123',
+                debit: '200000',
+                credit: '0',
+                balance: '-125190',
+                journal: randomUUID(),
+              },
+            ],
+          });
+        case 'styles':
+          return json(res, 200, {
+            styles: [
+              {
+                id: '55555555-5555-4555-8555-555555555551',
+                code: 'TEE101',
+                name: 'Crew Neck Tee',
+                hsn: '6109',
+                brand: 'Kapda',
+                category: 'Tees',
+                items: 12,
+              },
+              {
+                id: '55555555-5555-4555-8555-555555555552',
+                code: 'DNM220',
+                name: 'Slim Fit Denim',
+                hsn: '6203',
+                brand: 'Kapda',
+                category: 'Jeans',
+                items: 18,
+              },
+            ],
+          });
+        case 'items':
+          return json(res, 200, { items });
+        case 'openingStock': {
+          const plan = planOpeningStock(
+            x.rows,
+            items.map((i) => ({ ...i, uom: 'PCS' })),
+            new Set(),
+          );
+          if (x.dryRun) return json(res, 200, { committed: false, ...plan });
+          return json(res, 200, {
+            committed: true,
+            id: randomUUID(),
+            summary: plan.summary,
+          });
+        }
+        case 'sisTerms':
+          return json(res, 200, {
+            terms: [
+              {
+                id: randomUUID(),
+                site: sites[2].id,
+                siteCode: 'MUM2',
+                siteName: 'Phoenix Palladium',
+                customer: '88888888-8888-4888-8888-888888888881',
+                customerName: 'Bengaluru Traders',
+                marginBp: 2500,
+                from: '2026-12-01',
+              },
+            ],
+          });
+        case 'sisTerm':
+          return json(res, 200, { id: randomUUID() });
+        case 'sisSales':
+          return json(res, 200, { sales: [] });
+        case 'sisSale': {
+          const plan = planSisSale(
+            x.rows,
+            items.map((i) => ({ ...i, uom: 'PCS' })),
+            new Map(items.map((i) => [i.id, 10_000])),
+            {
+              marginBp: 2500,
+              date: x.to,
+              supplierState: '27',
+              placeOfSupply: '29',
+            },
+          );
+          if (x.dryRun)
+            return json(res, 200, {
+              committed: false,
+              marginBp: 2500,
+              ...plan,
+            });
+          return json(res, 200, {
+            committed: true,
+            id: randomUUID(),
+            invoice: { docNo: 'INV/00033', total: 134900 },
+            summary: plan.summary,
+          });
+        }
+        case 'importItems': {
+          const plan = planItemImport(x.rows, {
+            styles: [
+              {
+                code: 'TEE101',
+                name: 'Crew Neck Tee',
+                hsn: '6109',
+                uom: 'PCS',
+                department: null,
+                category: 'Tees',
+                brand: 'Kapda',
+              },
+            ],
+            items: [
+              {
+                styleCode: 'TEE101',
+                size: 'M',
+                colour: 'Black',
+                sku: 'TEE101-M-BLACK',
+                barcode: null,
+              },
+            ],
+          });
+          if (x.dryRun) return json(res, 200, { committed: false, ...plan });
+          if (plan.summary.errors)
+            return json(res, 422, { status: 422, code: 'IMPORT_HAS_ERRORS' });
+          actor.erpImported = plan.summary;
+          return json(res, 200, { committed: true, summary: plan.summary });
+        }
+        case 'voucherSell':
+          return json(res, 200, {
+            id: randomUUID(),
+            code: 'GVK7M2Q9X4PA',
+            value: x.value,
+            expiresOn: '2027-12-17',
+          });
+        case 'voucher':
+          return json(res, 200, {
+            code: x.code,
+            value: '50000',
+            balance: '50000',
+            soldOn: '2026-12-17',
+            expiresOn: '2027-12-17',
+          });
+        case 'staff':
+          return json(res, 200, {
+            staff: [
+              {
+                id: actor.id ?? randomUUID(),
+                name: 'Owner',
+                email: 'owner@example.com',
+                role: 'owner',
+                sites: [],
+              },
+              {
+                id: '66666666-6666-4666-8666-666666666661',
+                name: 'Priya (cashier)',
+                email: 'priya@example.com',
+                role: 'member',
+                sites: actor.erpAccess ?? [],
+              },
+            ],
+          });
+        case 'siteAccess':
+          actor.erpAccess = x.sites;
+          return json(res, 200, { user: x.user, sites: x.sites });
+        case 'brs':
+          return json(res, 200, {
+            asOf: x.asOf,
+            bookBalance: -200250,
+            bankBalance: 799750,
+            notInBank: [
+              {
+                id: randomUUID(),
+                date: '2026-12-02',
+                amount: -1000000,
+                ref: 'REV',
+                narration: 'Reversal of capital',
+              },
+            ],
+            notInBooks: actor.erpBanked
+              ? []
+              : [
+                  {
+                    id: randomUUID(),
+                    date: '2026-12-31',
+                    amount: -250,
+                    ref: null,
+                    description: 'Account charges',
+                  },
+                ],
+          });
+        case 'bankImport':
+          return json(res, 200, { added: x.lines.length, skipped: 0 });
+        case 'bankAutoMatch':
+          return json(res, 200, { matched: 2, left: 1 });
+        case 'bankBook':
+        case 'bankMatch':
+          actor.erpBanked = true;
+          return json(res, 200, { ok: true });
+        case 'purchaseBills':
+          return json(res, 200, {
+            bills: [
+              {
+                id: randomUUID(),
+                docNo: 'PI/00001',
+                date: '2026-12-06',
+                vendorNo: 'TK/2026/0042',
+                vendor: 'Tiruppur Knits',
+                total: 325500,
+                returned: 0,
+              },
+            ],
+          });
+        case 'billLines':
+          return json(res, 200, {
+            lines: [
+              {
+                id: randomUUID(),
+                sku: items[0].sku,
+                qty: 10000,
+                rate: 31000,
+                taxable: 310000,
+                taxBp: 500,
+                returned: 0,
+              },
+            ],
+          });
+        case 'purchaseReturn':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'DN/00001',
+            total: 65100,
+            tds: 62,
+            cost: 60000,
+          });
+        case 'yearClose':
+          return json(res, 200, {
+            profit: 4201181,
+            lockedThrough: '2027-03-31',
+          });
+        case 'report': {
+          const reports = {
+            sales: {
+              rows: [
+                {
+                  key: 'DNM220',
+                  qty: 14,
+                  taxable: 2998800,
+                  tax: 539784,
+                  cost: 1540000,
+                  margin: 1458800,
+                  marginBp: 4865,
+                },
+                {
+                  key: 'TEE101',
+                  qty: 61,
+                  taxable: 4572381,
+                  tax: 228619,
+                  cost: 1830000,
+                  margin: 2742381,
+                  marginBp: 5998,
+                },
+              ],
+              total: {
+                qty: 75,
+                taxable: 7571181,
+                tax: 768403,
+                cost: 3370000,
+                margin: 4201181,
+              },
+            },
+            crossTab: {
+              months: ['2026-11', '2026-12'],
+              rows: [
+                { store: 'MUM1', values: [3100000, 4572381] },
+                { store: 'WH1', values: [0, 959520] },
+              ],
+            },
+            stockAge: {
+              asOf: '2026-12-17',
+              buckets: ['0–30', '31–60', '61–90', '91–180', '180+'],
+              rows: [
+                {
+                  key: 'TEE101',
+                  qty: [40, 12, 0, 0, 3],
+                  value: [1200000, 360000, 0, 0, 90000],
+                },
+              ],
+            },
+            receivables: {
+              asOf: '2026-12-17',
+              buckets: ['Not due', '1–30', '31–60', '61–90', '90+'],
+              rows: [
+                {
+                  party: 'Bengaluru Traders',
+                  buckets: [0, 0, 507526, 0, 0],
+                  total: 507526,
+                  open: [],
+                },
+              ],
+            },
+            payables: {
+              asOf: '2026-12-17',
+              buckets: ['Not due', '1–30', '31–60', '61–90', '90+'],
+              rows: [
+                {
+                  party: 'Tiruppur Knits',
+                  buckets: [125190, 0, 0, 0, 0],
+                  total: 125190,
+                  open: [],
+                },
+              ],
+            },
+            statements: {
+              pnl: {
+                income: [{ code: '4000', name: 'Sales', amount: 7571181 }],
+                expense: [
+                  { code: '5000', name: 'Cost of goods sold', amount: 3370000 },
+                ],
+                profit: 4201181,
+              },
+              balanceSheet: {
+                assets: [
+                  { code: '1100', name: 'Cash in hand', amount: 5201181 },
+                ],
+                liabilities: [],
+                equity: [
+                  { code: '3000', name: "Owner's capital", amount: 1000000 },
+                  { code: '—', name: 'Profit to date', amount: 4201181 },
+                ],
+                totalAssets: 5201181,
+                totalLiabilitiesAndEquity: 5201181,
+              },
+            },
+          };
+          return json(res, 200, reports[x.kind]);
+        }
+        case 'jobs':
+          return json(res, 200, {
+            jobs: [
+              {
+                id: '99999999-9999-4999-8999-999999999991',
+                docNo: 'JO/00003',
+                date: '2026-12-02',
+                status: 'open',
+                version: 2,
+                qty: 20000,
+                received: 10000,
+                cancelled: 0,
+                rate: 15000,
+                sku: 'SHIRT-STD-WHITE',
+                jobber: 'Stitch Unit',
+                site: sites[0].id,
+                wip: 331000,
+                materials: [
+                  {
+                    material: items[1].id,
+                    sku: 'FABRIC-STD-WHITE',
+                    required: 31500,
+                    issued: 31500,
+                    returned: 0,
+                    issuedValue: 630000,
+                    returnedValue: 0,
+                  },
+                  {
+                    material: items[2].id,
+                    sku: 'BUTTON-STD-WHITE',
+                    required: 160000,
+                    issued: 160000,
+                    returned: 0,
+                    issuedValue: 32000,
+                    returnedValue: 0,
+                  },
+                ],
+              },
+            ],
+          });
+        case 'boms':
+          return json(res, 200, {
+            boms: [
+              {
+                id: randomUUID(),
+                item: items[0].id,
+                sku: 'SHIRT-STD-WHITE',
+                version: 1,
+                chargePerPiece: 15000,
+                lines: [
+                  { material: items[1].id, perPiece: 1500, shrinkBp: 500 },
+                  { material: items[2].id, perPiece: 8000, shrinkBp: 0 },
+                ],
+                materials: [],
+              },
+            ],
+          });
+        case 'bom':
+          return json(res, 200, { id: randomUUID(), version: 2 });
+        case 'jobOrder':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'JO/00004',
+            requirement: {},
+          });
+        case 'jobIssue':
+        case 'jobReturn':
+          return json(res, 200, { id: randomUUID(), value: 165500 });
+        case 'jobReceive':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'JR/00002',
+            material: 331000,
+            charges: 150000,
+            perPiece: 48100,
+          });
+        case 'jobCancel':
+        case 'jobClose':
+          return json(res, 200, {
+            id: randomUUID(),
+            wastage: 0,
+            materialToReturn: {},
+          });
+        case 'gstr1': {
+          const rate = (taxable, igst, cgst = 0) => ({
+            rate: 500,
+            taxable,
+            igst,
+            cgst,
+            sgst: cgst,
+          });
+          return json(res, 200, {
+            gstin: unit.gstin,
+            period: { from: x.month + '-01', to: x.month + '-30' },
+            b2b: [
+              {
+                id: randomUUID(),
+                no: 'INV/00031',
+                date: x.month + '-05',
+                value: 1259400,
+                pos: '29',
+                gstin: '29AAPFU0939F1ZT',
+                name: 'Bengaluru Traders',
+                rates: [rate(1199400, 59970)],
+              },
+            ],
+            b2cl: [],
+            b2cs: [{ pos: '27', ...rate(4572381, 0, 114310) }],
+            cdnr: [
+              {
+                id: randomUUID(),
+                no: 'CN/00001',
+                date: x.month + '-08',
+                value: 251874,
+                pos: '29',
+                gstin: '29AAPFU0939F1ZT',
+                name: 'Bengaluru Traders',
+                rates: [rate(239880, 11994)],
+              },
+            ],
+            cdnur: [],
+            hsn: [
+              { tab: 'b2b', hsn: '6205', qty: 8, ...rate(959520, 47976) },
+              { tab: 'b2c', hsn: '6109', qty: 61, ...rate(4572381, 0, 114310) },
+            ],
+            docs: [
+              {
+                kind: 'Credit notes',
+                from: 'CN/00001',
+                to: 'CN/00001',
+                total: 1,
+              },
+              {
+                kind: 'Invoices for outward supply',
+                from: 'INV/00031',
+                to: 'INV/00031',
+                total: 1,
+              },
+              {
+                kind: 'Invoices for outward supply (store bills)',
+                from: 'MB/00001',
+                to: 'MB/00087',
+                total: 87,
+              },
+            ],
+            total: {
+              taxable: 5531901,
+              igst: 47976,
+              cgst: 114310,
+              sgst: 114310,
+            },
+          });
+        }
+        case 'tds':
+          return json(res, 200, {
+            period: {
+              from: '2026-10-01',
+              to: '2026-12-31',
+              returnDue: '2027-01-31',
+            },
+            rows: [
+              {
+                kind: 'bill',
+                date: '2026-12-06',
+                vendor: 'TK',
+                vendorName: 'Tiruppur Knits',
+                docNo: 'PI/00001',
+                pan: 'AAPFU0939F',
+                section: '194Q',
+                amount: 310000,
+                tds: 310,
+                rateBp: 10,
+                notes: [],
+              },
+              {
+                kind: 'bill',
+                date: '2026-12-09',
+                vendor: 'SL',
+                vendorName: 'Sharma Labels',
+                docNo: 'PI/00002',
+                pan: null,
+                section: '194C',
+                amount: 50000,
+                tds: 500,
+                rateBp: 100,
+                notes: ['PAN_MISSING'],
+              },
+            ],
+            months: [
+              {
+                month: '2026-12',
+                section: '194C',
+                deducted: 500,
+                depositDue: '2027-01-07',
+              },
+              {
+                month: '2026-12',
+                section: '194Q',
+                deducted: 310,
+                depositDue: '2027-01-07',
+              },
+            ],
+            sections: [],
+            total: 810,
+            flagged: 1,
+            payableAtEnd: 810,
+          });
+        case 'gstr3b':
+          return json(res, 200, {
+            period: {},
+            outward: {
+              taxable: 5531901,
+              igst: 47976,
+              cgst: 114310,
+              sgst: 114310,
+            },
+            itc: { taxable: 3100000, igst: 155000, cgst: 0, sgst: 0 },
+            used: { 'igst->igst': 47976, 'igst->cgst': 107024 },
+            cash: { igst: 0, cgst: 7286, sgst: 114310 },
+            carryForward: { igst: 0, cgst: 0, sgst: 0 },
+          });
+        case 'recon2b':
+          return json(res, 200, {
+            period: {},
+            rows: x.portal.map((p, i) => ({
+              status: i === 0 ? 'match' : 'only_in_portal',
+              portal: p,
+              ...(i === 0
+                ? { book: p, vendor: 'Tiruppur Knits', docNo: 'PU/00001' }
+                : {}),
+            })),
+            summary: {
+              match: 1,
+              valueMismatch: 0,
+              invoiceMismatch: 0,
+              onlyInBooks: 0,
+              onlyInPortal: Math.max(x.portal.length - 1, 0),
+            },
+          });
+        case 'customers':
+          return json(res, 200, {
+            customers: [
+              {
+                id: '88888888-8888-4888-8888-888888888881',
+                code: 'BLR1',
+                name: 'Bengaluru Traders',
+                gstin: '29AAPFU0939F1ZT',
+                stateCode: '29',
+                creditLimit: 1000000,
+                creditDays: 45,
+                priceList: null,
+                phone: null,
+                active: true,
+                version: 1,
+                outstanding: 1259400,
+              },
+              {
+                id: '88888888-8888-4888-8888-888888888882',
+                code: 'TAILOR',
+                name: 'Andheri Alterations',
+                gstin: null,
+                stateCode: '27',
+                creditLimit: null,
+                creditDays: 30,
+                priceList: null,
+                phone: null,
+                active: true,
+                version: 1,
+                outstanding: 59000,
+              },
+            ],
+          });
+        case 'priceLists':
+          return json(res, 200, {
+            priceLists: [
+              {
+                id: randomUUID(),
+                code: 'DIST',
+                name: 'Distributors',
+                rules: [],
+                version: 1,
+              },
+            ],
+          });
+        // Stable ids: the screen reloads this list and keeps its selection by id.
+        case 'salesDocs': {
+          const docs = {
+            so: [
+              {
+                id: '88888888-8888-4888-8888-000000000001',
+                docNo: 'SO/00007',
+                date: '2026-12-16',
+                status: 'held',
+                version: 1,
+                value: 1259370,
+                site: sites[0].id,
+                customer: 'Bengaluru Traders',
+                customerId: '88888888-8888-4888-8888-888888888881',
+                lines: [
+                  {
+                    id: '88888888-8888-4888-8888-000000000002',
+                    item: items[0].id,
+                    sku: items[0].sku,
+                    qty: 10000,
+                    sent: 0,
+                    rate: 119940,
+                    discountBp: 0,
+                    rule: 'shirts',
+                  },
+                ],
+              },
+              {
+                id: '88888888-8888-4888-8888-000000000003',
+                docNo: 'SO/00006',
+                date: '2026-12-15',
+                status: 'open',
+                version: 2,
+                value: 629685,
+                site: sites[0].id,
+                customer: 'Bengaluru Traders',
+                customerId: '88888888-8888-4888-8888-888888888881',
+                lines: [
+                  {
+                    id: '88888888-8888-4888-8888-000000000004',
+                    item: items[0].id,
+                    sku: items[0].sku,
+                    qty: 5000,
+                    sent: 2000,
+                    rate: 119940,
+                    discountBp: 0,
+                    rule: 'shirts',
+                  },
+                ],
+              },
+            ],
+            challan: [
+              {
+                id: '88888888-8888-4888-8888-000000000005',
+                docNo: 'DC/00011',
+                date: '2026-12-16',
+                cost: 120000,
+                invoiced: false,
+                customer: 'Bengaluru Traders',
+                customerId: '88888888-8888-4888-8888-888888888881',
+                soNo: 'SO/00006',
+              },
+            ],
+            invoice: [
+              {
+                id: '88888888-8888-4888-8888-000000000006',
+                docNo: 'INV/00031',
+                date: '2026-12-05',
+                dueDate: '2027-01-19',
+                kind: 'goods',
+                total: 1259400,
+                taxable: 1199400,
+                cgst: 0,
+                sgst: 0,
+                igst: 59970,
+                ewbRequired: false,
+                customer: 'Bengaluru Traders',
+                customerId: '88888888-8888-4888-8888-888888888881',
+                lines: [
+                  {
+                    id: '88888888-8888-4888-8888-000000000007',
+                    sku: items[0].sku,
+                    qty: 10000,
+                    taxable: 1199400,
+                    returned: 2000,
+                  },
+                ],
+              },
+            ],
+            receipt: [
+              {
+                id: '88888888-8888-4888-8888-000000000008',
+                docNo: 'RC/00004',
+                date: '2026-12-10',
+                amount: 500000,
+                mode: 'neft',
+                reference: 'UTR9',
+                customer: 'Bengaluru Traders',
+              },
+            ],
+            return: [],
+          };
+          return json(res, 200, { documents: docs[x.kind] ?? [] });
+        }
+        case 'customer':
+        case 'priceList':
+        case 'soRelease':
+        case 'soCancel':
+          return json(res, 200, { id: randomUUID() });
+        case 'so':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'SO/00008',
+            status: 'open',
+            value: 125937,
+          });
+        case 'challan':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'DC/00012',
+            cost: 60000,
+          });
+        case 'salesInvoice':
+        case 'serviceInvoice':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'INV/00032',
+            total: 377800,
+            dueDate: '2027-01-31',
+            ewbRequired: false,
+          });
+        case 'salesReturn':
+          return json(res, 200, {
+            id: randomUUID(),
+            docNo: 'CN/00002',
+            total: 125940,
+          });
+        case 'receipt':
+          return json(res, 200, { id: randomUUID(), docNo: 'RC/00005' });
+        case 'promotions':
+          return json(res, 200, {
+            promotions: [
+              {
+                id: randomUUID(),
+                code: 'TEE2',
+                name: 'Two tees 20% off',
+                basis: 'net',
+                buyStyles: ['55555555-5555-4555-8555-555555555551'],
+                getStyles: null,
+                slabs: [{ min: 179800, percentBp: 2000 }],
+                sites: [sites[1].id],
+                startsOn: '2026-12-01',
+                endsOn: '2026-12-31',
+                priority: 10,
+                status: 'active',
+                version: 2,
+                buyCodes: 'TEE101',
+                uses: 41,
+              },
+              {
+                id: randomUUID(),
+                code: 'FLAT500',
+                name: '₹500 off above ₹4,999',
+                basis: 'net',
+                buyStyles: ['55555555-5555-4555-8555-555555555551'],
+                getStyles: null,
+                slabs: [{ min: 499900, amount: 50000 }],
+                sites: [sites[1].id, sites[2].id],
+                startsOn: '2026-12-20',
+                endsOn: '2027-01-05',
+                priority: 20,
+                status: 'test',
+                version: 1,
+                buyCodes: 'TEE101',
+                uses: 0,
+              },
+            ],
+          });
+        case 'promotion':
+          return json(res, 200, { id: randomUUID() });
+        case 'day':
+          return json(
+            res,
+            200,
+            actor.erpDay
+              ? {
+                  day: {
+                    id: randomUUID(),
+                    date: '2026-12-17',
+                    status: 'open',
+                    openingFloat: 200000,
+                    cashExpected: null,
+                    counted: null,
+                    deposited: null,
+                    floatRetained: null,
+                    variance: null,
+                    note: null,
+                  },
+                  totals: {
+                    bills: 3,
+                    sales: 512300,
+                    refunds: 71900,
+                    tax: 21700,
+                  },
+                  modes: [
+                    { mode: 'cash', amount: 240400, n: 2 },
+                    { mode: 'upi', amount: 200000, n: 1 },
+                  ],
+                  petty: [
+                    {
+                      id: randomUUID(),
+                      head: 'Tea',
+                      amount: 6000,
+                      narration: 'Staff tea',
+                    },
+                  ],
+                  expected: 434400,
+                  lastFloat: 200000,
+                }
+              : { day: null, lastFloat: 200000 },
+          );
+        case 'dayOpen':
+          actor.erpDay = true;
+          return json(res, 200, { id: randomUUID() });
+        case 'pettyCash':
+        case 'dayClose':
+          return json(res, 200, {
+            id: randomUUID(),
+            expected: 434400,
+            variance: 0,
+          });
+        case 'bills':
+          return json(res, 200, { bills: [] });
+        case 'findBill':
+          return json(res, 200, {
+            bills: [
+              {
+                id: randomUUID(),
+                no: 'MB/00042',
+                date: '2026-12-15',
+                siteName: 'Andheri West',
+                payable: 143800,
+                lines: [
+                  {
+                    id: '77777777-7777-4777-8777-777777777771',
+                    item: items[0].id,
+                    name: 'Crew Neck Tee M / Black',
+                    sku: items[0].sku,
+                    qty: 2000,
+                    net: 143840,
+                    returned: 0,
+                    promotion: 'TEE2',
+                  },
+                ],
+                tenders: [{ mode: 'cash', amount: 143800 }],
+              },
+            ],
+          });
+        case 'price': {
+          const lines = (x.lines ?? []).map((l) => {
+            const gross = Math.round((89900 * l.qty) / 1000);
+            return { item: l.item, gross, qty: l.qty };
+          });
+          const pcs = lines.reduce((a, l) => a + l.qty, 0) / 1000;
+          const gross = lines.reduce((a, l) => a + l.gross, 0);
+          const promo = pcs >= 2 ? Math.round(gross * 0.2) : 0;
+          const returned = (x.returns ?? []).reduce(
+            (a, r) => a + Math.round((143840 * r.qty) / 2000),
+            0,
+          );
+          const net = gross - promo - returned;
+          const payable = Math.round(net / 100) * 100;
+          return json(res, 200, {
+            gross,
+            promoDiscount: promo,
+            manualDiscount: 0,
+            returned,
+            net,
+            roundOff: payable - net,
+            payable,
+            modes: ['cash', 'card', 'upi'],
+            maxManualBp: 1000,
+            lines: lines.map((l) => ({
+              item: l.item,
+              name: 'Crew Neck Tee',
+              net: promo ? Math.round(l.gross * 0.8) : l.gross,
+              rate: 500,
+              promoDiscount: promo ? Math.round(l.gross * 0.2) : 0,
+              promotionCode: promo ? 'TEE2' : null,
+            })),
+            returns: [],
+            promotions: promo ? [{ code: 'TEE2', discount: promo }] : [],
+          });
+        }
+        case 'bill':
+          return json(res, 200, {
+            id: randomUUID(),
+            no: 'MB/00043',
+            payable: 143800,
+            roundOff: -40,
+            change: 6200,
+            net: 143840,
+            taxable: 136990,
+            cgst: 3425,
+            sgst: 3425,
+            igst: 0,
+            promoDiscount: 35960,
+            manualDiscount: 0,
+            deficits: 0,
+          });
+        case 'lookup':
+          return json(res, 200, { items });
+        case 'vendorPrices':
+          return json(res, 200, {
+            prices: (actor.erpPrices ?? []).concat([
+              {
+                id: '77777777-7777-4777-8777-777777777771',
+                from: '2026-11-01',
+                rate: 30000,
+                code: 'TEE101',
+                name: 'Crew Neck Tee',
+                basis: 'style',
+              },
+            ]),
+          });
+        case 'vendorPrice':
+          actor.erpPrices = [
+            {
+              id: randomUUID(),
+              from: x.from,
+              rate: x.rate,
+              code: 'TEE101-M-BLACK',
+              name: 'Crew Neck Tee',
+              basis: 'item' in x.target ? 'item' : 'style',
+            },
+          ];
+          return json(res, 200, { id: randomUUID() });
+        case 'purchaseRates':
+          return json(res, 200, {
+            rates: x.items.map((item) => ({
+              item,
+              list: {
+                id: randomUUID(),
+                rate: 30000,
+                from: '2026-11-01',
+                basis: 'style',
+              },
+            })),
+          });
+        case 'documents':
+          if (x.kind === 'po')
+            return json(res, 200, {
+              documents: [
+                {
+                  id: randomUUID(),
+                  docNo: 'MUM/2627/00011',
+                  date: '2026-12-15',
+                  status: 'approved',
+                  version: 2,
+                  vendor: 'Tiruppur Knits',
+                  vendorId: vendors[0].id,
+                  site: sites[0].id,
+                  lines: items.slice(0, 2).map((i, n) => ({
+                    id: randomUUID(),
+                    item: i.id,
+                    sku: i.sku,
+                    qty: 120000,
+                    received: n ? 0 : 60000,
+                    rate: 31000,
+                    listRate: 30000,
+                  })),
+                },
+                {
+                  id: randomUUID(),
+                  docNo: 'MUM/2627/00010',
+                  date: '2026-12-12',
+                  status: 'draft',
+                  version: 1,
+                  vendor: 'Surat Denim House',
+                  vendorId: vendors[1].id,
+                  site: sites[0].id,
+                  lines: [],
+                },
+              ],
+            });
+          if (x.kind === 'grc')
+            return json(res, 200, {
+              documents: [
+                {
+                  id: randomUUID(),
+                  docNo: 'MUM/2627/00030',
+                  date: '2026-12-16',
+                  value: '1860000',
+                  vendor: 'Tiruppur Knits',
+                  site: sites[0].id,
+                  vendorRef: 'TK/881',
+                },
+              ],
+            });
+          return json(res, 200, {
+            documents: [
+              {
+                id: randomUUID(),
+                docNo: 'MUM/2627/00006',
+                date: '2026-12-16',
+                status: 'in_transit',
+                version: 1,
+                value: '930000',
+                from: sites[0].id,
+                to: sites[1].id,
+                receivedNo: null,
+                lines: [
+                  {
+                    id: randomUUID(),
+                    sku: 'TEE101-M-BLACK',
+                    sent: 30000,
+                    received: null,
+                    shortage: null,
+                  },
+                ],
+              },
+              {
+                id: randomUUID(),
+                docNo: 'MUM/2627/00005',
+                date: '2026-12-10',
+                status: 'received',
+                version: 2,
+                value: '620000',
+                from: sites[0].id,
+                to: sites[2].id,
+                receivedNo: 'MUM/2627/00004',
+                lines: [],
+              },
+            ],
+          });
+        case 'stock':
+          return json(res, 200, {
+            stock: items.flatMap((i, n) =>
+              sites.slice(0, 2).map((s, k) => ({
+                site: s.id,
+                item: i.id,
+                sku: i.sku,
+                style: i.style,
+                qty: String((30 - n * 7 - k * 9) * 1000),
+                value: String((30 - n * 7 - k * 9) * 31000),
+              })),
+            ),
+          });
+        case 'moves':
+          return json(res, 200, {
+            moves: [
+              {
+                date: '2026-12-16',
+                site: sites[0].id,
+                docType: 'grc',
+                qty: '60000',
+                value: '1860000',
+              },
+              {
+                date: '2026-12-16',
+                site: sites[0].id,
+                docType: 'transfer_out',
+                qty: '-30000',
+                value: '-930000',
+              },
+            ],
+          });
+        default:
+          return json(res, 200, {
+            id: randomUUID(),
+            items: 12,
+            docNo: 'MUM/2627/00032',
+            value: 0,
+          });
+      }
+    }
     if (path === '/v1/me/console') {
       if (!actor.staff) return json(res, 403, { code: 'FORBIDDEN' });
       const names = [
@@ -289,6 +1626,18 @@ async function route(req, res) {
         features: ['ai_labels', 'billing'],
         grants: [],
         last: '2026-12-11T04:30:00Z',
+        suspended: i === 5,
+        kind: [
+          'retailer',
+          'wholesaler',
+          'manufacturer',
+          'retailer',
+          'other',
+          'retailer',
+        ][i],
+        city: 'New Delhi',
+        phone: '98765432' + String(10 + i),
+        created: '2026-12-01T05:30:00Z',
         usage: ['bills', 'stickers', 'ai'].map((metric, j) => ({
           metric,
           units: [124, 1450, 20][j] + i * 3,
@@ -317,7 +1666,27 @@ async function route(req, res) {
           date: s.last,
           events: ['subscription.charged'],
         }));
-      return json(res, 200, { shops, prices, payments, leads: [] });
+      const accounts = [
+        ...shops.map((s, i) => ({
+          id: randomUUID(),
+          email: 'owner' + i + '@example.invalid',
+          name: i % 2 ? null : 'Owner ' + (i + 1),
+          joined: '2026-12-01T05:30:00Z',
+          lastSignIn: '2026-12-16T05:30:00Z',
+          signIns: 3 + i,
+          shop: s.id,
+        })),
+        {
+          id: randomUUID(),
+          email: 'lead@example.invalid',
+          name: null,
+          joined: '2026-12-16T05:30:00Z',
+          lastSignIn: '2026-12-16T05:30:00Z',
+          signIns: 1,
+          shop: null,
+        },
+      ];
+      return json(res, 200, { accounts, shops, prices, payments, leads: [] });
     }
     if (path === '/v1/me/bootstrap' && req.method === 'POST') {
       actor.profile ??= {
@@ -337,7 +1706,45 @@ async function route(req, res) {
     }
     if (!actor.profile)
       return json(res, 404, { status: 404, code: 'ACCOUNT_NOT_FOUND' });
+    // One account = one shop, mirroring the API.
+    const ownShop = () =>
+      actor.profile.memberships.find((m) => m.role === 'owner');
+    if (path === '/v1/me/shop' && req.method === 'GET')
+      return json(res, 200, { id: ownShop()?.id ?? null });
+    if (path === '/v1/me/shop' && req.method === 'POST') {
+      const input = JSON.parse(await body(req));
+      if (
+        !/^[6-9][0-9]{9}$/.test(String(input?.phone ?? '')) ||
+        String(input?.name ?? '').trim().length < 2
+      )
+        return json(res, 400, { status: 400, code: 'INVALID_REQUEST' });
+      const existing = ownShop();
+      if (existing) return json(res, 200, { id: existing.id, created: false });
+      const org = {
+        id: randomUUID(),
+        slug: 'shop-' + randomBytes(3).toString('hex'),
+        name: input.name.trim(),
+        role: 'owner',
+        plan: 'free',
+      };
+      actor.profile.memberships.push(org);
+      actor.shops ??= [];
+      actor.shops.push({
+        id: org.id,
+        name: org.name,
+        status: 'trial',
+        features: ['ai_labels', 'billing', 'catalogue_stock'],
+        trialEnd: new Date(Date.now() + 14 * 86400000).toISOString(),
+        days: 14,
+        version: 1,
+        owner: true,
+        suspended: false,
+      });
+      return json(res, 200, { id: org.id, created: true });
+    }
     if (path === '/v1/me/organizations' && req.method === 'POST') {
+      if (ownShop())
+        return json(res, 409, { status: 409, code: 'SHOP_ALREADY_OWNED' });
       const input = JSON.parse(await body(req));
       const name = String(input?.name ?? '').trim();
       if (!name || name.length > 80)

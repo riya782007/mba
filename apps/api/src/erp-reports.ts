@@ -1,0 +1,306 @@
+import type { ErpCommand } from '@mba/contracts';
+import { sql } from 'drizzle-orm';
+
+import { trial } from './erp-finance';
+import { type Ctx, rows } from './erp-stock';
+
+// ERP E7 reports (Ginesys BI registers): sales register with margin by day,
+// month, store, style, brand or category; store × month cross-tab; stock
+// ageing; receivables and payables ageing with credits applied oldest first;
+// profit & loss and balance sheet from the ledger.
+
+type Cmd<A extends ErpCommand['action']> = Extract<ErpCommand, { action: A }>;
+const today = () => new Date().toISOString().slice(0, 10);
+const days = (from: string, to: string) =>
+  Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+// Every sale line once: store bills, goods invoices, and credit notes negative.
+function salesLines(x: Cmd<'report'>) {
+  const from = x.from ?? '1900-01-01',
+    to = x.to ?? '2999-12-31';
+  return sql`(
+    select b.bill_date d,b.site_id site,b.ou_id ou,l.item_id item,l.qty,l.taxable,l.cgst+l.sgst+l.igst tax,l.cost from erp_bill_line l join erp_bill b on b.id=l.bill_id where b.bill_date between ${from}::date and ${to}::date
+    union all
+    select i.doc_date,coalesce(ch.site_id,ss.site_id),i.ou_id,l.item_id,l.qty,l.taxable,l.cgst+l.sgst+l.igst,l.cost from erp_sales_invoice_line l join erp_sales_invoice i on i.id=l.invoice_id left join erp_challan_line cl on cl.id=l.challan_line_id left join erp_challan ch on ch.id=cl.challan_id left join erp_sis_sale ss on ss.invoice_id=i.id where l.item_id is not null and i.doc_date between ${from}::date and ${to}::date
+    union all
+    select r.doc_date,r.site_id,r.ou_id,l.item_id,-rl.qty,-rl.taxable,-(rl.cgst+rl.sgst+rl.igst),-rl.cost from erp_sales_return_line rl join erp_sales_return r on r.id=rl.return_id join erp_sales_invoice_line l on l.id=rl.invoice_line_id where l.item_id is not null and r.doc_date between ${from}::date and ${to}::date
+  )`;
+}
+
+const keyOf = (by: Cmd<'report'>['by']) =>
+  ({
+    day: sql`s.d::text`,
+    month: sql`to_char(s.d,'YYYY-MM')`,
+    store: sql`coalesce(st.code,'—')`,
+    style: sql`y.code`,
+    brand: sql`coalesce(y.brand,'—')`,
+    category: sql`coalesce(y.category,'—')`,
+  })[by];
+
+async function sales(c: Ctx, x: Cmd<'report'>) {
+  const list = await rows<Record<string, string>>(
+    c.tx,
+    sql`select ${keyOf(x.by)} key,sum(s.qty)::bigint qty,sum(s.taxable)::bigint taxable,sum(s.tax)::bigint tax,sum(s.cost)::bigint cost
+      from ${salesLines(x)} s join erp_item i on i.id=s.item join erp_style y on y.id=i.style_id left join erp_site st on st.id=s.site
+      where (${x.unit ?? null}::uuid is null or s.ou=${x.unit ?? null}::uuid) and (${x.site ?? null}::uuid is null or s.site=${x.site ?? null}::uuid)
+      group by 1 order by 1 limit 1000`,
+  );
+  const out = list.map((r) => {
+    const taxable = Number(r.taxable),
+      cost = Number(r.cost);
+    return {
+      key: r.key,
+      qty: Number(r.qty) / 1000,
+      taxable,
+      tax: Number(r.tax),
+      cost,
+      margin: taxable - cost,
+      marginBp: taxable ? Math.round(((taxable - cost) * 10_000) / taxable) : 0,
+    };
+  });
+  const total = out.reduce(
+    (a, r) => ({
+      qty: a.qty + r.qty,
+      taxable: a.taxable + r.taxable,
+      tax: a.tax + r.tax,
+      cost: a.cost + r.cost,
+    }),
+    { qty: 0, taxable: 0, tax: 0, cost: 0 },
+  );
+  return { rows: out, total: { ...total, margin: total.taxable - total.cost } };
+}
+
+async function crossTab(c: Ctx, x: Cmd<'report'>) {
+  const list = await rows<{ store: string; month: string; v: string }>(
+    c.tx,
+    sql`select coalesce(st.code,'—') store,to_char(s.d,'YYYY-MM') as month,sum(s.taxable)::bigint v from ${salesLines(x)} s left join erp_site st on st.id=s.site where (${x.unit ?? null}::uuid is null or s.ou=${x.unit ?? null}::uuid) group by 1,2 order by 1,2`,
+  );
+  const months = [...new Set(list.map((r) => r.month))].sort();
+  const stores = [...new Set(list.map((r) => r.store))].sort();
+  return {
+    months,
+    rows: stores.map((store) => ({
+      store,
+      values: months.map((m) =>
+        Number(list.find((r) => r.store === store && r.month === m)?.v ?? 0),
+      ),
+    })),
+  };
+}
+
+const BUCKETS = [30, 60, 90, 180] as const;
+const bucket = (age: number) => {
+  const i = BUCKETS.findIndex((b) => age <= b);
+  return i < 0 ? BUCKETS.length : i;
+};
+
+async function stockAge(c: Ctx, x: Cmd<'report'>) {
+  const asOf = x.to ?? today();
+  const list = await rows<{
+    key: string;
+    at: string;
+    qty: string;
+    value: string;
+  }>(
+    c.tx,
+    sql`select ${x.by === 'store' ? sql`st.code` : x.by === 'brand' ? sql`coalesce(y.brand,'—')` : x.by === 'category' ? sql`coalesce(y.category,'—')` : sql`y.code`} key,l.received_on::text at,l.qty_left qty,l.value_left value
+      from erp_stock_layer l join erp_site st on st.id=l.site_id join erp_item i on i.id=l.item_id join erp_style y on y.id=i.style_id
+      where l.qty_left>0 and (${x.unit ?? null}::uuid is null or st.ou_id=${x.unit ?? null}::uuid) and (${x.site ?? null}::uuid is null or l.site_id=${x.site ?? null}::uuid)`,
+  );
+  const map = new Map<string, { qty: number[]; value: number[] }>();
+  for (const r of list) {
+    const k = r.key;
+    const row = map.get(k) ?? {
+      qty: Array<number>(BUCKETS.length + 1).fill(0),
+      value: Array<number>(BUCKETS.length + 1).fill(0),
+    };
+    const b = bucket(Math.max(days(r.at, asOf), 0));
+    row.qty[b] = (row.qty[b] ?? 0) + Number(r.qty) / 1000;
+    row.value[b] = (row.value[b] ?? 0) + Number(r.value);
+    map.set(k, row);
+  }
+  return {
+    asOf,
+    buckets: ['0–30', '31–60', '61–90', '91–180', '180+'],
+    rows: [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, v]) => ({ key, ...v })),
+  };
+}
+
+// Credits (receipts, credit notes, payments) settle the oldest documents first.
+function age(
+  docs: {
+    party: string;
+    no: string;
+    date: string;
+    due: string;
+    amount: number;
+  }[],
+  credits: Map<string, number>,
+  asOf: string,
+) {
+  const out = new Map<
+    string,
+    {
+      party: string;
+      open: { no: string; due: string; left: number; overdue: number }[];
+      buckets: number[];
+    }
+  >();
+  const left = new Map(credits);
+  for (const d of [...docs].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no),
+  )) {
+    const avail = left.get(d.party) ?? 0;
+    const use = Math.min(avail, d.amount);
+    left.set(d.party, avail - use);
+    const rest = d.amount - use;
+    const row = out.get(d.party) ?? {
+      party: d.party,
+      open: [],
+      buckets: [0, 0, 0, 0, 0],
+    };
+    if (rest > 0) {
+      const overdue = days(d.due, asOf);
+      row.open.push({ no: d.no, due: d.due, left: rest, overdue });
+      const i =
+        overdue <= 0
+          ? 0
+          : overdue <= 30
+            ? 1
+            : overdue <= 60
+              ? 2
+              : overdue <= 90
+                ? 3
+                : 4;
+      row.buckets[i] = (row.buckets[i] ?? 0) + rest;
+    }
+    out.set(d.party, row);
+  }
+  // Unapplied credits (advances) show as a negative "not due" balance.
+  for (const [party, v] of left)
+    if (v > 0) {
+      const row = out.get(party) ?? {
+        party,
+        open: [],
+        buckets: [0, 0, 0, 0, 0],
+      };
+      row.buckets[0] = (row.buckets[0] ?? 0) - v;
+      out.set(party, row);
+    }
+  return {
+    asOf,
+    buckets: ['Not due', '1–30', '31–60', '61–90', '90+'],
+    rows: [...out.values()]
+      .map((r) => ({ ...r, total: r.buckets.reduce((a, b) => a + b, 0) }))
+      .filter((r) => r.total !== 0)
+      .sort((a, b) => b.total - a.total),
+  };
+}
+
+async function receivables(c: Ctx, x: Cmd<'report'>) {
+  const asOf = x.to ?? today();
+  const docs = await rows<Record<string, string>>(
+    c.tx,
+    sql`select cu.name party,i.doc_no no,i.doc_date::text date,i.due_date::text due,i.total amount from erp_sales_invoice i join erp_customer cu on cu.id=i.customer_id where i.doc_date<=${asOf}::date and (${x.unit ?? null}::uuid is null or i.ou_id=${x.unit ?? null}::uuid)`,
+  );
+  const credits = await rows<{ party: string; v: string }>(
+    c.tx,
+    sql`select party,sum(v)::bigint v from (
+      select cu.name party,r.amount v from erp_receipt r join erp_customer cu on cu.id=r.customer_id where r.doc_date<=${asOf}::date and (${x.unit ?? null}::uuid is null or r.ou_id=${x.unit ?? null}::uuid)
+      union all select cu.name,s.total from erp_sales_return s join erp_customer cu on cu.id=s.customer_id where s.doc_date<=${asOf}::date and (${x.unit ?? null}::uuid is null or s.ou_id=${x.unit ?? null}::uuid)
+    ) t group by 1`,
+  );
+  return age(
+    docs.map((d) => ({
+      party: d.party as string,
+      no: d.no as string,
+      date: d.date as string,
+      due: d.due as string,
+      amount: Number(d.amount),
+    })),
+    new Map(credits.map((r) => [r.party, Number(r.v)])),
+    asOf,
+  );
+}
+
+async function payables(c: Ctx, x: Cmd<'report'>) {
+  const asOf = x.to ?? today();
+  const docs = await rows<Record<string, string>>(
+    c.tx,
+    sql`select v.name party,p.doc_no no,p.doc_date::text date,p.due_date::text due,p.payable amount from erp_purchase_invoice p join erp_vendor v on v.id=p.vendor_id where p.doc_date<=${asOf}::date and (${x.unit ?? null}::uuid is null or p.ou_id=${x.unit ?? null}::uuid)`,
+  );
+  const credits = await rows<{ party: string; v: string }>(
+    c.tx,
+    sql`select v.name party,sum(p.amount)::bigint v from erp_payment p join erp_vendor v on v.id=p.vendor_id where p.doc_date<=${asOf}::date and (${x.unit ?? null}::uuid is null or p.ou_id=${x.unit ?? null}::uuid) group by 1`,
+  );
+  return age(
+    docs.map((d) => ({
+      party: d.party as string,
+      no: d.no as string,
+      date: d.date as string,
+      due: d.due as string,
+      amount: Number(d.amount),
+    })),
+    new Map(credits.map((r) => [r.party, Number(r.v)])),
+    asOf,
+  );
+}
+
+async function statements(c: Ctx, x: Cmd<'report'>) {
+  // P&L for the period; the balance sheet is everything up to its end.
+  const period = await trial(c, {
+    action: 'trial',
+    unit: x.unit,
+    from: x.from,
+    to: x.to,
+  });
+  const upTo = await trial(c, { action: 'trial', unit: x.unit, to: x.to });
+  const pick = (kind: string, sign: number, t = period) =>
+    t.accounts
+      .filter((a) => a.kind === kind)
+      .map((a) => ({
+        code: a.code,
+        name: a.name,
+        amount: sign * (Number(a.debit) - Number(a.credit)),
+      }))
+      .filter((a) => a.amount !== 0);
+  const income = pick('income', -1),
+    expense = pick('expense', 1),
+    assets = pick('asset', 1, upTo),
+    liabilities = pick('liability', -1, upTo),
+    equity = pick('equity', -1, upTo),
+    retained = upTo.profit;
+  const sum = (l: { amount: number }[]) => l.reduce((a, r) => a + r.amount, 0);
+  return {
+    pnl: { income, expense, profit: sum(income) - sum(expense) },
+    balanceSheet: {
+      assets,
+      liabilities,
+      equity: [
+        ...equity,
+        { code: '—', name: 'Profit to date', amount: retained },
+      ],
+      totalAssets: sum(assets),
+      totalLiabilitiesAndEquity: sum(liabilities) + sum(equity) + retained,
+    },
+  };
+}
+
+export async function report(c: Ctx, x: Cmd<'report'>) {
+  switch (x.kind) {
+    case 'sales':
+      return sales(c, x);
+    case 'crossTab':
+      return crossTab(c, x);
+    case 'stockAge':
+      return stockAge(c, x);
+    case 'receivables':
+      return receivables(c, x);
+    case 'payables':
+      return payables(c, x);
+    case 'statements':
+      return statements(c, x);
+  }
+}

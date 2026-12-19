@@ -1,0 +1,1119 @@
+'use client';
+
+import { type ReactNode, useEffect, useState } from 'react';
+
+// ERP E1 screens: vendors, purchase orders + goods receipts, stock transfers,
+// and the stock book. Quantities are entered in pieces (or metres) and sent
+// as milli-units; money is entered in rupees and sent as paise.
+
+type Bi = (en: string, hi: string) => string;
+type SendFn = (body: Record<string, unknown>, ok: string) => Promise<boolean>;
+type Call = (body: Record<string, unknown>) => Promise<unknown>;
+export type Vendor = {
+  id: string;
+  code: string;
+  name: string;
+  gstin: string | null;
+  stateCode: string;
+  paymentDays: number;
+  active: boolean;
+};
+type Named = {
+  id: string;
+  code: string;
+  name?: string;
+  legalName?: string;
+  unit?: string;
+};
+type Found = {
+  id: string;
+  sku: string;
+  style: string;
+  size: string;
+  colour: string;
+  wsp: number;
+};
+type Line = {
+  item: string;
+  sku: string;
+  qty: string;
+  rate: string;
+  poLine?: string;
+  /** Vendor's list rate in paise, when one applies (purchase orders). */
+  list?: number | null;
+};
+
+const milli = (v: string) => Math.round(Number(v || 0) * 1000);
+const paise = (v: string) => Math.round(Number(v || 0) * 100);
+const rupees = (p: number | string) =>
+  '₹' + (Number(p) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+const pcs = (m: number | string) => (Number(m) / 1000).toLocaleString('en-IN');
+const today = () => new Date().toISOString().slice(0, 10);
+
+function L({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label>
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Pick({
+  label,
+  name,
+  list,
+  value,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  list: Named[];
+  value?: string;
+  onChange?: (v: string) => void;
+}) {
+  return (
+    <L label={label}>
+      <select
+        name={name}
+        required
+        value={value}
+        onChange={(e) => onChange?.(e.target.value)}
+      >
+        {value === undefined ? null : <option value="">—</option>}
+        {list.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.code} · {x.name ?? x.legalName}
+          </option>
+        ))}
+      </select>
+    </L>
+  );
+}
+
+function Lines({
+  bi,
+  call,
+  lines,
+  set,
+  withRate,
+  listRate,
+}: {
+  bi: Bi;
+  call: Call;
+  lines: Line[];
+  set: (l: Line[]) => void;
+  withRate: boolean;
+  /** Looks up the vendor's list rate (paise) for an item, if any. */
+  listRate?: (item: string) => Promise<number | null>;
+}) {
+  const [q, setQ] = useState(''),
+    [found, setFound] = useState<Found[]>([]);
+  return (
+    <div className="erpLines">
+      <L
+        label={bi(
+          'Add item (SKU, barcode or name)',
+          'आइटम जोड़ें (SKU, बारकोड या नाम)',
+        )}
+      >
+        <input
+          value={q}
+          onChange={async (e) => {
+            setQ(e.target.value);
+            setFound(
+              e.target.value.trim().length < 2
+                ? []
+                : (
+                    (await call({
+                      action: 'lookup',
+                      q: e.target.value.trim(),
+                    })) as { items: Found[] }
+                  ).items,
+            );
+          }}
+        />
+      </L>
+      {found.length > 0 && (
+        <div className="nejList">
+          {found.map((f) => (
+            <button
+              type="button"
+              className="erpRow"
+              key={f.id}
+              onClick={async () => {
+                setQ('');
+                setFound([]);
+                if (lines.some((l) => l.item === f.id)) return;
+                const list = listRate ? await listRate(f.id) : null;
+                set([
+                  ...lines,
+                  {
+                    item: f.id,
+                    sku: f.sku,
+                    qty: '1',
+                    rate: withRate ? String((list ?? f.wsp) / 100) : '',
+                    list,
+                  },
+                ]);
+              }}
+            >
+              <b>{f.sku}</b>
+              <span>{f.style}</span>
+              <span>
+                {f.size} · {f.colour}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {lines.map((l, i) => (
+        <div className="erpLine" key={l.item}>
+          <b>{l.sku}</b>
+          <input
+            aria-label={bi('Quantity', 'मात्रा')}
+            inputMode="decimal"
+            value={l.qty}
+            onChange={(e) =>
+              set(
+                lines.map((x, j) =>
+                  j === i ? { ...x, qty: e.target.value } : x,
+                ),
+              )
+            }
+          />
+          {withRate && (
+            <input
+              aria-label={bi('Rate ₹', 'दर ₹')}
+              inputMode="decimal"
+              value={l.rate}
+              onChange={(e) =>
+                set(
+                  lines.map((x, j) =>
+                    j === i ? { ...x, rate: e.target.value } : x,
+                  ),
+                )
+              }
+            />
+          )}
+          {withRate && typeof l.list === 'number' && (
+            <small
+              className={
+                paise(l.rate) > l.list ? 'erpAboveList' : 'erpListRate'
+              }
+            >
+              {paise(l.rate) > l.list
+                ? bi(
+                    `Above list ${rupees(l.list)}`,
+                    `सूची दर ${rupees(l.list)} से ज़्यादा`,
+                  )
+                : bi(`List ${rupees(l.list)}`, `सूची दर ${rupees(l.list)}`)}
+            </small>
+          )}
+          <button
+            type="button"
+            aria-label={bi('Remove', 'हटाएँ')}
+            onClick={() => set(lines.filter((_, j) => j !== i))}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      {withRate && lines.length > 0 && (
+        <p>
+          {bi('Total', 'कुल')}:{' '}
+          <b>
+            {rupees(
+              lines.reduce(
+                (a, l) => a + Math.round((milli(l.qty) * paise(l.rate)) / 1000),
+                0,
+              ),
+            )}
+          </b>
+        </p>
+      )}
+    </div>
+  );
+}
+
+type VendorPriceRow = {
+  id: string;
+  from: string;
+  rate: number;
+  code: string;
+  name: string;
+  basis: 'item' | 'style';
+};
+
+export function VendorsTab({
+  bi,
+  vendors,
+  send,
+  call,
+  styles,
+}: {
+  bi: Bi;
+  vendors: Vendor[];
+  send: SendFn;
+  call: Call;
+  styles: { id: string; code: string }[];
+}) {
+  return (
+    <div className="nejGrid">
+      <VendorPrices bi={bi} vendors={vendors} call={call} styles={styles} />
+      <section className="nejCard">
+        <h3>{bi('Vendors', 'वेंडर')}</h3>
+        <div className="nejList">
+          {vendors.map((v) => (
+            <div className="erpRow" key={v.id}>
+              <b>{v.code}</b>
+              <span>{v.name}</span>
+              <span>{v.gstin ?? bi('Unregistered', 'अपंजीकृत')}</span>
+              <span>
+                {v.paymentDays} {bi('days credit', 'दिन उधार')}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <form
+        className="nejCard"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const d = new FormData(e.currentTarget),
+            g = (n: string) => String(d.get(n) ?? '').trim(),
+            el = e.currentTarget;
+          void send(
+            {
+              action: 'vendor',
+              code: g('code'),
+              name: g('name'),
+              ...(g('gstin')
+                ? { gstin: g('gstin') }
+                : { stateCode: g('stateCode') }),
+              paymentDays: Number(g('days') || 30),
+            },
+            bi('Vendor saved', 'वेंडर सहेजा गया'),
+          ).then((ok) => ok && el.reset());
+        }}
+      >
+        <h3>{bi('Add vendor', 'वेंडर जोड़ें')}</h3>
+        <L label={bi('Code', 'कोड')}>
+          <input name="code" required maxLength={12} />
+        </L>
+        <L label={bi('Name', 'नाम')}>
+          <input name="name" required maxLength={100} />
+        </L>
+        <L label="GSTIN">
+          <input name="gstin" maxLength={15} />
+        </L>
+        <L
+          label={bi(
+            'State code (only if no GSTIN)',
+            'राज्य कोड (GSTIN न हो तब)',
+          )}
+        >
+          <input name="stateCode" maxLength={2} inputMode="numeric" />
+        </L>
+        <L label={bi('Credit days', 'उधार दिन')}>
+          <input
+            name="days"
+            type="number"
+            min={0}
+            max={365}
+            defaultValue={30}
+          />
+        </L>
+        <button className="primary">{bi('Save', 'सहेजें')}</button>
+      </form>
+    </div>
+  );
+}
+
+// E11: a vendor's agreed purchase rates, for a style (all sizes and colours)
+// or one SKU, from a date. A new rate from a later date replaces the old one.
+function VendorPrices({
+  bi,
+  vendors,
+  call,
+  styles,
+}: {
+  bi: Bi;
+  vendors: Vendor[];
+  call: Call;
+  styles: { id: string; code: string }[];
+}) {
+  const [vendor, setVendor] = useState(vendors[0]?.id ?? ''),
+    [prices, setPrices] = useState<VendorPriceRow[]>([]),
+    [msg, say] = useState('');
+  const load = async (id: string) => {
+    if (!id) return setPrices([]);
+    try {
+      setPrices(
+        (
+          (await call({ action: 'vendorPrices', vendor: id })) as {
+            prices: VendorPriceRow[];
+          }
+        ).prices,
+      );
+    } catch {
+      setPrices([]);
+    }
+  };
+  useEffect(() => {
+    void load(vendor);
+  }, [vendor]);
+  if (!vendors.length) return null;
+  return (
+    <section className="nejCard">
+      <h3>{bi('Vendor price list', 'वेंडर रेट सूची')}</h3>
+      <Pick
+        label={bi('Vendor', 'वेंडर')}
+        name="priceVendor"
+        list={vendors}
+        value={vendor}
+        onChange={setVendor}
+      />
+      <div className="nejList">
+        {prices.length === 0 && (
+          <p className="erpEmpty">
+            {bi('No agreed rates yet', 'अभी कोई तय रेट नहीं')}
+          </p>
+        )}
+        {prices.map((p) => (
+          <div className="erpRow" key={p.id}>
+            <b>{p.code}</b>
+            <span>
+              {p.basis === 'style'
+                ? bi('All sizes and colours', 'सभी साइज़ व रंग')
+                : bi('This SKU', 'यह SKU')}
+            </span>
+            <span>
+              {bi('from', 'से')} {p.from}
+            </span>
+            <span>{rupees(p.rate)}</span>
+          </div>
+        ))}
+      </div>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const el = e.currentTarget,
+            d = new FormData(el),
+            g = (n: string) => String(d.get(n) ?? '').trim(),
+            code = g('code').toUpperCase();
+          say('');
+          let target: { style: string } | { item: string } | undefined;
+          const st = styles.find((x) => x.code === code);
+          if (st) target = { style: st.id };
+          else {
+            const hit = (
+              (await call({ action: 'lookup', q: code })) as {
+                items: Found[];
+              }
+            ).items.find((i) => i.sku === code);
+            if (hit) target = { item: hit.id };
+          }
+          if (!target)
+            return say(
+              bi(
+                'No style or SKU with that code',
+                'इस कोड की कोई स्टाइल या SKU नहीं',
+              ),
+            );
+          try {
+            await call({
+              action: 'vendorPrice',
+              vendor,
+              target,
+              rate: paise(g('rate')),
+              from: g('from'),
+            });
+            say(bi('Rate saved', 'रेट सहेजा गया'));
+            el.reset();
+            await load(vendor);
+          } catch (err) {
+            const c = (err as { code?: string }).code;
+            say(
+              c === 'DUPLICATE'
+                ? bi(
+                    'A rate from that date already exists; use a later date',
+                    'उस तारीख से रेट पहले से है; बाद की तारीख चुनें',
+                  )
+                : (c ?? 'SAVE_FAILED'),
+            );
+          }
+        }}
+      >
+        <L label={bi('Style code or SKU', 'स्टाइल कोड या SKU')}>
+          <input name="code" required maxLength={40} />
+        </L>
+        <L label={bi('Purchase rate ₹ (before GST)', 'खरीद रेट ₹ (GST से पहले)')}>
+          <input name="rate" inputMode="decimal" required />
+        </L>
+        <L label={bi('From date', 'किस तारीख से')}>
+          <input name="from" type="date" defaultValue={today()} required />
+        </L>
+        <button className="primary" disabled={!vendor}>
+          {bi('Save rate', 'रेट सहेजें')}
+        </button>
+        <p role="status">{msg}</p>
+      </form>
+    </section>
+  );
+}
+
+type Po = {
+  id: string;
+  docNo: string;
+  date: string;
+  status: string;
+  version: number;
+  vendor: string;
+  vendorId: string;
+  site: string;
+  lines: {
+    id: string;
+    item: string;
+    sku: string;
+    qty: number;
+    received: number;
+    rate: number;
+    listRate: number | null;
+  }[];
+};
+type Grc = {
+  id: string;
+  docNo: string;
+  date: string;
+  value: string;
+  vendor: string;
+  vendorRef: string | null;
+};
+
+export function PurchaseTab({
+  bi,
+  units,
+  sites,
+  vendors,
+  send,
+  call,
+  pos,
+  grcs,
+  reload,
+}: {
+  bi: Bi;
+  units: Named[];
+  sites: Named[];
+  vendors: Vendor[];
+  send: SendFn;
+  call: Call;
+  pos: Po[];
+  grcs: Grc[];
+  reload: () => void;
+}) {
+  const [lines, setLines] = useState<Line[]>([]),
+    [unit, setUnit] = useState(units[0]?.id ?? ''),
+    [vendor, setVendor] = useState(vendors.find((v) => v.active)?.id ?? ''),
+    [date, setDate] = useState(today()),
+    [against, setAgainst] = useState<Po>();
+  // New purchase orders take the vendor's list rate for the order date.
+  const listRate = async (item: string) => {
+    if (against || !vendor) return null;
+    const res = (await call({
+      action: 'purchaseRates',
+      vendor,
+      date,
+      items: [item],
+    })) as { rates: { list: { rate: number } | null }[] };
+    return res.rates[0]?.list?.rate ?? null;
+  };
+  const managed = sites.filter((s) => s.unit === unit);
+  const status: Record<string, string> = {
+    draft: bi('Draft', 'ड्राफ़्ट'),
+    approved: bi('Approved', 'मंज़ूर'),
+    closed: bi('Closed', 'बंद'),
+    cancelled: bi('Cancelled', 'रद्द'),
+  };
+  return (
+    <div className="nejGrid">
+      <section className="nejCard">
+        <h3>{bi('Purchase orders', 'खरीद ऑर्डर')}</h3>
+        <div className="nejList">
+          {pos.map((p) => (
+            <div className="erpRow" key={p.id}>
+              <b>{p.docNo}</b>
+              <span>{p.vendor}</span>
+              <span>
+                {p.date} · {status[p.status]}
+                {p.lines.some(
+                  (l) => l.listRate !== null && l.rate > l.listRate,
+                ) && (
+                  <em className="erpAboveList">
+                    {' · '}
+                    {bi('Above list rate', 'सूची दर से ज़्यादा')}
+                  </em>
+                )}
+              </span>
+              <span>
+                {p.status === 'draft' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void send(
+                        { action: 'approve', po: p.id, version: p.version },
+                        bi('Approved', 'मंज़ूर'),
+                      ).then(reload)
+                    }
+                  >
+                    {bi('Approve', 'मंज़ूर करें')}
+                  </button>
+                )}
+                {p.status === 'approved' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgainst(p);
+                      setUnit(
+                        units.find((u) =>
+                          sites.some((s) => s.id === p.site && s.unit === u.id),
+                        )?.id ?? unit,
+                      );
+                      setLines(
+                        p.lines
+                          .filter((l) => l.received < l.qty)
+                          .map((l) => ({
+                            item: l.item,
+                            sku: l.sku,
+                            qty: String((l.qty - l.received) / 1000),
+                            rate: String(l.rate / 100),
+                            poLine: l.id,
+                          })),
+                      );
+                    }}
+                  >
+                    {bi('Receive', 'माल प्राप्त करें')}
+                  </button>
+                )}
+                {(p.status === 'draft' || p.status === 'approved') && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void send(
+                        { action: 'cancel', po: p.id, version: p.version },
+                        bi('Cancelled', 'रद्द'),
+                      ).then(reload)
+                    }
+                  >
+                    {bi('Cancel', 'रद्द करें')}
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+        <h3>{bi('Goods receipts', 'माल प्राप्ति (GRC)')}</h3>
+        <div className="nejList">
+          {grcs.map((g) => (
+            <div className="erpRow" key={g.id}>
+              <b>{g.docNo}</b>
+              <span>{g.vendor}</span>
+              <span>{g.date}</span>
+              <span>{rupees(g.value)}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <form
+        className="nejCard"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const d = new FormData(e.currentTarget),
+            g = (n: string) => String(d.get(n) ?? '').trim();
+          const receipt = g('kind') === 'grc';
+          void send(
+            {
+              action: receipt ? 'grc' : 'po',
+              unit,
+              site: against?.site ?? g('site'),
+              vendor: against ? against.vendorId : vendor,
+              date,
+              ...(receipt && against ? { po: against.id } : {}),
+              ...(receipt && g('ref') ? { vendorRef: g('ref') } : {}),
+              lines: lines.map((l) => ({
+                item: l.item,
+                qty: milli(l.qty),
+                rate: paise(l.rate),
+                ...(against && receipt && l.poLine ? { poLine: l.poLine } : {}),
+              })),
+            },
+            receipt
+              ? bi('Goods received into stock', 'माल स्टॉक में आया')
+              : bi('Purchase order created', 'खरीद ऑर्डर बना'),
+          ).then((ok) => {
+            if (ok) {
+              setLines([]);
+              setAgainst(undefined);
+              reload();
+            }
+          });
+        }}
+      >
+        <h3>
+          {against
+            ? bi(
+                `Receive against ${against.docNo}`,
+                `${against.docNo} के सामने माल प्राप्त करें`,
+              )
+            : bi(
+                'New purchase order or direct receipt',
+                'नया खरीद ऑर्डर या सीधी प्राप्ति',
+              )}
+        </h3>
+        <L label={bi('Document', 'दस्तावेज़')}>
+          <select
+            name="kind"
+            defaultValue={against ? 'grc' : 'po'}
+            key={against?.id ?? 'new'}
+          >
+            {!against && (
+              <option value="po">{bi('Purchase order', 'खरीद ऑर्डर')}</option>
+            )}
+            <option value="grc">
+              {bi('Goods receipt (stock in)', 'माल प्राप्ति (स्टॉक में)')}
+            </option>
+          </select>
+        </L>
+        {!against && (
+          <>
+            <Pick
+              label={bi('Legal entity', 'इकाई')}
+              name="unit"
+              list={units}
+              value={unit}
+              onChange={setUnit}
+            />
+            <Pick
+              label={bi('Deliver to', 'डिलीवरी कहाँ')}
+              name="site"
+              list={managed}
+            />
+            <Pick
+              label={bi('Vendor', 'वेंडर')}
+              name="vendor"
+              list={vendors.filter((v) => v.active)}
+              value={vendor}
+              onChange={setVendor}
+            />
+          </>
+        )}
+        <L label={bi('Date', 'तारीख')}>
+          <input
+            name="date"
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            required
+          />
+        </L>
+        <L label={bi('Vendor bill no. (receipts)', 'वेंडर बिल नं. (प्राप्ति)')}>
+          <input name="ref" maxLength={40} />
+        </L>
+        <Lines
+          bi={bi}
+          call={call}
+          lines={lines}
+          set={setLines}
+          withRate
+          listRate={listRate}
+        />
+        <button className="primary" disabled={!lines.length}>
+          {bi('Save', 'सहेजें')}
+        </button>
+        {against && (
+          <button
+            type="button"
+            onClick={() => {
+              setAgainst(undefined);
+              setLines([]);
+            }}
+          >
+            {bi('Back to new order', 'नए ऑर्डर पर वापस')}
+          </button>
+        )}
+      </form>
+    </div>
+  );
+}
+
+type Transfer = {
+  id: string;
+  docNo: string;
+  date: string;
+  status: string;
+  version: number;
+  value: string;
+  from: string;
+  to: string;
+  receivedNo: string | null;
+  lines: {
+    id: string;
+    sku: string;
+    sent: number;
+    received: number | null;
+    shortage: number | null;
+  }[];
+};
+
+export function TransfersTab({
+  bi,
+  units,
+  sites,
+  send,
+  call,
+  transfers,
+  reload,
+}: {
+  bi: Bi;
+  units: Named[];
+  sites: Named[];
+  send: SendFn;
+  call: Call;
+  transfers: Transfer[];
+  reload: () => void;
+}) {
+  const [lines, setLines] = useState<Line[]>([]),
+    [unit, setUnit] = useState(units[0]?.id ?? ''),
+    [open, setOpen] = useState<Transfer>(),
+    [got, setGot] = useState<Record<string, { qty: string; reason: string }>>(
+      {},
+    );
+  const name = (id: string) => sites.find((s) => s.id === id)?.code ?? '—';
+  const mine = sites.filter((s) => s.unit === unit);
+  return (
+    <div className="nejGrid">
+      <section className="nejCard">
+        <h3>{bi('Stock transfers', 'स्टॉक ट्रांसफ़र')}</h3>
+        <p>
+          {bi(
+            'Between stores of the same GSTIN only. A transfer to another GSTIN is a sale and needs a tax invoice.',
+            'केवल एक ही GSTIN के स्टोर के बीच। दूसरे GSTIN को भेजना बिक्री है, उसके लिए टैक्स इनवॉइस चाहिए।',
+          )}
+        </p>
+        <div className="nejList">
+          {transfers.map((t) => (
+            <div className="erpRow" key={t.id}>
+              <b>{t.docNo}</b>
+              <span>
+                {name(t.from)} → {name(t.to)}
+              </span>
+              <span>
+                {t.date} · {rupees(t.value)}
+              </span>
+              <span>
+                {t.status === 'in_transit' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(t);
+                      setGot(
+                        Object.fromEntries(
+                          t.lines.map((l) => [
+                            l.id,
+                            { qty: String(l.sent / 1000), reason: '' },
+                          ]),
+                        ),
+                      );
+                    }}
+                  >
+                    {bi('Receive', 'प्राप्त करें')}
+                  </button>
+                ) : (
+                  bi('Received', 'प्राप्त') + ' ' + (t.receivedNo ?? '')
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+      {open ? (
+        <form
+          className="nejCard"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const date = String(new FormData(e.currentTarget).get('date'));
+            void send(
+              {
+                action: 'receive',
+                transfer: open.id,
+                version: open.version,
+                date,
+                lines: open.lines.map((l) => ({
+                  line: l.id,
+                  qty: milli(got[l.id]?.qty ?? '0'),
+                  ...(got[l.id]?.reason ? { reason: got[l.id]?.reason } : {}),
+                })),
+              },
+              bi('Transfer received', 'ट्रांसफ़र प्राप्त हुआ'),
+            ).then((ok) => {
+              if (ok) {
+                setOpen(undefined);
+                reload();
+              }
+            });
+          }}
+        >
+          <h3>
+            {bi(
+              `Receive ${open.docNo} at ${name(open.to)}`,
+              `${open.docNo} को ${name(open.to)} पर प्राप्त करें`,
+            )}
+          </h3>
+          <L label={bi('Date', 'तारीख')}>
+            <input
+              name="date"
+              type="date"
+              defaultValue={today()}
+              min={open.date}
+              required
+            />
+          </L>
+          {open.lines.map((l) => {
+            const short = milli(got[l.id]?.qty ?? '0') < l.sent;
+            return (
+              <div className="erpLine erpReceive" key={l.id}>
+                <b>
+                  {l.sku} ({bi('sent', 'भेजा')} {pcs(l.sent)})
+                </b>
+                <input
+                  aria-label={bi('Received', 'प्राप्त')}
+                  inputMode="decimal"
+                  value={got[l.id]?.qty ?? ''}
+                  onChange={(e) =>
+                    setGot({
+                      ...got,
+                      [l.id]: {
+                        qty: e.target.value,
+                        reason: got[l.id]?.reason ?? '',
+                      },
+                    })
+                  }
+                />
+                {short && (
+                  <input
+                    aria-label={bi('Shortage reason', 'कमी का कारण')}
+                    placeholder={bi('Reason for shortage', 'कमी का कारण')}
+                    required
+                    value={got[l.id]?.reason ?? ''}
+                    onChange={(e) =>
+                      setGot({
+                        ...got,
+                        [l.id]: {
+                          qty: got[l.id]?.qty ?? '',
+                          reason: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                )}
+              </div>
+            );
+          })}
+          <button className="primary">
+            {bi('Receive into stock', 'स्टॉक में लें')}
+          </button>
+          <button type="button" onClick={() => setOpen(undefined)}>
+            {bi('Close', 'बंद करें')}
+          </button>
+        </form>
+      ) : (
+        <form
+          className="nejCard"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const d = new FormData(e.currentTarget),
+              g = (n: string) => String(d.get(n) ?? '');
+            void (async () => {
+              const ok = await send(
+                {
+                  action: 'send',
+                  unit,
+                  from: g('from'),
+                  to: g('to'),
+                  date: g('date'),
+                  lines: lines.map((l) => ({
+                    item: l.item,
+                    qty: milli(l.qty),
+                  })),
+                },
+                bi(
+                  'Transfer sent — goods are in transit',
+                  'ट्रांसफ़र भेजा — माल रास्ते में है',
+                ),
+              );
+              if (ok) {
+                setLines([]);
+                reload();
+              }
+            })();
+          }}
+        >
+          <h3>{bi('Send stock', 'स्टॉक भेजें')}</h3>
+          <Pick
+            label={bi('Legal entity', 'इकाई')}
+            name="unit"
+            list={units}
+            value={unit}
+            onChange={setUnit}
+          />
+          <Pick label={bi('From', 'कहाँ से')} name="from" list={mine} />
+          <Pick
+            label={bi('To', 'कहाँ')}
+            name="to"
+            list={[...mine.slice(1), ...mine.slice(0, 1)]}
+          />
+          <L label={bi('Date', 'तारीख')}>
+            <input name="date" type="date" defaultValue={today()} required />
+          </L>
+          <Lines
+            bi={bi}
+            call={call}
+            lines={lines}
+            set={setLines}
+            withRate={false}
+          />
+          <p>
+            {bi(
+              'Cost is taken from the oldest stock first (FIFO). An e-way bill is flagged when the value exceeds ₹50,000.',
+              'लागत सबसे पुराने स्टॉक से ली जाती है (FIFO)। ₹50,000 से अधिक पर ई-वे बिल का संकेत मिलेगा।',
+            )}
+          </p>
+          <button className="primary" disabled={!lines.length}>
+            {bi('Send', 'भेजें')}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+type Row = {
+  site: string;
+  item: string;
+  sku: string;
+  style: string;
+  qty: string;
+  value: string;
+};
+type Move = {
+  date: string;
+  site: string;
+  docType: string;
+  qty: string;
+  value: string;
+};
+
+export function StockTab({
+  bi,
+  sites,
+  call,
+}: {
+  bi: Bi;
+  sites: Named[];
+  call: Call;
+}) {
+  const [rows, setRows] = useState<Row[]>(),
+    [site, setSite] = useState(''),
+    [q, setQ] = useState(''),
+    [ledger, setLedger] = useState<{ sku: string; moves: Move[] }>();
+  const name = (id: string) => sites.find((s) => s.id === id)?.code ?? '—';
+  const load = async () =>
+    setRows(
+      (
+        (await call({ action: 'stock', ...(site ? { site } : {}), q })) as {
+          stock: Row[];
+        }
+      ).stock,
+    );
+  useEffect(() => {
+    void call({ action: 'stock', q: '' }).then((r) =>
+      setRows((r as { stock: Row[] }).stock),
+    );
+  }, [call]);
+  const total = (rows ?? []).reduce((a, r) => a + Number(r.value), 0);
+  return (
+    <section className="nejCard">
+      <h3>{bi('Stock book', 'स्टॉक बुक')}</h3>
+      <div className="erpFilters">
+        <select
+          value={site}
+          onChange={(e) => setSite(e.target.value)}
+          aria-label={bi('Site', 'साइट')}
+        >
+          <option value="">{bi('All sites', 'सभी साइट')}</option>
+          {sites.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.code}
+            </option>
+          ))}
+        </select>
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={bi('SKU or style', 'SKU या स्टाइल')}
+        />
+        <button type="button" onClick={() => void load()}>
+          {bi('Show', 'दिखाएँ')}
+        </button>
+      </div>
+      <p>
+        {bi('Stock value at FIFO cost', 'FIFO लागत पर स्टॉक मूल्य')}:{' '}
+        <b>{rupees(total)}</b>
+      </p>
+      <div className="nejList">
+        {(rows ?? []).map((r) => (
+          <button
+            type="button"
+            className="erpRow"
+            key={r.site + r.item}
+            onClick={async () =>
+              setLedger({
+                sku: r.sku,
+                moves: (
+                  (await call({ action: 'moves', item: r.item })) as {
+                    moves: Move[];
+                  }
+                ).moves,
+              })
+            }
+          >
+            <b>{r.sku}</b>
+            <span>{name(r.site)}</span>
+            <span>{pcs(r.qty)}</span>
+            <span>{rupees(r.value)}</span>
+          </button>
+        ))}
+      </div>
+      {ledger && (
+        <>
+          <h3>
+            {bi('Movements', 'मूवमेंट')} · {ledger.sku}
+          </h3>
+          <div className="nejList">
+            {ledger.moves.map((m, i) => (
+              <div className="erpRow" key={i}>
+                <b>{m.date}</b>
+                <span>
+                  {name(m.site)} · {m.docType.replace(/_/g, ' ')}
+                </span>
+                <span>{Number(m.qty) > 0 ? '+' + pcs(m.qty) : pcs(m.qty)}</span>
+                <span>{rupees(m.value)}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

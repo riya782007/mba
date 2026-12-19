@@ -1,5 +1,11 @@
 import { assertCan } from '@mba/authz';
-import { access, type Code, type Command, price } from '@mba/contracts';
+import {
+  access,
+  type Code,
+  type Command,
+  price,
+  type StartShop,
+} from '@mba/contracts';
 import { type ScopedTransaction, writeAudit } from '@mba/db';
 import { type SQL, sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
@@ -87,6 +93,8 @@ const seeds = {
   combo: 800000,
   website: 200000,
   build: 1500000,
+  erp: 1000000,
+  erp_suite: 1200000,
 };
 export async function prices(c: Context) {
   const { tx } = c;
@@ -134,6 +142,7 @@ export async function summary(c: Context, id: string, owner = false) {
       .execute(sql`select o.id,o.name,max(e.ends_at) filter(where source='trial') "trialEnd",
  max(e.version) filter(where source='trial') version,
  coalesce(array_agg(distinct e.feature::text) filter(where starts_at<=now() and ends_at>now() and revoked_at is null),'{}') features,
+ o.suspended_at is not null suspended,
  case when bool_or(source<>'trial' and revoked_at is null and starts_at<=now() and ends_at>now()) then 'active'
  when bool_or(source='trial' and ends_at>now()) then 'trial' else 'locked' end status
  from organization o join shop_entitlement e on e.org_id=o.id where o.id=${id} group by o.id`)
@@ -159,6 +168,11 @@ export async function list(c: Context) {
     shops.push(
       await inShop(c, id, async () => {
         const base = await summary(c, id);
+        const details = (
+          await tx.execute(
+            sql`select business_kind kind,city,phone,created_at::text created from organization where id=${id}`,
+          )
+        ).rows[0];
         const usage = (
           await tx.execute(
             sql`select metric,provider,sum(units)::int units,sum(cost_paise)::int cost from usage_event,organization o where o.id=${id} and usage_event.created_at>=date_trunc('month',now(),o.timezone) group by metric,provider`,
@@ -176,6 +190,7 @@ export async function list(c: Context) {
         ).rows[0]?.last;
         return {
           ...base,
+          ...details,
           status: money?.grace ? 'grace' : base.status,
           mrr: money?.mrr,
           usage,
@@ -195,8 +210,13 @@ export async function list(c: Context) {
       sql`select id,version,shop_name name,phone,area,status,follow_up::text "followUp",notes from lead order by follow_up,id`,
     )
   ).rows;
+  const accounts = (
+    await tx.execute(
+      sql`select user_id id,email,full_name "name",joined::text joined,last_sign_in::text "lastSignIn",sign_ins::int "signIns",shop_id shop from nej_accounts()`,
+    )
+  ).rows;
   await audit(c, 'console.list', c.platform);
-  return { shops, prices: await prices(c), payments, leads };
+  return { accounts, shops, prices: await prices(c), payments, leads };
 }
 export async function planRows(
   c: Context,
@@ -271,6 +291,24 @@ export async function local(
       amount: p.amount,
       method: x.method,
     });
+  } else if (x.action === 'suspend' || x.action === 'resume') {
+    const suspend = x.action === 'suspend';
+    return inShop(c, x.shop, async () => {
+      const changed = await tx.execute(
+        suspend
+          ? sql`update organization set suspended_at=now(),suspended_note=${x.note},updated_by=${user},updated_at=now(),version=version+1 where id=${x.shop} and suspended_at is null`
+          : sql`update organization set suspended_at=null,suspended_note=null,updated_by=${user},updated_at=now(),version=version+1 where id=${x.shop} and suspended_at is not null`,
+      );
+      if (!changed.rowCount) conflict();
+      await audit(
+        c,
+        'console.' + x.action,
+        x.shop,
+        suspend ? { note: x.note } : {},
+        x.shop,
+      );
+      return { ok: true as const };
+    });
   } else
     return inShop(c, x.shop, async () => {
       await trial(c, x.shop);
@@ -328,4 +366,36 @@ export async function available(c: Context, shop: string, code: Code) {
     ).rowCount
   )
     conflict();
+}
+
+// One sign-up = one shop: create it with its owner and a 14-day trial.
+// Runs in a tenant transaction scoped to the new shop's id.
+export function shopSlug(name: string, suffix: string) {
+  const base = name
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 30)
+    .replace(/-+$/, '');
+  return (base.length >= 2 ? base : 'shop') + '-' + suffix;
+}
+export async function startShop(c: Context, id: string, x: StartShop) {
+  const { tx, user } = c;
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'shop-owner:' + user},0))`,
+  );
+  const existing = (
+    await tx.execute<{ id: string | null }>(sql`select nej_my_shop() id`)
+  ).rows[0]?.id;
+  if (existing) return { id: existing, created: false };
+  await tx.execute(
+    sql`insert into organization(id,slug,name,business_kind,city,phone,created_by,updated_by)values(${id},${shopSlug(x.name, id.slice(-6))},${x.name},${x.kind},${x.city},${x.phone},${user},${user})`,
+  );
+  await tx.execute(
+    sql`insert into org_member(org_id,user_id,role,created_by,updated_by)values(${id},${user},'owner',${user},${user})`,
+  );
+  await audit(c, 'shop.start', id, { kind: x.kind, city: x.city }, id);
+  await trial(c, id);
+  return { id, created: true };
 }

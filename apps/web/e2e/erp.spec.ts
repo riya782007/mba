@@ -1,0 +1,637 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+
+import { signIn } from './sign-in';
+
+const shop = '66666666-6666-4666-8666-666666666666';
+
+test('ERP is a paid add-on and every setup and stock screen fits phones and desktops', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.goto('/erp?shop=' + shop);
+  await expect(
+    page.getByRole('heading', { name: 'Multi-store ERP is a paid add-on' }),
+  ).toBeVisible();
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.reload();
+  const tabs: [string, string][] = [
+    ['Legal entities', 'Add legal entity'],
+    ['Stores & warehouses', 'Add store or warehouse'],
+    ['Document numbers', 'Add numbering series'],
+    ['Period locks', 'Close a period'],
+    ['Items', 'New style (size × colour grid)'],
+    ['Vendors', 'Add vendor'],
+    ['Purchasing', 'New purchase order or direct receipt'],
+    ['Transfers', 'Send stock'],
+    ['Stock', 'Stock book'],
+  ];
+  for (const [tab, heading] of tabs) {
+    await page.getByRole('button', { name: tab, exact: true }).click();
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.screenshot({
+      path: info.outputPath(tab.replace(/\W+/g, '-') + '.png'),
+      fullPage: true,
+    });
+  }
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+
+  // GST Rule 46: the numbering form refuses numbers longer than 16 characters.
+  await page
+    .getByRole('button', { name: 'Document numbers', exact: true })
+    .click();
+  await page.getByLabel('Prefix').fill('MUM/2627/ABC');
+  await expect(page.getByText('too long for GST')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+  // Size x colour grid preview and the GST band for the MRP.
+  await page.getByRole('button', { name: 'Items', exact: true }).click();
+  await page
+    .getByLabel('Colours (comma separated)')
+    .fill('Black, Navy, Off White');
+  await page.getByLabel('MRP ₹').fill('2999');
+  await expect(page.getByText('12 SKUs will be created')).toBeVisible();
+  await expect(page.getByText(/18% GST/)).toBeVisible();
+
+  // E10: import from Excel. Cells pasted from Excel are checked by the server
+  // first; nothing is imported while any row has an error.
+  const cells = [
+    'Style code\tStyle name\tHSN\tSize\tColour\tMRP\tWSP',
+    'TEE101\t\t\tL\tBlack\t999\t600',
+    'TEE101\t\t\tM\tBlack\t999\t600',
+    'POLO7\tPique polo\t6105\tM\tNavy\t1499\t1600',
+  ];
+  await page.getByLabel('Or paste cells from Excel').fill(cells.join('\n'));
+  await page.getByRole('button', { name: 'Read pasted cells' }).click();
+  await page.getByRole('button', { name: 'Check 3 rows' }).click();
+  await expect(page.getByText('Prices must be WSP ≤ RSP ≤ MRP')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Import/ })).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath('import-errors.png'),
+    fullPage: true,
+  });
+  const importAxe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(importAxe.violations).toEqual([]);
+  await page
+    .getByLabel('Or paste cells from Excel')
+    .fill(cells.join('\n').replace('\t1600', '\t900'));
+  await page.getByRole('button', { name: 'Read pasted cells' }).click();
+  await page.getByRole('button', { name: 'Check 3 rows' }).click();
+  await page.getByLabel('Show only rows with errors or notes').uncheck();
+  await expect(page.getByRole('cell', { name: 'Already there' })).toBeVisible();
+  await page.getByRole('button', { name: 'Import 2 items' }).click();
+  await expect(
+    page.getByText('Imported 2 items · new styles: 1'),
+  ).toBeVisible();
+
+  // E11: vendor price lists fill purchase order rates.
+  await page.getByRole('button', { name: 'Vendors', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Vendor price list' }),
+  ).toBeVisible();
+  await page.getByLabel('Style code or SKU').fill('tee101-m-black');
+  await page.getByLabel('Purchase rate ₹ (before GST)').fill('290');
+  await page.getByRole('button', { name: 'Save rate' }).click();
+  await expect(page.getByText('Rate saved')).toBeVisible();
+  await expect(page.getByText('TEE101-M-BLACK')).toBeVisible();
+  await page.getByRole('button', { name: 'Purchasing', exact: true }).click();
+  await expect(page.getByText('Above list rate')).toBeVisible();
+  await page.getByLabel('Add item (SKU, barcode or name)').fill('TEE');
+  await page.getByRole('button', { name: /TEE101-L-BLACK/ }).click();
+  await expect(page.getByLabel('Rate ₹')).toHaveValue('300');
+  await expect(page.getByText('List ₹300.00')).toBeVisible();
+  await page.getByLabel('Rate ₹').fill('320');
+  await expect(page.getByText('Above list ₹300.00')).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('po-list-rate.png'),
+    fullPage: true,
+  });
+
+  // E13: opening stock from pasted cells, checked before it is saved.
+  await page.getByRole('button', { name: 'Stock', exact: true }).click();
+  await page
+    .getByLabel('Or paste stock cells from Excel')
+    .fill('SKU\tQty\tRate\nTEE101-M-BLACK\t12\t300\nNOPE\t1\t1');
+  await page.getByRole('button', { name: 'Read pasted stock' }).click();
+  await page.getByRole('button', { name: 'Check stock rows: 2' }).click();
+  await expect(
+    page.getByText('No item with this SKU or barcode; import items first'),
+  ).toBeVisible();
+  await page
+    .getByLabel('Or paste stock cells from Excel')
+    .fill('SKU\tQty\tRate\nTEE101-M-BLACK\t12\t300');
+  await page.getByRole('button', { name: 'Read pasted stock' }).click();
+  await page.getByRole('button', { name: 'Check stock rows: 1' }).click();
+  await page
+    .getByRole('button', { name: 'Save opening stock (₹3,600.00)' })
+    .click();
+  await expect(
+    page.getByText('Opening stock saved · items: 1 · value ₹3,600.00'),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+
+  // Receiving a transfer with a shortage demands a reason.
+  await page.getByRole('button', { name: 'Transfers', exact: true }).click();
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await page.getByLabel('Received').fill('29');
+  await expect(page.getByLabel('Shortage reason')).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('receive-shortage.png'),
+    fullPage: true,
+  });
+
+  // Finance: switch on, then every view.
+  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch on finance' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Trial balance' }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('finance-trial.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Vendor bills' }).click();
+  await page
+    .getByRole('combobox', { name: 'Vendor', exact: true })
+    .selectOption({ label: 'TK · Tiruppur Knits' });
+  await page.getByRole('checkbox').first().check();
+  await expect(
+    page.getByPlaceholder('Billed rate ₹ if different'),
+  ).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('finance-bills.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Journal voucher' }).click();
+  await page.getByLabel('Debit ₹').first().fill('100');
+  await page.getByLabel('Credit ₹').nth(1).fill('90');
+  await expect(page.getByText('not balanced')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Post', exact: true }),
+  ).toBeDisabled();
+  await page.screenshot({
+    path: info.outputPath('finance-journal.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Payments' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Pay a vendor' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Ledgers' }).click();
+  await page
+    .getByRole('combobox', { name: 'Account or vendor' })
+    .selectOption({ label: 'TK · Tiruppur Knits' });
+  await expect(page.getByText('Paid by NEFT UTR123')).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath('finance-ledger.png'),
+    fullPage: true,
+  });
+  const financeAxe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(financeAxe.violations).toEqual([]);
+
+  await page.goto('/hi/erp?shop=' + shop);
+  await expect(
+    page.getByRole('button', { name: 'कानूनी इकाइयाँ' }),
+  ).toBeVisible();
+  await page.screenshot({ path: info.outputPath('hindi.png'), fullPage: true });
+});
+
+test('store counter: promotions, a bill with change, a return and the day end', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const fits = async () =>
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  const axe = async () =>
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze()
+      ).violations,
+    ).toEqual([]);
+
+  await page.getByRole('button', { name: 'Promotions', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'New promotion' }),
+  ).toBeVisible();
+  await expect(page.getByText('TEE2 · Two tees 20% off')).toBeVisible();
+  await fits();
+  await axe();
+  await page.screenshot({
+    path: info.outputPath('promotions.png'),
+    fullPage: true,
+  });
+
+  await page
+    .getByRole('button', { name: 'Billing counter', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Open day' }).click();
+  await expect(page.getByText('Day open:')).toBeVisible();
+  await page
+    .getByRole('searchbox', { name: 'Barcode, SKU or name' })
+    .fill('TEE');
+  await page.getByRole('button', { name: /TEE101-M-BLACK/ }).click();
+  await page.getByRole('spinbutton', { name: 'Quantity' }).fill('2');
+  await expect(page.getByText('Offer TEE2')).toBeVisible();
+  await page.getByRole('spinbutton', { name: 'Cash', exact: true }).focus();
+  await page.getByLabel('Cash handed over (₹)').fill('1500');
+  await expect(page.getByText('Change to return')).toBeVisible();
+  await fits();
+  await axe();
+  await page.screenshot({
+    path: info.outputPath('counter-bill.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Save bill' }).click();
+  await expect(page.getByText('Bill saved · MB/00043')).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('counter-receipt.png'),
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Next customer' }).click();
+
+  // A refund needs the original bill and a reason.
+  await page.getByText('Return or exchange').click();
+  await page.getByLabel('Bill number or customer mobile').fill('MB/00042');
+  await page.getByRole('button', { name: 'Find bill' }).click();
+  await page.getByRole('spinbutton', { name: 'Pieces back' }).fill('1');
+  await expect(page.getByText('Refund', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Save refund' }),
+  ).toBeDisabled();
+  await page.getByLabel('Reason for return').fill('Too small');
+  await page.getByRole('spinbutton', { name: 'Cash', exact: true }).focus();
+  await expect(page.getByRole('button', { name: 'Save refund' })).toBeEnabled();
+  await fits();
+  await page.screenshot({
+    path: info.outputPath('counter-refund.png'),
+    fullPage: true,
+  });
+
+  await page.getByRole('button', { name: 'Store day', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Close the day' }),
+  ).toBeVisible();
+  await page.getByLabel('Value (₹)').fill('500');
+  await page.getByRole('button', { name: 'Sell voucher' }).click();
+  await expect(
+    page.getByText('Gift voucher GVK7M2Q9X4PA valid till 2027-12-17'),
+  ).toBeVisible();
+  await page
+    .getByRole('group', { name: /Priya/ })
+    .getByRole('checkbox')
+    .first()
+    .click();
+  await expect(
+    page.getByRole('group', { name: /Priya/ }).getByRole('checkbox').first(),
+  ).toBeChecked();
+  await page.getByLabel('Cash sent to bank (₹)').fill('2344');
+  await page.getByLabel('Float kept for tomorrow (₹)').fill('2000');
+  await expect(page.getByText('Short (−) / excess').last()).toBeVisible();
+  await fits();
+  await axe();
+  await page.screenshot({
+    path: info.outputPath('store-day.png'),
+    fullPage: true,
+  });
+});
+
+test('sales and distribution: credit hold, pick and dispatch, invoices, credit notes and receipts', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const check = async (name: string) => {
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze()
+      ).violations,
+    ).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath(name + '.png'),
+      fullPage: true,
+    });
+  };
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'New sales order' }),
+  ).toBeVisible();
+  await expect(page.getByText('Credit hold')).toBeVisible();
+  await page
+    .getByRole('searchbox', { name: 'Find item by SKU or name' })
+    .fill('TEE');
+  await page.getByRole('button', { name: /TEE101-M-BLACK/ }).click();
+  await check('sales-orders');
+  await page.getByRole('button', { name: 'Pick & dispatch' }).click();
+  await expect(page.getByText('to pick 3')).toBeVisible();
+  await page.getByRole('spinbutton', { name: 'Dispatch' }).fill('3');
+  await page.getByRole('button', { name: 'Make delivery challan' }).click();
+  await expect(page.getByText('Challan made · DC/00012')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page.getByRole('checkbox', { name: /DC\/00011/ }).check();
+  await page.getByRole('button', { name: 'Make GST invoice' }).click();
+  await expect(page.getByText('Invoice made · INV/00032')).toBeVisible();
+  await page.getByRole('button', { name: 'Credit note', exact: true }).click();
+  await expect(page.getByText('can return 8')).toBeVisible();
+  await check('sales-invoices');
+
+  await page.getByRole('button', { name: 'Receipts', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Money received from a customer' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Customers', exact: true }).click();
+  await expect(page.getByText('Bengaluru Traders')).toBeVisible();
+  await page.getByRole('button', { name: 'Price lists', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'New price list' }),
+  ).toBeVisible();
+  await check('sales-prices');
+
+  // Shop-in-shop: the department store's sales report bills the store.
+  await page.getByRole('button', { name: 'Shop-in-shop', exact: true }).click();
+  await expect(page.getByRole('cell', { name: '25.00%' })).toBeVisible();
+  await page
+    .getByRole('textbox', { name: 'Store report number' })
+    .fill('PHX-DEC-1');
+  await page
+    .getByRole('textbox', { name: 'Or paste report cells from Excel' })
+    .fill('SKU\tQty\tValue\nTEE101-M-BLACK\t2\t1798\nNOPE\t1\t10');
+  await page.getByRole('button', { name: 'Read pasted report' }).click();
+  await page.getByRole('button', { name: 'Check report rows: 2' }).click();
+  await expect(
+    page.getByText('No item with this SKU or barcode'),
+  ).toBeVisible();
+  await check('sales-sis');
+  await page
+    .getByRole('textbox', { name: 'Or paste report cells from Excel' })
+    .fill('SKU\tQty\tValue\nTEE101-M-BLACK\t2\t1798');
+  await page.getByRole('button', { name: 'Read pasted report' }).click();
+  await page.getByRole('button', { name: 'Check report rows: 1' }).click();
+  await page
+    .getByRole('button', { name: 'Save report and bill the store (₹1,348.50)' })
+    .click();
+  await expect(
+    page.getByText('Sales report saved · invoice INV/00033 for ₹1,349.00'),
+  ).toBeVisible();
+});
+
+test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const check = async (name: string) => {
+    expect(
+      await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+          .analyze()
+      ).violations,
+    ).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath(name + '.png'),
+      fullPage: true,
+    });
+  };
+  await page.getByRole('button', { name: 'GST returns', exact: true }).click();
+  await page.getByRole('button', { name: 'Prepare GSTR-1' }).click();
+  await expect(page.getByRole('heading', { name: /GSTR-1 ·/ })).toBeVisible();
+  await expect(page.getByText('INV/00031').first()).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'HSN CSV' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^gstr1-hsn-/);
+  await check('gstr1');
+  await page.getByRole('button', { name: 'GSTR-3B', exact: true }).click();
+  await expect(page.getByText('Total cash to pay')).toBeVisible();
+  await check('gstr3b');
+  await page.getByRole('button', { name: 'GSTR-2B match' }).click();
+  await page.getByLabel(/GSTR-2B file/).setInputFiles({
+    name: 'gstr2b.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        data: {
+          docdata: {
+            b2b: [
+              {
+                ctin: '33AAPFU0939F1ZW',
+                inv: [
+                  {
+                    inum: 'TK/2026/0042',
+                    txval: 3100,
+                    igst: 155,
+                    cgst: 0,
+                    sgst: 0,
+                  },
+                  {
+                    inum: 'TK/2026/0043',
+                    txval: 500,
+                    igst: 25,
+                    cgst: 0,
+                    sgst: 0,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    ),
+  });
+  await expect(page.getByText('Filed by vendor, not in books')).toBeVisible();
+  await expect(
+    page.getByRole('cell', { name: 'TK/2026/0042 · Tiruppur Knits' }),
+  ).toBeVisible();
+  await check('gstr2b');
+
+  // E12: TDS return for the quarter with the deposit due dates.
+  await page.getByRole('button', { name: 'TDS return (26Q)' }).click();
+  await page.getByRole('button', { name: 'Prepare TDS return' }).click();
+  await expect(page.getByRole('cell', { name: 'AAPFU0939F' })).toBeVisible();
+  await expect(
+    page.getByRole('cell', { name: '2027-01-07' }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Rows needing attention before filing: 1'),
+  ).toBeVisible();
+  await check('tds');
+});
+
+test('production: BOM, job order, receive at landed cost and close', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Production', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'New job order' }),
+  ).toBeVisible();
+  await expect(page.getByText('At job worker ₹3,310.00')).toBeVisible();
+  await page.getByRole('button', { name: 'Work on it' }).click();
+  await expect(
+    page.getByText(/JO\/00003 · SHIRT-STD-WHITE · pending 10/),
+  ).toBeVisible();
+  await page
+    .getByRole('spinbutton', { name: 'Pieces', exact: true })
+    .first()
+    .fill('10');
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await expect(
+    page.getByText('Received at landed cost · JR/00002'),
+  ).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Finished item' }).fill('TEE');
+  await page
+    .getByRole('button', { name: /TEE101-M-BLACK/ })
+    .first()
+    .click();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('production.png'),
+    fullPage: true,
+  });
+});
+
+test('reports: sales register, cross-tab, ageing and statements', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  await page.getByRole('button', { name: 'Show report' }).click();
+  await expect(page.getByRole('cell', { name: 'TEE101' })).toBeVisible();
+  for (const [name, cell] of [
+    ['Store × month', '2026-12'],
+    ['Stock ageing', '180+ days'],
+    ['Customer dues', 'Bengaluru Traders'],
+    ['P&L and balance sheet', 'Profit to date'],
+  ] as [string, string][]) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: 'Show report' }).click();
+    await expect(page.getByText(cell, { exact: true }).first()).toBeVisible();
+  }
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('reports.png'),
+    fullPage: true,
+  });
+});
+
+test('bank and year end: statement upload, booking charges, debit note', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch on finance' }).click();
+  await page
+    .getByRole('button', { name: 'Bank & year end', exact: true })
+    .click();
+  await expect(page.getByText('Balance as per bank')).toBeVisible();
+  await page.getByLabel(/Bank statement/).setInputFiles({
+    name: 'statement.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'Date,Narration,Chq/Ref No,Withdrawal Amt,Deposit Amt\n01/12/2026,Capital,,,"10,000.00"\n11/12/2026,NEFT Tiruppur Knits,UTR123,2000.00,\n31/12/2026,Account charges,,2.50,\n',
+    ),
+  });
+  await expect(page.getByText(/matched automatically/)).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Book to account' })
+    .selectOption({ label: "3000 · Owner's capital" });
+  await page.getByRole('button', { name: 'Book', exact: true }).click();
+  await expect(
+    page.getByText('Everything on the statement is in the books.'),
+  ).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Vendor bill' })
+    .selectOption({ index: 1 });
+  await page.getByRole('spinbutton', { name: 'Pieces back' }).fill('2');
+  await page.getByLabel('Reason').fill('Stitching defect');
+  await page.getByRole('button', { name: 'Make debit note' }).click();
+  await expect(page.getByText('Debit note made · DN/00001')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Close the financial year' }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({ path: info.outputPath('books.png'), fullPage: true });
+});

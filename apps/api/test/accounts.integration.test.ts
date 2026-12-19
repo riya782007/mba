@@ -17,6 +17,7 @@ import {
   organizationCreatedSchema,
 } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
+import { gstinCheckDigit } from '@mba/erp-core';
 import { makeUser, startPostgres } from '@mba/testing';
 import { sql } from 'drizzle-orm';
 import {
@@ -1786,6 +1787,3145 @@ describe('authenticated account API', () => {
     ).toBe(400);
     vi.unstubAllEnvs();
   }, 30000);
+  it('ERP foundation: units, sites, numbering, period locks and the item matrix', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Chain',
+          kind: 'retailer',
+          city: 'Mumbai',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const erp = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+    // ERP is a paid add-on: the trial does not include it.
+    const locked = await erp({ action: 'view' });
+    expect(locked.statusCode).toBe(402);
+    expect(locked.json()).toMatchObject({
+      code: 'feature_locked',
+      plan: 'erp',
+    });
+
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/me/console',
+          headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+          payload: {
+            action: 'grant',
+            shop,
+            feature: 'erp',
+            end: new Date(Date.now() + 86400000).toISOString(),
+            note: 'erp pilot',
+          },
+        })
+      ).statusCode,
+    ).toBe(200);
+    identity = owner;
+
+    expect(
+      (
+        await erp({
+          action: 'unit',
+          code: 'MH',
+          legalName: 'Kapda Chain Pvt Ltd',
+          gstin: '27AAPFU0939F1ZW',
+        })
+      ).json(),
+    ).toMatchObject({ code: 'INVALID_GSTIN' });
+    const unit = (
+      await erp({
+        action: 'unit',
+        code: 'mh',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: '27aapfu0939f1zv',
+      })
+    ).json().id as string;
+    expect(
+      (
+        await erp({
+          action: 'unit',
+          code: 'MH',
+          legalName: 'Copy',
+          stateCode: '27',
+        })
+      ).json(),
+    ).toMatchObject({ code: 'DUPLICATE' });
+    // A managed store must be in its GSTIN's state; an unmanaged site need not be.
+    const wrongState = await erp({
+      action: 'site',
+      unit,
+      code: 'DEL1',
+      name: 'Delhi Store',
+      kind: 'store_coco',
+      stateCode: '07',
+    });
+    expect(wrongState.json()).toMatchObject({ code: 'SITE_STATE_MISMATCH' });
+    expect(
+      (
+        await erp({
+          action: 'site',
+          unit,
+          code: 'DELSIS',
+          name: 'Delhi SIS',
+          kind: 'unmanaged',
+          stateCode: '07',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const store = await erp({
+      action: 'site',
+      unit,
+      code: 'MUM1',
+      name: 'Andheri Store',
+      kind: 'store_coco',
+      stateCode: '27',
+      city: 'Mumbai',
+      policy: { maxManualDiscountBp: 1000 },
+    });
+    expect(store.statusCode).toBe(200);
+
+    expect(
+      (
+        await erp({
+          action: 'series',
+          unit,
+          docType: 'sales_invoice',
+          fiscalYear: '2026-27',
+          prefix: 'MUM/2627/',
+          width: 8,
+        })
+      ).json(),
+    ).toMatchObject({ code: 'DOCUMENT_NUMBER_TOO_LONG' });
+    expect(
+      (
+        await erp({
+          action: 'series',
+          unit,
+          docType: 'sales_invoice',
+          fiscalYear: '2026-28',
+          prefix: 'S',
+          width: 5,
+        })
+      ).json(),
+    ).toMatchObject({ code: 'INVALID_FISCAL_YEAR' });
+    expect(
+      (
+        await erp({
+          action: 'series',
+          unit,
+          docType: 'sales_invoice',
+          fiscalYear: '2026-27',
+          prefix: 'MUM/2627/',
+          width: 5,
+          startAt: 99998,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Numbering is per financial year, gap-free inside the document transaction,
+    // and refuses to overflow the 16-character GST limit.
+    const next = (on: string) =>
+      db.withTenant(
+        { userId: me.id, orgId: shop },
+        async (tx) =>
+          (
+            await tx.execute<{ n: string }>(
+              sql`select erp_next_doc_no(${unit}::uuid,'sales_invoice',${on}::date) n`,
+            )
+          ).rows[0]?.n,
+      );
+    expect(await next('2026-12-17')).toBe('MUM/2627/99998');
+    await expect(
+      db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+        await tx.execute(
+          sql`select erp_next_doc_no(${unit}::uuid,'sales_invoice','2027-01-05'::date)`,
+        );
+        throw new Error('rollback');
+      }),
+    ).rejects.toThrow('rollback');
+    expect(await next('2027-03-31')).toBe('MUM/2627/99999');
+    await expect(next('2027-03-31')).rejects.toThrow();
+    await expect(next('2027-04-01')).rejects.toThrow();
+
+    // Period locks: admins and owners close, only the owner reopens.
+    expect(
+      (
+        await erp({
+          action: 'lock',
+          unit,
+          module: 'finance',
+          lockedThrough: '2026-11-30',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const assertOpen = (on: string) =>
+      db.withTenant({ userId: me.id, orgId: shop }, (tx) =>
+        tx.execute(
+          sql`select erp_assert_period_open(${unit}::uuid,'finance',${on}::date)`,
+        ),
+      );
+    await expect(assertOpen('2026-11-30')).rejects.toThrow();
+    await expect(assertOpen('2026-12-01')).resolves.toBeDefined();
+    expect(
+      (
+        await erp({
+          action: 'lock',
+          unit,
+          module: 'finance',
+          lockedThrough: '2026-10-31',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Style x size x colour matrix.
+    const base = {
+      code: 'tee-101',
+      name: 'Crew Tee',
+      hsn: '6109',
+      sizes: ['S', 'M', 'L', 'XL'],
+      colours: ['Black', 'Off White', 'Navy'],
+      mrp: 99900,
+      rsp: 89900,
+      wsp: 54000,
+    };
+    expect(
+      (await erp({ action: 'style', style: { ...base, rsp: 109900 } })).json(),
+    ).toMatchObject({ code: 'PRICE_ORDER' });
+    expect(
+      (
+        await erp({
+          action: 'style',
+          style: { ...base, colours: ['Off White', 'off-white'] },
+        })
+      ).json(),
+    ).toMatchObject({ code: 'DUPLICATE_SKU' });
+    const created = (await erp({ action: 'style', style: base })).json();
+    expect(created.items).toBe(12);
+    const listed = (await erp({ action: 'items', style: created.id })).json()
+      .items as { sku: string }[];
+    expect(listed.map((i) => i.sku)).toContain('TEE-101-XL-OFFWHITE');
+    expect(
+      (await erp({ action: 'styles', q: 'crew' })).json().styles,
+    ).toHaveLength(1);
+    const v = (await erp({ action: 'view' })).json();
+    expect(v.units).toHaveLength(1);
+    expect(v.sites.map((s: { code: string }) => s.code)).toEqual([
+      'DELSIS',
+      'MUM1',
+    ]);
+    expect(
+      v.sites.find((s: { code: string }) => s.code === 'MUM1').policy,
+    ).toMatchObject({ maxManualDiscountBp: 1000, negativeStock: false });
+    expect(v.styles).toBe(1);
+
+    // E10: item import from Excel with a dry run first.
+    const row = (r: Record<string, string>) => ({
+      styleCode: 'POLO-7',
+      styleName: 'Pique polo',
+      hsn: '6105',
+      mrp: '1,499',
+      wsp: '900',
+      ...r,
+    });
+    const file = [
+      // Existing style: XXL is new, M/Black already exists.
+      { styleCode: 'tee-101', size: 'XXL', colour: 'Black', mrp: '999' },
+      { styleCode: 'TEE-101', size: 'M', colour: 'Black', mrp: '999' },
+      row({ size: 'M', colour: 'Navy', barcode: '8901234500017' }),
+      row({ size: 'L', colour: 'Navy', styleName: '', hsn: '' }),
+    ];
+    const bad = [...file, row({ size: 'XL', colour: 'Navy', rsp: '1600' })];
+    const dryBad = (
+      await erp({ action: 'importItems', dryRun: true, rows: bad })
+    ).json();
+    expect(dryBad.committed).toBe(false);
+    expect(dryBad.summary).toMatchObject({ rows: 5, errors: 1, existing: 1 });
+    expect(dryBad.results[4]).toMatchObject({
+      line: 6,
+      errors: ['PRICE_ORDER'],
+    });
+    expect(
+      (await erp({ action: 'importItems', dryRun: false, rows: bad })).json(),
+    ).toMatchObject({ code: 'IMPORT_HAS_ERRORS' });
+    const dry = (
+      await erp({ action: 'importItems', dryRun: true, rows: file })
+    ).json();
+    expect(dry.summary).toEqual({
+      rows: 4,
+      newStyles: 1,
+      newItems: 3,
+      existing: 1,
+      errors: 0,
+      warnings: 0,
+    });
+    // A dry run writes nothing.
+    expect((await erp({ action: 'view' })).json().styles).toBe(1);
+    const done = await erp({
+      action: 'importItems',
+      dryRun: false,
+      rows: file,
+    });
+    expect(done.statusCode).toBe(200);
+    expect(done.json()).toMatchObject({
+      committed: true,
+      summary: { newStyles: 1, newItems: 3 },
+    });
+    expect((await erp({ action: 'view' })).json().styles).toBe(2);
+    expect(
+      (await erp({ action: 'items', style: created.id })).json().items,
+    ).toHaveLength(13);
+    const polo = (await erp({ action: 'styles', q: 'polo' })).json().styles as {
+      id: string;
+      hsn: string;
+      items: number;
+    }[];
+    expect(polo).toMatchObject([{ hsn: '6105', items: 2 }]);
+    const poloItems = (
+      await erp({ action: 'items', style: polo[0]?.id ?? '' })
+    ).json().items as {
+      sku: string;
+      barcode: string | null;
+      mrp: number;
+      rsp: number;
+      wsp: number;
+    }[];
+    expect(poloItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sku: 'POLO-7-M-NAVY',
+          barcode: '8901234500017',
+          mrp: 149900,
+          rsp: 149900,
+          wsp: 90000,
+        }),
+      ]),
+    );
+    // Importing the same file again finds everything already there.
+    expect(
+      (await erp({ action: 'importItems', dryRun: false, rows: file })).json(),
+    ).toMatchObject({ code: 'NOTHING_TO_IMPORT' });
+    // The barcode now belongs to POLO-7-M-NAVY.
+    expect(
+      (
+        await erp({
+          action: 'importItems',
+          dryRun: true,
+          rows: [row({ size: 'S', colour: 'Red', barcode: '8901234500017' })],
+        })
+      ).json().results[0].errors,
+    ).toEqual(['DUPLICATE_BARCODE']);
+    vi.unstubAllEnvs();
+  }, 60000);
+  it('ERP stock: PO maker-checker, GRC against PO, FIFO transfers, shortages and locks', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Chain',
+          kind: 'retailer',
+          city: 'Mumbai',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const ka = '29AAPFU0939F1Z' + gstinCheckDigit('29AAPFU0939F1Z');
+    const mh = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const kaUnit = (
+      await ok({
+        action: 'unit',
+        code: 'KA',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: ka,
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit: mh,
+        code: 'WH1',
+        name: 'Bhiwandi WH',
+        kind: 'warehouse',
+        stateCode: '27',
+      })
+    ).id;
+    const mum = (
+      await ok({
+        action: 'site',
+        unit: mh,
+        code: 'MUM1',
+        name: 'Andheri',
+        kind: 'store_coco',
+        stateCode: '27',
+      })
+    ).id;
+    const blr = (
+      await ok({
+        action: 'site',
+        unit: kaUnit,
+        code: 'BLR1',
+        name: 'Indiranagar',
+        kind: 'store_coco',
+        stateCode: '29',
+      })
+    ).id;
+    for (const docType of ['po', 'grc', 'transfer_out', 'transfer_in'])
+      await ok({
+        action: 'series',
+        unit: mh,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType.slice(0, 2).toUpperCase() + '/',
+        width: 5,
+      });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'TEE',
+        name: 'Crew Tee',
+        hsn: '6109',
+        sizes: ['M', 'L'],
+        colours: ['Black'],
+        mrp: 99900,
+        rsp: 99900,
+        wsp: 50000,
+      },
+    });
+    const found = (await ok({ action: 'lookup', q: 'TEE' })).items as {
+      id: string;
+      sku: string;
+    }[];
+    const A = found.find((i) => i.sku === 'TEE-M-BLACK')?.id as string,
+      B = found.find((i) => i.sku === 'TEE-L-BLACK')?.id as string;
+    const vendor = (
+      await ok({
+        action: 'vendor',
+        code: 'V1',
+        name: 'Tiruppur Knits',
+        stateCode: '33',
+        paymentDays: 45,
+      })
+    ).id;
+
+    const order = await ok({
+      action: 'po',
+      unit: mh,
+      site: wh,
+      vendor,
+      date: '2026-12-01',
+      lines: [
+        { item: A, qty: 10000, rate: 10000 },
+        { item: B, qty: 5000, rate: 20000 },
+      ],
+    });
+    expect(order.docNo).toBe('PO/00001');
+    let pos = (await ok({ action: 'documents', kind: 'po' })).documents as {
+      id: string;
+      version: number;
+      lines: { id: string; item: string }[];
+    }[];
+    const lineA = pos[0]?.lines.find((l) => l.item === A)?.id,
+      lineB = pos[0]?.lines.find((l) => l.item === B)?.id;
+    // Receipt against an unapproved PO is refused; the owner may self-approve.
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit: mh,
+          site: wh,
+          vendor,
+          po: order.id,
+          date: '2026-12-03',
+          lines: [{ item: A, qty: 1000, poLine: lineA }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'PO_NOT_APPROVED' });
+    await ok({ action: 'approve', po: order.id, version: pos[0]?.version });
+    const g1 = await ok({
+      action: 'grc',
+      unit: mh,
+      site: wh,
+      vendor,
+      po: order.id,
+      date: '2026-12-03',
+      vendorRef: 'TK/881',
+      lines: [{ item: A, qty: 6000, poLine: lineA }],
+    });
+    expect(g1).toMatchObject({ docNo: 'GR/00001', value: 60000 });
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit: mh,
+          site: wh,
+          vendor,
+          po: order.id,
+          date: '2026-12-04',
+          lines: [{ item: A, qty: 5000, poLine: lineA }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'OVER_RECEIPT' });
+    await ok({
+      action: 'grc',
+      unit: mh,
+      site: wh,
+      vendor,
+      po: order.id,
+      date: '2026-12-05',
+      lines: [
+        { item: A, qty: 4000, rate: 11000, poLine: lineA },
+        { item: B, qty: 5000, poLine: lineB },
+      ],
+    });
+    pos = (await ok({ action: 'documents', kind: 'po' }))
+      .documents as typeof pos;
+    expect((pos[0] as unknown as { status: string }).status).toBe('closed');
+
+    // Transfers: same entity only, FIFO-costed, never below zero.
+    expect(
+      (
+        await erp({
+          action: 'send',
+          unit: mh,
+          from: wh,
+          to: blr,
+          date: '2026-12-06',
+          lines: [{ item: A, qty: 1000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'INTER_ENTITY_TRANSFER_NEEDS_INVOICE' });
+    const t = await ok({
+      action: 'send',
+      unit: mh,
+      from: wh,
+      to: mum,
+      date: '2026-12-06',
+      lines: [{ item: A, qty: 8000 }],
+    });
+    expect(t).toMatchObject({
+      docNo: 'TR/00001',
+      value: 82000,
+      ewayBillRequired: false,
+    });
+    expect(
+      (
+        await erp({
+          action: 'send',
+          unit: mh,
+          from: wh,
+          to: mum,
+          date: '2026-12-06',
+          lines: [{ item: A, qty: 3000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'INSUFFICIENT_STOCK' });
+    const tr = (
+      (await ok({ action: 'documents', kind: 'transfer' })).documents as {
+        id: string;
+        version: number;
+        lines: { id: string }[];
+      }[]
+    )[0];
+    const line = tr?.lines[0]?.id as string;
+    expect(
+      (
+        await erp({
+          action: 'receive',
+          transfer: t.id,
+          version: tr?.version,
+          date: '2026-12-07',
+          lines: [{ line, qty: 7000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'SHORTAGE_REASON_REQUIRED' });
+    expect(
+      await ok({
+        action: 'receive',
+        transfer: t.id,
+        version: tr?.version,
+        date: '2026-12-07',
+        lines: [{ line, qty: 7000, reason: '1 piece damaged' }],
+      }),
+    ).toMatchObject({ docNo: 'TR/00001', shortageValue: 11000 });
+
+    // Two counters racing for the last 5 pieces of B: exactly one wins.
+    const race = await Promise.all(
+      [1, 2].map(() =>
+        erp({
+          action: 'send',
+          unit: mh,
+          from: wh,
+          to: mum,
+          date: '2026-12-08',
+          lines: [{ item: B, qty: 4000 }],
+        }),
+      ),
+    );
+    expect(race.map((r) => r.status).sort()).toEqual([200, 422]);
+    expect(race.find((r) => r.status === 422)?.body).toMatchObject({
+      code: 'INSUFFICIENT_STOCK',
+    });
+
+    const stock = (await ok({ action: 'stock' })).stock as {
+      site: string;
+      sku: string;
+      qty: string;
+      value: string;
+    }[];
+    const at = (site: string, sku: string) =>
+      stock.find((r) => r.site === site && r.sku === sku);
+    expect(at(wh, 'TEE-M-BLACK')).toMatchObject({
+      qty: '2000',
+      value: '22000',
+    });
+    expect(at(mum, 'TEE-M-BLACK')).toMatchObject({
+      qty: '7000',
+      value: '71000',
+    });
+    expect(at(wh, 'TEE-L-BLACK')).toMatchObject({
+      qty: '1000',
+      value: '20000',
+    });
+    expect(at(mum, 'TEE-L-BLACK')).toBeUndefined(); // still in transit
+
+    await ok({
+      action: 'lock',
+      unit: mh,
+      module: 'inventory',
+      lockedThrough: '2026-12-05',
+    });
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit: mh,
+          site: wh,
+          vendor,
+          date: '2026-12-05',
+          lines: [{ item: B, qty: 1000, rate: 20000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'PERIOD_LOCKED' });
+
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      const events = (
+        await tx.execute<{ event: string }>(
+          sql`select event from erp_outbox order by created_at`,
+        )
+      ).rows.map((r) => r.event);
+      expect(events).toEqual([
+        'grc.posted',
+        'grc.posted',
+        'transfer.sent',
+        'transfer.received',
+        'transfer.sent',
+      ]);
+    });
+
+    // E11: vendor price lists. A style rate, then an SKU rate from a later
+    // date; purchase orders take the rate in force on their date.
+    const style = (await ok({ action: 'styles', q: 'TEE' })).styles[0].id;
+    await ok({
+      action: 'vendorPrice',
+      vendor,
+      target: { style },
+      rate: 9500,
+      from: '2026-11-01',
+    });
+    await ok({
+      action: 'vendorPrice',
+      vendor,
+      target: { item: A },
+      rate: 9000,
+      from: '2026-12-10',
+    });
+    // One rate per target and date: a change takes a new date.
+    expect(
+      (
+        await erp({
+          action: 'vendorPrice',
+          vendor,
+          target: { item: A },
+          rate: 8800,
+          from: '2026-12-10',
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await ok({
+          action: 'purchaseRates',
+          vendor,
+          date: '2026-12-09',
+          items: [A, B],
+        })
+      ).rates,
+    ).toEqual([
+      {
+        item: A,
+        list: expect.objectContaining({ rate: 9500, basis: 'style' }),
+      },
+      {
+        item: B,
+        list: expect.objectContaining({ rate: 9500, basis: 'style' }),
+      },
+    ]);
+    const listed = await ok({
+      action: 'po',
+      unit: mh,
+      site: wh,
+      vendor,
+      date: '2026-12-12',
+      lines: [
+        { item: A, qty: 2000 },
+        { item: B, qty: 1000, rate: 9900 },
+      ],
+    });
+    const po2 = (
+      (await ok({ action: 'documents', kind: 'po' })).documents as {
+        id: string;
+        lines: { item: string; rate: number; listRate: number | null }[];
+      }[]
+    ).find((p) => p.id === listed.id);
+    expect(po2?.lines).toEqual([
+      expect.objectContaining({ item: A, rate: 9000, listRate: 9000 }),
+      expect.objectContaining({ item: B, rate: 9900, listRate: 9500 }),
+    ]);
+    const other = (
+      await ok({
+        action: 'vendor',
+        code: 'V2',
+        name: 'Surat Prints',
+        stateCode: '24',
+      })
+    ).id;
+    expect(
+      (
+        await erp({
+          action: 'po',
+          unit: mh,
+          site: wh,
+          vendor: other,
+          date: '2026-12-12',
+          lines: [{ item: A, qty: 1000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'RATE_REQUIRED' });
+    const prices = (await ok({ action: 'vendorPrices', vendor })).prices;
+    expect(prices).toEqual([
+      expect.objectContaining({ code: 'TEE', basis: 'style', rate: 9500 }),
+      expect.objectContaining({
+        code: 'TEE-M-BLACK',
+        basis: 'item',
+        rate: 9000,
+        from: '2026-12-10',
+      }),
+    ]);
+    vi.unstubAllEnvs();
+  }, 90000);
+  it('ERP finance: backfilled stock journals, vendor bills, payments, journals, locks and a balanced ledger', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Chain',
+          kind: 'retailer',
+          city: 'Mumbai',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Kapda Chain Pvt Ltd',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'WH1',
+        name: 'Bhiwandi',
+        kind: 'warehouse',
+        stateCode: '27',
+      })
+    ).id;
+    const mum = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'MUM1',
+        name: 'Andheri',
+        kind: 'store_coco',
+        stateCode: '27',
+      })
+    ).id;
+    for (const docType of [
+      'grc',
+      'transfer_out',
+      'transfer_in',
+      'purchase_invoice',
+      'payment',
+      'journal',
+      'debit_note',
+    ])
+      await ok({
+        action: 'series',
+        unit,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType.slice(0, 2).toUpperCase() + '/',
+        width: 5,
+      });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'TEE',
+        name: 'Crew Tee',
+        hsn: '6109',
+        sizes: ['M'],
+        colours: ['Black'],
+        mrp: 99900,
+        rsp: 99900,
+        wsp: 50000,
+      },
+    });
+    const item = (
+      (await ok({ action: 'lookup', q: 'TEE' })).items as { id: string }[]
+    )[0]?.id;
+    const tn = '33AAPFU0939F1Z' + gstinCheckDigit('33AAPFU0939F1Z');
+    const knits = (
+      await ok({
+        action: 'vendor',
+        code: 'TK',
+        name: 'Tiruppur Knits',
+        gstin: tn,
+        paymentDays: 30,
+      })
+    ).id;
+    const local = (
+      await ok({
+        action: 'vendor',
+        code: 'LT',
+        name: 'Local Tailor',
+        stateCode: '27',
+      })
+    ).id;
+
+    // Stock documents posted before finance is switched on...
+    const g1 = await ok({
+      action: 'grc',
+      unit,
+      site: wh,
+      vendor: knits,
+      date: '2026-12-02',
+      lines: [{ item, qty: 10000, rate: 30000 }],
+    });
+    const t = await ok({
+      action: 'send',
+      unit,
+      from: wh,
+      to: mum,
+      date: '2026-12-03',
+      lines: [{ item, qty: 4000 }],
+    });
+    expect((await erp({ action: 'trial' })).body).toMatchObject({
+      code: 'FINANCE_NOT_SET_UP',
+    });
+    // ...are posted in order when it is.
+    expect(await ok({ action: 'financeSetup' })).toEqual({
+      accounts: 28,
+      posted: 2,
+    });
+    expect(await ok({ action: 'financeSetup' })).toEqual({
+      accounts: 28,
+      posted: 0,
+    });
+    const tr = (
+      (await ok({ action: 'documents', kind: 'transfer' })).documents as {
+        version: number;
+        lines: { id: string }[];
+      }[]
+    )[0];
+    await ok({
+      action: 'receive',
+      transfer: t.id,
+      version: tr?.version,
+      date: '2026-12-04',
+      lines: [{ line: tr?.lines[0]?.id, qty: 3000, reason: 'One torn' }],
+    });
+
+    // Vendor bill: rate ₹310 against ₹300 received, inter-state IGST 5%, TDS 194Q 0.1%.
+    const lines =
+      (
+        (await ok({ action: 'uninvoiced', vendor: knits })).grcs as {
+          lines: { id: string }[];
+        }[]
+      )[0]?.lines ?? [];
+    const bill = {
+      action: 'invoice',
+      unit,
+      vendor: knits,
+      grcs: [g1.id],
+      vendorInvoiceNo: 'TK/2026/0042',
+      vendorInvoiceDate: '2026-12-05',
+      date: '2026-12-06',
+      lines: [{ grcLine: lines[0]?.id, rate: 31000 }],
+      tdsBp: 10,
+      tdsSection: '194Q',
+    };
+    expect(await ok(bill)).toMatchObject({
+      taxable: 310000,
+      cgst: 0,
+      sgst: 0,
+      igst: 15500,
+      tds: 310,
+      payable: 325190,
+      variance: 10000,
+      due: '2027-01-04',
+    });
+    expect(
+      (await erp({ ...bill, vendorInvoiceNo: 'tk-2026-42' })).body,
+    ).toMatchObject({ code: 'VENDOR_BILL_ALREADY_BOOKED' });
+
+    // E12: the TDS return for the quarter (Form 26Q data).
+    expect(
+      (await erp({ action: 'tds', unit, quarter: '2026-27 Q9' })).status,
+    ).toBe(400);
+    expect(
+      (await erp({ action: 'tds', unit, quarter: '2026-28 Q1' })).body,
+    ).toMatchObject({ code: 'INVALID_QUARTER' });
+    expect(
+      await ok({ action: 'tds', unit, quarter: '2026-27 Q3' }),
+    ).toMatchObject({
+      period: { from: '2026-10-01', to: '2026-12-31', returnDue: '2027-01-31' },
+      rows: [
+        {
+          kind: 'bill',
+          date: '2026-12-06',
+          vendor: 'TK',
+          pan: 'AAPFU0939F',
+          section: '194Q',
+          amount: 310000,
+          tds: 310,
+          rateBp: 10,
+          notes: [],
+        },
+      ],
+      months: [
+        {
+          month: '2026-12',
+          section: '194Q',
+          deducted: 310,
+          depositDue: '2027-01-07',
+        },
+      ],
+      total: 310,
+      flagged: 0,
+      payableAtEnd: 310,
+    });
+
+    // An unregistered supplier cannot charge GST.
+    const g2 = await ok({
+      action: 'grc',
+      unit,
+      site: wh,
+      vendor: local,
+      date: '2026-12-06',
+      lines: [{ item, qty: 2000, rate: 100000 }],
+    });
+    const l2 = (
+      (await ok({ action: 'uninvoiced', vendor: local })).grcs as {
+        lines: { id: string }[];
+      }[]
+    )[0]?.lines[0]?.id;
+    expect(
+      (
+        await erp({
+          action: 'invoice',
+          unit,
+          vendor: local,
+          grcs: [g2.id],
+          vendorInvoiceNo: '17',
+          vendorInvoiceDate: '2026-12-06',
+          date: '2026-12-06',
+          lines: [{ grcLine: l2, taxBp: 500 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'UNREGISTERED_VENDOR_CANNOT_CHARGE_GST' });
+    expect(
+      await ok({
+        action: 'invoice',
+        unit,
+        vendor: local,
+        grcs: [g2.id],
+        vendorInvoiceNo: '17',
+        vendorInvoiceDate: '2026-12-06',
+        date: '2026-12-06',
+      }),
+    ).toMatchObject({ taxable: 200000, igst: 0, cgst: 0, payable: 200000 });
+
+    const accounts = (await ok({ action: 'view' })).accounts as {
+      id: string;
+      systemKey: string | null;
+    }[];
+    const acc = (k: string) =>
+      accounts.find((a) => a.systemKey === k)?.id as string;
+    await ok({
+      action: 'payment',
+      unit,
+      vendor: knits,
+      account: acc('BANK'),
+      date: '2026-12-10',
+      amount: 200000,
+      mode: 'neft',
+      reference: 'UTR123',
+    });
+    expect(
+      (
+        await erp({
+          action: 'payment',
+          unit,
+          vendor: knits,
+          account: acc('INVENTORY'),
+          date: '2026-12-10',
+          amount: 1,
+          mode: 'neft',
+        })
+      ).body,
+    ).toMatchObject({ code: 'NOT_A_CASH_OR_BANK_ACCOUNT' });
+    const ledger = (await ok({ action: 'ledger', vendor: knits })).lines as {
+      balance: string;
+    }[];
+    expect(ledger.at(-1)?.balance).toBe('-125190');
+
+    // Manual journals: balanced, never on sub-ledger accounts, reversible once.
+    const capital = await ok({
+      action: 'journal',
+      unit,
+      date: '2026-12-01',
+      narration: 'Capital introduced',
+      lines: [
+        { account: acc('BANK'), debit: 1000000, credit: 0 },
+        { account: acc('CAPITAL'), debit: 0, credit: 1000000 },
+      ],
+    });
+    expect(
+      (
+        await erp({
+          action: 'journal',
+          unit,
+          date: '2026-12-01',
+          narration: 'Bad',
+          lines: [
+            { account: acc('BANK'), debit: 100, credit: 0 },
+            { account: acc('CAPITAL'), debit: 0, credit: 90 },
+          ],
+        })
+      ).body,
+    ).toMatchObject({ code: 'JOURNAL_NOT_BALANCED' });
+    expect(
+      (
+        await erp({
+          action: 'journal',
+          unit,
+          date: '2026-12-01',
+          narration: 'Sneaky',
+          lines: [
+            { account: acc('INVENTORY'), debit: 100, credit: 0 },
+            { account: acc('CAPITAL'), debit: 0, credit: 100 },
+          ],
+        })
+      ).body,
+    ).toMatchObject({ code: 'SYSTEM_ACCOUNT_LOCKED' });
+    await ok({
+      action: 'reverse',
+      journal: capital.id,
+      date: '2026-12-02',
+      narration: 'Entered twice',
+    });
+    expect(
+      (
+        await erp({
+          action: 'reverse',
+          journal: capital.id,
+          date: '2026-12-02',
+          narration: 'Again',
+        })
+      ).body,
+    ).toMatchObject({ code: 'ALREADY_REVERSED' });
+
+    // A closed finance period blocks the stock document too: nothing half-posted.
+    await ok({
+      action: 'lock',
+      unit,
+      module: 'finance',
+      lockedThrough: '2026-12-06',
+    });
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit,
+          site: wh,
+          vendor: knits,
+          date: '2026-12-06',
+          lines: [{ item, qty: 1000, rate: 30000 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'FINANCE_PERIOD_LOCKED' });
+
+    const tb = await ok({ action: 'trial', unit });
+    expect(tb.debit).toBe(tb.credit);
+    const bal = (k: string) => {
+      const a = (
+        tb.accounts as { id: string; debit: string; credit: string }[]
+      ).find((r) => r.id === acc(k));
+      return Number(a?.debit) - Number(a?.credit);
+    };
+    expect(bal('INVENTORY')).toBe(300000 - 30000 + 200000); // 10 received, 1 torn, plus the tailor's 2
+    expect(bal('GOODS_IN_TRANSIT')).toBe(0);
+    expect(bal('GRNI')).toBe(0);
+    expect(bal('STOCK_SHORTAGE')).toBe(30000);
+    expect(bal('PURCHASE_PRICE_VARIANCE')).toBe(10000);
+    expect(bal('GST_IN_IGST')).toBe(15500);
+    expect(bal('BANK')).toBe(-200000);
+    expect(tb.profit).toBe(-40000);
+
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_outbox where processed_at is null`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+    });
+    // The ledger cannot be edited, and the database refuses unbalanced entries.
+    await expect(
+      db.withTenant({ userId: me.id, orgId: shop }, (tx) =>
+        tx.execute(sql`update erp_journal_line set debit=debit+1`),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+        const j = randomUUID();
+        await tx.execute(
+          sql`insert into erp_journal(id,org_id,ou_id,on_date,source_type,reference)values(${j},${shop},${unit},'2026-12-20','manual','X')`,
+        );
+        await tx.execute(
+          sql`insert into erp_journal_line(id,org_id,journal_id,line_no,account_id,debit,credit)values(${randomUUID()},${shop},${j},1,${acc('BANK')},5,0)`,
+        );
+      }),
+    ).rejects.toThrow();
+
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+    // Goods back to the vendor: debit note at billed value, stock out at FIFO.
+    const pinv = await db.withTenant(
+      { userId: me.id, orgId: shop },
+      async (tx) =>
+        String(
+          (
+            await tx.execute(
+              sql`select id from erp_purchase_invoice where vendor_invoice_no='TK/2026/0042'`,
+            )
+          ).rows[0]?.id,
+        ),
+    );
+    const bl = (await ok({ action: 'billLines', invoice: pinv })).lines as {
+      id: string;
+      qty: string;
+    }[];
+    expect(bl).toHaveLength(1);
+    await refused(
+      {
+        action: 'purchaseReturn',
+        invoice: pinv,
+        date: '2026-12-15',
+        reason: 'Too many',
+        lines: [{ line: bl[0]?.id, qty: 11000 }],
+      },
+      'RETURN_EXCEEDS_SOLD',
+    );
+    const dn = await ok({
+      action: 'purchaseReturn',
+      invoice: pinv,
+      date: '2026-12-15',
+      reason: 'Stitching defect',
+      lines: [{ line: bl[0]?.id, qty: 2000 }],
+    });
+    expect(dn).toMatchObject({ total: 65100, tds: 62 });
+    const after = (await ok({ action: 'ledger', vendor: knits })).lines as {
+      balance: string;
+    }[];
+    expect(Number(after.at(-1)?.balance)).toBe(-125190 + 65100 - 62);
+
+    // Bank statement: import once, auto-match, book the charges, reconcile.
+    const statement = {
+      action: 'bankImport',
+      account: acc('BANK'),
+      lines: [
+        {
+          date: '2026-12-01',
+          description: 'Capital from owner',
+          amount: 1000000,
+        },
+        {
+          date: '2026-12-11',
+          description: 'NEFT Tiruppur Knits',
+          reference: 'UTR123',
+          amount: -200000,
+        },
+        { date: '2026-12-31', description: 'Account charges', amount: -250 },
+      ],
+    };
+    expect(await ok(statement)).toEqual({ added: 3, skipped: 0 });
+    expect(await ok(statement)).toEqual({ added: 0, skipped: 3 });
+    expect(await ok({ action: 'bankAutoMatch', account: acc('BANK') })).toEqual(
+      { matched: 2, left: 1 },
+    );
+    const open = (
+      await ok({ action: 'brs', account: acc('BANK'), asOf: '2026-12-31' })
+    ).notInBooks as { id: string }[];
+    await refused(
+      {
+        action: 'bankBook',
+        bankLine: open[0]?.id,
+        unit,
+        against: acc('INVENTORY'),
+      },
+      'SYSTEM_ACCOUNT_LOCKED',
+    );
+    await ok({
+      action: 'bankBook',
+      bankLine: open[0]?.id,
+      unit,
+      against: acc('ROUND_OFF'),
+    });
+    const rec = await ok({
+      action: 'brs',
+      account: acc('BANK'),
+      asOf: '2026-12-31',
+    });
+    expect(rec.notInBooks).toEqual([]);
+    expect(rec.bankBalance).toBe(1000000 - 200000 - 250);
+
+    // Year-end close: profit moves to retained earnings and the year locks.
+    const before = (await ok({ action: 'trial', unit })).profit as number;
+    expect(
+      await ok({ action: 'yearClose', unit, fiscalYear: '2026-27' }),
+    ).toEqual({ profit: before, lockedThrough: '2027-03-31' });
+    await refused(
+      { action: 'yearClose', unit, fiscalYear: '2026-27' },
+      'YEAR_ALREADY_CLOSED',
+    );
+    const closed = await ok({ action: 'trial', unit });
+    expect(closed.profit).toBe(0);
+    expect(closed.debit).toBe(closed.credit);
+    await refused(
+      {
+        action: 'journal',
+        unit,
+        date: '2027-01-02',
+        narration: 'Late',
+        lines: [
+          { account: acc('BANK'), debit: 1, credit: 0 },
+          { account: acc('CAPITAL'), debit: 0, credit: 1 },
+        ],
+      },
+      'FINANCE_PERIOD_LOCKED',
+    );
+
+    // E13: opening stock from Excel, credited to the opening balance account.
+    const tees = (await ok({ action: 'lookup', q: 'TEE' })).items as {
+      id: string;
+      sku: string;
+    }[];
+    const sku = tees[0]?.sku as string;
+    const openStock = (
+      rows: Record<string, string>[],
+      dryRun: boolean,
+      date = '2027-04-01',
+    ) => erp({ action: 'openingStock', dryRun, unit, site: wh, date, rows });
+    const bad = (
+      await openStock(
+        [
+          { sku: sku.toLowerCase(), qty: '10', rate: '250' },
+          { sku: 'NOPE', qty: '1', rate: '1' },
+        ],
+        true,
+      )
+    ).body;
+    expect(bad.summary).toMatchObject({ rows: 2, ok: 1, errors: 1 });
+    expect(bad.results[1].errors).toEqual(['UNKNOWN_SKU']);
+    expect(
+      (
+        await openStock(
+          [
+            { sku, qty: '1', rate: '1' },
+            { sku: 'NOPE', qty: '1', rate: '1' },
+          ],
+          false,
+        )
+      ).body,
+    ).toMatchObject({ code: 'IMPORT_HAS_ERRORS' });
+    // The closed year stays closed for stock too.
+    expect(
+      (await openStock([{ sku, qty: '10', rate: '250' }], false, '2027-03-31'))
+        .body,
+    ).toMatchObject({ code: 'PERIOD_LOCKED' });
+    expect(
+      await ok({
+        action: 'openingStock',
+        dryRun: false,
+        unit,
+        site: wh,
+        date: '2027-04-01',
+        rows: [{ sku, qty: '10', rate: '250' }],
+      }),
+    ).toMatchObject({
+      committed: true,
+      summary: { value: 250000, qty: 10000 },
+    });
+    expect(
+      (await openStock([{ sku, qty: '1', rate: '1' }], true)).body.results[0]
+        .errors,
+    ).toEqual(['ALREADY_OPENED']);
+    expect((await ok({ action: 'openings' })).openings).toMatchObject([
+      { date: '2027-04-01', lines: 1, value: '250000' },
+    ]);
+    const openingLedger = (
+      await ok({ action: 'ledger', account: acc('OPENING_BALANCE') })
+    ).lines as { credit: string; debit: string }[];
+    expect(openingLedger).toMatchObject([{ credit: '250000', debit: '0' }]);
+
+    // E14: a shop-in-shop counter in a department store that keeps 25%.
+    const counter = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'SIS1',
+        name: 'Phoenix counter',
+        kind: 'shop_in_shop',
+        stateCode: '27',
+      })
+    ).id;
+    const store = (
+      await ok({
+        action: 'customer',
+        code: 'PHX',
+        name: 'Phoenix Stores',
+        stateCode: '27',
+      })
+    ).id;
+    await ok({
+      action: 'series',
+      unit,
+      docType: 'sales_invoice',
+      fiscalYear: '2027-28',
+      prefix: 'SI/',
+      width: 5,
+    });
+    await ok({
+      action: 'openingStock',
+      dryRun: false,
+      unit,
+      site: counter,
+      date: '2027-04-01',
+      rows: [{ sku, qty: '5', rate: '250' }],
+    });
+    const report = (
+      rows: Record<string, string>[],
+      dryRun: boolean,
+      reportRef = 'PHX-APR-1',
+      from = '2027-04-01',
+    ) =>
+      erp({
+        action: 'sisSale',
+        dryRun,
+        site: counter,
+        reportRef,
+        from,
+        to: '2027-04-15',
+        rows,
+      });
+    expect(
+      (await report([{ sku, qty: '2', value: '1798' }], true)).body,
+    ).toMatchObject({ code: 'SIS_TERMS_MISSING' });
+    expect(
+      (
+        await erp({
+          action: 'sisTerm',
+          site: wh,
+          customer: store,
+          marginBp: 2500,
+          from: '2027-04-01',
+        })
+      ).body,
+    ).toMatchObject({ code: 'NOT_A_SIS_COUNTER' });
+    await ok({
+      action: 'sisTerm',
+      site: counter,
+      customer: store,
+      marginBp: 2500,
+      from: '2027-04-01',
+    });
+    expect((await ok({ action: 'sisTerms' })).terms).toMatchObject([
+      { siteCode: 'SIS1', customerName: 'Phoenix Stores', marginBp: 2500 },
+    ]);
+    const sisCheck = (
+      await report(
+        [
+          { sku, qty: '2', value: '1798' },
+          { sku: 'NOPE', qty: '1', value: '1' },
+        ],
+        true,
+      )
+    ).body;
+    expect(sisCheck.summary).toMatchObject({
+      rows: 2,
+      ok: 1,
+      errors: 1,
+      saleValue: 179800,
+      margin: 44950,
+    });
+    expect(sisCheck.results[1].errors).toEqual(['UNKNOWN_SKU']);
+    expect(
+      (await report([{ sku, qty: '6', value: '5000' }], true)).body.results[0]
+        .errors,
+    ).toEqual(['NOT_ENOUGH_STOCK']);
+    // ₹1,798 sold less 25% = ₹1,348.50 billed with 5% GST inside, rounded.
+    expect(
+      (await report([{ sku, qty: '2', value: '1798' }], false)).body,
+    ).toMatchObject({
+      committed: true,
+      cost: 50000,
+      invoice: { total: 134900 },
+    });
+    expect(
+      (await report([{ sku, qty: '1', value: '999' }], false)).body,
+    ).toMatchObject({ code: 'REPORT_ALREADY_ENTERED' });
+    expect(
+      (
+        await report(
+          [{ sku, qty: '1', value: '999' }],
+          false,
+          'PHX-APR-2',
+          '2027-04-10',
+        )
+      ).body,
+    ).toMatchObject({ code: 'PERIOD_ALREADY_REPORTED' });
+    expect((await ok({ action: 'sisSales' })).sales).toMatchObject([
+      {
+        reportRef: 'PHX-APR-1',
+        site: 'SIS1',
+        qty: '2000',
+        saleValue: '179800',
+        margin: '44950',
+        cost: '50000',
+        invoiceTotal: '134900',
+      },
+    ]);
+    // The store sends one piece back: a credit note puts it on the counter.
+    await ok({
+      action: 'series',
+      unit,
+      docType: 'sales_return',
+      fiscalYear: '2027-28',
+      prefix: 'CN/',
+      width: 5,
+    });
+    const sisInvoice = (
+      (await ok({ action: 'salesDocs', kind: 'invoice', customer: store }))
+        .documents as { id: string; lines: { id: string }[] }[]
+    )[0];
+    await ok({
+      action: 'salesReturn',
+      invoice: sisInvoice?.id,
+      date: '2027-04-20',
+      reason: 'Shopper returned it',
+      lines: [{ line: sisInvoice?.lines[0]?.id, qty: 1000 }],
+    });
+    expect(
+      (await ok({ action: 'stock', site: counter, q: '' })).stock,
+    ).toMatchObject([{ qty: '4000' }]);
+    expect(
+      (
+        await ok({
+          action: 'report',
+          kind: 'sales',
+          by: 'store',
+          site: counter,
+          from: '2027-04-01',
+        })
+      ).rows,
+    ).toMatchObject([{ key: 'SIS1', qty: 1, cost: 25000 }]);
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+    });
+    vi.unstubAllEnvs();
+  }, 90000);
+  it('ERP sales: price list, credit hold, challans, GST invoice, credit note, receipts and service invoice', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Wholesale',
+          kind: 'retailer',
+          city: 'Surat',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Kapda Wholesale LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'WH1',
+        name: 'Bhiwandi',
+        kind: 'warehouse',
+        stateCode: '27',
+      })
+    ).id;
+    for (const docType of [
+      'grc',
+      'sales_order',
+      'delivery_challan',
+      'sales_invoice',
+      'service_invoice',
+      'sales_return',
+      'receipt',
+    ])
+      await ok({
+        action: 'series',
+        unit,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType.slice(0, 3).toUpperCase() + '/',
+        width: 5,
+      });
+    await ok({ action: 'financeSetup' });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'SHIRT',
+        name: 'Oxford Shirt',
+        hsn: '6205',
+        category: 'Shirt',
+        brand: 'Kapda',
+        sizes: ['M'],
+        colours: ['Blue'],
+        mrp: 199900,
+        rsp: 199900,
+        wsp: 100000,
+      },
+    });
+    const item = (
+      (await ok({ action: 'lookup', q: 'SHIRT' })).items as { id: string }[]
+    )[0]?.id;
+    const vendor = (
+      await ok({
+        action: 'vendor',
+        code: 'LT',
+        name: 'Local Tailor',
+        stateCode: '27',
+      })
+    ).id;
+    await ok({
+      action: 'grc',
+      unit,
+      site: wh,
+      vendor,
+      date: '2026-12-01',
+      lines: [{ item, qty: 20000, rate: 60000 }],
+    });
+
+    await refused(
+      {
+        action: 'priceList',
+        code: 'BAD',
+        name: 'Clash',
+        rules: [
+          {
+            id: 'a',
+            priority: 1,
+            match: { category: 'Shirt' },
+            mode: 'markdown',
+            basis: 'rsp',
+            bp: 4000,
+          },
+          {
+            id: 'b',
+            priority: 1,
+            match: { brand: 'Kapda' },
+            mode: 'fixed',
+            price: 90000,
+          },
+        ],
+      },
+      'PRICE_RULES_CONFLICT',
+    );
+    const list = (
+      await ok({
+        action: 'priceList',
+        code: 'DIST',
+        name: 'Distributors',
+        rules: [
+          {
+            id: 'shirts',
+            priority: 10,
+            match: { category: 'Shirt' },
+            mode: 'markdown',
+            basis: 'rsp',
+            bp: 4000,
+          },
+        ],
+      })
+    ).id;
+    const ka = '29AAPFU0939F1Z' + gstinCheckDigit('29AAPFU0939F1Z');
+    const dealer = (
+      await ok({
+        action: 'customer',
+        code: 'BLR1',
+        name: 'Bengaluru Traders',
+        gstin: ka,
+        creditLimit: 1000000,
+        creditDays: 45,
+        priceList: list,
+      })
+    ).id;
+    const local = (
+      await ok({
+        action: 'customer',
+        code: 'TAILOR',
+        name: 'Andheri Alterations',
+        stateCode: '27',
+      })
+    ).id;
+
+    // Price list price, then a credit hold that only the owner can release.
+    const order = await ok({
+      action: 'so',
+      unit,
+      site: wh,
+      customer: dealer,
+      date: '2026-12-02',
+      lines: [{ item, qty: 10000 }],
+    });
+    expect(order).toMatchObject({ status: 'held', value: 1199400 + 59970 });
+    const soList = (await ok({ action: 'salesDocs', kind: 'so' }))
+      .documents as {
+      id: string;
+      version: number;
+      lines: { id: string; rate: number; rule: string }[];
+    }[];
+    const line = soList[0]?.lines[0];
+    expect(line).toMatchObject({ rate: 119940, rule: 'shirts' });
+    await refused(
+      {
+        action: 'challan',
+        so: order.id,
+        date: '2026-12-03',
+        lines: [{ soLine: line?.id, qty: 6000 }],
+      },
+      'SO_ON_CREDIT_HOLD',
+    );
+    await ok({
+      action: 'soRelease',
+      so: order.id,
+      version: soList[0]?.version,
+    });
+    await refused(
+      {
+        action: 'challan',
+        so: order.id,
+        date: '2026-12-03',
+        lines: [{ soLine: line?.id, qty: 11000 }],
+      },
+      'DISPATCH_EXCEEDS_ORDER',
+    );
+    const c1 = await ok({
+      action: 'challan',
+      so: order.id,
+      date: '2026-12-03',
+      lines: [{ soLine: line?.id, qty: 6000 }],
+    });
+    const c2 = await ok({
+      action: 'challan',
+      so: order.id,
+      date: '2026-12-04',
+      lines: [{ soLine: line?.id, qty: 4000 }],
+    });
+    expect(c1.cost + c2.cost).toBe(600000);
+    expect(
+      (
+        (await ok({ action: 'salesDocs', kind: 'so' })).documents as {
+          status: string;
+        }[]
+      )[0]?.status,
+    ).toBe('closed');
+
+    // One inter-state invoice for both challans: IGST, rounded, due after 45 days.
+    const inv = await ok({
+      action: 'salesInvoice',
+      challans: [c1.id, c2.id],
+      date: '2026-12-05',
+    });
+    expect(inv).toMatchObject({
+      total: 1259400,
+      dueDate: '2027-01-19',
+      ewbRequired: false,
+    });
+    await refused(
+      { action: 'salesInvoice', challans: [c2.id], date: '2026-12-05' },
+      'CHALLAN_ALREADY_INVOICED',
+    );
+
+    // Credit note for 2 shirts: proportional value, stock back at cost.
+    const invLine = (
+      (await ok({ action: 'salesDocs', kind: 'invoice' })).documents as {
+        lines: { id: string }[];
+      }[]
+    )[0]?.lines;
+    const cn = await ok({
+      action: 'salesReturn',
+      invoice: inv.id,
+      date: '2026-12-08',
+      reason: 'Damaged in transit',
+      lines: [{ line: invLine?.[0]?.id, qty: 2000 }],
+    });
+    await refused(
+      {
+        action: 'salesReturn',
+        invoice: inv.id,
+        date: '2026-12-08',
+        reason: 'Again',
+        lines: [
+          { line: invLine?.[0]?.id, qty: 5000 },
+          { line: invLine?.[1]?.id, qty: 4000 },
+        ],
+      },
+      'RETURN_EXCEEDS_SOLD',
+    );
+    const bank = (
+      (await ok({ action: 'view' })).accounts as {
+        id: string;
+        systemKey: string;
+      }[]
+    ).find((a) => a.systemKey === 'BANK')?.id;
+    await ok({
+      action: 'receipt',
+      unit,
+      customer: dealer,
+      account: bank,
+      date: '2026-12-10',
+      amount: 500000,
+      mode: 'neft',
+      reference: 'UTR9',
+    });
+    const owed = 1259400 - cn.total - 500000;
+    const ledger = await ok({ action: 'ledger', customer: dealer });
+    expect(Number(ledger.lines.at(-1).balance)).toBe(owed);
+    const custs = (await ok({ action: 'customers' })).customers as {
+      id: string;
+      outstanding: number;
+    }[];
+    expect(custs.find((x) => x.id === dealer)?.outstanding).toBe(owed);
+
+    // Service invoice within the state: CGST + SGST at the SAC rate.
+    const svc = await ok({
+      action: 'serviceInvoice',
+      unit,
+      customer: local,
+      date: '2026-12-11',
+      lines: [
+        {
+          description: 'Alteration charges',
+          sac: '998599',
+          rate: 50000,
+          taxBp: 1800,
+        },
+      ],
+    });
+    expect(svc.total).toBe(59000);
+
+    // GST returns for December from the same books.
+    const r1 = await ok({ action: 'gstr1', unit, month: '2026-12' });
+    expect(r1.b2b).toHaveLength(1);
+    expect(r1.b2b[0]).toMatchObject({ gstin: ka, value: 1259400, pos: '29' });
+    expect(r1.b2b[0].rates).toEqual([
+      { rate: 500, taxable: 1199400, igst: 59970, cgst: 0, sgst: 0 },
+    ]);
+    expect(r1.b2cs).toEqual([
+      {
+        pos: '27',
+        rate: 1800,
+        taxable: 50000,
+        igst: 0,
+        cgst: 4500,
+        sgst: 4500,
+      },
+    ]);
+    expect(r1.cdnr).toHaveLength(1);
+    expect(
+      r1.hsn.find(
+        (h: { tab: string; hsn: string }) =>
+          h.tab === 'b2b' && h.hsn === '6205',
+      )?.qty,
+    ).toBe(8);
+    expect(r1.docs.map((d: { kind: string }) => d.kind)).toEqual([
+      'Credit notes',
+      'Invoices for outward supply',
+      'Invoices for services',
+    ]);
+    const r3 = await ok({ action: 'gstr3b', unit, month: '2026-12' });
+    expect(r3.outward.igst).toBe(59970 - r1.cdnr[0].rates[0].igst);
+    expect(r3.cash).toEqual({ igst: r3.outward.igst, cgst: 4500, sgst: 4500 });
+    const r2b = await ok({
+      action: 'recon2b',
+      unit,
+      month: '2026-12',
+      portal: [{ gstin: ka, number: 'X-1', taxable: 100, tax: 5 }],
+    });
+    expect(r2b.summary).toMatchObject({ onlyInPortal: 1, match: 0 });
+
+    // Reports from the same books.
+    const reg = await ok({ action: 'report', kind: 'sales', by: 'style' });
+    expect(reg.rows).toEqual([
+      {
+        key: 'SHIRT',
+        qty: 8,
+        taxable: 959520,
+        tax: 47976,
+        cost: 480000,
+        margin: 479520,
+        marginBp: 4997,
+      },
+    ]);
+    const aged = await ok({
+      action: 'report',
+      kind: 'receivables',
+      to: '2027-02-20',
+    });
+    expect(
+      aged.rows.find((r: { party: string }) => r.party === 'Bengaluru Traders'),
+    ).toMatchObject({ total: owed, buckets: [0, 0, owed, 0, 0] });
+    expect(
+      aged.rows.find(
+        (r: { party: string }) => r.party === 'Andheri Alterations',
+      )?.total,
+    ).toBe(59000);
+    const fs = await ok({ action: 'report', kind: 'statements' });
+    expect(fs.balanceSheet.totalAssets).toBe(
+      fs.balanceSheet.totalLiabilitiesAndEquity,
+    );
+    const ageStock = await ok({
+      action: 'report',
+      kind: 'stockAge',
+      by: 'store',
+      to: '2026-12-31',
+    });
+    expect(ageStock.rows[0]).toMatchObject({
+      key: 'WH1',
+      qty: [12, 0, 0, 0, 0],
+    });
+    const ct = await ok({ action: 'report', kind: 'crossTab' });
+    expect(ct.months).toEqual(['2026-12']);
+    expect(ct.rows).toEqual([{ store: 'WH1', values: [959520] }]);
+
+    // The receivable belongs to documents; the books tie out.
+    const recv = (
+      (await ok({ action: 'view' })).accounts as {
+        id: string;
+        systemKey: string;
+      }[]
+    ).find((a) => a.systemKey === 'CUSTOMER_RECEIVABLE')?.id;
+    await refused(
+      {
+        action: 'journal',
+        unit,
+        date: '2026-12-12',
+        narration: 'Write off',
+        lines: [
+          { account: recv, debit: 0, credit: 100 },
+          { account: bank, debit: 100, credit: 0 },
+        ],
+      },
+      'SYSTEM_ACCOUNT_LOCKED',
+    );
+    const tb = await ok({ action: 'trial' });
+    expect(tb.debit).toBe(tb.credit);
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_outbox where processed_at is null`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+    });
+  }, 90000);
+  it('ERP production: BOM with shrinkage, job work issue, landed receipt, cancel, return and close', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kapda Works',
+          kind: 'retailer',
+          city: 'Tiruppur',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'TN',
+        legalName: 'Kapda Works LLP',
+        gstin: '33AAPFU0939F1Z' + gstinCheckDigit('33AAPFU0939F1Z'),
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'FAC',
+        name: 'Factory store',
+        kind: 'warehouse',
+        stateCode: '33',
+      })
+    ).id;
+    for (const docType of ['grc', 'job_order', 'job_receipt'])
+      await ok({
+        action: 'series',
+        unit,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType.slice(0, 3).toUpperCase() + '/',
+        width: 5,
+      });
+    expect((await ok({ action: 'financeSetup' })).accounts).toBe(28);
+    for (const [code, hsn, uom, price] of [
+      ['FABRIC', '5208', 'MTR', 30000],
+      ['BUTTON', '9606', 'PCS', 500],
+      ['SHIRT', '6205', 'PCS', 129900],
+    ] as const)
+      await ok({
+        action: 'style',
+        style: {
+          code,
+          name: code,
+          hsn,
+          uom,
+          sizes: ['STD'],
+          colours: ['White'],
+          mrp: price,
+          rsp: price,
+          wsp: price,
+        },
+      });
+    const id = async (q: string): Promise<string> =>
+      ((await ok({ action: 'lookup', q })).items as { id: string }[])[0]
+        ?.id as string;
+    const fabric = await id('FABRIC'),
+      button = await id('BUTTON'),
+      shirt = await id('SHIRT');
+    const mill = (
+      await ok({
+        action: 'vendor',
+        code: 'MILL',
+        name: 'Erode Mills',
+        stateCode: '33',
+      })
+    ).id;
+    const jobber = (
+      await ok({
+        action: 'vendor',
+        code: 'STITCH',
+        name: 'Stitch Unit',
+        stateCode: '33',
+      })
+    ).id;
+    await ok({
+      action: 'grc',
+      unit,
+      site: wh,
+      vendor: mill,
+      date: '2026-12-01',
+      lines: [
+        { item: fabric, qty: 100000, rate: 20000 },
+        { item: button, qty: 1000000, rate: 200 },
+      ],
+    });
+
+    await refused(
+      {
+        action: 'bom',
+        item: shirt,
+        lines: [{ material: shirt, perPiece: 1000 }],
+      },
+      'BOM_SELF_REFERENCE',
+    );
+    expect(
+      await ok({
+        action: 'bom',
+        item: shirt,
+        chargePerPiece: 15000,
+        lines: [
+          { material: fabric, perPiece: 1500, shrinkBp: 500 },
+          { material: button, perPiece: 8000 },
+        ],
+      }),
+    ).toMatchObject({ version: 1 });
+    const jo = await ok({
+      action: 'jobOrder',
+      unit,
+      site: wh,
+      jobber,
+      item: shirt,
+      date: '2026-12-02',
+      pieces: 20,
+    });
+    expect(jo.requirement).toEqual({ [fabric]: 31500, [button]: 160000 });
+    await refused(
+      {
+        action: 'jobIssue',
+        job: jo.id,
+        date: '2026-12-02',
+        lines: [{ material: fabric, qty: 32000 }],
+      },
+      'ISSUE_EXCEEDS_REQUIREMENT',
+    );
+    expect(
+      (
+        await ok({
+          action: 'jobIssue',
+          job: jo.id,
+          date: '2026-12-02',
+          lines: [
+            { material: fabric, qty: 31500 },
+            { material: button, qty: 160000 },
+          ],
+        })
+      ).value,
+    ).toBe(662000);
+
+    // Ten shirts back: half the material plus ₹150 a piece of stitching.
+    expect(
+      await ok({
+        action: 'jobReceive',
+        job: jo.id,
+        date: '2026-12-10',
+        pieces: 10,
+      }),
+    ).toMatchObject({ material: 331000, charges: 150000, perPiece: 48100 });
+    const cancel = await ok({
+      action: 'jobCancel',
+      job: jo.id,
+      version: 2,
+      date: '2026-12-11',
+      pieces: 5,
+    });
+    expect(cancel.materialToReturn).toEqual({
+      [fabric]: 7875,
+      [button]: 40000,
+    });
+    expect(
+      (
+        await ok({
+          action: 'jobReturn',
+          job: jo.id,
+          date: '2026-12-11',
+          lines: [
+            { material: fabric, qty: 7875 },
+            { material: button, qty: 40000 },
+          ],
+        })
+      ).value,
+    ).toBe(165500);
+    await refused(
+      { action: 'jobReceive', job: jo.id, date: '2026-12-12', pieces: 6 },
+      'RECEIPT_EXCEEDS_ORDER',
+    );
+    expect(
+      (
+        await ok({
+          action: 'jobReceive',
+          job: jo.id,
+          date: '2026-12-12',
+          pieces: 4,
+        })
+      ).material,
+    ).toBe(132400);
+    expect(
+      (
+        await ok({
+          action: 'jobClose',
+          job: jo.id,
+          version: 4,
+          date: '2026-12-13',
+        })
+      ).wastage,
+    ).toBe(33100);
+    await refused(
+      { action: 'jobReceive', job: jo.id, date: '2026-12-13', pieces: 1 },
+      'JOB_NOT_OPEN',
+    );
+
+    const tb = await ok({ action: 'trial' });
+    const keyed = (await ok({ action: 'view' })).accounts as {
+      id: string;
+      systemKey: string;
+    }[];
+    const bal = (k: string) => {
+      const a = (
+        tb.accounts as { id: string; debit: string; credit: string }[]
+      ).find((r) => r.id === keyed.find((x) => x.systemKey === k)?.id);
+      return Number(a?.debit ?? 0) - Number(a?.credit ?? 0);
+    };
+    expect(bal('WIP_AT_JOBBER')).toBe(0);
+    expect(bal('PRODUCTION_WASTAGE')).toBe(33100);
+    const owed = await ok({ action: 'ledger', vendor: jobber });
+    expect(Number(owed.lines.at(-1).balance)).toBe(-(150000 + 60000));
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_outbox where processed_at is null`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+    });
+  }, 90000);
+  it('ERP retail: promotions, POS bills, exchange, refunds, negative stock and day end', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Kurta Ghar',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Kurta Ghar LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const mum = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'MUM1',
+        name: 'Andheri',
+        kind: 'store_coco',
+        stateCode: '27',
+        policy: {
+          negativeStock: true,
+          maxManualDiscountBp: 1000,
+          roundTo: 'rupee',
+          pettyCashHeads: ['Tea'],
+          paymentModes: ['cash', 'card', 'upi'],
+          dayEndRequired: true,
+        },
+      })
+    ).id;
+    const pun = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'PUN1',
+        name: 'Kothrud',
+        kind: 'store_fofo',
+        stateCode: '27',
+        policy: { dayEndRequired: false },
+      })
+    ).id;
+    const wh = (
+      await ok({
+        action: 'site',
+        unit,
+        code: 'WH1',
+        name: 'Bhiwandi',
+        kind: 'warehouse',
+        stateCode: '27',
+      })
+    ).id;
+    for (const docType of ['grc', 'pos_bill'])
+      await ok({
+        action: 'series',
+        unit,
+        docType,
+        fiscalYear: '2026-27',
+        prefix: docType === 'grc' ? 'GR/' : 'MB/',
+        width: 5,
+      });
+    expect(await ok({ action: 'financeSetup' })).toEqual({
+      accounts: 28,
+      posted: 0,
+    });
+    for (const [code, hsn, mrp] of [
+      ['TEE', '6109', 99900],
+      ['JEANS', '6203', 249900],
+    ] as const)
+      await ok({
+        action: 'style',
+        style: {
+          code,
+          name: code,
+          hsn,
+          sizes: ['M', 'L'],
+          colours: ['Blue'],
+          mrp,
+          rsp: mrp,
+          wsp: 50000,
+        },
+      });
+    const items = [
+      ...((await ok({ action: 'lookup', q: 'TEE' })).items as {
+        id: string;
+        sku: string;
+      }[]),
+      ...((await ok({ action: 'lookup', q: 'JEANS' })).items as {
+        id: string;
+        sku: string;
+      }[]),
+    ];
+    const sku = (s: string) =>
+      items.find((i) => i.sku.startsWith(s))?.id as string;
+    const teeM = sku('TEE-M'),
+      teeL = sku('TEE-L'),
+      jeansM = sku('JEANS-M');
+    const styles = (await ok({ action: 'styles' })).styles as {
+      id: string;
+      code: string;
+    }[];
+    const tee = styles.find((s) => s.code === 'TEE')?.id;
+    const vendor = (
+      await ok({
+        action: 'vendor',
+        code: 'LT',
+        name: 'Local Tailor',
+        stateCode: '27',
+      })
+    ).id;
+    await ok({
+      action: 'grc',
+      unit,
+      site: mum,
+      vendor,
+      date: '2026-12-09',
+      lines: [
+        { item: teeM, qty: 10000, rate: 30000 },
+        { item: teeL, qty: 5000, rate: 30000 },
+      ],
+    });
+
+    // Promotion in HQ test mode applies only to simulations.
+    const promo = await ok({
+      action: 'promotion',
+      code: 'TEE2',
+      name: 'Two tees 20% off',
+      buyStyles: [tee],
+      slabs: [{ min: 199800, percentBp: 2000 }],
+      sites: [mum],
+      startsOn: '2026-12-01',
+      endsOn: '2026-12-31',
+    });
+    await refused(
+      {
+        action: 'promotion',
+        code: 'BAD',
+        name: 'Wrong place',
+        buyStyles: [tee],
+        slabs: [{ min: 0, percentBp: 500 }],
+        sites: [wh],
+        startsOn: '2026-12-01',
+        endsOn: '2026-12-31',
+      },
+      'NOT_A_STORE',
+    );
+    const cart = {
+      site: mum,
+      date: '2026-12-10',
+      lines: [
+        { item: teeM, qty: 2000 },
+        { item: jeansM, qty: 1000 },
+      ],
+      manualBp: 500,
+    };
+    expect((await ok({ action: 'price', ...cart })).promoDiscount).toBe(0);
+    expect(
+      (await ok({ action: 'price', ...cart, includeTest: true })).promoDiscount,
+    ).toBe(39960);
+    await ok({
+      action: 'promotion',
+      id: promo.id,
+      version: 1,
+      code: 'TEE2',
+      name: 'Two tees 20% off',
+      buyStyles: [tee],
+      slabs: [{ min: 199800, percentBp: 2000 }],
+      sites: [mum],
+      startsOn: '2026-12-01',
+      endsOn: '2026-12-31',
+      status: 'active',
+    });
+    const q = await ok({ action: 'price', ...cart });
+    expect(q.promoDiscount).toBe(39960);
+    expect(q.manualDiscount).toBe(20487);
+    expect(q.payable % 100).toBe(0);
+
+    // The counter needs an open day; then bills, tender checks and offline retries.
+    const sale = {
+      action: 'bill',
+      ...cart,
+      clientRef: 'counter1-0001',
+      customerPhone: '9123456789',
+      tenders: [
+        { mode: 'cash', amount: q.payable - 100000 },
+        { mode: 'upi', amount: 100000, reference: 'UTR123' },
+      ],
+      cashGiven: q.payable - 100000 + 5000,
+    };
+    expect((await erp(sale)).status).toBe(409);
+    await refused(sale, 'DAY_NOT_OPEN');
+    await ok({
+      action: 'dayOpen',
+      site: mum,
+      date: '2026-12-10',
+      openingFloat: 200000,
+    });
+    await refused({ ...sale, manualBp: 1500 }, 'MANUAL_DISCOUNT_ABOVE_LIMIT');
+    await refused(
+      { ...sale, tenders: [{ mode: 'cash', amount: 100 }] },
+      'TENDER_MISMATCH',
+    );
+    await refused(
+      { ...sale, tenders: [{ mode: 'wallet', amount: q.payable }] },
+      'PAYMENT_MODE_NOT_ALLOWED',
+    );
+    const b1 = await ok(sale);
+    expect(b1).toMatchObject({ payable: q.payable, change: 5000, deficits: 1 });
+    expect(b1.cgst).toBe(b1.sgst);
+    expect(await ok(sale)).toMatchObject({ id: b1.id, repeated: true });
+
+    // Exchange at another store: same tee, other size, at exactly what was paid.
+    const found = (await ok({ action: 'findBill', q: b1.no })).bills[0];
+    const teeLine = found.lines.find((l: { item: string }) => l.item === teeM);
+    const exchange = {
+      action: 'bill',
+      site: pun,
+      date: '2026-12-10',
+      clientRef: 'counter2-0001',
+      reason: 'Size exchange',
+      returns: [{ line: teeLine.id, qty: 1000 }],
+      lines: [{ item: teeL, qty: 1000, parityOf: teeLine.id }],
+    };
+    await refused({ ...exchange, reason: undefined }, 'RETURN_REASON_REQUIRED');
+    await refused(
+      {
+        ...exchange,
+        lines: [{ item: jeansM, qty: 1000, parityOf: teeLine.id }],
+      },
+      'PARITY_DIFFERENT_ARTICLE',
+    );
+    await refused(
+      { ...exchange, returns: [{ line: teeLine.id, qty: 3000 }] },
+      'RETURN_EXCEEDS_SOLD',
+    );
+    // PUN1 has no stock of the L tee and does not allow negative stock.
+    await refused(exchange, 'INSUFFICIENT_STOCK');
+    await ok({
+      action: 'grc',
+      unit,
+      site: pun,
+      vendor,
+      date: '2026-12-10',
+      lines: [{ item: teeL, qty: 2000, rate: 31000 }],
+    });
+    const ex = await ok(exchange);
+    expect(ex.payable).toBe(0);
+    expect(ex.net).toBe(0);
+
+    // Refund the other tee at the first store: the line now nets to exactly zero.
+    const due = await ok({
+      action: 'price',
+      site: mum,
+      date: '2026-12-10',
+      returns: [{ line: teeLine.id, qty: 1000 }],
+    });
+    expect(due.payable).toBeLessThan(0);
+    const refund = await ok({
+      action: 'bill',
+      site: mum,
+      date: '2026-12-10',
+      clientRef: 'counter1-0002',
+      reason: 'Did not like',
+      returns: [{ line: teeLine.id, qty: 1000 }],
+      tenders: [{ mode: 'cash', amount: due.payable }],
+    });
+    expect(refund.payable).toBe(due.payable);
+    const back = (
+      await ok({ action: 'findBill', q: b1.no })
+    ).bills[0].lines.find((l: { item: string }) => l.item === teeM);
+    expect(refund.payable).toBeLessThan(0);
+    expect(back.returned).toBe(2000);
+    await refused(
+      {
+        action: 'bill',
+        site: mum,
+        date: '2026-12-10',
+        clientRef: 'counter1-0004',
+        reason: 'Again',
+        returns: [{ line: teeLine.id, qty: 1000 }],
+      },
+      'RETURN_EXCEEDS_SOLD',
+    );
+
+    // Jeans sold without stock are costed by the next receipt at that store.
+    await ok({
+      action: 'grc',
+      unit,
+      site: mum,
+      vendor,
+      date: '2026-12-10',
+      lines: [{ item: jeansM, qty: 2000, rate: 120000 }],
+    });
+    const book = (await ok({ action: 'stock', site: mum, q: 'JEANS' }))
+      .stock as { qty: string | number }[];
+    expect(book.reduce((a, r) => a + Number(r.qty), 0)).toBe(1000);
+
+    // Gift voucher sold for cash, redeemed on a later bill; refunds never go
+    // onto a voucher; an expired or short voucher is refused.
+    const gv = await ok({
+      action: 'voucherSell',
+      site: mum,
+      value: 50000,
+      mode: 'cash',
+    });
+    expect(gv.code).toMatch(/^GV[A-Z0-9]{10}$/);
+    const small = await ok({
+      action: 'price',
+      site: mum,
+      date: '2026-12-10',
+      lines: [{ item: teeL, qty: 1000 }],
+    });
+    await refused(
+      {
+        action: 'bill',
+        site: mum,
+        date: '2026-12-10',
+        clientRef: 'counter1-gv-1',
+        lines: [{ item: teeL, qty: 1000 }],
+        tenders: [
+          { mode: 'gift_voucher', amount: small.payable, reference: gv.code },
+        ],
+      },
+      'PAYMENT_MODE_NOT_ALLOWED',
+    );
+    await ok({
+      action: 'site',
+      id: mum,
+      version: 1,
+      unit,
+      code: 'MUM1',
+      name: 'Andheri',
+      kind: 'store_coco',
+      stateCode: '27',
+      policy: {
+        negativeStock: true,
+        maxManualDiscountBp: 1000,
+        roundTo: 'rupee',
+        pettyCashHeads: ['Tea'],
+        paymentModes: ['cash', 'card', 'upi', 'gift_voucher'],
+        dayEndRequired: true,
+      },
+    });
+    await refused(
+      {
+        action: 'bill',
+        site: mum,
+        date: '2026-12-10',
+        clientRef: 'counter1-gv-1',
+        lines: [{ item: teeL, qty: 1000 }],
+        tenders: [
+          {
+            mode: 'gift_voucher',
+            amount: small.payable,
+            reference: 'GVAAAAAAAAAA',
+          },
+        ],
+      },
+      'VOUCHER_NOT_FOUND',
+    );
+    await refused(
+      {
+        action: 'bill',
+        site: mum,
+        date: '2026-12-10',
+        clientRef: 'counter1-gv-1',
+        lines: [{ item: teeL, qty: 1000 }],
+        tenders: [
+          { mode: 'gift_voucher', amount: small.payable, reference: gv.code },
+        ],
+      },
+      'VOUCHER_BALANCE_LOW',
+    );
+    await ok({
+      action: 'bill',
+      site: mum,
+      date: '2026-12-10',
+      clientRef: 'counter1-gv-2',
+      lines: [{ item: teeL, qty: 1000 }],
+      tenders: [
+        {
+          mode: 'gift_voucher',
+          amount: 50000,
+          reference: gv.code.toLowerCase(),
+        },
+        { mode: 'cash', amount: small.payable - 50000 },
+      ],
+    });
+    expect(await ok({ action: 'voucher', code: gv.code })).toMatchObject({
+      value: '50000',
+      balance: '0',
+    });
+
+    // Store access: a cashier given only Pune cannot bill in Mumbai.
+    const cashier = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = cashier;
+    const cashierView = accountViewSchema.parse(
+      (await bootstrap(bearer(cashier.sub))).json(),
+    );
+    identity = owner;
+    await postgres.addShopMember(shop, cashierView.id, 'member');
+    const team = (await ok({ action: 'staff' })).staff as {
+      id: string;
+      role: string;
+    }[];
+    expect(team.find((m) => m.id === cashierView.id)?.role).toBe('member');
+    await ok({ action: 'siteAccess', user: cashierView.id, sites: [pun] });
+    identity = cashier;
+    const asCashier = await app.inject({
+      method: 'POST',
+      url: `/v1/me/erp/${shop}`,
+      headers: bearer(cashier.sub),
+      payload: {
+        action: 'price',
+        site: mum,
+        date: '2026-12-10',
+        lines: [{ item: teeL, qty: 1000 }],
+      },
+    });
+    expect(asCashier.json()).toMatchObject({ code: 'STORE_NOT_ALLOWED' });
+    const inPune = await app.inject({
+      method: 'POST',
+      url: `/v1/me/erp/${shop}`,
+      headers: bearer(cashier.sub),
+      payload: {
+        action: 'price',
+        site: pun,
+        date: '2026-12-10',
+        lines: [{ item: teeL, qty: 1000 }],
+      },
+    });
+    expect(inPune.statusCode).toBe(200);
+    const promoAsCashier = await app.inject({
+      method: 'POST',
+      url: `/v1/me/erp/${shop}`,
+      headers: bearer(cashier.sub),
+      payload: {
+        action: 'siteAccess',
+        user: cashierView.id,
+        sites: [mum, pun],
+      },
+    });
+    expect(promoAsCashier.statusCode).toBe(403);
+    // Item import, even a dry run, is owner/admin only.
+    const importAsCashier = await app.inject({
+      method: 'POST',
+      url: `/v1/me/erp/${shop}`,
+      headers: bearer(cashier.sub),
+      payload: {
+        action: 'importItems',
+        dryRun: true,
+        rows: [{ styleCode: 'X1', size: 'M', colour: 'Red', mrp: '10' }],
+      },
+    });
+    expect(importAsCashier.statusCode).toBe(403);
+    // Cashiers read what the counter needs, never the books or the staff list.
+    for (const [payload, status] of [
+      [{ action: 'trial' }, 403],
+      [{ action: 'staff' }, 403],
+      [{ action: 'purchaseBills' }, 403],
+      [{ action: 'lookup', q: 'TEE' }, 200],
+      [{ action: 'bills', site: mum, date: '2026-12-10' }, 403],
+      [{ action: 'day', site: mum }, 403],
+      [{ action: 'bills', site: pun, date: '2026-12-10' }, 200],
+    ] as const) {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers: bearer(cashier.sub),
+        payload,
+      });
+      expect([payload.action, r.statusCode]).toEqual([payload.action, status]);
+    }
+    identity = owner;
+
+    // Petty cash and day end with a ₹1 shortage.
+    await refused(
+      { action: 'pettyCash', site: mum, head: 'Parking', amount: 5000 },
+      'PETTY_HEAD_UNKNOWN',
+    );
+    await ok({ action: 'pettyCash', site: mum, head: 'Tea', amount: 5000 });
+    const rep = await ok({ action: 'day', site: mum });
+    const expected =
+      200000 +
+      (q.payable - 100000) +
+      refund.payable -
+      5000 +
+      50000 +
+      (small.payable - 50000);
+    expect(rep.expected).toBe(expected);
+    expect(rep.totals.bills).toBe(3);
+    await refused(
+      {
+        action: 'dayClose',
+        site: mum,
+        counted: expected,
+        deposited: expected,
+        floatRetained: 100,
+      },
+      'COUNT_MISMATCH',
+    );
+    await refused(
+      {
+        action: 'dayClose',
+        site: mum,
+        counted: expected - 100,
+        deposited: expected - 100 - 200000,
+        floatRetained: 200000,
+      },
+      'VARIANCE_NOTE_REQUIRED',
+    );
+    expect(
+      await ok({
+        action: 'dayClose',
+        site: mum,
+        counted: expected - 100,
+        deposited: expected - 100 - 200000,
+        floatRetained: 200000,
+        note: 'Short by one rupee',
+      }),
+    ).toMatchObject({ expected, variance: -100 });
+    await refused({ ...sale, clientRef: 'counter1-0009' }, 'DAY_NOT_OPEN');
+    await refused(
+      {
+        action: 'dayOpen',
+        site: mum,
+        date: '2026-12-10',
+        openingFloat: 200000,
+      },
+      'DAY_ALREADY_CLOSED',
+    );
+
+    // Books: balanced, inventory equals the stock book, output GST split evenly.
+    const tb = await ok({ action: 'trial' });
+    const keyed = (await ok({ action: 'view' })).accounts as {
+      id: string;
+      systemKey: string;
+    }[];
+    const bal = (k: string) => {
+      const id = keyed.find((a) => a.systemKey === k)?.id;
+      const a = (
+        tb.accounts as { id: string; debit: string; credit: string }[]
+      ).find((r) => r.id === id);
+      return Number(a?.debit ?? 0) - Number(a?.credit ?? 0);
+    };
+    expect(bal('GST_OUT_CGST')).toBe(bal('GST_OUT_SGST'));
+    expect(bal('CASH_SHORT_EXCESS')).toBe(100);
+    expect(bal('PETTY_CASH')).toBe(5000);
+    expect(bal('CARD_UPI_CLEARING')).toBe(100000);
+    expect(bal('CASH')).toBe(
+      expected - 100 - (expected - 100 - 200000) - 200000,
+    );
+    expect(bal('COGS')).toBe(31000 + 120000 + 30000); // tees sold and fully returned net to zero; the exchanged L tee, the jeans and the voucher-paid L tee remain
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select * from erp_inventory_gap()`)).rows,
+      ).toEqual([]);
+      expect(
+        (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_outbox where processed_at is null`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+      expect(
+        (
+          await tx.execute(
+            sql`select qty_left::int left,cost_settled::int cost from erp_stock_deficit`,
+          )
+        ).rows,
+      ).toEqual([{ left: 0, cost: 120000 }]);
+    });
+    await expect(
+      db.withTenant({ userId: me.id, orgId: shop }, (tx) =>
+        tx.execute(sql`update erp_bill set payable=0`),
+      ),
+    ).rejects.toThrow();
+  }, 90000);
+  it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      ownerHeaders = bearer(owner.sub);
+    const ownerAccount = accountViewSchema.parse(
+      (await bootstrap(ownerHeaders)).json(),
+    );
+    const as = (who: Identity) => (identity = who);
+    const mine = () =>
+      app.inject({ method: 'GET', url: '/v1/me/shop', headers: ownerHeaders });
+    const start = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers: ownerHeaders,
+        payload,
+      });
+    expect((await mine()).json()).toEqual({ id: null });
+    const answers = {
+      name: 'Sharma Jewellers',
+      kind: 'wholesaler',
+      city: 'New Delhi',
+      phone: '+91 98765 43210',
+    };
+    expect((await start({ ...answers, phone: '12345' })).statusCode).toBe(400);
+    // Double-click or two tabs: exactly one shop is created.
+    const both = await Promise.all([start(answers), start(answers)]);
+    expect(both.map((r) => r.statusCode)).toEqual([200, 200]);
+    const ids = both.map((r) => (r.json() as { id: string }).id);
+    expect(ids[0]).toBe(ids[1]);
+    expect(both.map((r) => r.json().created).sort()).toEqual([false, true]);
+    const shop = ids[0] as string;
+    expect((await mine()).json()).toEqual({ id: shop });
+    const access = membership.parse(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/me/access',
+          headers: ownerHeaders,
+        })
+      ).json(),
+    );
+    expect(access.shops).toHaveLength(1);
+    expect(access.shops[0]).toMatchObject({
+      id: shop,
+      name: 'Sharma Jewellers',
+      status: 'trial',
+      owner: true,
+      suspended: false,
+      days: 14,
+    });
+    expect(access.shops[0]?.features.sort()).toEqual([
+      'ai_labels',
+      'billing',
+      'catalogue_stock',
+    ]);
+    const gate = () =>
+      app.inject({
+        method: 'GET',
+        url: `/v1/me/access/${shop}/billing`,
+        headers: ownerHeaders,
+      });
+    expect((await gate()).statusCode).toBe(200);
+    // A shop owner is not platform staff.
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/me/console',
+          headers: ownerHeaders,
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    as(admin);
+    const adminHeaders = bearer(admin.sub);
+    const staff = accountViewSchema.parse(
+      (await bootstrap(adminHeaders)).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    const list = async () =>
+      dashboard.parse(
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/v1/me/console',
+            headers: adminHeaders,
+          })
+        ).json(),
+      );
+    const submit = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/console',
+        headers: { ...adminHeaders, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    let state = await list();
+    expect(state.accounts.find((a) => a.id === ownerAccount.id)).toMatchObject({
+      email: owner.email,
+      shop,
+      signIns: 1,
+    });
+    expect(state.accounts.find((a) => a.id === staff.id)?.shop).toBeNull();
+    expect(state.shops.find((s) => s.id === shop)).toMatchObject({
+      kind: 'wholesaler',
+      city: 'New Delhi',
+      phone: '9876543210',
+      suspended: false,
+    });
+    expect(
+      (await submit({ action: 'suspend', shop, note: '' })).statusCode,
+    ).toBe(400);
+    expect(
+      (await submit({ action: 'suspend', shop, note: 'unpaid' })).statusCode,
+    ).toBe(200);
+    expect(
+      (await submit({ action: 'suspend', shop, note: 'again' })).statusCode,
+    ).toBe(409);
+    state = await list();
+    expect(state.shops.find((s) => s.id === shop)?.suspended).toBe(true);
+    as(owner);
+    const blocked = await gate();
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json()).toMatchObject({ code: 'SHOP_SUSPENDED' });
+    as(admin);
+    expect((await submit({ action: 'resume', shop })).statusCode).toBe(200);
+    as(owner);
+    expect((await gate()).statusCode).toBe(200);
+    vi.unstubAllEnvs();
+  }, 60000);
   it('binds signed test payments, rejects mismatch, deduplicates replay and applies grace', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
@@ -2317,7 +5457,17 @@ describe('authenticated account API', () => {
       payload: { name: 'Kesar Copy', slug },
     });
     expect(duplicate.statusCode).toBe(409);
-    expect(duplicate.json()).toMatchObject({ code: 'ORG_SLUG_CONFLICT' });
+    // One account = one shop: a second shop is refused before the slug is checked.
+    expect(duplicate.json()).toMatchObject({ code: 'SHOP_ALREADY_OWNED' });
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/me/shop',
+          headers,
+        })
+      ).json(),
+    ).toEqual({ id: created.organization.id });
 
     const accessRes = await app.inject({
       method: 'GET',

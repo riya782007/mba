@@ -87,5 +87,7 @@ function databaseProblem(exception: unknown) {
       return { code: 'ACCOUNT_EMAIL_CONFLICT', status: 409 };
     case 'ORG_SLUG_CONFLICT':
       return { code: 'ORG_SLUG_CONFLICT', status: 409 };
+    case 'SHOP_ALREADY_OWNED':
+      return { code: 'SHOP_ALREADY_OWNED', status: 409 };
   }
 }

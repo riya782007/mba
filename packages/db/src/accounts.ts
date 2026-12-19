@@ -70,7 +70,8 @@ function accountError(
     | 'ACCOUNT_NOT_FOUND'
     | 'ACCOUNT_DELETED'
     | 'ACCOUNT_EMAIL_CONFLICT'
-    | 'ORG_SLUG_CONFLICT',
+    | 'ORG_SLUG_CONFLICT'
+    | 'SHOP_ALREADY_OWNED',
 ) {
   return Object.assign(new Error(code), { code });
 }
@@ -192,6 +193,12 @@ export function createAccounts(runner: ReturnType<typeof createScopeRunner>) {
       const name =
         z.string().max(2048).nullish().parse(identity.fullName) ?? null;
       return run(identity.sub, async (tx) => {
+        // Two first logins for one subject can race; with unique sub and
+        // email, the loser of the insert race may fail on the email index
+        // instead of taking the ON CONFLICT(sub) path. Serialize per subject.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${'account-sub:' + identity.sub},0))`,
+        );
         await tx.execute(
           sql`SELECT set_config('app.new_user_id',${v7()},true)`,
         );
@@ -248,6 +255,14 @@ export function createAccounts(runner: ReturnType<typeof createScopeRunner>) {
       const created = await runner.run(
         { orgId, userId: user.id },
         async (tx) => {
+          // One account = one shop: same lock and check as POST /me/shop.
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${'shop-owner:' + user.id},0))`,
+          );
+          const owned = await tx.execute<{ id: string | null }>(
+            sql`select nej_my_shop() id`,
+          );
+          if (owned.rows[0]?.id) throw accountError('SHOP_ALREADY_OWNED');
           let row:
             | { id: string; slug: string; name: string; plan: string }
             | undefined;
