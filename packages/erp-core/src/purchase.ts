@@ -56,3 +56,21 @@ export function againstList(rate: number, list: number) {
   const bp = list === 0 ? (diff ? null : 0) : mulDiv(diff, 10_000, list);
   return { diff, bp, above: diff > 0 };
 }
+
+/**
+ * Alternate-item receipt (Procurement -> Goods receipt against a PO): the
+ * vendor sends another size or colour of the style ordered. It is received
+ * against the ordered line, counts towards its quantity and takes its rate,
+ * but only when the receipt says so and the style is the same.
+ */
+export function receivedAgainst(
+  ordered: { item: string; style: string },
+  received: { item: string; style: string },
+  alternate: boolean,
+): 'same' | 'alternate' {
+  if (ordered.item === received.item) return 'same';
+  if (!alternate) throw new ErpError('PO_LINE_MISMATCH');
+  if (ordered.style !== received.style)
+    throw new ErpError('ALTERNATE_NOT_SAME_STYLE');
+  return 'alternate';
+}

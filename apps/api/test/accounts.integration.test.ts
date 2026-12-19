@@ -2601,6 +2601,69 @@ describe('authenticated account API', () => {
         from: '2026-12-10',
       }),
     ]);
+
+    // Alternate-item receipt: the vendor sends large tees for the medium
+    // ones ordered. Received against the medium line, at its rate.
+    await ok({
+      action: 'style',
+      style: {
+        code: 'CAP',
+        name: 'Cap',
+        hsn: '6505',
+        sizes: ['FREE'],
+        colours: ['Red'],
+        mrp: 49900,
+        rsp: 49900,
+        wsp: 25000,
+      },
+    });
+    const cap = (
+      (await ok({ action: 'lookup', q: 'CAP' })).items as { id: string }[]
+    )[0]?.id as string;
+    expect(
+      (
+        (await ok({ action: 'alternates', item: A })).items as { sku: string }[]
+      ).map((i) => i.sku),
+    ).toEqual(['TEE-L-BLACK', 'TEE-M-BLACK']);
+    const open = (
+      (await ok({ action: 'documents', kind: 'po' })).documents as {
+        id: string;
+        version: number;
+        lines: { id: string; item: string }[];
+      }[]
+    ).find((p) => p.id === listed.id);
+    await ok({ action: 'approve', po: listed.id, version: open?.version });
+    const mLine = open?.lines.find((l) => l.item === A)?.id;
+    const receive = (item: string, alternate?: boolean) =>
+      erp({
+        action: 'grc',
+        unit: mh,
+        site: wh,
+        vendor,
+        po: listed.id,
+        date: '2026-12-13',
+        lines: [
+          {
+            item,
+            qty: 2000,
+            poLine: mLine,
+            ...(alternate ? { alternate } : {}),
+          },
+        ],
+      });
+    expect((await receive(B)).body).toMatchObject({ code: 'PO_LINE_MISMATCH' });
+    expect((await receive(cap, true)).body).toMatchObject({
+      code: 'ALTERNATE_NOT_SAME_STYLE',
+    });
+    const alt = await receive(B, true);
+    expect(alt.body).toMatchObject({ value: 18000 });
+    const after = (
+      (await ok({ action: 'documents', kind: 'po' })).documents as {
+        id: string;
+        lines: { item: string; received: number }[];
+      }[]
+    ).find((p) => p.id === listed.id);
+    expect(after?.lines.find((l) => l.item === A)?.received).toBe(2000);
     vi.unstubAllEnvs();
   }, 90000);
   it('ERP finance: backfilled stock journals, vendor bills, payments, journals, locks and a balanced ledger', async () => {

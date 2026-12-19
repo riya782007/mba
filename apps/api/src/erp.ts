@@ -89,6 +89,7 @@ const READS = new Set([
   'franchiseSales',
   'costSheet',
   'restock',
+  'alternates',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -503,6 +504,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return stock.send(c, x);
     case 'receive':
       return stock.receiveTransfer(c, x);
+    case 'alternates':
+      return stock.alternates(c, x);
     case 'lookup':
       return stock.lookup(c, x);
     case 'stock':

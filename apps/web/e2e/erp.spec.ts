@@ -121,6 +121,26 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     fullPage: true,
   });
 
+  // Alternate-item receipt: off-white tees arrive for the black ones ordered.
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Other size or colour' })
+    .first()
+    .click();
+  await page
+    .getByLabel('Received item for TEE101-M-BLACK')
+    .selectOption({ label: 'TEE101-M-OFFWHITE (instead)' });
+  const receipt = page.waitForRequest(
+    (r) =>
+      r.method() === 'POST' && (r.postData() ?? '').includes('"action":"grc"'),
+  );
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await receipt).postDataJSON().lines[0]).toMatchObject({
+    item: '44444444-4444-4444-8444-444444444443',
+    alternate: true,
+  });
+  await expect(page.getByText('Goods received into stock')).toBeVisible();
+
   // E13: opening stock from pasted cells, checked before it is saved.
   await page.getByRole('button', { name: 'Stock', exact: true }).click();
   await page

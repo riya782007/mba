@@ -309,8 +309,12 @@ export const erpCommand = z.discriminatedUnion('action', [
       qty,
       rate: paise.optional(),
       poLine: id.optional(),
+      // Another size or colour of the ordered style, received against poLine.
+      alternate: z.boolean().optional(),
     }),
   }),
+  // Other sizes and colours of an item's style, for an alternate receipt.
+  z.strictObject({ action: z.literal('alternates'), item: id }),
   z.strictObject({
     action: z.literal('send'),
     unit: id,
