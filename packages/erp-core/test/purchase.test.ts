@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { againstList, ErpError, purchaseRate, type VendorPrice } from '../src';
+import {
+  againstList,
+  ErpError,
+  purchaseRate,
+  receivedAgainst,
+  type VendorPrice,
+} from '../src';
 
 const tee = { id: 'item-m', style: 'style-tee' };
 const prices: VendorPrice[] = [
@@ -93,5 +99,33 @@ describe('vendor price lists', () => {
     });
     expect(againstList(0, 0)).toEqual({ diff: 0, bp: 0, above: false });
     expect(againstList(100, 0)).toEqual({ diff: 100, bp: null, above: true });
+  });
+});
+
+describe('alternate-item receipt', () => {
+  const ordered = { item: 'tee-m', style: 'tee' };
+  it('takes the ordered item or, when asked, another size of the style', () => {
+    expect(receivedAgainst(ordered, ordered, false)).toBe('same');
+    expect(
+      receivedAgainst(ordered, { item: 'tee-l', style: 'tee' }, true),
+    ).toBe('alternate');
+  });
+  it('refuses another item unless asked, and never another style', () => {
+    const fail = (f: () => unknown) => {
+      try {
+        f();
+      } catch (e) {
+        return e instanceof ErpError ? e.code : 'OTHER';
+      }
+      return 'NO_ERROR';
+    };
+    expect(
+      fail(() =>
+        receivedAgainst(ordered, { item: 'tee-l', style: 'tee' }, false),
+      ),
+    ).toBe('PO_LINE_MISMATCH');
+    expect(
+      fail(() => receivedAgainst(ordered, { item: 'cap', style: 'cap' }, true)),
+    ).toBe('ALTERNATE_NOT_SAME_STYLE');
   });
 });

@@ -39,6 +39,10 @@ type Line = {
   qty: string;
   rate: string;
   poLine?: string;
+  /** Item ordered on poLine; a different item is an alternate receipt. */
+  ordered?: { item: string; sku: string };
+  /** Other sizes and colours of the ordered style, once asked for. */
+  choices?: { id: string; sku: string }[];
   /** Vendor's list rate in paise, when one applies (purchase orders). */
   list?: number | null;
 };
@@ -168,8 +172,52 @@ function Lines({
         </div>
       )}
       {lines.map((l, i) => (
-        <div className="erpLine" key={l.item}>
+        <div className="erpLine" key={l.poLine ?? l.item}>
           <b>{l.sku}</b>
+          {l.ordered &&
+            (l.choices ? (
+              <select
+                aria-label={bi(
+                  `Received item for ${l.ordered.sku}`,
+                  `${l.ordered.sku} की जगह आया आइटम`,
+                )}
+                value={l.item}
+                onChange={(e) => {
+                  const pick = l.choices?.find((c) => c.id === e.target.value);
+                  if (pick)
+                    set(
+                      lines.map((x, j) =>
+                        j === i ? { ...x, item: pick.id, sku: pick.sku } : x,
+                      ),
+                    );
+                }}
+              >
+                {l.choices.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.id === l.ordered?.item
+                      ? c.sku
+                      : bi(`${c.sku} (instead)`, `${c.sku} (बदले में)`)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  const r = (await call({
+                    action: 'alternates',
+                    item: l.ordered?.item,
+                  })) as { items: { id: string; sku: string }[] };
+                  set(
+                    lines.map((x, j) =>
+                      j === i ? { ...x, choices: r.items } : x,
+                    ),
+                  );
+                }}
+              >
+                {bi('Other size or colour', 'दूसरा साइज़ या रंग')}
+              </button>
+            ))}
           <input
             aria-label={bi('Quantity', 'मात्रा')}
             inputMode="decimal"
@@ -588,6 +636,7 @@ export function PurchaseTab({
                             qty: String((l.qty - l.received) / 1000),
                             rate: String(l.rate / 100),
                             poLine: l.id,
+                            ordered: { item: l.item, sku: l.sku },
                           })),
                       );
                     }}
@@ -645,6 +694,9 @@ export function PurchaseTab({
                 qty: milli(l.qty),
                 rate: paise(l.rate),
                 ...(against && receipt && l.poLine ? { poLine: l.poLine } : {}),
+                ...(against && receipt && l.ordered && l.ordered.item !== l.item
+                  ? { alternate: true }
+                  : {}),
               })),
             },
             receipt

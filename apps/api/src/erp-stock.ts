@@ -7,6 +7,7 @@ import {
   mulDiv,
   parseGstin,
   rateFor,
+  receivedAgainst,
   UNIT,
 } from '@mba/erp-core';
 import { sql } from 'drizzle-orm';
@@ -420,6 +421,21 @@ export async function grc(c: Ctx, x: Cmd<'grc'>) {
     ))
       poLines.set(l.id, l);
   }
+  // Styles of the items received and ordered, for alternate receipts.
+  const styleOf = new Map(
+    (
+      await rows<{ id: string; style: string }>(
+        c.tx,
+        sql`select id,style_id style from erp_item where id in (${sql.join(
+          [
+            ...x.lines.map((l) => l.item),
+            ...[...poLines.values()].map((l) => l.item),
+          ].map((i) => sql`${i}::uuid`),
+          sql`,`,
+        )})`,
+      )
+    ).map((r) => [r.id, r.style]),
+  );
   const id = v7(),
     no = await docNo(c, x.unit, 'grc', x.date);
   const posted: {
@@ -436,7 +452,14 @@ export async function grc(c: Ctx, x: Cmd<'grc'>) {
     if (x.po) {
       if (!l.poLine) fail('PO_LINE_REQUIRED');
       const pl = poLines.get(l.poLine);
-      if (!pl || pl.item !== l.item) fail('PO_LINE_MISMATCH');
+      if (!pl) fail('PO_LINE_MISMATCH');
+      guard(() =>
+        receivedAgainst(
+          { item: pl.item, style: styleOf.get(pl.item) ?? '' },
+          { item: l.item, style: styleOf.get(l.item) ?? '' },
+          l.alternate ?? false,
+        ),
+      );
       const already = Number(pl.received) + (used.get(pl.id) ?? 0);
       if (already + l.qty > Number(pl.qty)) fail('OVER_RECEIPT');
       used.set(pl.id, (used.get(pl.id) ?? 0) + l.qty);
@@ -640,6 +663,15 @@ export async function receiveTransfer(c: Ctx, x: Cmd<'receive'>) {
 }
 
 // ---- Reads -------------------------------------------------------------------
+
+export async function alternates(c: Ctx, x: Cmd<'alternates'>) {
+  return {
+    items: await rows(
+      c.tx,
+      sql`select i.id,i.sku,i.size,i.colour from erp_item i join erp_item o on o.style_id=i.style_id where o.id=${x.item} and i.active order by i.sku limit 200`,
+    ),
+  };
+}
 
 export async function lookup(c: Ctx, x: Cmd<'lookup'>) {
   return {

@@ -1545,6 +1545,10 @@ async function route(req, res) {
             manualDiscount: 0,
             deficits: 0,
           });
+        case 'alternates':
+          return json(res, 200, {
+            items: items.map((i) => ({ id: i.id, sku: i.sku })),
+          });
         case 'lookup':
           return json(res, 200, { items });
         case 'vendorPrices':
