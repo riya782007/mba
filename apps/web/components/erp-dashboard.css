@@ -1,0 +1,320 @@
+.tradeDash {
+  --amber: #9c520c;
+  --danger: #ae3224;
+  margin: 0.25rem auto 3rem;
+  font-size: 0.95rem;
+}
+[data-theme='dark'] .tradeDash {
+  --amber: #ffc887;
+  --danger: #ffa89f;
+}
+.tradeDash .erpWarn,
+.tdDown {
+  color: var(--danger);
+}
+.tradeDash :is(h2, h3, dl, dd) {
+  margin: 0;
+}
+.tdHeading,
+.tdTotal,
+.tdCapital div,
+.tdLegend,
+.tdAxis,
+.tdSort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.tdKicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  color: var(--gem);
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.tradeDash h2 {
+  font:
+    normal clamp(2rem, 4vw, 3rem)/1.18 'Instrument Serif',
+    serif;
+  letter-spacing: -0.025em;
+}
+.tradeDash h3 {
+  font-size: 1.08rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.tdExport {
+  border: 1px solid var(--line);
+  gap: 0.5rem;
+  background: var(--sheet);
+}
+.tdFilters,
+.tdCards,
+.tdPair {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tdFilters {
+  grid-template-columns: 1fr 1.4fr 1fr 1fr auto;
+  align-items: end;
+}
+.tdFilters label {
+  min-width: 0;
+  font-size: 0.82rem;
+  font-weight: 550;
+  margin: 0;
+}
+.tdFilters :is(input, select) {
+  color: var(--foreground);
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  font-size: 0.92rem;
+}
+.tdNote,
+.tdHeading > span,
+.tdAxis,
+.tdTicks,
+.tdPanel small,
+.tdCards > div > span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.tdNote span {
+  padding: 0 0.3rem;
+}
+.tdPair {
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+}
+.tdCards > div,
+.tdPanel {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(0.9rem, 1.6vw, 1.35rem);
+  background: var(--sheet);
+  min-width: 0;
+}
+.tdCards > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.36rem;
+}
+.tdCards > div:first-child {
+  background: #10473c;
+  color: white;
+  border-color: #10473c;
+}
+.tdCards > div:first-child > span {
+  color: #d0e9de;
+}
+.tradeDash .tdCards strong {
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+  letter-spacing: -0.04em;
+  line-height: 1.25;
+  margin-bottom: auto;
+  font-weight: 650;
+}
+.tdCards > div > div {
+  font-size: 0.8rem;
+}
+.tdCards > div:first-child .tdUp {
+  color: #b0f5d9;
+}
+.tdCards > div:first-child .tdDown {
+  color: #ffcfb7;
+}
+.tdUp {
+  color: var(--gem);
+}
+.tdUp,
+.tdDown {
+  font-weight: 650;
+}
+.tdLegend {
+  justify-content: flex-start;
+  gap: 0.6rem 1.5rem;
+  font-size: 0.83rem;
+  margin: 1rem 0;
+}
+.tdLegend span::before {
+  content: '';
+  display: inline-block;
+  width: 1rem;
+  border-top: 3px solid var(--gem);
+  margin-right: 0.45rem;
+  vertical-align: middle;
+}
+.tdLegend span + span::before {
+  border-top: 3px dashed var(--amber);
+}
+.tdGraph {
+  display: grid;
+  grid-template-columns: 3.3rem minmax(0, 1fr);
+  padding-right: 0.4rem;
+}
+.tdPlot {
+  height: 180px;
+  position: relative;
+  color: var(--gem);
+}
+.tdPlot svg,
+.tdPlot input[type='range'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: crosshair;
+}
+.tdPlot input {
+  opacity: 0;
+}
+.tdPlot:focus-within {
+  outline: 2px solid var(--gem);
+  outline-offset: 4px;
+}
+.tdPlot i {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--sheet);
+  border-radius: 50%;
+}
+.tdTicks {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  font-size: 0.76rem;
+}
+.tdAxis {
+  margin: 0.4rem 0.35rem 0.8rem 3.3rem;
+}
+.tradeDash summary {
+  cursor: pointer;
+  color: var(--gem);
+  font-weight: 600;
+  line-height: 1.6;
+}
+.tdPanel summary {
+  font-size: 0.92rem;
+}
+.tdTrend details[open] .gstTable {
+  max-height: 22rem;
+}
+.tradeDash .tdAges,
+.tradeDash .tdCapital {
+  margin: 1rem 0;
+}
+.tdAges div,
+.tdAges dd {
+  display: grid;
+  align-items: center;
+  gap: 0.8rem;
+}
+.tdAges div {
+  grid-template-columns: 3.7rem 1fr;
+  padding: 0.71rem 0;
+  font-size: 0.88rem;
+}
+.tdAges dd {
+  grid-template-columns: minmax(2rem, 1fr) minmax(7.5rem, auto);
+}
+.tdAges b,
+.tdCapital dd {
+  font-weight: 600;
+  text-align: right;
+}
+.tdTrack {
+  background: var(--tint);
+  height: 9px;
+  border-radius: 8px;
+}
+.tdTrack i {
+  display: block;
+  height: 100%;
+  background: var(--gem);
+  border-radius: inherit;
+}
+.tdAges div:nth-child(n + 4) i {
+  background: var(--amber);
+}
+.tdTotal {
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+.tdCapital div {
+  padding: 0.48rem 0;
+  font-size: 0.88rem;
+}
+.tdSort {
+  justify-content: flex-start;
+  margin: 0.7rem 0;
+  gap: 0.3rem;
+}
+.tradeDash .tdSort button {
+  font-size: 0.83rem;
+  padding: 0.5rem 0.65rem;
+}
+.tdPanel .gstTable {
+  margin: 0.6rem 0 0;
+}
+.tdPanel .gstTable :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.tdPanel small {
+  display: block;
+  font-size: 0.74rem;
+}
+@media (max-width: 1020px) {
+  .tdPair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tdCards,
+  .tdFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tdFilters button {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 540px) {
+  .tdCards,
+  .tdPair,
+  .tdFilters {
+    gap: 0.6rem;
+  }
+  .tdCards > div {
+    padding: 0.78rem;
+  }
+  .tradeDash .tdCards strong {
+    font-size: clamp(0.98rem, 4.3vw, 1.24rem);
+  }
+  .tdCards > div > span,
+  .tdCards > div > div {
+    font-size: 0.76rem;
+  }
+  .tdAges div,
+  .tdAges dd {
+    gap: 0.35rem;
+    font-size: 0.8rem;
+  }
+  .tdAges dd {
+    grid-template-columns: minmax(1rem, 1fr) minmax(6.5rem, auto);
+  }
+  .tdLegend {
+    gap: 0.4rem;
+  }
+  .tdFilters :is(input, select) {
+    padding: 0.4rem;
+    font-size: 0.85rem;
+  }
+}
