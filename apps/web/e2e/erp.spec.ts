@@ -920,3 +920,100 @@ test('workbook import checks values, protects barcodes and invalidates the previ
   await expect(upload).toHaveValue('');
   await expect(save).toHaveCount(0);
 });
+
+test('management dashboard: compare, drill down, export, recover and switch languages', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+  const dash = page.getByRole('region', {
+    name: 'Management dashboard',
+    exact: true,
+  });
+  const apply = dash.getByRole('button', { name: 'Update', exact: true });
+  await expect(
+    dash.getByText('₹6,70,000.00', { exact: true }).first(),
+  ).toBeVisible();
+  await dash.getByLabel('Legal entity').selectOption({ label: 'MH' });
+  await dash
+    .getByRole('combobox', { name: 'Period', exact: true })
+    .selectOption('custom');
+  const from = dash.getByLabel('From', { exact: true });
+  const to = dash.getByLabel('To', { exact: true });
+  await from.fill('2026-12-01');
+  await to.fill('2026-12-14');
+  await apply.click();
+  await expect(
+    dash.getByText('₹1,00,000.00', { exact: true }).first(),
+  ).toBeVisible();
+  await expect(dash.getByText('Bhiwandi Warehouse')).toBeVisible();
+  await dash.getByRole('button', { name: 'Over 90 days', exact: true }).click();
+  await expect(
+    dash
+      .getByRole('region', { name: 'Location performance' })
+      .locator('tbody tr')
+      .last(),
+  ).toContainText('MUM1');
+  const ranking = dash.getByRole('region', { name: 'Location performance' });
+  expect(
+    await ranking.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  await dash.getByText('Daily figures', { exact: true }).click();
+  await expect(
+    dash.getByRole('cell', { name: '2026-12-14', exact: true }),
+  ).toBeVisible();
+  await dash.getByText('Daily figures', { exact: true }).click();
+  const downloaded = page.waitForEvent('download');
+  await dash.getByRole('button', { name: 'Export CSV' }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe(
+    'dashboard-MH-2026-12-01-2026-12-14.csv',
+  );
+  const csv = await readFile(await file.path(), 'utf8');
+  expect(csv).toContain('670000.00');
+  expect(csv).toContain('2026-12-14,72600.00');
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await dash.screenshot({ path: info.outputPath('dashboard.png') });
+  await from.fill('2026-12-15');
+  await expect(dash.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
+  await apply.click();
+  await expect(dash.getByRole('alert')).toBeVisible();
+  await from.fill('2021-01-01');
+  await to.fill('2021-01-31');
+  await apply.click();
+  await expect(
+    dash.getByText('Could not load the dashboard. Please try again.'),
+  ).toBeVisible();
+  await from.fill('2020-01-01');
+  await to.fill('2020-01-31');
+  await apply.click();
+  await expect(dash.getByText('No activity for this selection.')).toBeVisible();
+  await dash
+    .getByRole('combobox', { name: 'Period', exact: true })
+    .selectOption('week');
+  await apply.click();
+  await expect(dash.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+  await page.goto('/hi/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'डैशबोर्ड', exact: true }).click();
+  const hi = page.getByRole('region', { name: 'प्रबंधन डैशबोर्ड', exact: true });
+  await expect(
+    hi.getByText('₹6,70,000.00', { exact: true }).first(),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  await hi.screenshot({ path: info.outputPath('dashboard-hi.png') });
+});

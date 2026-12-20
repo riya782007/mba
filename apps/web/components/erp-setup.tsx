@@ -19,6 +19,7 @@ import { accountRequest, AccountRequestError } from './account/client';
 import { BooksTab } from './erp-books';
 import { CostSheetCard } from './erp-cost-sheet';
 import { StockCountCard } from './erp-count';
+import { ManagementTab } from './erp-dashboard';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { ImportCard } from './erp-import';
@@ -90,6 +91,7 @@ type View = {
 };
 
 const TABS = [
+  'dashboard',
   'units',
   'sites',
   'series',
@@ -256,6 +258,7 @@ export function ErpSetup({ org }: { org: string }) {
   const unitName = (id: string) =>
     v.units.find((u) => u.id === id)?.code ?? '—';
   const tabName: Record<(typeof TABS)[number], string> = {
+    dashboard: bi('Dashboard', 'डैशबोर्ड'),
     units: bi('Legal entities', 'कानूनी इकाइयाँ'),
     sites: bi('Stores & warehouses', 'स्टोर व गोदाम'),
     series: bi('Document numbers', 'दस्तावेज़ नंबर'),
@@ -300,20 +303,31 @@ export function ErpSetup({ org }: { org: string }) {
       <div className="nejNotice" role="status">
         {notice}
       </div>
-      <div className="nejStats">
-        {[
-          [tabName.units, v.units.length],
-          [tabName.sites, v.sites.length],
-          [bi('Styles', 'स्टाइल'), v.styles],
-          [tabName.series, v.series.length],
-        ].map(([k, n]) => (
-          <div key={String(k)}>
-            <span>{k}</span>
-            <strong>{n}</strong>
-          </div>
-        ))}
-      </div>
+      {tab !== 'dashboard' && (
+        <div className="nejStats">
+          {[
+            [tabName.units, v.units.length],
+            [tabName.sites, v.sites.length],
+            [bi('Styles', 'स्टाइल'), v.styles],
+            [tabName.series, v.series.length],
+          ].map(([k, n]) => (
+            <div key={String(k)}>
+              <span>{k}</span>
+              <strong>{n}</strong>
+            </div>
+          ))}
+        </div>
+      )}
       <fieldset disabled={busy}>
+        {manages && tab === 'dashboard' && (
+          <ManagementTab
+            key={org}
+            bi={bi}
+            units={v.units}
+            sites={v.sites}
+            call={call}
+          />
+        )}
         {tab === 'units' && (
           <div className="nejGrid">
             <section className="nejCard">

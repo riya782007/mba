@@ -1,5 +1,8 @@
 import type { ErpCommand } from '@mba/contracts';
 import {
+  buildDashboard,
+  dashboardPeriod,
+  type DashboardSource,
   ErpError,
   type LoyaltyMovements,
   planRestock,
@@ -127,6 +130,71 @@ const bucket = (age: number) => {
   return i < 0 ? BUCKETS.length : i;
 };
 
+// Rebuild FIFO balances on the chosen day. The mutable layer remainder
+// incorporates later issues, which would rewrite older reports.
+function datedStock(to: string, unit?: string, site?: string) {
+  return sql`(
+    select m.layer_id, m.item_id, st.code, l.received_on,
+           sum(m.qty) qty_left, sum(m.value) value_left
+    from erp_stock_move m
+    join erp_stock_layer l on l.id=m.layer_id
+    join erp_site st on st.id=m.site_id
+    where m.on_date<=${to}::date
+      and (${unit ?? null}::uuid is null or st.ou_id=${unit ?? null}::uuid)
+      and (${site ?? null}::uuid is null or st.id=${site ?? null}::uuid)
+    group by m.layer_id,m.item_id,st.code,l.received_on
+    having sum(m.qty)<>0 or sum(m.value)<>0
+  )`;
+}
+
+// One snapshot, independent aggregates. Never join sales to stock or
+// journals by site, which would multiply amounts. Only totals leave SQL.
+async function dashboard(c: Ctx, x: Cmd<'report'>) {
+  if (x.site) return fail('INVALID_SCOPE');
+  const period = guard(() => dashboardPeriod(x.from, x.to));
+  const { from, to, previousFrom } = period;
+  const id = x.unit ?? null;
+  const [source] = await rows<DashboardSource & { valid: boolean }>(
+    c.tx,
+    sql`
+    with sold as (
+      select s.d,coalesce(st.code,'') code,s.taxable,s.cost
+      from ${salesLines({ from: previousFrom, to })} s
+      left join erp_site st on st.id=s.site
+      where (${id}::uuid is null or s.ou=${id}::uuid)
+    ), daily as (
+      select d::text date,sum(taxable)::text sales,sum(cost)::text cost from sold group by d
+    ), locations as (
+      select code,sum(taxable)::text sales,sum(cost)::text cost from sold
+      where d>=${from}::date group by code
+    ), held as (
+      select code,width_bucket(${to}::date-received_on,array[31,61,91,181]) band,
+             sum(value_left)::text value, bool_or(qty_left<0 or value_left<0) negative
+      from ${datedStock(to, x.unit)} layers group by 1,2
+    ), balances as (
+      select l.account_id,sum(l.debit-l.credit) balance
+      from erp_journal_line l join erp_journal j on j.id=l.journal_id
+      where j.on_date<=${to}::date and (${id}::uuid is null or j.ou_id=${id}::uuid)
+      group by l.account_id
+    )
+    select
+      (${id}::uuid is null or exists(select 1 from erp_org_unit where id=${id}::uuid)) valid,
+      coalesce((select jsonb_agg(daily) from daily),'[]') daily,
+      coalesce((select jsonb_agg(locations) from locations),'[]') locations,
+      coalesce((select jsonb_agg(held) from held),'[]') stock,
+      coalesce((select jsonb_object_agg(a.system_key,coalesce(b.balance,0)::text)
+          from erp_account a left join balances b on b.account_id=a.id
+          where a.system_key is not null),'{}') accounts,
+      exists(select 1 from erp_outbox where processed_at is null) pending,
+      exists(select 1 from held where negative) negative,
+      exists(select 1 from erp_stock_deficit d join erp_site st on st.id=d.site_id
+        where d.on_date between ${previousFrom}::date and ${to}::date
+          and (${id}::uuid is null or st.ou_id=${id}::uuid)) deficits`,
+  );
+  if (!source?.valid) return fail('UNIT_NOT_FOUND', 404);
+  return guard(() => buildDashboard(period, source));
+}
+
 async function stockAge(c: Ctx, x: Cmd<'report'>) {
   const asOf = x.to ?? today();
   const list = await rows<{
@@ -136,9 +204,8 @@ async function stockAge(c: Ctx, x: Cmd<'report'>) {
     value: string;
   }>(
     c.tx,
-    sql`select ${x.by === 'store' ? sql`st.code` : x.by === 'brand' ? sql`coalesce(y.brand,'—')` : x.by === 'category' ? sql`coalesce(y.category,'—')` : sql`y.code`} key,l.received_on::text at,l.qty_left qty,l.value_left value
-      from erp_stock_layer l join erp_site st on st.id=l.site_id join erp_item i on i.id=l.item_id join erp_style y on y.id=i.style_id
-      where l.qty_left>0 and (${x.unit ?? null}::uuid is null or st.ou_id=${x.unit ?? null}::uuid) and (${x.site ?? null}::uuid is null or l.site_id=${x.site ?? null}::uuid)`,
+    sql`select ${x.by === 'store' ? sql`l.code` : x.by === 'brand' ? sql`coalesce(y.brand,'—')` : x.by === 'category' ? sql`coalesce(y.category,'—')` : sql`y.code`} key,l.received_on::text at,l.qty_left qty,l.value_left value
+      from ${datedStock(asOf, x.unit, x.site)} l join erp_item i on i.id=l.item_id join erp_style y on y.id=i.style_id`,
   );
   const map = new Map<string, { qty: number[]; value: number[] }>();
   for (const r of list) {
@@ -388,6 +455,8 @@ async function loyaltyReport(c: Ctx, x: Cmd<'report'>) {
 
 export async function report(c: Ctx, x: Cmd<'report'>) {
   switch (x.kind) {
+    case 'dashboard':
+      return dashboard(c, x);
     case 'loyalty':
       return loyaltyReport(c, x);
     case 'sales':

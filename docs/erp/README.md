@@ -127,3 +127,14 @@ In **Reports → Loyalty reconciliation**, choose a legal entity or all entities
 3. The expiry table breaks down the same closing balance. **Awaiting expiry posting** means the points have passed their last usable date but have yet to be written off. **Next 30 days** uses the counter's definition, including the report date and the date exactly 30 days later. The other rows cover later dates and points with no expiry. These amounts assume no further redemptions or returns.
 
 The report never expires points or posts a journal. Closing value uses the original posted amounts even after a rule change.
+
+## Management dashboard
+
+Open **ERP → Dashboard** as the shop owner or admin. Choose a legal entity or all entities. Select a preset or enter dates and choose **Update**. Month to date and financial year to date follow India time, with the financial year starting in April. Each comparison covers the same number of days immediately before the selection, up to 366 days.
+
+- **Net sales and gross margin** follow the merchandise sales register. They include POS, wholesale and shop-in-shop merchandise, net of returns and excluding GST. Service-only invoices and unmanaged franchise sales are outside this measure. Gross margin subtracts recorded line cost. The rate divides the total margin by total positive net sales and shows a dash for zero or negative net sales. A change from 20% to 23% is 3 percentage points. Negative-stock sales trigger a warning because the books may include later cost adjustments.
+- **Daily trend** shows net sales and margin, including quiet days. Use the pointer or arrow keys to inspect a day. Expand Daily figures for all values. Compare periods shows the two date ranges and line costs.
+- **Stock at cost** uses signed stock movements through the end date. Age starts on receipt into the layer. Rank locations by Over 90 days to find slow stock, including warehouses with no sales. The oldest band starts on day 181. If a backdated issue creates a negative layer, check posting dates before acting on the totals.
+- **Trade working capital** measures money tied up in operations. Add inventory (1200), transit (1210), job work (1220) and customer receivables (1400), then subtract vendor payables (2100) and uninvoiced receipts (2110). Advances keep their signs. These are posted ledger balances, including receivables from services. Cash, tax, financing and custom accounts are excluded. Incomplete books show as unavailable. A stock difference is movement value less account 1200.
+
+**Export CSV** saves the selection, both periods, daily and location figures, stock bands, ledger components and warnings. Amounts are in rupees. Updating a filter removes the previous result until the next successful refresh.
