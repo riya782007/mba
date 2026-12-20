@@ -1044,6 +1044,12 @@ test('purchase planning: lead time, rates, store scope and CSV', async ({
   await expect(plan.getByRole('region', { name: 'Stock cover' })).toContainText(
     'TEE101-M-BLACK',
   );
+  for (const name of ['Stock cover', 'Restock suggestions', 'Idle stock']) {
+    const table = plan.getByRole('region', { name, exact: true });
+    expect(
+      await table.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+  }
   const quote = plan.getByText('Compare rates');
   await quote.click();
   await expect(plan.getByText('Western Mills', { exact: false })).toBeVisible();
