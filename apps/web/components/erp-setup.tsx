@@ -80,7 +80,7 @@ type Style = {
 };
 type View = {
   units: Unit[];
-  sites: Site[];
+  sites: (Site & { unitCode: string })[];
   series: Series[];
   locks: Lock[];
   vendors: Vendor[];
@@ -92,6 +92,7 @@ type View = {
 
 const TABS = [
   'dashboard',
+  'planning',
   'units',
   'sites',
   'series',
@@ -155,7 +156,17 @@ export function ErpSetup({ org }: { org: string }) {
   );
   const refresh = useCallback(async () => {
     try {
-      setView((await call({ action: 'view' })) as View);
+      const data = (await call({ action: 'view' })) as Omit<View, 'sites'> & {
+        sites: Site[];
+      };
+      const unitCodes = new Map(data.units.map((u) => [u.id, u.code]));
+      setView({
+        ...data,
+        sites: data.sites.map((s) => ({
+          ...s,
+          unitCode: unitCodes.get(s.unit) ?? s.unit,
+        })),
+      });
       setStyles(
         ((await call({ action: 'styles', q: '' })) as { styles: Style[] })
           .styles,
@@ -258,6 +269,7 @@ export function ErpSetup({ org }: { org: string }) {
   const unitName = (id: string) =>
     v.units.find((u) => u.id === id)?.code ?? '—';
   const tabName: Record<(typeof TABS)[number], string> = {
+    planning: bi('Purchase planning', 'खरीद योजना'),
     dashboard: bi('Dashboard', 'डैशबोर्ड'),
     units: bi('Legal entities', 'कानूनी इकाइयाँ'),
     sites: bi('Stores & warehouses', 'स्टोर व गोदाम'),
@@ -303,7 +315,7 @@ export function ErpSetup({ org }: { org: string }) {
       <div className="nejNotice" role="status">
         {notice}
       </div>
-      {tab !== 'dashboard' && (
+      {tab !== 'dashboard' && tab !== 'planning' && (
         <div className="nejStats">
           {[
             [tabName.units, v.units.length],
@@ -318,7 +330,7 @@ export function ErpSetup({ org }: { org: string }) {
           ))}
         </div>
       )}
-      <fieldset disabled={busy}>
+      <fieldset key={org} disabled={busy}>
         {manages && tab === 'dashboard' && (
           <ManagementTab
             key={org}
@@ -327,6 +339,9 @@ export function ErpSetup({ org }: { org: string }) {
             sites={v.sites}
             call={call}
           />
+        )}
+        {manages && tab === 'planning' && (
+          <RestockCard bi={bi} sites={v.sites} call={call} />
         )}
         {tab === 'units' && (
           <div className="nejGrid">

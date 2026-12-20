@@ -29,7 +29,7 @@ const {
   planFranchiseSale,
   planItemImport,
   planOpeningStock,
-  planRestock,
+  buildPurchasePlan,
   planSisSale,
   planStockCount,
   rateFor,
@@ -571,9 +571,11 @@ async function route(req, res) {
         case 'restock': {
           // Andheri sold 28 black M tees in 28 days and holds 2; the warehouse
           // holds 5. Phoenix holds 3 off-white tees it has not sold.
-          const plan = planRestock(
+          const plan = buildPurchasePlan(
             sites
-              .filter((s) => s.kind !== 'unmanaged')
+              .filter(
+                (s) => s.kind !== 'unmanaged' && (!x.unit || s.unit === x.unit),
+              )
               .map((s) => ({
                 id: s.id,
                 code: s.code,
@@ -581,24 +583,63 @@ async function route(req, res) {
                 sells: s.kind !== 'warehouse',
               })),
             [
-              [sites[1].id, items[0], 28, 2, 0],
+              [sites[1].id, items[0], 28, 2, 2],
+              [sites[2].id, items[1], 28, 21, 0],
               [sites[0].id, items[0], 0, 5, 0],
               [sites[2].id, items[2], 0, 3, 0],
-            ].map(([site, item, sold, onHand]) => ({
+              // A longer sales history includes slow sellers with ample cover.
+              ...(x.windowDays === 365
+                ? Array.from({ length: 50 }, (_, i) => [
+                    sites[1].id,
+                    {
+                      id: 'season-' + i,
+                      sku: 'SEASON-' + String(i).padStart(2, '0'),
+                    },
+                    1,
+                    1,
+                    0,
+                  ])
+                : []),
+            ].map(([site, item, sold, onHand, ordered]) => ({
               site,
               item: item.id,
+              style: item.id,
               sku: item.sku,
               uom: 'PCS',
               sold: sold * 1000,
               onHand: onHand * 1000,
-              inTransit: 0,
+              onOrder: ordered * 1000,
+              inTransit: ordered ? 1000 : 0,
               value: onHand * 30000,
             })),
-            { windowDays: x.windowDays ?? 28, coverDays: x.coverDays ?? 21 },
+            [
+              ['LT', 'Local Tailor', 30000],
+              ['WM', 'Western Mills', 32000],
+            ].map(([code, name, rate]) => ({
+              id: code,
+              vendor: code,
+              code,
+              name,
+              rate,
+              from: '2026-11-01',
+              item: items[0].id,
+              style: null,
+            })),
+            {
+              asOf: '2026-12-19',
+              site: x.site,
+              leadDays: x.leadDays,
+              windowDays: x.windowDays ?? 28,
+              coverDays: x.coverDays ?? 21,
+            },
           );
           return json(res, 200, {
             asOf: '2026-12-19',
-            from: '2026-11-22',
+            from: new Date(
+              Date.parse('2026-12-19') - ((x.windowDays ?? 28) - 1) * 86400000,
+            )
+              .toISOString()
+              .slice(0, 10),
             ...plan,
           });
         }

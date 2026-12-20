@@ -11,6 +11,7 @@ export * from './sales';
 export * from './returns';
 export * from './import';
 export * from './purchase';
+export * from './purchase-plan';
 export * from './tds';
 export * from './opening';
 export * from './sis';

@@ -1017,3 +1017,86 @@ test('management dashboard: compare, drill down, export, recover and switch lang
   ).toBe(true);
   await hi.screenshot({ path: info.outputPath('dashboard-hi.png') });
 });
+
+test('purchase planning: lead time, rates, store scope and CSV', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  const open = async (hi = false) => {
+    await page.goto((hi ? '/hi' : '') + '/erp?shop=' + shop);
+    const name = hi ? 'खरीद योजना' : 'Purchase planning';
+    await page.getByRole('button', { name, exact: true }).click();
+    const plan = page.getByRole('region', { name, exact: true });
+    await plan.getByLabel(hi ? 'डिलीवरी के दिन' : 'Lead time (days)').fill('7');
+    await plan
+      .getByRole('button', { name: hi ? 'सुझाव दिखाएँ' : 'Show suggestions' })
+      .click();
+    await expect(plan.getByText('₹5,400.00').first()).toBeVisible();
+    return plan;
+  };
+  const plan = await open();
+  await expect(
+    plan.getByText('MH · Price needed', { exact: true }).first(),
+  ).toBeVisible();
+  await expect(plan.getByRole('region', { name: 'Stock cover' })).toContainText(
+    'TEE101-M-BLACK',
+  );
+  for (const name of ['Stock cover', 'Restock suggestions', 'Idle stock']) {
+    const table = plan.getByRole('region', { name, exact: true });
+    expect(
+      await table.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+  }
+  const quote = plan.getByText('Compare rates');
+  await quote.click();
+  await expect(plan.getByText('Western Mills', { exact: false })).toBeVisible();
+  await quote.click();
+  const downloading = page.waitForEvent('download');
+  await plan.getByRole('button', { name: 'Export purchase plan' }).click();
+  const file = await downloading;
+  const content = await readFile(await file.path(), 'utf8');
+  expect(content).toContain('TEE101-M-BLACK,PCS,18.000,300.00,5400.00');
+  expect(content).toContain('TEE101-L-BLACK');
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await plan.screenshot({ path: info.outputPath('purchase-plan.png') });
+  await plan
+    .getByRole('combobox', { name: 'Store', exact: true })
+    .selectOption({ label: 'MUM1 · Andheri West' });
+  await expect(
+    plan.getByRole('button', { name: 'Export purchase plan' }),
+  ).toHaveCount(0);
+  await plan.getByRole('button', { name: 'Show suggestions' }).click();
+  await expect(plan.getByText('₹5,400.00').first()).toBeVisible();
+  await expect(
+    plan.getByText('MH · Price needed', { exact: true }),
+  ).toHaveCount(0);
+  await plan.getByLabel('Sales history (days)').fill('365');
+  await plan.getByRole('button', { name: 'Show suggestions' }).click();
+  await plan.getByRole('button', { name: 'Next', exact: true }).click();
+  const cover = plan.getByRole('region', { name: 'Stock cover' });
+  await expect(cover).toContainText('SEASON-49');
+  await plan.getByRole('searchbox').fill('season-03');
+  await expect(cover).toContainText('SEASON-03');
+  await expect(cover).not.toContainText('SEASON-49');
+  await expect(
+    plan.getByRole('button', { name: 'Export purchase plan' }),
+  ).toHaveCount(0);
+  await plan.getByLabel('Lead time (days)').fill('91');
+  await expect(
+    plan.getByRole('button', { name: 'Show suggestions' }),
+  ).toBeDisabled();
+  const hindi = await open(true);
+  await hindi.screenshot({ path: info.outputPath('purchase-plan-hi.png') });
+});

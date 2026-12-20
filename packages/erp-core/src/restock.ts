@@ -26,12 +26,15 @@ export type RestockStock = {
   onHand: number;
   /** Milli-units on the way in from transfers not yet received. */
   inTransit: number;
+  onOrder?: number;
   /** Paise at cost of the stock on hand. */
   value: number;
 };
 export type RestockOptions = {
   windowDays: number;
   coverDays: number;
+  leadDays?: number;
+  site?: string;
 };
 export type Suggestion = {
   item: string;
@@ -57,138 +60,228 @@ export type IdleStock = {
 };
 
 const WHOLE = new Set(['PCS', 'PAIR', 'SET']);
-const ceilUnits = (milli: number, uom: string) =>
-  WHOLE.has(uom) ? Math.ceil(milli / UNIT) * UNIT : Math.ceil(milli);
+
+function safe(value: number) {
+  if (!Number.isSafeInteger(value)) throw new ErpError('OVERFLOW');
+  return value;
+}
+
+export type StockForecast = Pick<
+  RestockStock,
+  'site' | 'sku' | 'uom' | 'item' | 'sold' | 'onHand' | 'inTransit'
+> & {
+  code: string;
+  unit: string;
+  onOrder: number;
+  perWeek: number;
+  daysLeft: number;
+  target: number;
+  move: number;
+  incoming: { code: string; qty: number }[];
+  buy: number;
+};
 
 export function planRestock(
   sites: readonly RestockSite[],
   stock: readonly RestockStock[],
   opts: RestockOptions,
 ) {
+  const { windowDays, coverDays, leadDays = 0 } = opts;
   if (
-    !Number.isInteger(opts.windowDays) ||
-    opts.windowDays < 7 ||
-    opts.windowDays > 365 ||
-    !Number.isInteger(opts.coverDays) ||
-    opts.coverDays < 1 ||
-    opts.coverDays > 180
+    !Number.isInteger(windowDays) ||
+    windowDays < 7 ||
+    windowDays > 365 ||
+    !Number.isInteger(coverDays) ||
+    coverDays < 1 ||
+    coverDays > 180 ||
+    !Number.isInteger(leadDays) ||
+    leadDays < 0 ||
+    leadDays > 90
   )
     throw new ErpError('INVALID_RESTOCK_WINDOW');
   const siteOf = new Map(sites.map((s) => [s.id, s]));
-  // Need (positive) or spare (negative) per site and item.
-  type Row = RestockStock & { need: number; spare: number; target: number };
-  const rows: Row[] = [];
+  type Row = {
+    r: RestockStock;
+    s: RestockSite;
+    target: number;
+    have: number;
+    daysLeft: number;
+    spare: number;
+    pending: number;
+    step: number;
+  };
+  const buckets = new Map<string, Row[]>();
+  const idle: IdleStock[] = [];
+  const forecasts: StockForecast[] = [];
+  const suggestions: Suggestion[] = [];
+  const selected = (site: string) => !opts.site || opts.site === site;
+  const days = (qty: number, sold: number) =>
+    sold <= 0
+      ? 0
+      : safe(
+          Number(
+            (BigInt(Math.max(0, qty)) * BigInt(windowDays)) / BigInt(sold),
+          ),
+        );
   for (const r of stock) {
     const s = siteOf.get(r.site);
     if (!s) continue;
-    const sold = Math.max(r.sold, 0);
-    const target = s.sells
-      ? ceilUnits(mulDiv(sold, opts.coverDays, opts.windowDays), r.uom)
-      : 0;
-    const have = r.onHand + r.inTransit;
-    rows.push({
-      ...r,
+    const { site, item, sku, sold, onHand, inTransit, onOrder = 0, value } = r;
+    [sold, onHand, inTransit, onOrder, value].forEach(safe);
+    if (s.sells && sold <= 0 && onHand > 0 && selected(site))
+      idle.push({ site, code: s.code, item, sku, qty: onHand, value });
+    const step = WHOLE.has(r.uom) ? UNIT : 1;
+    // Divide once, rounding the exact requirement up to the sale unit.
+    const divisor = BigInt(windowDays * step);
+    const target =
+      s.sells && sold > 0
+        ? safe(
+            Number(
+              (BigInt(sold) * BigInt(coverDays + leadDays) + divisor - 1n) /
+                divisor,
+            ) * step,
+          )
+        : 0;
+    const have = safe(onHand + safe(inTransit + onOrder));
+    const spare = Math.max(onHand - target, 0);
+    // Only warehouses can offer pending receipts. First cover their shortages.
+    const pending = s.sells ? 0 : Math.max(0, have - spare);
+    const key = s.unit + ':' + item;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push({
+      r,
+      s,
       target,
-      need: s.sells && sold > 0 ? Math.max(target - have, 0) : 0,
-      // A store keeps its own target; a warehouse can give all it holds.
-      spare: Math.max(r.onHand - (s.sells ? target : 0), 0),
+      have,
+      daysLeft: days(onHand, sold),
+      spare,
+      pending,
+      step,
     });
+    buckets.set(key, bucket);
   }
-  const byItem = new Map<string, Row[]>();
-  for (const r of rows) byItem.set(r.item, [...(byItem.get(r.item) ?? []), r]);
-
-  const suggestions: Suggestion[] = [];
-  const cover = (r: Row) =>
-    r.sold > 0
-      ? Math.floor(
-          (Math.max(r.onHand + r.inTransit, 0) * opts.windowDays) / r.sold,
-        )
-      : null;
-  // By SKU, so the list reads the same however the rows arrive.
-  const ordered = [...byItem.values()].sort((a, b) =>
-    (a[0]?.sku ?? '').localeCompare(b[0]?.sku ?? ''),
+  const ordered = [...buckets.values()].sort(
+    ([a], [b]) =>
+      (a?.r.sku ?? '').localeCompare(b?.r.sku ?? '') ||
+      (a?.s.unit ?? '').localeCompare(b?.s.unit ?? ''),
   );
   for (const list of ordered) {
-    // Most urgent first: least cover, then the faster seller.
     const needs = list
-      .filter((r) => r.need > 0)
+      .filter((n) => n.target > 0)
       .sort(
         (a, b) =>
-          (cover(a) ?? 0) - (cover(b) ?? 0) ||
-          b.sold - a.sold ||
-          a.site.localeCompare(b.site),
+          a.daysLeft - b.daysLeft ||
+          b.r.sold - a.r.sold ||
+          a.s.code.localeCompare(b.s.code),
       );
+    const sources = list
+      .filter((n) => n.spare >= n.step)
+      .sort(
+        (a, b) =>
+          Number(a.s.sells) - Number(b.s.sells) ||
+          a.r.sold - b.r.sold ||
+          b.spare - a.spare ||
+          a.s.code.localeCompare(b.s.code),
+      );
+    const pipeline = list
+      .filter((n) => n.pending >= n.step)
+      .sort(
+        (a, b) => b.pending - a.pending || a.s.code.localeCompare(b.s.code),
+      );
+    let next = 0,
+      waiting = 0;
     for (const n of needs) {
-      const to = siteOf.get(n.site) as RestockSite;
-      const sources = list
-        .filter((r) => r.site !== n.site && r.spare > 0)
-        .filter((r) => siteOf.get(r.site)?.unit === to.unit)
-        .sort((a, b) => {
-          const sa = siteOf.get(a.site)?.sells ? 1 : 0,
-            sb = siteOf.get(b.site)?.sells ? 1 : 0;
-          // Warehouses first, then the slowest-selling store, then most spare.
-          return sa - sb || a.sold - b.sold || b.spare - a.spare;
-        });
-      let left = n.need;
+      const { r, s, step, have, target, daysLeft } = n;
+      const { sku, item, uom, sold, site, onHand, onOrder = 0, inTransit } = r;
+      const perWeek = mulDiv(sold, 7, windowDays);
       const base = {
-        item: n.item,
-        sku: n.sku,
-        to: n.site,
-        toCode: to.code,
-        coverDays: cover(n),
-        perWeek: mulDiv(n.sold, 7, opts.windowDays),
+        sku,
+        item,
+        to: site,
+        toCode: s.code,
+        coverDays: days(have, sold),
+        perWeek,
       };
-      for (const src of sources) {
-        if (!left) break;
-        // Whole pieces only, never more than the source can spare.
-        const give = WHOLE.has(n.uom)
-          ? Math.min(
-              Math.floor(src.spare / UNIT) * UNIT,
-              Math.ceil(left / UNIT) * UNIT,
-            )
-          : Math.min(src.spare, left);
-        if (give <= 0) continue;
-        src.spare -= give;
-        left = Math.max(left - give, 0);
-        suggestions.push({
-          ...base,
-          from: src.site,
-          fromCode: siteOf.get(src.site)?.code ?? null,
-          qty: give,
-        });
+      const visible = selected(site);
+      let left = safe(
+        Math.ceil(Math.max(0, safe(target - have)) / step) * step,
+      );
+      let move = 0;
+      const incoming: StockForecast['incoming'] = [];
+      // Allocate before filtering. A store with a shortfall cannot also be a source.
+      while (left > 0 && next < sources.length) {
+        const source = sources[next];
+        if (!source) break;
+        const qty = Math.min(left, Math.floor(source.spare / step) * step);
+        source.spare -= qty;
+        if (source.spare < step) next++;
+        left -= qty;
+        move += qty;
+        if (visible)
+          suggestions.push({
+            ...base,
+            from: source.s.id,
+            fromCode: source.s.code,
+            qty,
+          });
       }
+      while (left > 0 && waiting < pipeline.length) {
+        const source = pipeline[waiting];
+        if (!source) break;
+        const qty = Math.min(left, Math.floor(source.pending / step) * step);
+        source.pending -= qty;
+        if (source.pending < step) waiting++;
+        left -= qty;
+        incoming.push({ code: source.s.code, qty });
+      }
+      if (!visible) continue;
       if (left > 0)
-        suggestions.push({
-          ...base,
-          from: null,
-          fromCode: null,
-          qty: ceilUnits(left, n.uom),
-        });
+        suggestions.push({ ...base, from: null, fromCode: null, qty: left });
+      forecasts.push({
+        sku,
+        item,
+        uom,
+        sold,
+        site,
+        code: s.code,
+        unit: s.unit,
+        onHand,
+        onOrder,
+        inTransit,
+        daysLeft,
+        perWeek,
+        target,
+        move,
+        incoming,
+        buy: left,
+      });
     }
   }
-  const idle: IdleStock[] = rows
-    .filter((r) => siteOf.get(r.site)?.sells && r.sold <= 0 && r.onHand > 0)
-    .map((r) => ({
-      site: r.site,
-      code: siteOf.get(r.site)?.code ?? '',
-      item: r.item,
-      sku: r.sku,
-      qty: r.onHand,
-      value: r.value,
-    }))
-    .sort((a, b) => b.value - a.value || a.sku.localeCompare(b.sku));
+  idle.sort(
+    (a, b) =>
+      b.value - a.value ||
+      a.sku.localeCompare(b.sku) ||
+      a.code.localeCompare(b.code),
+  );
+  forecasts.sort(
+    (a, b) =>
+      a.daysLeft - b.daysLeft ||
+      a.sku.localeCompare(b.sku) ||
+      a.code.localeCompare(b.code),
+  );
   const transfers = suggestions.filter((s) => s.from);
   const buys = suggestions.filter((s) => !s.from);
   return {
+    forecasts,
     suggestions,
     idle,
     summary: {
       transferLines: transfers.length,
-      transferQty: transfers.reduce((a, s) => a + s.qty, 0),
+      transferQty: transfers.reduce((a, s) => safe(a + s.qty), 0),
       buyLines: buys.length,
-      buyQty: buys.reduce((a, s) => a + s.qty, 0),
+      buyQty: buys.reduce((a, s) => safe(a + s.qty), 0),
       idleLines: idle.length,
-      idleValue: idle.reduce((a, s) => a + s.value, 0),
+      idleValue: idle.reduce((a, s) => safe(a + s.value), 0),
     },
   };
 }

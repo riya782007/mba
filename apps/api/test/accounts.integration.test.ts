@@ -4583,13 +4583,13 @@ describe('authenticated account API', () => {
         stateCode: '27',
       })
     ).id;
-    for (const docType of ['grc', 'pos_bill'])
+    for (const docType of ['grc', 'pos_bill', 'po'])
       await ok({
         action: 'series',
         unit,
         docType,
         fiscalYear: '2026-27',
-        prefix: docType === 'grc' ? 'GR/' : 'MB/',
+        prefix: docType === 'grc' ? 'GR/' : docType === 'po' ? 'PO/' : 'MB/',
         width: 5,
       });
     const pointsReport = {
@@ -5017,6 +5017,7 @@ describe('authenticated account API', () => {
     for (const [payload, status] of [
       [pointsReport, 403],
       [dashboard, 403],
+      [{ action: 'restock', leadDays: 7 }, 403],
       [{ action: 'trial' }, 403],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
@@ -5429,6 +5430,83 @@ describe('authenticated account API', () => {
         ledger: earn1 * 100,
       },
     ]);
+
+    const planning = {
+      action: 'restock',
+      asOf: '2026-12-20',
+      windowDays: 14,
+      coverDays: 180,
+      leadDays: 0,
+      site: mum,
+      unit,
+    };
+    expect((await erp({ ...planning, leadDays: 91 })).status).toBe(400);
+    const listPrice = {
+      action: 'vendorPrice',
+      vendor,
+      target: { item: jeansM },
+      rate: 120000,
+      from: '2026-12-01',
+    };
+    await ok(listPrice);
+    await ok({ ...listPrice, from: '2027-01-01', rate: 50000 });
+    const order = await ok({
+      action: 'po',
+      unit,
+      site: mum,
+      vendor,
+      date: '2026-12-12',
+      lines: [{ item: jeansM, qty: 5000 }],
+    });
+    const poLine = (await ok({ action: 'documents', kind: 'po' })).documents[0]
+      .lines[0].id;
+    const checkOrder = async (onHand: number, onOrder: number, buy: number) => {
+      const plan = await ok(planning);
+      expect(plan.forecasts).toContainEqual(
+        expect.objectContaining({
+          site: mum,
+          item: jeansM,
+          onHand,
+          onOrder,
+          buy,
+        }),
+      );
+      expect(plan.groups).toContainEqual(
+        expect.objectContaining({ unit, code: 'LT', total: buy * 120 }),
+      );
+      expect(plan.estimated).toBe(buy * 120);
+      expect(plan.unpriced).toBeGreaterThan(0);
+    };
+    await checkOrder(1000, 0, 12000);
+    await ok({ action: 'approve', po: order.id, version: 1 });
+    await checkOrder(1000, 5000, 7000);
+    for (const qty of [2000, 3000]) {
+      await ok({
+        action: 'grc',
+        unit,
+        site: mum,
+        vendor,
+        po: order.id,
+        date: '2026-12-15',
+        lines: [{ item: jeansM, qty, poLine }],
+      });
+      await checkOrder(
+        qty === 2000 ? 3000 : 6000,
+        qty === 2000 ? 3000 : 0,
+        7000,
+      );
+    }
+    expect(
+      (await ok({ ...planning, unit: other.id, site: undefined })).groups,
+    ).toEqual([]);
+    expect(
+      (await ok({ ...planning, unit: foreignUnit, site: undefined })).forecasts,
+    ).toEqual([]);
+    await db.withTenant({ orgId: shop, userId: me.id }, (tx) =>
+      tx.execute(sql`update erp_vendor set active=false where id=${vendor}`),
+    );
+    expect((await ok(planning)).estimated).toBe(0);
+
     const date = '2027-02-01';
     await ok({
       action: 'loyaltyRule',

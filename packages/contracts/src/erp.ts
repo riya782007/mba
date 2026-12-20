@@ -791,6 +791,7 @@ export const erpCommand = z.discriminatedUnion('action', [
     site: id.optional(),
     windowDays: z.int().min(7).max(365).default(28),
     coverDays: z.int().min(1).max(180).default(21),
+    leadDays: z.int().min(0).max(90).default(0),
     asOf: date.optional(),
   }),
   z.strictObject({
