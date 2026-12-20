@@ -29,6 +29,7 @@ import { ReportsTab } from './erp-reports';
 import { RestockCard } from './erp-restock';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
+import { ShoppersCard } from './erp-shoppers';
 import {
   PurchaseTab,
   StockTab,
@@ -697,6 +698,7 @@ export function ErpSetup({ org }: { org: string }) {
           <>
             <ReportsTab bi={bi} units={v.units} sites={v.sites} call={call} />
             <RestockCard bi={bi} sites={v.sites} call={call} />
+            <ShoppersCard bi={bi} sites={v.sites} call={call} />
           </>
         )}
         {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}

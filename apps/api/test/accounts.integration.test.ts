@@ -5394,6 +5394,42 @@ describe('authenticated account API', () => {
         difference: 0,
       },
     ]);
+
+    // Store customer profiles: the loyalty shopper has three sale bills and
+    // one return, so is regular; the counter's first shopper bought once.
+    const profiles = await ok({ action: 'shoppers', asOf: date });
+    const mine = profiles.shoppers.find(
+      (s: { phone: string }) => s.phone === phone,
+    );
+    expect(mine).toMatchObject({
+      bills: 3,
+      returns: 1,
+      spend: one.payable * 2 + back2.payable + price.payable,
+      first: '2026-12-11',
+      last: date,
+      group: 'regular',
+      points,
+      store: 'PUN1',
+    });
+    expect(
+      profiles.shoppers.find(
+        (s: { phone: string }) => s.phone === '9123456789',
+      ),
+    ).toMatchObject({ group: 'occasional', returns: 0 });
+    expect(profiles.summary.shoppers).toBe(profiles.shoppers.length);
+    expect(
+      (await ok({ action: 'shoppers', asOf: date, group: 'regular' })).shoppers,
+    ).toMatchObject([{ phone }]);
+    expect(
+      (await ok({ action: 'shoppers', asOf: date, q: '98123' })).matched,
+    ).toBe(1);
+    // A year later both have lapsed.
+    expect(
+      (await ok({ action: 'shoppers', asOf: '2028-02-01' })).summary,
+    ).toMatchObject({ lapsed: profiles.summary.shoppers });
+    const one1 = await ok({ action: 'shopper', phone });
+    expect(one1.bills).toHaveLength(4);
+    expect(one1.points).toMatchObject([{ points, value: points * 50 }]);
   }, 90000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();

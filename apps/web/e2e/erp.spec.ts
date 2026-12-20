@@ -778,6 +778,22 @@ test('reports: sales register, cross-tab, ageing and statements', async ({
       .getByRole('region', { name: 'Idle stock' })
       .getByRole('cell', { name: '₹900.00' }),
   ).toBeVisible();
+  // Store customers: Asha is a regular and the top spender; the lapsed
+  // group holds only the shopper last seen in July.
+  await page.getByRole('button', { name: 'Show customers' }).click();
+  const customers = page.getByRole('region', { name: 'Store customers' });
+  await expect(
+    customers.getByRole('cell', { name: 'Regular · ★' }),
+  ).toBeVisible();
+  await page.getByLabel('Group', { exact: true }).selectOption('lapsed');
+  await page.getByRole('button', { name: 'Show customers' }).click();
+  await expect(customers.getByRole('row')).toHaveCount(2);
+  await customers.getByRole('button', { name: '9812345678' }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Customer history' })
+      .getByRole('cell', { name: 'MB/00042' }),
+  ).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);

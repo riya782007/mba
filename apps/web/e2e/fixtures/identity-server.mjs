@@ -24,6 +24,7 @@ const {
   checkLoyaltyRule,
   costSheet,
   maxRedeem,
+  profileShoppers,
   planFranchiseSale,
   planItemImport,
   planOpeningStock,
@@ -793,6 +794,74 @@ async function route(req, res) {
             history: [],
           });
         }
+        // Store customers: a regular, a lapsed and a new shopper.
+        case 'shoppers': {
+          const plan = profileShoppers(
+            [
+              {
+                phone: '9876543210',
+                name: 'Asha',
+                bills: 4,
+                returns: 1,
+                spend: 575200,
+                first: '2026-08-02',
+                last: '2026-12-17',
+                points: 120,
+              },
+              {
+                phone: '9812345678',
+                name: null,
+                bills: 2,
+                returns: 0,
+                spend: 179800,
+                first: '2026-03-01',
+                last: '2026-07-10',
+                points: 0,
+              },
+              {
+                phone: '9900011122',
+                name: 'Ravi',
+                bills: 1,
+                returns: 0,
+                spend: 89900,
+                first: '2026-12-15',
+                last: '2026-12-15',
+                points: 4,
+              },
+            ].map((r) => ({ ...r, store: 'MUM1' })),
+            '2026-12-20',
+          );
+          const q = (x.q ?? '').toLowerCase();
+          const picked = plan.shoppers.filter(
+            (r) =>
+              (!q ||
+                r.phone.includes(q) ||
+                (r.name ?? '').toLowerCase().includes(q)) &&
+              (!x.group || (x.group === 'top' ? r.top : r.group === x.group)),
+          );
+          return json(res, 200, {
+            asOf: '2026-12-20',
+            lapseDays: 90,
+            summary: plan.summary,
+            matched: picked.length,
+            truncated: false,
+            shoppers: picked,
+          });
+        }
+        case 'shopper':
+          return json(res, 200, {
+            phone: x.phone,
+            profile: null,
+            points: [{ unit: 'MH', points: 120, value: 12000 }],
+            bills: [
+              {
+                no: 'MB/00042',
+                date: '2026-12-17',
+                siteName: 'Andheri',
+                payable: 143800,
+              },
+            ],
+          });
         case 'voucherSell':
           return json(res, 200, {
             id: randomUUID(),

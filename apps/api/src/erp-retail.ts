@@ -604,7 +604,7 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
   };
 }
 
-const billLines = (
+export const billLines = (
   where: ReturnType<typeof sql>,
 ) => sql`select b.id,b.doc_no no,b.bill_date::text date,b.created_at at,st.code site,st.name "siteName",b.customer_phone phone,b.customer_name customer,b.payable,b.net,b.taxable,b.cgst,b.sgst,b.igst,b.round_off "roundOff",b.promo_discount "promoDiscount",b.manual_discount "manualDiscount",b.reason,(select doc_no from erp_bill r where r.id=b.ref_bill_id) "refNo",
  (select coalesce(json_agg(json_build_object('id',l.id,'item',l.item_id,'name',s.name||' '||i.size||' / '||i.colour,'sku',i.sku,'qty',l.qty,'price',l.price,'net',l.net,'rate',l.rate,'promotion',p.code,'returned',coalesce((select -sum(r.qty) from erp_bill_line r where r.ref_line_id=l.id),0)) order by l.line_no),'[]') from erp_bill_line l join erp_item i on i.id=l.item_id join erp_style s on s.id=i.style_id left join erp_promotion p on p.id=l.promotion_id where l.bill_id=b.id) lines,

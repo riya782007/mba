@@ -38,6 +38,7 @@ import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
+import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
 import * as stock from './erp-stock';
 import * as tdsReport from './erp-tds';
@@ -93,6 +94,8 @@ const READS = new Set([
   'alternates',
   'loyaltyProgram',
   'loyalty',
+  'shoppers',
+  'shopper',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -382,6 +385,10 @@ async function run(c: Ctx, x: ErpCommand) {
       return finance.ledger(c, x);
     case 'trial':
       return finance.trial(c, x);
+    case 'shoppers':
+      return shoppers.shoppers(c, x);
+    case 'shopper':
+      return shoppers.shopper(c, x);
     case 'loyaltyRule':
       return loyaltyPoints.loyaltyRule(c, x);
     case 'loyaltyProgram':

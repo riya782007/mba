@@ -882,6 +882,19 @@ export const erpCommand = z.discriminatedUnion('action', [
       .toUpperCase()
       .regex(/^GV[A-Z0-9]{10}$/),
   }),
+  // ---- Store customer profiles ----
+  z.strictObject({
+    action: z.literal('shoppers'),
+    q: z.string().trim().max(40).default(''),
+    group: z.enum(['new', 'regular', 'occasional', 'lapsed', 'top']).optional(),
+    site: id.optional(),
+    asOf: date.optional(),
+    lapseDays: z.int().min(7).max(1095).default(90),
+  }),
+  z.strictObject({
+    action: z.literal('shopper'),
+    phone: z.string().regex(/^[6-9][0-9]{9}$/),
+  }),
   // ---- Loyalty points ----
   z.strictObject({
     action: z.literal('loyaltyRule'),
