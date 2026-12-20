@@ -1222,7 +1222,12 @@ test('card and UPI payouts: enter, match and cancel', async ({
   await card
     .getByLabel(/^Paste from the report/)
     .fill('2026-12-18,upi,3497.00,0,0');
-  await expect(card.getByLabel('Amount, line 1')).toHaveValue('3497.00');
+  await expect(
+    card.getByRole('group', { name: 'Day 1' }).getByLabel('Amount (₹)'),
+  ).toHaveValue('3497.00');
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
   await card.getByRole('button', { name: 'Save payout of ₹3,497.00' }).click();
   await expect(
     card.getByText(/^Saved: ₹3,497.00 to the bank, charge 0.00%/),

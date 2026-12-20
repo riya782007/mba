@@ -1381,3 +1381,23 @@
   margin: 0;
   padding-inline-start: 1.2rem;
 }
+
+/* One day of a card or UPI payout: its fields wrap on narrow screens. */
+.payLine {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9.5em, 100%), 1fr));
+  gap: 0 0.8em;
+  align-items: end;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.6em 0.9em;
+  margin: 0 0 0.8em;
+  min-width: 0;
+}
+.payLine legend {
+  padding-inline: 0.3em;
+  font-weight: 600;
+}
+.payLine button {
+  margin-bottom: 0.9em;
+}
