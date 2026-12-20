@@ -805,7 +805,7 @@ test('reports: sales register, cross-tab, ageing and statements', async ({
   await expect(
     page.getByText(/^Erased: number removed from 2 bills/),
   ).toBeVisible();
-  await page.getByLabel('Group', { exact: true }).selectOption('');
+  await page.getByRole('combobox', { name: /^Group\b/ }).selectOption('');
   await page.getByLabel('Only those who agreed to offers').check();
   await page.getByRole('button', { name: 'Show customers' }).click();
   await expect(customers.getByRole('row')).toHaveCount(2);
