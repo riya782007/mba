@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+
 import { buildPurchasePlan, type PlanningPrice } from '../src/purchase-plan';
 
 const sites = [
