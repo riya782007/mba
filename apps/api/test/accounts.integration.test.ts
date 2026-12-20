@@ -4076,6 +4076,66 @@ describe('authenticated account API', () => {
     expect(ct.months).toEqual(['2026-12']);
     expect(ct.rows).toEqual([{ store: 'WH1', values: [959520] }]);
 
+    const overview = {
+      action: 'report',
+      kind: 'dashboard',
+      unit,
+      from: '2026-12-01',
+      to: '2026-12-31',
+    };
+    const dash = await ok(overview);
+    expect(dash.current).toEqual({
+      sales: 959520,
+      cost: 480000,
+      margin: 479520,
+      rateBp: 4997,
+    });
+    expect(dash.locations).toMatchObject([
+      { code: 'WH1', sales: 959520, stock: 720000 },
+    ]);
+    expect(dash.capital).toMatchObject({
+      inventory: 720000,
+      customers: owed + 59000,
+      grni: 1200000,
+      gap: 0,
+      net: 720000 + owed + 59000 - 1200000,
+    });
+    expect(dash.inventory.bands).toEqual([720000, 0, 0, 0, 0]);
+    const before = await ok({ ...overview, to: '2026-12-02' });
+    expect(before.inventory.total).toBe(1200000);
+    expect(before.current.sales).toBe(0);
+    expect(before.capital.net).toBe(0);
+    const historical = await ok({
+      ...overview,
+      kind: 'stockAge',
+      by: 'store',
+      to: '2026-12-02',
+    });
+    expect(historical.rows[0].qty).toEqual([20, 0, 0, 0, 0]);
+    for (const [to, band] of [
+      ['2026-12-31', 0],
+      ['2027-01-01', 1],
+      ['2027-01-31', 2],
+      ['2027-03-02', 3],
+      ['2027-05-31', 4],
+    ] as const) {
+      const agedDashboard = await ok({ ...overview, to });
+      expect(agedDashboard.inventory.bands[band]).toBeGreaterThanOrEqual(
+        600000,
+      );
+    }
+    const returns = await ok({
+      ...overview,
+      from: '2026-12-06',
+      to: '2026-12-08',
+    });
+    expect(returns.current).toMatchObject({ sales: -239880, rateBp: null });
+    expect(returns.previous.sales).toBe(1199400);
+    await refused({ ...overview, site: wh }, 'INVALID_SCOPE');
+    await refused({ ...overview, from: '2027-01-01' }, 'INVALID_PERIOD');
+    await refused({ ...overview, to: undefined }, 'INVALID_PERIOD');
+    await refused({ ...overview, to: '2028-01-01' }, 'INVALID_PERIOD');
+
     // The receivable belongs to documents; the books tie out.
     const recv = (
       (await ok({ action: 'view' })).accounts as {
@@ -4551,6 +4611,9 @@ describe('authenticated account API', () => {
         sql`insert into erp_org_unit(id,org_id,code,legal_name,state_code) values(${foreignUnit},${platform.orgId},'MH','Another shop','27')`,
       ),
     );
+    const dashboard = { ...pointsReport, kind: 'dashboard' };
+    expect((await ok(dashboard)).capital).toBeNull();
+    await refused({ ...dashboard, unit: foreignUnit }, 'UNIT_NOT_FOUND');
     expect((await ok({ ...pointsReport, unit: foreignUnit })).rows).toEqual([]);
     expect(await ok({ action: 'financeSetup' })).toEqual({
       accounts: 30,
@@ -4953,6 +5016,7 @@ describe('authenticated account API', () => {
     // Cashiers read what the counter needs, never the books or the staff list.
     for (const [payload, status] of [
       [pointsReport, 403],
+      [dashboard, 403],
       [{ action: 'trial' }, 403],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
@@ -5354,6 +5418,8 @@ describe('authenticated account API', () => {
       legalName: 'Other entity',
       stateCode: '29',
     });
+    expect((await ok({ ...dashboard, unit: other.id })).current.sales).toBe(0);
+    expect((await ok(dashboard)).current.sales).toBeGreaterThan(0);
     const all = await ok({ ...pointsReport, unit: undefined });
     expect(all.rows).toMatchObject([
       { unit: other.id, closing: { points: 0, value: 0 }, ledger: 0 },
