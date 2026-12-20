@@ -5102,7 +5102,7 @@ describe('authenticated account API', () => {
       from: '2026-12-01',
       pointsPer100: 10,
       pointValue: 100,
-      expiryDays: 30,
+      expiryDays: 31,
       minRedeem: 10,
       maxRedeemBp: 5000,
     });
@@ -5138,6 +5138,9 @@ describe('authenticated account API', () => {
       payable: one.payable,
       date: '2026-12-11',
     });
+    expect(card.expiringSoon).toBe(0);
+    const nextDay = await ok({action:'loyalty',site:pun,phone,date:'2026-12-12'});
+    expect(nextDay.expiringSoon).toBe(earn1);
     const use = Math.min(earn1, Math.floor(one.payable / 2 / 100));
     expect(card).toMatchObject({
       points: earn1,
@@ -5275,13 +5278,13 @@ describe('authenticated account API', () => {
         difference: 0,
       },
     ]);
-    // The original points are usable through January 10. A later expiry
+    // The original points are usable through January 11. A later expiry
     // run cannot change historical balances or the remaining validity.
     for (const [to, bucket] of [
       ['2026-12-11', 'later'],
       ['2026-12-12', 'soon'],
-      ['2027-01-10', 'soon'],
-      ['2027-01-11', 'overdue'],
+      ['2027-01-11', 'soon'],
+      ['2027-01-12', 'overdue'],
     ] as const) {
       const snapshot = await ok({ ...pointsReport, to });
       expect(snapshot.rows[0].expiry[bucket]).toEqual({
