@@ -4545,9 +4545,13 @@ describe('authenticated account API', () => {
     await refused({ ...pointsReport, from: '2026-12-12' }, 'INVALID_PERIOD');
     await refused({ ...pointsReport, to: undefined }, 'INVALID_PERIOD');
     await refused({ ...pointsReport, site: pun }, 'INVALID_SCOPE');
-    expect((await ok({ ...pointsReport, unit: randomUUID() })).rows).toEqual(
-      [],
+    const foreignUnit = randomUUID();
+    await db.withTenant({ orgId: platform.orgId, userId: staff.id }, (tx) =>
+      tx.execute(
+        sql`insert into erp_org_unit(id,org_id,code,legal_name,state_code) values(${foreignUnit},${platform.orgId},'MH','Another shop','27')`,
+      ),
     );
+    expect((await ok({ ...pointsReport, unit: foreignUnit })).rows).toEqual([]);
     expect(await ok({ action: 'financeSetup' })).toEqual({
       accounts: 30,
       posted: 0,
@@ -5098,7 +5102,7 @@ describe('authenticated account API', () => {
       from: '2026-12-01',
       pointsPer100: 10,
       pointValue: 100,
-      expiryDays: 30,
+      expiryDays: 31,
       minRedeem: 10,
       maxRedeemBp: 5000,
     });
@@ -5134,6 +5138,14 @@ describe('authenticated account API', () => {
       payable: one.payable,
       date: '2026-12-11',
     });
+    expect(card.expiringSoon).toBe(0);
+    const nextDay = await ok({
+      action: 'loyalty',
+      site: pun,
+      phone,
+      date: '2026-12-12',
+    });
+    expect(nextDay.expiringSoon).toBe(earn1);
     const use = Math.min(earn1, Math.floor(one.payable / 2 / 100));
     expect(card).toMatchObject({
       points: earn1,
@@ -5271,6 +5283,21 @@ describe('authenticated account API', () => {
         difference: 0,
       },
     ]);
+    // The original points are usable through January 11. A later expiry
+    // run cannot change historical balances or the remaining validity.
+    for (const [to, bucket] of [
+      ['2026-12-11', 'later'],
+      ['2026-12-12', 'soon'],
+      ['2027-01-11', 'soon'],
+      ['2027-01-12', 'overdue'],
+    ] as const) {
+      const snapshot = await ok({ ...pointsReport, to });
+      expect(snapshot.rows[0].expiry[bucket]).toEqual({
+        points: earn1,
+        value: earn1 * 100,
+      });
+    }
+    expect(january.rows[0].expiry.overdue).toEqual({ points: 0, value: 0 });
     const tbPoints = await ok({ action: 'trial' });
     const pointsBal = (k: string) => {
       const id = keyed.find((a) => a.systemKey === k)?.id;
@@ -5321,6 +5348,52 @@ describe('authenticated account API', () => {
         tx.execute(sql`update erp_bill set payable=0`),
       ),
     ).rejects.toThrow();
+    const other = await ok({
+      action: 'unit',
+      code: 'KA',
+      legalName: 'Other entity',
+      stateCode: '29',
+    });
+    const all = await ok({ ...pointsReport, unit: undefined });
+    expect(all.rows).toMatchObject([
+      { unit: other.id, closing: { points: 0, value: 0 }, ledger: 0 },
+      {
+        unit,
+        closing: { points: earn1, value: earn1 * 100 },
+        ledger: earn1 * 100,
+      },
+    ]);
+    const date = '2027-02-01';
+    await ok({
+      action: 'loyaltyRule',
+      from: date,
+      pointsPer100: 10,
+      pointValue: 50,
+      expiryDays: 0,
+      minRedeem: 10,
+      maxRedeemBp: 5000,
+    });
+    const lines = [{ item: teeL, qty: 1000 }];
+    const price = await ok({ action: 'price', site: pun, date, lines });
+    const lifetime = await ok({
+      action: 'bill',
+      site: pun,
+      date,
+      lines,
+      customerPhone: phone,
+      clientRef: 'loyalty-no-expiry',
+      tenders: [{ mode: 'card', amount: price.payable }],
+    });
+    const february = await ok({ ...pointsReport, from: date, to: date });
+    const points = lifetime.points.earned;
+    expect(points).toBeGreaterThan(0);
+    expect(february.rows).toMatchObject([
+      {
+        unit,
+        expiry: { never: { points, value: points * 50 } },
+        difference: 0,
+      },
+    ]);
   }, 90000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();

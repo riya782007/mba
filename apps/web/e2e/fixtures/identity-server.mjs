@@ -922,6 +922,12 @@ async function route(req, res) {
                   reverse: { points: -10, value: -1000 },
                   expire: { points: -20, value: -2000 },
                   closing: { points: 115, value: 11500 },
+                  expiry: {
+                    overdue: { points: 10, value: 1000 },
+                    soon: { points: 40, value: 4000 },
+                    later: { points: 50, value: 5000 },
+                    never: { points: 15, value: 1500 },
+                  },
                   ledger: mismatch ? 11000 : 11500,
                   difference: mismatch ? 500 : 0,
                 },

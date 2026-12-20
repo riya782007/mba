@@ -696,9 +696,18 @@ test('reports: loyalty liability matches the ledger and flags differences', asyn
   await report.getByRole('button', { name: 'Download CSV' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('loyalty-2026-12-01-2026-12-31.csv');
-  expect(await readFile(await file.path(), 'utf8')).toContain(
-    'MH,2026-12-01,2026-12-31,Redeemed,-30,-30.00',
-  );
+  const csv = await readFile(await file.path(), 'utf8');
+  expect(csv).toContain('MH,2026-12-01,2026-12-31,Redeemed,-30,-30.00');
+  expect(csv).toContain('MH,2026-12-01,2026-12-31,Next 30 days,40,40.00');
+  await expect(
+    report.getByRole('row', { name: 'Next 30 days 40 ₹40.00' }),
+  ).toBeVisible();
+  await expect(
+    report.getByRole('row', { name: 'Awaiting expiry posting 10 ₹10.00' }),
+  ).toBeVisible();
+  await expect(
+    report.getByRole('row', { name: 'No expiry 15 ₹15.00' }),
+  ).toBeVisible();
   await end.fill('2026-12-30');
   await expect(report).toHaveCount(0);
   await run.click();
@@ -718,6 +727,23 @@ test('reports: loyalty liability matches the ledger and flags differences', asyn
   await run.click();
   await expect(page.getByText('Choose a valid date range.')).toBeVisible();
   await expect(report).toHaveCount(0);
+  await page.goto('/hi/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'रिपोर्ट', exact: true }).click();
+  await page.getByRole('button', { name: 'लॉयल्टी अंकों का मिलान' }).click();
+  await page.getByLabel('से', { exact: true }).fill('2026-12-01');
+  await page.getByLabel('तक', { exact: true }).fill('2026-12-31');
+  await page.getByRole('button', { name: 'रिपोर्ट दिखाएँ' }).click();
+  const hindi = page.getByRole('region', {
+    name: 'लॉयल्टी अंकों का मिलान',
+    exact: true,
+  });
+  await expect(
+    hindi.getByRole('row', { name: 'अगले 30 दिन 40 ₹40.00' }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  await hindi.screenshot({ path: info.outputPath('loyalty-report-hi.png') });
 });
 
 test('reports: sales register, cross-tab, ageing and statements', async ({

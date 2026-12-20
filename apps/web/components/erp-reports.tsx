@@ -272,6 +272,13 @@ function LoyaltyReport({ bi, data }: { bi: Bi; data: LoyaltyResult }) {
     bi('Points', 'अंक'),
     bi('Value', 'राशि'),
   ];
+  const horizon = [
+    ['overdue', bi('Awaiting expiry posting', 'अवधि समाप्त, प्रविष्टि बाकी')],
+    ['soon', bi('Next 30 days', 'अगले 30 दिन')],
+    ['later', bi('Later', 'उसके बाद')],
+    ['never', bi('No expiry', 'बिना समय सीमा')],
+  ] as const;
+  const validity = bi('When points expire', 'अंक कब समाप्त होंगे');
   const ledger = bi('Ledger • 2410', 'खाता • 2410');
   const difference = bi('Closing less ledger', 'अंतिम शेष और खाते का अंतर');
   function download() {
@@ -298,6 +305,14 @@ function LoyaltyReport({ bi, data }: { bi: Bi; data: LoyaltyResult }) {
             '',
             value === null ? 'Unavailable' : loyaltyAmount(value, true),
           ]),
+          ...(row.expiry
+            ? horizon.map(([key, name]) => [
+                ...base,
+                name,
+                row.expiry[key].points,
+                loyaltyAmount(row.expiry[key].value, true),
+              ])
+            : []),
         ];
       }),
     );
@@ -338,30 +353,60 @@ function LoyaltyReport({ bi, data }: { bi: Bi; data: LoyaltyResult }) {
                       loyaltyAmount(row.difference)}
               </strong>
             </div>
-            <Table
-              label={heading + ' · ' + row.code}
-              empty=""
-              head={head}
-              rows={labels.map(([key, label]) => [
-                label,
-                row[key].points.toLocaleString('en-IN'),
-                loyaltyAmount(row[key].value),
-              ])}
-            />
-            <dl>
+            <div className="loyaltyBreakdown">
               <div>
-                <dt>{ledger}</dt>
-                <dd>{row.ledger === null ? '—' : loyaltyAmount(row.ledger)}</dd>
+                <Table
+                  label={heading + ' · ' + row.code}
+                  empty=""
+                  head={head}
+                  rows={labels.map(([key, label]) => [
+                    label,
+                    row[key].points.toLocaleString('en-IN'),
+                    loyaltyAmount(row[key].value),
+                  ])}
+                />
+                <dl>
+                  <div>
+                    <dt>{ledger}</dt>
+                    <dd>
+                      {row.ledger === null ? '—' : loyaltyAmount(row.ledger)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{difference}</dt>
+                    <dd>
+                      {row.difference === null
+                        ? '—'
+                        : loyaltyAmount(row.difference)}
+                    </dd>
+                  </div>
+                </dl>
               </div>
-              <div>
-                <dt>{difference}</dt>
-                <dd>
-                  {row.difference === null
-                    ? '—'
-                    : loyaltyAmount(row.difference)}
-                </dd>
-              </div>
-            </dl>
+              {row.expiry && (
+                <div>
+                  <Table
+                    label={validity + ' · ' + row.code}
+                    head={[validity, ...head.slice(1)]}
+                    empty=""
+                    rows={horizon.map(([key, label]) => [
+                      label,
+                      row.expiry[key].points.toLocaleString('en-IN'),
+                      loyaltyAmount(row.expiry[key].value),
+                    ])}
+                  />
+                  <p>
+                    {bi(
+                      'The 30 days start on ' +
+                        to +
+                        '. This assumes no further redemptions or returns.',
+                      '30 दिन ' +
+                        to +
+                        ' से गिने गए हैं। इसमें आगे के भुगतान या वापसी शामिल नहीं हैं।',
+                    )}
+                  </p>
+                </div>
+              )}
+            </div>
           </article>
         ))}
       </div>

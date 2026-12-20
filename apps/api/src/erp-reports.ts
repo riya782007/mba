@@ -339,15 +339,26 @@ async function loyaltyReport(c: Ctx, x: Cmd<'report'>) {
     with units as (
       select id, code from erp_org_unit
       where (${unit ?? null}::uuid is null or id=${unit ?? null}::uuid)
-    ), movement as (
-      select e.ou_id, case when e.on_date < ${from}::date then 'opening' else e.kind end bucket,
-             sum(e.points)::text points, sum(e.value)::text amount
+    ), entries as (
+      select e.ou_id, e.points, e.value,
+             case when e.on_date < ${from}::date then 'opening' else e.kind end movement,
+             case when l.expires_on is null then 'never'
+                  when l.expires_on < ${to}::date then 'overdue'
+                  when l.expires_on <= ${to}::date + 30 then 'soon'
+                  else 'later' end horizon
       from erp_loyalty_entry e join units u on u.id=e.ou_id
+      join erp_loyalty_lot l on l.id=e.lot_id
       where e.on_date <= ${to}::date
-      group by 1,2
+    ), grouped as (
+      -- One scan, two breakdowns. Current points_left would erase old
+      -- balances after a later redemption or expiry run.
+      select ou_id, coalesce(movement,horizon) bucket,
+             sum(points)::text points, sum(value)::text amount
+      from entries
+      group by grouping sets ((ou_id,movement),(ou_id,horizon))
     ), activity as (
       select ou_id, jsonb_object_agg(bucket,jsonb_build_object('points',points,'value',amount)) movements
-      from movement group by ou_id
+      from grouped group by ou_id
     ), liability as (
       select id from erp_account where system_key='LOYALTY_POINTS'
     ), books as (

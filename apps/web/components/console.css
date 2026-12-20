@@ -1139,10 +1139,16 @@
   color: var(--muted);
   font-size: 0.9em;
 }
-.loyaltyUnits {
+.loyaltyUnits,
+.loyaltyBreakdown {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
   gap: 1rem;
+}
+.loyaltyBreakdown {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+.loyaltyBreakdown > div {
+  min-width: 0;
 }
 .loyaltyUnits article {
   padding: clamp(0.5rem, 1.6vw, 1rem);
@@ -1158,7 +1164,7 @@
 .loyaltyUnits .gstTable :is(td, th):first-child {
   white-space: normal;
 }
-.loyaltyUnits .gstTable tr:last-child td,
+.loyaltyBreakdown > div:first-child .gstTable tr:last-child td,
 .loyaltyBalanced {
   color: #11493f;
   background: #edf7f1;
