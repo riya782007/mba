@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
@@ -665,6 +667,57 @@ test('production: BOM, job order, receive at landed cost and close', async ({
     path: info.outputPath('production.png'),
     fullPage: true,
   });
+});
+
+test('reports: loyalty liability matches the ledger and flags differences', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  await page.getByRole('button', { name: 'Loyalty reconciliation' }).click();
+  await page.getByLabel('From', { exact: true }).fill('2026-12-01');
+  const end = page.getByLabel('To', { exact: true });
+  await end.fill('2026-12-31');
+  const run = page.getByRole('button', { name: 'Show report' });
+  await run.click();
+  const report = page.getByRole('region', {
+    name: 'Loyalty reconciliation',
+    exact: true,
+  });
+  await expect(report.getByText('Balanced', { exact: true })).toBeVisible();
+  await expect(
+    report.getByRole('row', { name: 'Closing balance 115 ₹115.00' }),
+  ).toBeVisible();
+  const download = page.waitForEvent('download');
+  await report.getByRole('button', { name: 'Download CSV' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('loyalty-2026-12-01-2026-12-31.csv');
+  expect(await readFile(await file.path(), 'utf8')).toContain(
+    'MH,2026-12-01,2026-12-31,Redeemed,-30,-30.00',
+  );
+  await end.fill('2026-12-30');
+  await expect(report).toHaveCount(0);
+  await run.click();
+  await expect(report.getByText('Difference of ₹5.00')).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await report.screenshot({ path: info.outputPath('loyalty-report.png') });
+  await end.fill('2026-11-30');
+  await run.click();
+  await expect(page.getByText('Choose a valid date range.')).toBeVisible();
+  await expect(report).toHaveCount(0);
 });
 
 test('reports: sales register, cross-tab, ageing and statements', async ({

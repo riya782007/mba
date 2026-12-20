@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode, useState } from 'react';
+import type { LoyaltyReconciliation } from '@mba/erp-core';
+import { type ReactNode, useRef, useState } from 'react';
 
 import { csv, Table } from './erp-gst';
 
@@ -11,6 +12,7 @@ type Bi = (en: string, hi: string) => string;
 type Call = (body: Record<string, unknown>) => Promise<unknown>;
 type Named = { id: string; code: string; name?: string; kind?: string };
 type Kind =
+  | 'loyalty'
   | 'sales'
   | 'franchise'
   | 'crossTab'
@@ -28,11 +30,13 @@ const r = (p: number) =>
   });
 const errText = (e: unknown) =>
   e && typeof e === 'object' && 'code' in e ? String(e.code) : 'LOAD_FAILED';
-const monthStart = () => {
-  const d = new Date();
-  return d.toISOString().slice(0, 8) + '01';
-};
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
 function L({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -58,8 +62,8 @@ export function ReportsTab({
   const [by, setBy] = useState('style');
   const [unit, setUnit] = useState('');
   const [site, setSite] = useState('');
-  const [from, setFrom] = useState(monthStart());
-  const [to, setTo] = useState(today());
+  const [from, setFrom] = useState(() => today().slice(0, 8) + '01');
+  const [to, setTo] = useState(today);
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [msg, say] = useState('');
   const names: Record<Kind, string> = {
@@ -69,26 +73,49 @@ export function ReportsTab({
     stockAge: bi('Stock ageing', 'स्टॉक की उम्र'),
     receivables: bi('Customer dues', 'ग्राहकों का बकाया'),
     payables: bi('Vendor dues', 'वेंडर का बकाया'),
+    loyalty: bi('Loyalty reconciliation', 'लॉयल्टी अंकों का मिलान'),
     statements: bi('P&L and balance sheet', 'लाभ-हानि व बैलेंस शीट'),
   };
-  async function run() {
+  const request = useRef(0);
+  const [loading, setLoading] = useState(false);
+  const period = [
+    'sales',
+    'franchise',
+    'crossTab',
+    'statements',
+    'loyalty',
+  ].includes(kind);
+  const store = kind === 'sales' || kind === 'franchise' || kind === 'stockAge';
+  function clear() {
+    request.current++;
+    setLoading(false);
+    setData(null);
     say('');
+  }
+  async function run() {
+    clear();
+    if (!to || (period && (!from || from > to))) {
+      say(bi('Choose a valid date range.', 'सही तारीखें चुनें।'));
+      return;
+    }
+    const current = request.current;
+    setLoading(true);
     try {
-      setData(
-        (await call({
-          action: 'report',
-          kind,
-          by,
-          ...(unit ? { unit } : {}),
-          ...(site ? { site } : {}),
-          ...(['sales', 'franchise', 'crossTab', 'statements'].includes(kind)
-            ? { from }
-            : {}),
-          to,
-        })) as Record<string, unknown>,
-      );
+      const result = await call({
+        action: 'report',
+        kind,
+        by,
+        ...(unit ? { unit } : {}),
+        ...(store && site ? { site } : {}),
+        ...(period ? { from } : {}),
+        to,
+      });
+      if (current === request.current)
+        setData(result as Record<string, unknown>);
     } catch (e) {
-      say(errText(e));
+      if (current === request.current) say(errText(e));
+    } finally {
+      if (current === request.current) setLoading(false);
     }
   }
   const groups =
@@ -118,7 +145,7 @@ export function ReportsTab({
             aria-pressed={kind === k}
             onClick={() => (
               setKind(k),
-              setData(null),
+              clear(),
               k === 'stockAge' &&
                 !['style', 'store', 'brand', 'category'].includes(by) &&
                 setBy('style')
@@ -128,8 +155,8 @@ export function ReportsTab({
           </button>
         ))}
       </div>
-      <div className="erpFilters">
-        {(kind === 'sales' || kind === 'franchise' || kind === 'stockAge') && (
+      <div className="erpFilters" onChangeCapture={clear}>
+        {store && (
           <L label={bi('Group by', 'समूह')}>
             <select value={by} onChange={(e) => setBy(e.target.value)}>
               {groups.map((g) => (
@@ -150,7 +177,7 @@ export function ReportsTab({
             ))}
           </select>
         </L>
-        {(kind === 'sales' || kind === 'franchise' || kind === 'stockAge') && (
+        {store && (
           <L label={bi('Store', 'स्टोर')}>
             <select value={site} onChange={(e) => setSite(e.target.value)}>
               <option value="">{bi('All', 'सभी')}</option>
@@ -162,7 +189,7 @@ export function ReportsTab({
             </select>
           </L>
         )}
-        {['sales', 'franchise', 'crossTab', 'statements'].includes(kind) && (
+        {period && (
           <L label={bi('From', 'से')}>
             <input
               type="date"
@@ -185,8 +212,15 @@ export function ReportsTab({
           />
         </L>
       </div>
-      <button className="primary" type="button" onClick={() => void run()}>
-        {bi('Show report', 'रिपोर्ट दिखाएँ')}
+      <button
+        className="primary"
+        type="button"
+        disabled={loading}
+        onClick={() => void run()}
+      >
+        {loading
+          ? bi('Loading…', 'लोड हो रहा है…')
+          : bi('Show report', 'रिपोर्ट दिखाएँ')}
       </button>
       {msg && (
         <p role="alert" className="erpWarn">
@@ -194,6 +228,143 @@ export function ReportsTab({
         </p>
       )}
       {data && <Result bi={bi} kind={kind} data={data} />}
+    </section>
+  );
+}
+
+type LoyaltyRow = LoyaltyReconciliation & { unit: string; code: string };
+type LoyaltyResult = { from: string; to: string; rows: LoyaltyRow[] };
+
+// Format signed integer paise without losing a paisa at large amounts.
+function loyaltyAmount(paise: number, exportCell = false) {
+  const digits = String(Math.abs(paise)).padStart(3, '0');
+  const whole = digits.slice(0, -2);
+  const amount = exportCell
+    ? whole
+    : '₹' + Number(whole).toLocaleString('en-IN');
+  return (
+    (paise < 0 ? (exportCell ? '-' : '−') : '') +
+    amount +
+    '.' +
+    digits.slice(-2)
+  );
+}
+
+function LoyaltyReport({ bi, data }: { bi: Bi; data: LoyaltyResult }) {
+  const { from, to, rows } = data;
+  if (!rows.length)
+    return (
+      <p className="erpEmpty">
+        {bi('No legal entities found.', 'कोई कानूनी इकाई नहीं मिली।')}
+      </p>
+    );
+  const labels = [
+    ['opening', bi('Opening balance', 'शुरुआती शेष')],
+    ['earn', bi('Earned', 'कमाए गए')],
+    ['redeem', bi('Redeemed', 'भुगतान में इस्तेमाल')],
+    ['refund', bi('Refunded', 'वापस मिले')],
+    ['reverse', bi('Reversed on return', 'वापसी पर कटे')],
+    ['expire', bi('Expired', 'अवधि समाप्त')],
+    ['closing', bi('Closing balance', 'अंतिम शेष')],
+  ] as const;
+  const head = [
+    bi('Movement', 'विवरण'),
+    bi('Points', 'अंक'),
+    bi('Value', 'राशि'),
+  ];
+  const ledger = bi('Ledger • 2410', 'खाता • 2410');
+  const difference = bi('Closing less ledger', 'अंतिम शेष और खाते का अंतर');
+  function download() {
+    csv(
+      `loyalty-${from}-${to}.csv`,
+      ['Legal entity', 'From', 'To', ...head.slice(0, 2), 'Value (INR)'],
+      rows.flatMap((row) => {
+        const base = [row.code, from, to];
+        return [
+          ...labels.map(([key, name]) => [
+            ...base,
+            name,
+            row[key].points,
+            loyaltyAmount(row[key].value, true),
+          ]),
+          ...(
+            [
+              [ledger, row.ledger],
+              [difference, row.difference],
+            ] as const
+          ).map(([name, value]) => [
+            ...base,
+            name,
+            '',
+            value === null ? 'Unavailable' : loyaltyAmount(value, true),
+          ]),
+        ];
+      }),
+    );
+  }
+  const heading = bi('Loyalty reconciliation', 'लॉयल्टी अंकों का मिलान');
+  return (
+    <section className="loyaltyReport" aria-label={heading}>
+      <div className="loyaltyHeading">
+        <div>
+          <h3>{heading}</h3>
+          <span>
+            {from} – {to}
+          </span>
+        </div>
+        <button type="button" onClick={download}>
+          {bi('Download CSV', 'CSV डाउनलोड करें')}
+        </button>
+      </div>
+      <p>
+        {bi(
+          'Expiry reduces the balance on the day it is posted. Spendable points can be lower.',
+          'अवधि समाप्त होने की प्रविष्टि दर्ज होने पर शेष घटता है। इस्तेमाल के लिए कम अंक उपलब्ध हो सकते हैं।',
+        )}
+      </p>
+      <div className="loyaltyUnits">
+        {rows.map((row) => (
+          <article key={row.unit}>
+            <div className="loyaltyHeading">
+              <h4>{row.code}</h4>
+              <strong
+                className={row.difference === 0 ? 'loyaltyBalanced' : 'erpWarn'}
+              >
+                {row.difference === null
+                  ? bi('Account 2410 unavailable', 'खाता 2410 उपलब्ध नहीं है')
+                  : row.difference === 0
+                    ? bi('Balanced', 'मिलान सही है')
+                    : bi('Difference of ', 'अंतर ') +
+                      loyaltyAmount(row.difference)}
+              </strong>
+            </div>
+            <Table
+              label={heading + ' · ' + row.code}
+              empty=""
+              head={head}
+              rows={labels.map(([key, label]) => [
+                label,
+                row[key].points.toLocaleString('en-IN'),
+                loyaltyAmount(row[key].value),
+              ])}
+            />
+            <dl>
+              <div>
+                <dt>{ledger}</dt>
+                <dd>{row.ledger === null ? '—' : loyaltyAmount(row.ledger)}</dd>
+              </div>
+              <div>
+                <dt>{difference}</dt>
+                <dd>
+                  {row.difference === null
+                    ? '—'
+                    : loyaltyAmount(row.difference)}
+                </dd>
+              </div>
+            </dl>
+          </article>
+        ))}
+      </div>
     </section>
   );
 }
@@ -207,6 +378,8 @@ function Result({
   kind: Kind;
   data: Record<string, unknown>;
 }) {
+  if (kind === 'loyalty')
+    return <LoyaltyReport bi={bi} data={data as LoyaltyResult} />;
   if (kind === 'sales') {
     const rows = data.rows as {
       key: string;
