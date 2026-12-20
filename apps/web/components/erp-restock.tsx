@@ -1,7 +1,7 @@
 'use client';
 
 import type { PurchasePlan } from '@mba/erp-core';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 
 import { csv, Table } from './erp-gst';
 
@@ -337,7 +337,7 @@ export function RestockCard({
             </div>
           ))}
           <h4>{bi('Restock suggestions', 'रीस्टॉक सुझाव')}</h4>
-          <Table
+          <PlanTable
             label={bi('Restock suggestions', 'रीस्टॉक सुझाव')}
             head={[
               'SKU',
@@ -389,17 +389,17 @@ export function RestockCard({
             </button>
           )}
           <h4>{bi('Idle stock', 'पड़ा हुआ स्टॉक')}</h4>
-          <Table
+          <PlanTable
             label={bi('Idle stock', 'पड़ा हुआ स्टॉक')}
             head={[
-              bi('Store', 'स्टोर'),
               'SKU',
+              bi('Store', 'स्टोर'),
               bi('Qty', 'मात्रा'),
               bi('Value at cost', 'लागत पर कीमत'),
             ]}
             rows={out.idle.map((r) => [
-              r.code,
               r.sku,
+              r.code,
               units(r.qty),
               rupees(r.value),
             ])}
@@ -489,59 +489,50 @@ function ForecastTable({
           </button>
         </div>
       )}
-      <div
-        className="gstTable planForecast"
-        role="region"
-        aria-label={label}
-        tabIndex={0}
-      >
-        <table>
-          <thead>
-            <tr>
-              {labels.map((h) => (
-                <th scope="col" key={h}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {matches.slice(start, start + size).map((f) => {
-              const values = [
-                f.sku + ' · ' + f.uom,
-                f.code,
-                f.daysLeft <= lead ? (
-                  <strong className="planAlert">
-                    {f.daysLeft} · {bi('Check', 'जाँचें')}
-                  </strong>
-                ) : (
-                  f.daysLeft
-                ),
-                units(f.perWeek),
-                units(f.onHand),
-                units(f.inTransit),
-                units(f.onOrder),
-                units(f.target),
-                units(f.move),
-                f.incoming
-                  .map((a) => a.code + ' × ' + units(a.qty))
-                  .join(', ') || '—',
-                units(f.buy),
-              ];
-              return (
-                <tr key={f.site + f.item}>
-                  {values.map((v, i) => (
-                    <td key={labels[i]}>
-                      <span aria-hidden="true">{labels[i]}</span>
-                      {v}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <PlanTable
+        label={label}
+        head={labels}
+        empty={bi('No matching stock.', 'कोई स्टॉक नहीं मिला।')}
+        rows={matches.slice(start, start + size).map((f) => [
+          f.sku + ' · ' + f.uom,
+          f.code,
+          f.daysLeft <= lead ? (
+            <strong className="planAlert">
+              {f.daysLeft} · {bi('Check', 'जाँचें')}
+            </strong>
+          ) : (
+            f.daysLeft
+          ),
+          units(f.perWeek),
+          units(f.onHand),
+          units(f.inTransit),
+          units(f.onOrder),
+          units(f.target),
+          units(f.move),
+          f.incoming.map((a) => a.code + ' × ' + units(a.qty)).join(', ') ||
+            '—',
+          units(f.buy),
+        ])}
+      />
     </>
+  );
+}
+
+function PlanTable({ head, rows, ...rest }: ComponentProps<typeof Table>) {
+  return (
+    <div className="planForecast">
+      <Table
+        {...rest}
+        head={head}
+        rows={rows.map((row) =>
+          row.map((v, i) => (
+            <>
+              <span aria-hidden="true">{head[i]}</span>
+              {v}
+            </>
+          )),
+        )}
+      />
+    </div>
   );
 }
