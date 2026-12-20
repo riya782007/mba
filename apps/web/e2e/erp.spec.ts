@@ -396,6 +396,8 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await expect(page.getByText('Offer TEE2')).toBeVisible();
   // The customer pays ₹120 of it with points.
   await page.getByLabel('Customer mobile (optional)').fill('9876543210');
+  // The privacy notice shows before the number is used.
+  await expect(page.getByText(/^We use your mobile number/)).toBeVisible();
   await page.getByRole('button', { name: 'Use 120 points (₹120.00)' }).click();
   await expect(
     page.getByRole('spinbutton', { name: 'Points', exact: true }),
@@ -1252,4 +1254,77 @@ test('card and UPI payouts: enter, match and cancel', async ({
   await row.getByRole('button', { name: 'Confirm cancel' }).click();
   await expect(card.getByText('Payout cancelled')).toBeVisible();
   await expect(takings.getByText('Overdue')).toBeVisible();
+});
+
+test('shopper privacy: notice, requests and retention', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Shopper privacy' }),
+  });
+  await expect(card.getByText(/^Not set up yet/)).toBeVisible();
+  await card.getByText('Notice and contact').click();
+  await card
+    .getByLabel('Who answers requests (name with email or phone)')
+    .fill('Asha, privacy@kurtaghar.example');
+  await card
+    .getByRole('combobox', { name: 'Erase shoppers not seen for' })
+    .selectOption({ label: '2 years' });
+  await card.getByRole('button', { name: 'Save privacy settings' }).click();
+  await expect(card.getByText('Privacy settings saved')).toBeVisible();
+  await expect(card.getByText(/^Not set up yet/)).toBeHidden();
+
+  await card.getByText('Log a request').click();
+  await card.getByLabel('Shopper mobile').fill('9876543210');
+  await card
+    .getByRole('combobox', { name: 'They want to' })
+    .selectOption({ label: 'Erase their data' });
+  await card.getByLabel('Received on').fill('2026-12-01');
+  await card.getByRole('button', { name: 'Log request' }).click();
+  await expect(
+    card.getByText('Request logged. Answer by 2027-03-01.'),
+  ).toBeVisible();
+  const requests = card.getByRole('region', { name: 'Shopper requests' });
+  await expect(requests.getByText('2027-03-01')).toBeVisible();
+  await requests.getByRole('button', { name: 'Close', exact: true }).click();
+  await requests
+    .getByLabel('What was done')
+    .fill('Shopper asked at the counter');
+  const erase = requests.getByRole('button', { name: 'Erase and close' });
+  await expect(erase).toBeDisabled();
+  await requests
+    .getByLabel('Type the mobile number again to erase')
+    .fill('9876543210');
+  await erase.click();
+  await expect(
+    card.getByText('Shopper erased and request closed'),
+  ).toBeVisible();
+  await expect(card.getByText('No open requests.')).toBeVisible();
+
+  await card.getByText('Erase shoppers who stayed away').click();
+  await card.getByRole('button', { name: 'Check who is due' }).click();
+  await expect(
+    card.getByText(
+      '2 shoppers not seen since 2024-12-20; 0 wait for an open request.',
+    ),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('privacy.png'),
+    fullPage: true,
+  });
+  await card.getByRole('button', { name: 'Erase 2 shoppers' }).click();
+  await expect(card.getByText('2 shoppers erased')).toBeVisible();
 });

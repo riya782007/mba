@@ -25,6 +25,7 @@ import { GstTab } from './erp-gst';
 import { ImportCard } from './erp-import';
 import { LoyaltyCard } from './erp-loyalty';
 import { OpeningStockCard } from './erp-opening';
+import { PrivacyCard } from './erp-privacy';
 import { ProductionTab } from './erp-production';
 import { ReportsTab } from './erp-reports';
 import { RestockCard } from './erp-restock';
@@ -88,6 +89,7 @@ type View = {
   vendors: Vendor[];
   accounts: Account[];
   finance: boolean;
+  privacy?: { notice: string; contact: string };
   role: string;
   styles: number;
 };
@@ -739,6 +741,7 @@ export function ErpSetup({ org }: { org: string }) {
             <ReportsTab bi={bi} units={v.units} sites={v.sites} call={call} />
             <RestockCard bi={bi} sites={v.sites} call={call} />
             <ShoppersCard bi={bi} sites={v.sites} call={call} />
+            {manages && <PrivacyCard bi={bi} call={call} />}
           </>
         )}
         {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}
@@ -754,7 +757,13 @@ export function ErpSetup({ org }: { org: string }) {
           </>
         )}
         {tab === 'counter' && (
-          <CounterTab bi={bi} sites={v.sites} call={call} canTest={manages} />
+          <CounterTab
+            bi={bi}
+            sites={v.sites}
+            call={call}
+            canTest={manages}
+            privacy={v.privacy}
+          />
         )}
         {tab === 'day' && (
           <DayTab

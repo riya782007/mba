@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { csv, Table } from './erp-gst';
+import { downloadShopperData } from './erp-privacy';
 
 // Store customer profiles: every mobile number on a store bill, with bills,
 // spend, last visit and points, in groups a store can act on (new, regular,
@@ -344,6 +345,16 @@ export function ShoppersCard({
               onClick={() => void record(open.phone, false)}
             >
               {bi('Record no to offers', 'ऑफ़र के लिए ना दर्ज करें')}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void downloadShopperData(call, open.phone).catch(() =>
+                  say(bi('Could not download', 'डाउनलोड नहीं हुआ')),
+                )
+              }
+            >
+              {bi('Download their data', 'उनका डेटा डाउनलोड करें')}
             </button>
           </div>
           {open.points.map((p) => (
