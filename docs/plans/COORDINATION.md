@@ -31,7 +31,8 @@ start or finish one.
 | 0022   | Stock count     | merged, live not confirmed |
 | 0023   | Loyalty points  | merged, live not confirmed |
 | 0024   | Shopper consent | claimed by Claude, PR #43  |
-| 0025   | next free       |                            |
+| 0025   | Offline counter | claimed by Claude          |
+| 0026   | next free       |                            |
 
 ## In progress
 
