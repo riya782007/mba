@@ -1,11 +1,11 @@
-import { type ListRate, purchaseRate,type VendorPrice } from './purchase';
+import { type ListRate, purchaseRate, type VendorPrice } from './purchase';
 import {
   planRestock,
   type RestockOptions,
   type RestockSite,
   type RestockStock,
 } from './restock';
-import { ErpError,mulDiv, UNIT } from './units';
+import { ErpError, mulDiv, UNIT } from './units';
 
 type Supplier = { vendor: string; code: string; name: string };
 export type PlanningPrice = VendorPrice & Supplier;
