@@ -29,6 +29,7 @@ import { fail } from './billing-book';
 import { databaseToken } from './console';
 import * as books from './erp-books';
 import * as count from './erp-count';
+import * as counters from './erp-counters';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
 import * as itemImport from './erp-import';
@@ -96,6 +97,9 @@ const READS = new Set([
   'loyalty',
   'shoppers',
   'shopper',
+  'counters',
+  'counterSnapshot',
+  'counterIssues',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -105,11 +109,13 @@ const COUNTER = new Set([
   'pettyCash',
   'voucherSell',
   'shopperConsent',
+  'counterClaim',
 ]);
 function mayWrite(role: string, action: string) {
   if (role === 'owner' || role === 'admin') return true;
   if (COUNTER.has(action)) return retail.POS_ROLES.has(role);
-  if (action === 'dayClose') return retail.MANAGERS.has(role);
+  if (action === 'dayClose' || action === 'counterSave')
+    return retail.MANAGERS.has(role);
   return false;
 }
 // Counter staff (managers and cashiers) read only what the counter and day
@@ -129,6 +135,9 @@ const COUNTER_READS = new Set([
   'customers',
   'voucher',
   'loyalty',
+  'counters',
+  'counterSnapshot',
+  'counterIssues',
 ]);
 function mayRead(role: string, action: string) {
   return (
@@ -399,6 +408,16 @@ async function run(c: Ctx, x: ErpCommand) {
       return shoppers.shopperConsent(c, x);
     case 'shopperErase':
       return shoppers.shopperErase(c, x);
+    case 'counters':
+      return counters.counters(c, x);
+    case 'counterSave':
+      return counters.counterSave(c, x);
+    case 'counterClaim':
+      return counters.counterClaim(c, x);
+    case 'counterSnapshot':
+      return counters.counterSnapshot(c, x);
+    case 'counterIssues':
+      return counters.counterIssues(c, x);
     case 'loyaltyRule':
       return loyaltyPoints.loyaltyRule(c, x);
     case 'loyaltyProgram':
