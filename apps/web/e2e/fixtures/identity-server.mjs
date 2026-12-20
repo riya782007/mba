@@ -21,6 +21,8 @@ const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
 const {
+  buildDashboard,
+  dashboardPeriod,
   checkLoyaltyRule,
   costSheet,
   maxRedeem,
@@ -906,6 +908,80 @@ async function route(req, res) {
             lockedThrough: '2027-03-31',
           });
         case 'report': {
+          if (x.kind === 'dashboard') {
+            const period = dashboardPeriod(x.from, x.to);
+            if (x.from === '2020-01-01')
+              return json(
+                res,
+                200,
+                buildDashboard(period, {
+                  daily: [],
+                  stock: [],
+                  locations: [],
+                  accounts: {},
+                  pending: false,
+                  negative: false,
+                  deficits: false,
+                }),
+              );
+            if (x.from === '2021-01-01')
+              return json(res, 503, { code: 'LOAD_FAILED' });
+            const sales = [
+              22400, 31800, 26700, 40200, 36100, 54900, 49200, 38600, 45800,
+              32900, 57300, 50800, 63800, 72600,
+            ];
+            const daily = Array.from({ length: period.days }, (_, i) => {
+              const amount = sales[i % sales.length];
+              return {
+                date: new Date(Date.parse(x.from) + i * 86400000)
+                  .toISOString()
+                  .slice(0, 10),
+                sales: String(amount * 100),
+                cost: String(amount * (58 + (i % 8))),
+              };
+            });
+            const locations = ['MUM1', 'MUM2'].map((code, index) => {
+              const lines = daily.filter((_, i) => i % 2 === index);
+              return {
+                code,
+                sales: String(lines.reduce((a, l) => a + Number(l.sales), 0)),
+                cost: String(lines.reduce((a, l) => a + Number(l.cost), 0)),
+              };
+            });
+            daily.push({
+              date: period.previousFrom,
+              sales: String(3650000 * period.days),
+              cost: String(2390000 * period.days),
+            });
+            const stock = [24000000, 16000000, 9000000, 6500000, 3500000].map(
+              (v, band) => ({
+                code: ['WH1', 'MUM1', 'MUM2', 'WH1', 'MUM2'][band],
+                band,
+                value: String(v),
+              }),
+            );
+            return json(
+              res,
+              200,
+              buildDashboard(period, {
+                daily,
+                locations,
+                stock,
+                pending: false,
+                deficits: false,
+                negative: false,
+                accounts: {
+                  INVENTORY: '59000000',
+                  GOODS_IN_TRANSIT: '5000000',
+                  WIP_AT_JOBBER: '2000000',
+                  CUSTOMER_RECEIVABLE: '23000000',
+                  ACCOUNTS_PAYABLE: '-18000000',
+                  GRNI: '-4000000',
+                },
+              }),
+            );
+          }
+
           const mismatch = x.to === '2026-12-30';
           const reports = {
             loyalty: {
