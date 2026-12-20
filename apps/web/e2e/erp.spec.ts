@@ -791,11 +791,25 @@ test('reports: sales register, cross-tab, ageing and statements', async ({
   await page.getByRole('button', { name: 'Show customers' }).click();
   await expect(customers.getByRole('row')).toHaveCount(2);
   await customers.getByRole('button', { name: '9812345678' }).click();
+  const history = page.getByRole('region', { name: 'Customer history' });
+  await expect(history.getByRole('cell', { name: 'MB/00042' })).toBeVisible();
+  // Consent: record a yes, then erase the shopper. Only Asha agreed to
+  // offers once the erased shopper drops out of the list.
+  await expect(history.getByText('No consent recorded')).toBeVisible();
+  await history.getByRole('button', { name: 'Record yes to offers' }).click();
+  await expect(history.getByText(/^Agreed to offers/)).toBeVisible();
+  await history.getByText('Erase this customer').click();
+  await history.getByLabel('Type the mobile number again').fill('9812345678');
+  await history.getByLabel('Reason').fill('Asked to be forgotten');
+  await history.getByRole('button', { name: 'Erase customer' }).click();
   await expect(
-    page
-      .getByRole('region', { name: 'Customer history' })
-      .getByRole('cell', { name: 'MB/00042' }),
+    page.getByText(/^Erased: number removed from 2 bills/),
   ).toBeVisible();
+  await page.getByLabel('Group', { exact: true }).selectOption('');
+  await page.getByLabel('Only those who agreed to offers').check();
+  await page.getByRole('button', { name: 'Show customers' }).click();
+  await expect(customers.getByRole('row')).toHaveCount(2);
+  await expect(customers.getByRole('cell', { name: 'Agreed' })).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);

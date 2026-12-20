@@ -99,7 +99,13 @@ const READS = new Set([
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
-const COUNTER = new Set(['bill', 'dayOpen', 'pettyCash', 'voucherSell']);
+const COUNTER = new Set([
+  'bill',
+  'dayOpen',
+  'pettyCash',
+  'voucherSell',
+  'shopperConsent',
+]);
 function mayWrite(role: string, action: string) {
   if (role === 'owner' || role === 'admin') return true;
   if (COUNTER.has(action)) return retail.POS_ROLES.has(role);
@@ -389,6 +395,10 @@ async function run(c: Ctx, x: ErpCommand) {
       return shoppers.shoppers(c, x);
     case 'shopper':
       return shoppers.shopper(c, x);
+    case 'shopperConsent':
+      return shoppers.shopperConsent(c, x);
+    case 'shopperErase':
+      return shoppers.shopperErase(c, x);
     case 'loyaltyRule':
       return loyaltyPoints.loyaltyRule(c, x);
     case 'loyaltyProgram':

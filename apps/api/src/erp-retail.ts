@@ -477,6 +477,8 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     if (t.mode === 'credit' && !x.customerPhone) fail('CREDIT_NEEDS_CUSTOMER');
   }
   if (x.customerPhone && !DIGITS.test(x.customerPhone)) fail('INVALID_PHONE');
+  if (x.marketingConsent !== undefined && !x.customerPhone)
+    fail('CONSENT_NEEDS_CUSTOMER');
   // Gift vouchers: the code goes in the tender's reference; the balance must
   // cover it and the voucher must not have expired. Refunds never go onto a
   // voucher.
@@ -577,6 +579,11 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
   const loyaltyPoints = points
     ? await loyalty.applyBill(c, points, id, x.site)
     : null;
+  if (x.marketingConsent !== undefined && x.customerPhone) {
+    await c.tx.execute(
+      sql`insert into erp_shopper_consent(id,org_id,created_by,phone,purpose,granted,source,site_id,bill_id)values(${v7()},${c.org},${c.user},${x.customerPhone},'marketing',${x.marketingConsent},'counter',${x.site},${id})`,
+    );
+  }
   for (const d of short)
     await c.tx.execute(
       sql`insert into erp_stock_deficit(id,org_id,site_id,item_id,bill_id,on_date,qty,qty_left)values(${v7()},${c.org},${x.site},${d.item},${id},${x.date},${d.qty},${d.qty})`,

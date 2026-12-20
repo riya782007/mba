@@ -798,6 +798,8 @@ async function route(req, res) {
         }
         // Store customers: a regular, a lapsed and a new shopper.
         case 'shoppers': {
+          const consent = (actor.shopperConsent ??= { 9876543210: true });
+          const erased = (actor.shopperErased ??= []);
           const plan = profileShoppers(
             [
               {
@@ -830,17 +832,22 @@ async function route(req, res) {
                 last: '2026-12-15',
                 points: 4,
               },
-            ].map((r) => ({ ...r, store: 'MUM1' })),
+            ]
+              .filter((r) => !erased.includes(r.phone))
+              .map((r) => ({ ...r, store: 'MUM1' })),
             '2026-12-20',
           );
           const q = (x.q ?? '').toLowerCase();
-          const picked = plan.shoppers.filter(
-            (r) =>
-              (!q ||
-                r.phone.includes(q) ||
-                (r.name ?? '').toLowerCase().includes(q)) &&
-              (!x.group || (x.group === 'top' ? r.top : r.group === x.group)),
-          );
+          const picked = plan.shoppers
+            .map((r) => ({ ...r, consent: consent[r.phone] ?? null }))
+            .filter(
+              (r) =>
+                (!x.consented || r.consent === true) &&
+                (!q ||
+                  r.phone.includes(q) ||
+                  (r.name ?? '').toLowerCase().includes(q)) &&
+                (!x.group || (x.group === 'top' ? r.top : r.group === x.group)),
+            );
           return json(res, 200, {
             asOf: '2026-12-20',
             lapseDays: 90,
@@ -850,9 +857,31 @@ async function route(req, res) {
             shoppers: picked,
           });
         }
-        case 'shopper':
+        case 'shopperConsent':
+          (actor.shopperConsent ??= { 9876543210: true })[x.phone] = x.granted;
+          return json(res, 200, { phone: x.phone, granted: x.granted });
+        case 'shopperErase':
+          if (x.confirm !== x.phone)
+            return json(res, 400, { code: 'CONFIRM_DOES_NOT_MATCH' });
+          (actor.shopperErased ??= []).push(x.phone);
+          return json(res, 200, { bills: 2, points: 0, value: 0 });
+        case 'shopper': {
+          const granted = (actor.shopperConsent ??= { 9876543210: true })[
+            x.phone
+          ];
           return json(res, 200, {
             phone: x.phone,
+            consent:
+              granted === undefined
+                ? []
+                : [
+                    {
+                      granted,
+                      source: 'office',
+                      at: '2026-12-20T10:00:00.000Z',
+                      site: null,
+                    },
+                  ],
             profile: null,
             points: [{ unit: 'MH', points: 120, value: 12000 }],
             bills: [
@@ -864,6 +893,7 @@ async function route(req, res) {
               },
             ],
           });
+        }
         case 'voucherSell':
           return json(res, 200, {
             id: randomUUID(),

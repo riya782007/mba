@@ -5496,6 +5496,91 @@ describe('authenticated account API', () => {
     const one1 = await ok({ action: 'shopper', phone });
     expect(one1.bills).toHaveLength(4);
     expect(one1.points).toMatchObject([{ points, value: points * 50 }]);
+
+    // This test makes more requests than the per-minute limit allows; move
+    // the clock on a minute so the rest runs in a fresh window.
+    const realNow = Date.now.bind(Date);
+    const nextMinute = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => realNow() + 60_000);
+    // Consent: nobody has agreed yet, so the campaign list is empty; a yes
+    // and then a no leave the shopper out again.
+    expect(
+      (await ok({ action: 'shoppers', asOf: date, consented: true })).matched,
+    ).toBe(0);
+    await refused(
+      {
+        action: 'bill',
+        site: pun,
+        date,
+        lines,
+        clientRef: 'consent-no-phone',
+        marketingConsent: true,
+        tenders: [{ mode: 'card', amount: price.payable }],
+      },
+      'CONSENT_NEEDS_CUSTOMER',
+    );
+    await ok({ action: 'shopperConsent', phone, granted: true, site: pun });
+    expect(
+      (await ok({ action: 'shoppers', asOf: date, consented: true })).shoppers,
+    ).toMatchObject([{ phone, consent: true }]);
+    await ok({ action: 'shopperConsent', phone, granted: false });
+    expect(
+      (await ok({ action: 'shoppers', asOf: date, consented: true })).matched,
+    ).toBe(0);
+    expect(
+      (await ok({ action: 'shopper', phone })).consent.map(
+        (k: { granted: boolean; source: string }) => [k.granted, k.source],
+      ),
+    ).toEqual([
+      [false, 'office'],
+      [true, 'office'],
+    ]);
+
+    // Erasure: the number leaves every bill and the points close; GST
+    // amounts stay and the books owe nothing for this shopper.
+    await refused(
+      {
+        action: 'shopperErase',
+        phone,
+        confirm: '9800000000',
+        reason: 'Customer asked by email',
+      },
+      'CONFIRM_DOES_NOT_MATCH',
+    );
+    const erased = await ok({
+      action: 'shopperErase',
+      phone,
+      confirm: phone,
+      reason: 'Customer asked by email',
+    });
+    expect(erased).toMatchObject({ bills: 4, points, value: points * 50 });
+    expect(
+      (await ok({ action: 'shoppers', asOf: date, q: phone })).matched,
+    ).toBe(0);
+    expect((await ok({ action: 'shopper', phone })).bills).toHaveLength(0);
+    expect(
+      (await ok({ action: 'findBill', q: lifetime.no })).bills[0].phone,
+    ).toBeNull();
+    const after = await ok({ ...pointsReport, from: date, to: date });
+    expect(after.rows[0]).toMatchObject({ difference: 0 });
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_loyalty_lot where phone=${phone}`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+      expect(
+        (
+          await tx.execute(
+            sql`select count(*)::int n from erp_shopper_consent where phone=${phone}`,
+          )
+        ).rows[0],
+      ).toEqual({ n: 0 });
+    });
+    nextMinute.mockRestore();
   }, 90000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();

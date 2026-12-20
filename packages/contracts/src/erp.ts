@@ -536,6 +536,8 @@ export const erpCommand = z.discriminatedUnion('action', [
       .optional(),
     customerName: z.string().trim().max(80).optional(),
     reason: z.string().trim().min(2).max(120).optional(),
+    /** The shopper agreed at the counter to receive offers. */
+    marketingConsent: z.boolean().optional(),
   }),
   z.strictObject({
     action: z.literal('findBill'),
@@ -891,10 +893,24 @@ export const erpCommand = z.discriminatedUnion('action', [
     site: id.optional(),
     asOf: date.optional(),
     lapseDays: z.int().min(7).max(1095).default(90),
+    consented: z.boolean().optional(),
   }),
   z.strictObject({
     action: z.literal('shopper'),
     phone: z.string().regex(/^[6-9][0-9]{9}$/),
+  }),
+  z.strictObject({
+    action: z.literal('shopperConsent'),
+    phone: z.string().regex(/^[6-9][0-9]{9}$/),
+    granted: z.boolean(),
+    site: id.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('shopperErase'),
+    phone: z.string().regex(/^[6-9][0-9]{9}$/),
+    /** The mobile number typed again, so one slip cannot erase a shopper. */
+    confirm: z.string(),
+    reason: z.string().trim().min(2).max(200),
   }),
   // ---- Loyalty points ----
   z.strictObject({

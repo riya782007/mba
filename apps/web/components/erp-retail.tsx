@@ -238,6 +238,7 @@ export function CounterTab({
   const [phone, setPhone] = useState('');
   const [gvCode, setGvCode] = useState('');
   const [points, setPoints] = useState<Points | null>(null);
+  const [offers, setOffers] = useState(false);
   const [reason, setReason] = useState('');
   const [testMode, setTest] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -351,6 +352,7 @@ export function CounterTab({
     setPhone('');
     setGvCode('');
     setPoints(null);
+    setOffers(false);
     setReason('');
     setFindQ('');
     setParity('');
@@ -435,6 +437,7 @@ export function CounterTab({
           })),
         ...(given && payable > 0 ? { cashGiven: paise(given) } : {}),
         ...(phone ? { customerPhone: phone } : {}),
+        ...(phone && offers ? { marketingConsent: true } : {}),
         ...(reason ? { reason } : {}),
       })) as Receipt;
       setReceipt(r);
@@ -851,6 +854,21 @@ export function CounterTab({
             onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
           />
         </L>
+        {/^[6-9][0-9]{9}$/.test(phone) && (
+          <label className="posConsent">
+            <input
+              type="checkbox"
+              checked={offers}
+              onChange={(e) => setOffers(e.target.checked)}
+            />
+            <span>
+              {bi(
+                'Customer agrees to get offers by SMS or WhatsApp',
+                'ग्राहक SMS या WhatsApp पर ऑफ़र पाने के लिए सहमत है',
+              )}
+            </span>
+          </label>
+        )}
         {points && (
           <p className="posStatus">
             {bi('Points', 'पॉइंट')}: <b>{points.points}</b> (
