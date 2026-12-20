@@ -1,10 +1,15 @@
 import type { ErpCommand } from '@mba/contracts';
-import { ErpError, planRestock } from '@mba/erp-core';
+import {
+  ErpError,
+  type LoyaltyMovements,
+  planRestock,
+  reconcileLoyalty,
+} from '@mba/erp-core';
 import { sql } from 'drizzle-orm';
 
 import { fail } from './billing-book';
 import { trial } from './erp-finance';
-import { type Ctx, rows } from './erp-stock';
+import { type Ctx, guard, rows } from './erp-stock';
 
 // ERP E7 reports (Ginesys BI registers): sales register with margin by day,
 // month, store, style, brand or category; store × month cross-tab; stock
@@ -316,8 +321,64 @@ async function statements(c: Ctx, x: Cmd<'report'>) {
   };
 }
 
+// Compare independent aggregates in one snapshot. A direct join of journal
+// lines to point entries would multiply amounts. Expiry belongs to the day
+// it was posted, even if the points became unusable earlier.
+async function loyaltyReport(c: Ctx, x: Cmd<'report'>) {
+  const { from, to, unit } = x;
+  if (!from || !to || from > to) return fail('INVALID_PERIOD');
+  if (x.site) return fail('INVALID_SCOPE');
+  const totals = await rows<{
+    unit: string;
+    code: string;
+    movements: LoyaltyMovements | null;
+    ledger: string | null;
+  }>(
+    c.tx,
+    sql`
+    with units as (
+      select id, code from erp_org_unit
+      where (${unit ?? null}::uuid is null or id=${unit ?? null}::uuid)
+    ), movement as (
+      select e.ou_id, case when e.on_date < ${from}::date then 'opening' else e.kind end bucket,
+             sum(e.points)::text points, sum(e.value)::text amount
+      from erp_loyalty_entry e join units u on u.id=e.ou_id
+      where e.on_date <= ${to}::date
+      group by 1,2
+    ), activity as (
+      select ou_id, jsonb_object_agg(bucket,jsonb_build_object('points',points,'value',amount)) movements
+      from movement group by ou_id
+    ), liability as (
+      select id from erp_account where system_key='LOYALTY_POINTS'
+    ), books as (
+      select j.ou_id, sum(l.credit-l.debit) balance
+      from liability a join erp_journal_line l on l.account_id=a.id
+      join erp_journal j on j.id=l.journal_id join units u on u.id=j.ou_id
+      where j.on_date <= ${to}::date
+      group by j.ou_id
+    )
+    select u.id unit, u.code, p.movements,
+           case when exists(select 1 from liability) then coalesce(b.balance,0)::text end ledger
+    from units u left join activity p on p.ou_id=u.id left join books b on b.ou_id=u.id
+    order by u.code`,
+  );
+  return {
+    from,
+    to,
+    rows: guard(() =>
+      totals.map((row) => ({
+        unit: row.unit,
+        code: row.code,
+        ...reconcileLoyalty(row.movements ?? {}, row.ledger),
+      })),
+    ),
+  };
+}
+
 export async function report(c: Ctx, x: Cmd<'report'>) {
   switch (x.kind) {
+    case 'loyalty':
+      return loyaltyReport(c, x);
     case 'sales':
       return sales(c, x);
     case 'franchise':
