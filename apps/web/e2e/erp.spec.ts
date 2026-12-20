@@ -785,7 +785,9 @@ test('reports: sales register, cross-tab, ageing and statements', async ({
   await expect(
     customers.getByRole('cell', { name: 'Regular · ★' }),
   ).toBeVisible();
-  await page.getByLabel('Group', { exact: true }).selectOption('lapsed');
+  // The select sits inside its label, so its name also holds the chosen
+  // option ("Group Everyone"); match the start only.
+  await page.getByRole('combobox', { name: /^Group\b/ }).selectOption('lapsed');
   await page.getByRole('button', { name: 'Show customers' }).click();
   await expect(customers.getByRole('row')).toHaveCount(2);
   await customers.getByRole('button', { name: '9812345678' }).click();
