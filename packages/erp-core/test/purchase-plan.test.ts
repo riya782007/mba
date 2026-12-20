@@ -159,4 +159,29 @@ describe('purchase planning', () => {
       ),
     ).toThrow('OVERFLOW');
   });
+
+  it('reserves warehouse receipts against deficits and keeps store orders at destination', () => {
+    const rows = [
+      row('a'),
+      row('b', 7000, 9000, 50000),
+      row('w', 0, -2000, 5000),
+    ];
+    const p = buildPurchasePlan(sites, rows, [], opts);
+    expect(p.forecasts).toMatchObject([
+      { site: 'a', move: 0, incoming: [{ code: 'W', qty: 3000 }], buy: 6000 },
+      { site: 'b', daysLeft: 9, buy: 0, move: 0 },
+    ]);
+    expect(p.summary.buyQty).toBe(6000);
+  });
+  it('reconciles every line after the old 1000 suggestion limit', () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => ({
+      ...row('a'),
+      item: String(i),
+      sku: 'SKU' + i,
+    }));
+    const p = buildPurchasePlan(sites, rows, [price('B', 100)], opts);
+    expect(p.suggestions).toHaveLength(1001);
+    expect(p.groups[0]?.lines).toHaveLength(1001);
+    expect(p.estimated).toBe(1001 * 900);
+  });
 });

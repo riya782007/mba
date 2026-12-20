@@ -1039,7 +1039,7 @@ test('purchase planning: lead time, rates, store scope and CSV', async ({
   };
   const plan = await open();
   await expect(
-    plan.getByText('Price needed', { exact: true }).first(),
+    plan.getByText('MH · Price needed', { exact: true }).first(),
   ).toBeVisible();
   await expect(plan.getByRole('region', { name: 'Stock cover' })).toContainText(
     'TEE101-M-BLACK',
@@ -1073,7 +1073,20 @@ test('purchase planning: lead time, rates, store scope and CSV', async ({
   ).toHaveCount(0);
   await plan.getByRole('button', { name: 'Show suggestions' }).click();
   await expect(plan.getByText('₹5,400.00').first()).toBeVisible();
-  await expect(plan.getByText('Price needed', { exact: true })).toHaveCount(0);
+  await expect(
+    plan.getByText('MH · Price needed', { exact: true }),
+  ).toHaveCount(0);
+  await plan.getByLabel('Sales history (days)').fill('365');
+  await plan.getByRole('button', { name: 'Show suggestions' }).click();
+  await plan.getByRole('button', { name: 'Next', exact: true }).click();
+  const cover = plan.getByRole('region', { name: 'Stock cover' });
+  await expect(cover).toContainText('SEASON-49');
+  await plan.getByRole('searchbox').fill('season-03');
+  await expect(cover).toContainText('SEASON-03');
+  await expect(cover).not.toContainText('SEASON-49');
+  await expect(
+    plan.getByRole('button', { name: 'Export purchase plan' }),
+  ).toHaveCount(0);
   await plan.getByLabel('Lead time (days)').fill('91');
   await expect(
     plan.getByRole('button', { name: 'Show suggestions' }),
