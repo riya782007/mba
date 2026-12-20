@@ -129,13 +129,14 @@ export function ShoppersCard({
         reason: erase.reason.trim(),
       })) as { bills: number; points: number };
       setOpen(undefined);
+      // Refresh first: loading the list clears the status line.
+      if (out) await run();
       say(
         bi(
           `Erased: number removed from ${r.bills} bills, ${r.points} points closed`,
           `मिटाया गया: ${r.bills} बिलों से नंबर हटाया, ${r.points} पॉइंट बंद`,
         ),
       );
-      if (out) await run();
     } catch {
       say(
         bi(
