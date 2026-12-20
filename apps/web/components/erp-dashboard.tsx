@@ -589,7 +589,7 @@ function Overview({ d, bi, sites }: Panel & { sites: Place[] }) {
         </article>
       </div>
       <div className="tdPair">
-        <article className="tdPanel">
+        <article className="tdPanel tdLocations">
           <div className="tdHeading">
             <h3>{locations}</h3>
           </div>
@@ -624,13 +624,22 @@ function Overview({ d, bi, sites }: Panel & { sites: Place[] }) {
                 {r.code || bi('Unassigned', 'बिना स्थान')}
                 <small>{names.get(r.code)}</small>
               </span>,
-              money(r.sales),
-              <span key="margin">
-                {money(r.margin)}
-                <small>{rate(r.rateBp)}</small>
-              </span>,
-              money(r.stock),
-              money(r.slow),
+              ...(
+                [
+                  [sale, r.sales],
+                  [margin, r.margin],
+                  [stock, r.stock],
+                  [slow, r.slow],
+                ] as const
+              ).map(([text, value]) => (
+                <span key={text}>
+                  <span aria-hidden="true" className="tdField">
+                    {text}
+                  </span>
+                  {money(value)}
+                  {text === margin && <small>{rate(r.rateBp)}</small>}
+                </span>
+              )),
             ])}
           />
         </article>
