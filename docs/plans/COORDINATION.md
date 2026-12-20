@@ -30,13 +30,15 @@ start or finish one.
 | 0021   | Franchise sales | merged, live not confirmed |
 | 0022   | Stock count     | merged, live not confirmed |
 | 0023   | Loyalty points  | merged, live not confirmed |
-| 0024   | next free       |                            |
+| 0024   | Shopper consent | claimed by Claude, PR #43  |
+| 0025   | next free       |                            |
 
 ## In progress
 
-| Item                    | Agent  | Branch                       |
-| ----------------------- | ------ | ---------------------------- |
-| Store customer profiles | Claude | `feat/erp-shoppers` (PR #41) |
+| Item                        | Agent  | Branch                       |
+| --------------------------- | ------ | ---------------------------- |
+| Store customer profiles     | Claude | `feat/erp-shoppers` (PR #41) |
+| Shopper consent and erasure | Claude | `feat/erp-consent` (PR #43)  |
 
 ## Lanes for what's next
 
