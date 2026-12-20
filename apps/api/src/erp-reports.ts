@@ -1,12 +1,14 @@
 import type { ErpCommand } from '@mba/contracts';
 import {
   buildDashboard,
+  buildPurchasePlan,
   dashboardPeriod,
   type DashboardSource,
-  ErpError,
   type LoyaltyMovements,
-  planRestock,
+  type PlanningPrice,
   reconcileLoyalty,
+  type RestockSite,
+  type RestockStock,
 } from '@mba/erp-core';
 import { sql } from 'drizzle-orm';
 
@@ -491,27 +493,17 @@ export async function restock(c: Ctx, x: Cmd<'restock'>) {
   const from = new Date(Date.parse(asOf) - (x.windowDays - 1) * 86_400_000)
     .toISOString()
     .slice(0, 10);
-  const sites = await rows<{
-    id: string;
-    code: string;
-    unit: string;
-    kind: string;
+  // One statement keeps receipts and remaining commitments in the same snapshot.
+  const [snapshot] = await rows<{
+    sites: RestockSite[];
+    stock: (RestockStock & { style: string })[];
+    prices: PlanningPrice[];
   }>(
     c.tx,
-    sql`select id,code,ou_id unit,kind from erp_site where active and kind<>'unmanaged' and (${x.unit ?? null}::uuid is null or ou_id=${x.unit ?? null}::uuid)`,
-  );
-  const list = await rows<{
-    site: string;
-    item: string;
-    sku: string;
-    uom: string;
-    sold: string;
-    on_hand: string;
-    transit: string;
-    value: string;
-  }>(
-    c.tx,
-    sql`with sold as (
+    sql`with sites as (
+    select id,code,ou_id as unit,kind in ('store_coco','store_fofo','shop_in_shop') as sells
+    from erp_site where active and kind<>'unmanaged' and (${x.unit ?? null}::uuid is null or ou_id=${x.unit ?? null}::uuid)),
+    sold as (
           select s.site,s.item,sum(s.qty) qty from ${salesLines({ from, to: asOf })} s where s.site is not null group by 1,2),
         held as (
           select site_id site,item_id item,sum(qty_left) qty,sum(value_left) value from erp_stock_layer where qty_left>0 group by 1,2),
@@ -519,45 +511,39 @@ export async function restock(c: Ctx, x: Cmd<'restock'>) {
           select site_id site,item_id item,sum(qty_left) qty from erp_stock_deficit where qty_left>0 group by 1,2),
         moving as (
           select t.to_site site,l.item_id item,sum(l.qty_sent) qty from erp_transfer_line l join erp_transfer t on t.id=l.transfer_id where t.status='in_transit' group by 1,2),
-        keys as (select site,item from sold union select site,item from held union select site,item from short union select site,item from moving)
-        select k.site,k.item,i.sku,y.uom,coalesce(so.qty,0)::text sold,(coalesce(h.qty,0)-coalesce(sh.qty,0))::text on_hand,coalesce(m.qty,0)::text transit,coalesce(h.value,0)::text value
-        from keys k join erp_item i on i.id=k.item join erp_style y on y.id=i.style_id
-        left join sold so on so.site=k.site and so.item=k.item
-        left join held h on h.site=k.site and h.item=k.item
-        left join short sh on sh.site=k.site and sh.item=k.item
-        left join moving m on m.site=k.site and m.item=k.item`,
+        ordered as (
+          select p.site_id site,l.item_id item,sum(l.qty-l.received) qty
+          from erp_po_line l join erp_po p on p.id=l.po_id
+          where p.status='approved' and l.qty>l.received group by 1,2),
+        keys as (select site,item from sold union select site,item from held union select site,item from short union select site,item from moving union select site,item from ordered),
+        inventory as (
+          select k.site,k.item,i.sku,i.style_id style,y.uom,coalesce(so.qty,0) sold,
+            coalesce(h.qty,0)-coalesce(sh.qty,0) "onHand",coalesce(m.qty,0) "inTransit",
+            coalesce(o.qty,0) "onOrder",coalesce(h.value,0) value
+          from keys k join sites st on st.id=k.site
+          join erp_item i on i.id=k.item and i.active join erp_style y on y.id=i.style_id and y.active
+          left join sold so on so.site=k.site and so.item=k.item
+          left join held h on h.site=k.site and h.item=k.item
+          left join short sh on sh.site=k.site and sh.item=k.item
+          left join moving m on m.site=k.site and m.item=k.item
+          left join ordered o on o.site=k.site and o.item=k.item),
+        prices as (
+          select distinct on(p.vendor_id,p.item_id,p.style_id)
+            p.id,p.vendor_id vendor,v.code,v.name,p.item_id item,p.style_id style,p.rate,p.valid_from::text "from"
+          from erp_vendor_price p join erp_vendor v on v.id=p.vendor_id and v.active
+          where p.valid_from<=${asOf}::date and
+            (p.item_id in (select item from inventory where sold>0) or p.style_id in (select style from inventory where sold>0))
+          order by p.vendor_id,p.item_id,p.style_id,p.valid_from desc)
+        select coalesce((select jsonb_agg(s) from sites s),'[]') sites,
+               coalesce((select jsonb_agg(i) from inventory i),'[]') stock,
+               coalesce((select jsonb_agg(p) from prices p),'[]') prices`,
   );
-  let plan;
-  try {
-    plan = planRestock(
-      sites.map((s) => ({
-        id: s.id,
-        code: s.code,
-        unit: s.unit,
-        sells: ['store_coco', 'store_fofo', 'shop_in_shop'].includes(s.kind),
-      })),
-      list.map((r) => ({
-        site: r.site,
-        item: r.item,
-        sku: r.sku,
-        uom: r.uom,
-        sold: Number(r.sold),
-        onHand: Number(r.on_hand),
-        inTransit: Number(r.transit),
-        value: Number(r.value),
-      })),
-      { windowDays: x.windowDays, coverDays: x.coverDays },
-    );
-  } catch (e) {
-    if (e instanceof ErpError) return fail(e.code);
-    throw e;
-  }
-  const only = (s: { to: string }) => !x.site || s.to === x.site;
-  return {
-    asOf,
-    from,
-    suggestions: plan.suggestions.filter(only).slice(0, 1000),
-    idle: plan.idle.filter((r) => !x.site || r.site === x.site).slice(0, 500),
-    summary: plan.summary,
-  };
+  if (!snapshot) return fail('INVALID_SCOPE');
+  const plan = guard(() =>
+    buildPurchasePlan(snapshot.sites, snapshot.stock, snapshot.prices, {
+      ...x,
+      asOf,
+    }),
+  );
+  return { asOf, from, ...plan };
 }
