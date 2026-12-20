@@ -5512,6 +5512,18 @@ describe('authenticated account API', () => {
     );
     expect((await ok(planning)).estimated).toBe(0);
 
+    // This test makes more requests than the per-minute limit allows; move
+    // the clock on a minute at a time so each part runs in a fresh window.
+    const realNow = Date.now.bind(Date);
+    let skipped = 0;
+    const nextMinute = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => realNow() + skipped);
+    const freshMinute = () => {
+      skipped += 60_000;
+    };
+    freshMinute();
+
     const date = '2027-02-01';
     await ok({
       action: 'loyaltyRule',
@@ -5580,12 +5592,8 @@ describe('authenticated account API', () => {
     expect(one1.bills).toHaveLength(4);
     expect(one1.points).toMatchObject([{ points, value: points * 50 }]);
 
-    // This test makes more requests than the per-minute limit allows; move
-    // the clock on a minute so the rest runs in a fresh window.
-    const realNow = Date.now.bind(Date);
-    const nextMinute = vi
-      .spyOn(Date, 'now')
-      .mockImplementation(() => realNow() + 60_000);
+    // Another minute for consent, erasure and offline counters.
+    freshMinute();
     // Consent: nobody has agreed yet, so the campaign list is empty; a yes
     // and then a no leave the shopper out again.
     expect(
