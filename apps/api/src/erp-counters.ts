@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { privacySettings } from './erp-privacy';
 import { MANAGERS, store } from './erp-retail';
 import { type Ctx, guard, rows } from './erp-stock';
 
@@ -205,6 +206,7 @@ export async function counterSnapshot(c: Ctx, x: Cmd<'counterSnapshot'>) {
     site: x.site,
     at: new Date().toISOString(),
     today,
+    privacy: await privacyNotice(c),
     store: head,
     policy: s.policy,
     truncated: items.length > SNAPSHOT_ITEMS,
@@ -232,4 +234,9 @@ export async function counterIssues(c: Ctx, x: Cmd<'counterIssues'>) {
       sql`select b.id,b.doc_no no,b.bill_date::text date,b.offline_at at,b.created_at "syncedAt",k.code counter,b.payable::bigint payable,b.printed_payable::bigint "printedPayable",b.sync_flags flags from erp_bill b join erp_pos_counter k on k.id=b.counter_id where b.site_id=${x.site} and b.bill_date between ${from}::date and ${to}::date and cardinality(b.sync_flags)>0 order by b.bill_date desc,b.doc_no desc limit 500`,
     ),
   };
+}
+
+async function privacyNotice(c: Ctx) {
+  const { notice, contact } = await privacySettings(c);
+  return { notice, contact };
 }

@@ -24,3 +24,4 @@ export * from './shoppers';
 export * from './consent';
 export * from './counter';
 export * from './settlement';
+export * from './privacy';

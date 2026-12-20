@@ -33,13 +33,15 @@ start or finish one.
 | 0024   | Shopper consent      | merged, live not confirmed |
 | 0025   | Offline counter      | merged, live not confirmed |
 | 0026   | Card and UPI payouts | claimed by Claude          |
-| 0027   | next free            |                            |
+| 0027   | Shopper privacy      | claimed by Claude          |
+| 0028   | next free            |                            |
 
 ## In progress
 
 | Item                 | Agent  | Branch                 |
 | -------------------- | ------ | ---------------------- |
 | Card and UPI payouts | Claude | `feat/erp-settlements` |
+| Shopper privacy      | Claude | `feat/erp-privacy`     |
 
 ## Lanes for what's next
 
@@ -65,4 +67,4 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Waiting on the owner
 
-- Run migrations 0021 to 0025 on the live database, in order (0026 once this branch merges).
+- Run migrations 0021 to 0025 on the live database, in order (0026 and 0027 once those branches merge).

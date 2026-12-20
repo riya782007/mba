@@ -5025,6 +5025,8 @@ describe('authenticated account API', () => {
       [{ action: 'restock', leadDays: 7 }, 403],
       [{ action: 'trial' }, 403],
       [{ action: 'settlements' }, 403],
+      [{ action: 'shopperRequests' }, 403],
+      [{ action: 'shopperExport', phone: '9876543210' }, 403],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
       [{ action: 'lookup', q: 'TEE' }, 200],
@@ -5997,6 +5999,143 @@ describe('authenticated account API', () => {
       ).toBe(0);
       // The same payout can be entered again once the wrong one is cancelled.
       await ok(payout);
+    }
+
+    // Shopper privacy: notice, requests with their 90-day limit, a copy of
+    // what is held, erasure on request and the retention rule.
+    {
+      freshMinute();
+      expect(await ok({ action: 'privacy' })).toMatchObject({
+        set: false,
+        retentionMonths: null,
+        open: 0,
+      });
+      await refused({ action: 'shopperRetention' }, 'RETENTION_OFF');
+      const notice =
+        'We use your mobile number for your bill and points, and for offers only if you agree.';
+      await ok({
+        action: 'privacySave',
+        notice,
+        contact: 'Asha, privacy@kurtaghar.example',
+        retentionMonths: 12,
+      });
+      expect((await ok({ action: 'view' })).privacy).toEqual({
+        notice,
+        contact: 'Asha, privacy@kurtaghar.example',
+      });
+      const phone = (
+        (await ok({ action: 'shoppers', q: '' })).shoppers as {
+          phone: string;
+        }[]
+      )[0]?.phone as string;
+      const asked = await ok({
+        action: 'shopperRequest',
+        phone,
+        kind: 'access',
+        receivedOn: '2026-12-01',
+        note: 'Asked at the Andheri counter',
+      });
+      expect(asked).toMatchObject({ due: '2027-03-01' });
+      await refused(
+        {
+          action: 'shopperRequest',
+          phone,
+          kind: 'access',
+          receivedOn: '2099-01-01',
+        },
+        'RECEIVED_IN_FUTURE',
+      );
+      const copy = await ok({ action: 'shopperExport', phone });
+      expect(copy).toMatchObject({
+        phone,
+        contact: 'Asha, privacy@kurtaghar.example',
+        requests: [{ kind: 'access', status: 'open' }],
+      });
+      expect(copy.bills.length).toBeGreaterThan(0);
+      const open = (await ok({ action: 'shopperRequests' })).requests;
+      expect(open).toMatchObject([
+        {
+          id: asked.id,
+          phone,
+          kind: 'access',
+          due: '2027-03-01',
+          status: 'open',
+        },
+      ]);
+      const close = {
+        action: 'shopperRequestClose',
+        request: asked.id,
+        status: 'done',
+        outcome: 'Copy of bills and points given on WhatsApp',
+      };
+      expect(await ok(close)).toEqual({ id: asked.id, status: 'done' });
+      await refused(close, 'REQUEST_CLOSED');
+      // Erasure on request closes the request it answers.
+      const wipe = await ok({
+        action: 'shopperRequest',
+        phone,
+        kind: 'erasure',
+      });
+      await refused(
+        {
+          action: 'shopperErase',
+          phone: '9000000099',
+          confirm: '9000000099',
+          reason: 'asked',
+          request: wipe.id,
+        },
+        'REQUEST_OTHER_SHOPPER',
+      );
+      expect(
+        await ok({
+          action: 'shopperErase',
+          phone,
+          confirm: phone,
+          reason: 'Shopper asked',
+          request: wipe.id,
+        }),
+      ).toMatchObject({ bills: expect.any(Number) });
+      const all = (await ok({ action: 'shopperRequests', all: true })).requests;
+      expect(all).toHaveLength(2);
+      expect(all.every((r: { phone: string | null }) => r.phone === null)).toBe(
+        true,
+      );
+      expect(all.map((r: { status: string }) => r.status).sort()).toEqual([
+        'done',
+        'done',
+      ]);
+      // Retention: shoppers gone over 12 months are erased; one with a
+      // request still open waits.
+      await ok({
+        action: 'shopperConsent',
+        phone: '9000000071',
+        granted: true,
+      });
+      await ok({
+        action: 'shopperConsent',
+        phone: '9000000072',
+        granted: true,
+      });
+      await ok({
+        action: 'shopperRequest',
+        phone: '9000000072',
+        kind: 'grievance',
+      });
+      await postgres.ageConsent(shop, '9000000071', 400);
+      await postgres.ageConsent(shop, '9000000072', 400);
+      const preview = await ok({ action: 'shopperRetention' });
+      expect(preview).toMatchObject({
+        dryRun: true,
+        months: 12,
+        due: 1,
+        held: 1,
+      });
+      expect(preview.sample).toMatchObject([{ phone: '9000000071' }]);
+      expect(
+        await ok({ action: 'shopperRetention', dryRun: false }),
+      ).toMatchObject({ erased: 1, left: 0, held: 1 });
+      expect((await ok({ action: 'shopperRetention' })).due).toBe(0);
+      expect((await ok({ action: 'privacy' })).open).toBe(1);
     }
     nextMinute.mockRestore();
   }, 90000);

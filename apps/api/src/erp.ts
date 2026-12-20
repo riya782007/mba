@@ -35,6 +35,7 @@ import * as gst from './erp-gst';
 import * as itemImport from './erp-import';
 import * as loyaltyPoints from './erp-loyalty';
 import * as opening from './erp-opening';
+import * as privacyRules from './erp-privacy';
 import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
@@ -103,6 +104,9 @@ const READS = new Set([
   'counterIssues',
   'settlements',
   'settlementMatch',
+  'privacy',
+  'shopperRequests',
+  'shopperExport',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -117,7 +121,11 @@ const COUNTER = new Set([
 function mayWrite(role: string, action: string) {
   if (role === 'owner' || role === 'admin') return true;
   if (COUNTER.has(action)) return retail.POS_ROLES.has(role);
-  if (action === 'dayClose' || action === 'counterSave')
+  if (
+    action === 'dayClose' ||
+    action === 'counterSave' ||
+    action === 'shopperRequest'
+  )
     return retail.MANAGERS.has(role);
   return false;
 }
@@ -142,6 +150,7 @@ const COUNTER_READS = new Set([
   'counterSnapshot',
   'counterIssues',
 ]);
+const PERSONAL_READS = new Set(['shoppers', 'shopper', 'shopperExport']);
 function mayRead(role: string, action: string) {
   return (
     !retail.POS_ROLES.has(role) ||
@@ -211,7 +220,9 @@ async function view({ tx, role }: Ctx) {
   const ctx = { tx, org: '', user: '', role: '' };
   const { vendors } = await stock.vendors(ctx);
   const { accounts } = await finance.accounts(ctx);
+  const { notice, contact } = await privacyRules.privacySettings(ctx);
   return {
+    privacy: { notice, contact },
     units,
     sites,
     series,
@@ -429,6 +440,20 @@ async function run(c: Ctx, x: ErpCommand) {
       return settle.settlementMatch(c, x);
     case 'settlementCancel':
       return settle.settlementCancel(c, x);
+    case 'privacy':
+      return privacyRules.privacy(c);
+    case 'privacySave':
+      return privacyRules.privacySave(c, x);
+    case 'shopperRequest':
+      return privacyRules.shopperRequest(c, x);
+    case 'shopperRequestClose':
+      return privacyRules.shopperRequestClose(c, x);
+    case 'shopperRequests':
+      return privacyRules.shopperRequests(c, x);
+    case 'shopperExport':
+      return privacyRules.shopperExport(c, x);
+    case 'shopperRetention':
+      return privacyRules.shopperRetention(c, x);
     case 'loyaltyRule':
       return loyaltyPoints.loyaltyRule(c, x);
     case 'loyaltyProgram':
@@ -631,12 +656,14 @@ export class Erp {
           // Stock documents post their journals in the same transaction once
           // finance is switched on (a no-op before that).
           if (write) await finance.drain(ctx);
-          if (write)
+          // Reading shoppers' personal data is logged too (DPDP Rules keep
+          // processing logs for a year); the number itself is not logged.
+          if (write || PERSONAL_READS.has(x.action))
             await writeAudit(tx, {
               orgId: org,
               actorType: 'user',
               actorUserId: user,
-              action: 'erp.' + x.action,
+              action: (write ? 'erp.' : 'erp.read.') + x.action,
               targetType: 'erp',
               targetId: (result as { id?: string }).id ?? org,
               summary: { action: x.action },

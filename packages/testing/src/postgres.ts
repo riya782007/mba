@@ -206,6 +206,18 @@ export async function startPostgres() {
           await client.end();
         }
       },
+      async ageConsent(org: string, phone: string, days: number) {
+        const client = new Client({ connectionString });
+        await client.connect();
+        try {
+          await client.query(
+            'update erp_shopper_consent set created_at=created_at-make_interval(days=>$3) where org_id=$1 and phone=$2',
+            [org, phone, days],
+          );
+        } finally {
+          await client.end();
+        }
+      },
       async addShopMember(org: string, user: string, role: string) {
         const client = new Client({ connectionString });
         await client.connect();
