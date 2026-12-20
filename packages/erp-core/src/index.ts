@@ -20,3 +20,5 @@ export * from './loyalty';
 export * from './loyalty-report';
 export * from './dashboard';
 export * from './shoppers';
+export * from './consent';
+export * from './counter';

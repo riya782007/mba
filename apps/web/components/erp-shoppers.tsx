@@ -26,6 +26,7 @@ type Shopper = {
   store: string;
   group: Group;
   top: boolean;
+  consent: boolean | null;
 };
 type Result = {
   asOf: string;
@@ -36,6 +37,12 @@ type Result = {
 };
 type Detail = {
   phone: string;
+  consent: {
+    granted: boolean;
+    source: string;
+    at: string;
+    site: string | null;
+  }[];
   points: { unit: string; points: number; value: number }[];
   bills: { no: string; date: string; siteName: string; payable: number }[];
 };
@@ -59,6 +66,8 @@ export function ShoppersCard({
     [q, setQ] = useState(''),
     [out, setOut] = useState<Result>(),
     [open, setOpen] = useState<Detail>(),
+    [agreed, setAgreed] = useState(false),
+    [erase, setErase] = useState({ confirm: '', reason: '' }),
     [msg, say] = useState(''),
     [busy, wait] = useState(false);
   const GROUP: Record<string, string> = {
@@ -79,6 +88,7 @@ export function ShoppersCard({
           q: q.trim(),
           ...(site ? { site } : {}),
           ...(group ? { group } : {}),
+          ...(agreed ? { consented: true } : {}),
         })) as Result,
       );
     } catch {
@@ -90,9 +100,52 @@ export function ShoppersCard({
   };
   const show = async (phone: string) => {
     try {
+      setErase({ confirm: '', reason: '' });
       setOpen((await call({ action: 'shopper', phone })) as Detail);
     } catch {
       say(bi('Could not open this customer', 'यह ग्राहक नहीं खुला'));
+    }
+  };
+  const record = async (phone: string, granted: boolean) => {
+    try {
+      await call({ action: 'shopperConsent', phone, granted });
+      say(
+        granted
+          ? bi('Recorded: agrees to offers', 'दर्ज: ऑफ़र के लिए सहमत')
+          : bi('Recorded: no offers', 'दर्ज: ऑफ़र नहीं'),
+      );
+      await show(phone);
+    } catch {
+      say(bi('Could not record the choice', 'पसंद दर्ज नहीं हुई'));
+    }
+  };
+  const eraseNow = async (phone: string) => {
+    wait(true);
+    try {
+      const r = (await call({
+        action: 'shopperErase',
+        phone,
+        confirm: erase.confirm.trim(),
+        reason: erase.reason.trim(),
+      })) as { bills: number; points: number };
+      setOpen(undefined);
+      // Refresh first: loading the list clears the status line.
+      if (out) await run();
+      say(
+        bi(
+          `Erased: number removed from ${r.bills} bills, ${r.points} points closed`,
+          `मिटाया गया: ${r.bills} बिलों से नंबर हटाया, ${r.points} पॉइंट बंद`,
+        ),
+      );
+    } catch {
+      say(
+        bi(
+          'Could not erase. Check the number typed again and the reason.',
+          'नहीं मिटा। दोबारा लिखा नंबर और कारण जाँचें।',
+        ),
+      );
+    } finally {
+      wait(false);
     }
   };
   const s = out?.summary;
@@ -136,6 +189,16 @@ export function ShoppersCard({
           ))}
         </select>
       </label>
+      <label className="posConsent">
+        <input
+          type="checkbox"
+          checked={agreed}
+          onChange={(e) => setAgreed(e.target.checked)}
+        />
+        <span>
+          {bi('Only those who agreed to offers', 'सिर्फ़ ऑफ़र के लिए सहमत')}
+        </span>
+      </label>
       <div className="erpImportActions">
         <button
           type="button"
@@ -175,6 +238,7 @@ export function ShoppersCard({
               bi('Last visit', 'आखिरी बार'),
               bi('Group', 'समूह'),
               bi('Points', 'पॉइंट'),
+              bi('Offers', 'ऑफ़र'),
             ]}
             rows={out.shoppers.map((r) => [
               <button
@@ -190,6 +254,11 @@ export function ShoppersCard({
               r.last,
               GROUP[r.group] + (r.top ? ' · ★' : ''),
               r.points,
+              r.consent === null
+                ? '—'
+                : r.consent
+                  ? bi('Agreed', 'सहमत')
+                  : bi('Said no', 'मना किया'),
             ])}
             empty={bi(
               'No customers match. Bills need a mobile number to show here.',
@@ -224,6 +293,7 @@ export function ShoppersCard({
                     'Top spender',
                     'Points',
                     'Last store',
+                    'Agreed to offers',
                   ],
                   out.shoppers.map((r) => [
                     r.phone,
@@ -239,6 +309,11 @@ export function ShoppersCard({
                     r.top ? 'yes' : '',
                     r.points,
                     r.store,
+                    r.consent === true
+                      ? 'yes'
+                      : r.consent === false
+                        ? 'no'
+                        : '',
                   ]),
                 )
               }
@@ -251,6 +326,26 @@ export function ShoppersCard({
       {open && (
         <div role="region" aria-label={bi('Customer history', 'ग्राहक इतिहास')}>
           <h4>{open.phone}</h4>
+          <p>
+            {open.consent[0]
+              ? (open.consent[0].granted
+                  ? bi('Agreed to offers', 'ऑफ़र के लिए सहमत')
+                  : bi('Said no to offers', 'ऑफ़र से मना किया')) +
+                ' · ' +
+                open.consent[0].at.slice(0, 10)
+              : bi('No consent recorded', 'कोई सहमति दर्ज नहीं')}
+          </p>
+          <div className="erpImportActions">
+            <button type="button" onClick={() => void record(open.phone, true)}>
+              {bi('Record yes to offers', 'ऑफ़र के लिए हाँ दर्ज करें')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void record(open.phone, false)}
+            >
+              {bi('Record no to offers', 'ऑफ़र के लिए ना दर्ज करें')}
+            </button>
+          </div>
           {open.points.map((p) => (
             <p key={p.unit}>
               {p.unit}: {p.points} {bi('points', 'पॉइंट')} ({rupees(p.value)})
@@ -272,6 +367,49 @@ export function ShoppersCard({
             ])}
             empty={bi('No bills', 'कोई बिल नहीं')}
           />
+          <details>
+            <summary>{bi('Erase this customer', 'यह ग्राहक मिटाएँ')}</summary>
+            <p>
+              {bi(
+                'Removes the number and name from every store bill (amounts and GST stay), closes any points left and keeps a record of the erasure. This cannot be undone.',
+                'हर स्टोर बिल से नंबर और नाम हटाता है (रकम और GST रहते हैं), बचे पॉइंट बंद करता है और मिटाने का रिकॉर्ड रखता है। यह वापस नहीं होगा।',
+              )}
+            </p>
+            <label>
+              <span>
+                {bi('Type the mobile number again', 'मोबाइल नंबर दोबारा लिखें')}
+              </span>
+              <input
+                inputMode="numeric"
+                maxLength={10}
+                value={erase.confirm}
+                onChange={(e) =>
+                  setErase((x) => ({ ...x, confirm: e.target.value }))
+                }
+              />
+            </label>
+            <label>
+              <span>{bi('Reason', 'कारण')}</span>
+              <input
+                maxLength={200}
+                value={erase.reason}
+                onChange={(e) =>
+                  setErase((x) => ({ ...x, reason: e.target.value }))
+                }
+              />
+            </label>
+            <button
+              type="button"
+              disabled={
+                busy ||
+                erase.confirm.trim() !== open.phone ||
+                erase.reason.trim().length < 2
+              }
+              onClick={() => void eraseNow(open.phone)}
+            >
+              {bi('Erase customer', 'ग्राहक मिटाएँ')}
+            </button>
+          </details>
         </div>
       )}
     </section>

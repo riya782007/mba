@@ -8,6 +8,24 @@ import {
   useState,
 } from 'react';
 
+import {
+  type DeviceCounter,
+  deviceId,
+  isNetworkError,
+  keepWaiting,
+  loadCounter,
+  loadSnapshot,
+  localQuote,
+  nextNumber,
+  saveCounter,
+  saveSnapshot,
+  searchItems,
+  sent,
+  type Snapshot,
+  type Waiting,
+  waiting,
+} from './erp-offline';
+
 // ERP E3 store screens: the billing counter (sale, return, same-article exchange,
 // promotions, manual discount within the store's limit, split tenders), the
 // store day (open, petty cash, till-to-bank close) and promotions with HQ test
@@ -152,6 +170,8 @@ type Receipt = {
   promoDiscount: number;
   manualDiscount: number;
   deficits: number;
+  /** Saved on this device with no internet; sent when it is back. */
+  offline?: boolean;
   points?: {
     earned: number;
     redeemed: number;
@@ -174,6 +194,18 @@ const MODE: Record<string, [string, string]> = {
 };
 // Plain words for what the points tender can refuse.
 const POINT_PROBLEM: Record<string, [string, string]> = {
+  NO_INTERNET: [
+    'No internet. Set up this counter for offline billing while online.',
+    'इंटरनेट नहीं है। ऑफ़लाइन बिलिंग के लिए यह काउंटर इंटरनेट रहते सेट करें।',
+  ],
+  OFFLINE_SAVE_AGAIN: [
+    'The internet dropped. Tap Save bill again to keep it on this device.',
+    'इंटरनेट चला गया। इस डिवाइस पर रखने के लिए फिर से "बिल सहेजें" दबाएँ।',
+  ],
+  OFFLINE_NOT_SUPPORTED: [
+    'Returns, exchanges, vouchers and points need the internet.',
+    'वापसी, बदलाव, वाउचर और पॉइंट के लिए इंटरनेट चाहिए।',
+  ],
   LOYALTY_NEEDS_CUSTOMER: [
     'Enter the customer mobile to use points',
     'पॉइंट के लिए ग्राहक का मोबाइल डालें',
@@ -238,11 +270,25 @@ export function CounterTab({
   const [phone, setPhone] = useState('');
   const [gvCode, setGvCode] = useState('');
   const [points, setPoints] = useState<Points | null>(null);
+  const [offers, setOffers] = useState(false);
   const [reason, setReason] = useState('');
   const [testMode, setTest] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, wait] = useState(false);
   const clientRef = useRef(newRef());
+  // Offline counter: whether the server can be reached, this device's counter
+  // and saved copy of items and offers, and the bills waiting to be sent.
+  const [online, setOnline] = useState(true);
+  const [device, setDevice] = useState('');
+  const [counter, setCounter] = useState<DeviceCounter | null>(null);
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [queue, setQueue] = useState<Waiting[]>([]);
+  const offline = !online && !!counter && !!snap;
+  const lost = (e: unknown) => {
+    if (!isNetworkError(e)) return false;
+    setOnline(false);
+    return true;
+  };
 
   const loadDay = useCallback(async () => {
     if (!site) return;
@@ -254,9 +300,114 @@ export function CounterTab({
       setDay(r.day?.status === 'open' ? r.day : null);
       setFloat(r.lastFloat);
     } catch (e) {
-      setProblem(errText(e));
+      if (isNetworkError(e)) setOnline(false);
+      else setProblem(errText(e));
     }
   }, [call, site]);
+
+  // This device's counter, saved copy and waiting bills for the store.
+  const loadLocal = useCallback(async () => {
+    if (!site || typeof indexedDB === 'undefined') return;
+    try {
+      setDevice(await deviceId());
+      setCounter((await loadCounter(site)) ?? null);
+      setSnap((await loadSnapshot(site)) ?? null);
+      setQueue(await waiting(site));
+    } catch {
+      // Private browsing can refuse storage; billing then needs the internet.
+    }
+  }, [site]);
+  useEffect(() => {
+    void loadLocal();
+  }, [loadLocal]);
+  useEffect(() => {
+    const up = () => setOnline(navigator.onLine);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', up);
+    up();
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', up);
+    };
+  }, []);
+
+  // Send waiting bills in the order they were made. A refusal stays on the
+  // list for a manager to look at; a lost connection stops the round.
+  const sending = useRef(false);
+  const flush = useCallback(async () => {
+    if (!site || sending.current || typeof indexedDB === 'undefined') return;
+    sending.current = true;
+    try {
+      for (const w of await waiting(site)) {
+        if (w.problem) continue;
+        try {
+          await call(w.body);
+          await sent(w.clientRef);
+        } catch (e) {
+          if (isNetworkError(e)) {
+            setOnline(false);
+            break;
+          }
+          await keepWaiting({ ...w, problem: errText(e) });
+        }
+      }
+      setQueue(await waiting(site));
+    } finally {
+      sending.current = false;
+    }
+  }, [call, site]);
+  useEffect(() => {
+    if (online) void flush();
+  }, [online, flush]);
+  // While offline (or with bills waiting), check the connection every 20 s.
+  useEffect(() => {
+    if (online && !queue.some((w) => !w.problem)) return;
+    const t = setInterval(() => {
+      call({ action: 'counters', site })
+        .then(() => {
+          setOnline(true);
+          void flush();
+        })
+        .catch(() => undefined);
+    }, 20_000);
+    return () => clearInterval(t);
+  }, [call, site, online, queue, flush]);
+
+  async function refreshCopy() {
+    try {
+      const s = (await call({ action: 'counterSnapshot', site })) as Snapshot;
+      await saveSnapshot(s);
+      setSnap(s);
+    } catch (e) {
+      if (!lost(e)) setProblem(errText(e));
+    }
+  }
+  async function claim(id: string, force = false) {
+    try {
+      const r = (await call({
+        action: 'counterClaim',
+        counter: id,
+        device,
+        force,
+      })) as DeviceCounter;
+      // Numbers this device used that have not reached the server yet.
+      const local = (await waiting(site)).flatMap((w) => {
+        const o = w.body.offline as
+          { counter: string; seq: number } | undefined;
+        return o && o.counter === r.id
+          ? [{ date: String(w.body.date), seq: o.seq }]
+          : [];
+      });
+      const c = { ...r, site, used: [...r.used, ...local] };
+      await saveCounter(c);
+      setCounter(c);
+      await refreshCopy();
+      setProblem('');
+    } catch (e) {
+      if (!lost(e)) setProblem(errText(e));
+    }
+  }
+
   useEffect(() => {
     void loadDay();
   }, [loadDay]);
@@ -270,6 +421,24 @@ export function CounterTab({
   useEffect(() => {
     if (!site || (!cart.length && !Object.values(returns).some((q) => q > 0))) {
       setQuote(null);
+      return;
+    }
+    if (offline && snap) {
+      try {
+        if (Object.values(returns).some((q) => q > 0))
+          throw Object.assign(new Error(), { code: 'OFFLINE_NOT_SUPPORTED' });
+        setQuote(
+          localQuote(snap, {
+            date,
+            lines: cart.map((l) => ({ item: l.item, qty: l.qty })),
+            manualBp: Math.round(Number(manual || 0) * 100),
+          }).quote as Quote,
+        );
+        setProblem('');
+      } catch (e) {
+        setQuote(null);
+        setProblem(errText(e));
+      }
       return;
     }
     let live = true;
@@ -294,17 +463,29 @@ export function CounterTab({
           setQuote(r as Quote);
           setProblem('');
         })
-        .catch((e) => live && (setQuote(null), setProblem(errText(e))));
+        .catch(
+          (e) => live && (setQuote(null), lost(e) || setProblem(errText(e))),
+        );
     }, 250);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [call, site, date, cart, returns, manual, testMode]);
+  }, [call, site, date, cart, returns, manual, testMode, offline, snap]);
 
   async function search(term: string) {
     setQ(term);
     if (term.trim().length < 2) return setHits([]);
+    if (offline && snap)
+      return setHits(
+        searchItems(snap.items, term).map((i) => ({
+          id: i.id,
+          sku: i.sku,
+          style: i.style,
+          mrp: i.mrp,
+          rsp: i.rsp,
+        })),
+      );
     try {
       setHits(
         (
@@ -313,8 +494,9 @@ export function CounterTab({
           }
         ).items,
       );
-    } catch {
+    } catch (e) {
       setHits([]);
+      if (lost(e) && snap) void search(term);
     }
   }
   function add(f: Found) {
@@ -351,6 +533,7 @@ export function CounterTab({
     setPhone('');
     setGvCode('');
     setPoints(null);
+    setOffers(false);
     setReason('');
     setFindQ('');
     setParity('');
@@ -383,7 +566,7 @@ export function CounterTab({
   // The customer's points at this store's company, and the most this bill
   // can take in whole points.
   useEffect(() => {
-    if (!site || !/^[6-9][0-9]{9}$/.test(phone)) {
+    if (!site || offline || !/^[6-9][0-9]{9}$/.test(phone)) {
       setPoints(null);
       return;
     }
@@ -406,11 +589,89 @@ export function CounterTab({
       live = false;
       clearTimeout(t);
     };
-  }, [call, site, phone, date, payable]);
+  }, [call, site, phone, date, payable, offline]);
+
+  // With no internet: number the bill on this counter's own series, keep it on
+  // this device and hand the shopper the printed bill. It is sent later.
+  async function saveOffline() {
+    if (!counter || !snap) return;
+    const manualBp = Math.round(Number(manual || 0) * 100);
+    const local = localQuote(snap, {
+      date,
+      lines: cart.map((l) => ({ item: l.item, qty: l.qty })),
+      manualBp,
+    });
+    const { seq, no } = nextNumber(counter, date);
+    const payTenders = Object.entries(tenders)
+      .filter(([, v]) => paise(v) !== 0)
+      .map(([mode, v]) => ({ mode, amount: paise(v) }));
+    const body = {
+      action: 'bill',
+      site,
+      date,
+      clientRef: clientRef.current,
+      lines: cart.map((l) => ({ item: l.item, qty: l.qty })),
+      manualBp,
+      tenders: payTenders,
+      ...(given && payable > 0 ? { cashGiven: paise(given) } : {}),
+      ...(phone ? { customerPhone: phone } : {}),
+      ...(phone && offers ? { marketingConsent: true } : {}),
+      offline: {
+        counter: counter.id,
+        device,
+        seq,
+        at: new Date().toISOString(),
+        printedPayable: local.priced.payable,
+        roundTo: snap.policy.roundTo,
+        maxManualBp: snap.policy.maxManualDiscountBp,
+        promotions: local.offers,
+        lines: local.input.map((l) => ({ price: l.price, mrp: l.mrp })),
+      },
+    };
+    await keepWaiting({
+      clientRef: clientRef.current,
+      site,
+      created: Date.now(),
+      no,
+      payable: local.priced.payable,
+      body,
+    });
+    const next = { ...counter, used: [...counter.used, { date, seq }] };
+    await saveCounter(next);
+    setCounter(next);
+    setQueue(await waiting(site));
+    const p = local.priced;
+    setReceipt({
+      no,
+      payable: p.payable,
+      change,
+      net: p.net,
+      taxable: p.taxable,
+      cgst: p.cgst,
+      sgst: p.sgst,
+      igst: p.igst,
+      roundOff: p.roundOff,
+      promoDiscount: p.promoDiscount,
+      manualDiscount: p.manualDiscount,
+      deficits: 0,
+      offline: true,
+    });
+    reset();
+  }
 
   async function save() {
     wait(true);
     setProblem('');
+    if (offline) {
+      try {
+        await saveOffline();
+      } catch (e) {
+        setProblem(errText(e));
+      } finally {
+        wait(false);
+      }
+      return;
+    }
     try {
       const r = (await call({
         action: 'bill',
@@ -435,12 +696,18 @@ export function CounterTab({
           })),
         ...(given && payable > 0 ? { cashGiven: paise(given) } : {}),
         ...(phone ? { customerPhone: phone } : {}),
+        ...(phone && offers ? { marketingConsent: true } : {}),
         ...(reason ? { reason } : {}),
       })) as Receipt;
       setReceipt(r);
       reset();
     } catch (e) {
-      setProblem(errText(e));
+      // The connection dropped: this counter can carry on offline. The same
+      // client reference stops a double bill if the first one did arrive.
+      if (lost(e) && counter && snap && !returnLines.length)
+        setProblem('OFFLINE_SAVE_AGAIN');
+      else if (!isNetworkError(e)) setProblem(errText(e));
+      else setProblem('NO_INTERNET');
     } finally {
       wait(false);
     }
@@ -470,7 +737,24 @@ export function CounterTab({
             pick={(id) => (pick(id), reset())}
           />
         </div>
-        {day === null && (
+        <CounterPanel
+          bi={bi}
+          call={call}
+          site={site}
+          online={online}
+          counter={counter}
+          snap={snap}
+          queue={queue}
+          claim={claim}
+          refreshCopy={refreshCopy}
+          retry={async (ref) => {
+            const w = queue.find((x) => x.clientRef === ref);
+            if (w) await keepWaiting({ ...w, problem: undefined });
+            setQueue(await waiting(site));
+            void flush();
+          }}
+        />
+        {day === null && !offline && (
           <form
             className="posDay"
             onSubmit={(e) => {
@@ -599,115 +883,117 @@ export function CounterTab({
           })}
         </div>
 
-        <details className="posReturn" open={!!refBill}>
-          <summary>{bi('Return or exchange', 'वापसी या बदलाव')}</summary>
-          <div className="erpFilters">
-            <input
-              aria-label={bi(
-                'Bill number or customer mobile',
-                'बिल नंबर या ग्राहक मोबाइल',
-              )}
-              placeholder={bi('Bill number or mobile', 'बिल नंबर या मोबाइल')}
-              value={findQ}
-              onChange={(e) => setFindQ(e.target.value)}
-            />
-            <button
-              type="button"
-              disabled={findQ.trim().length < 3}
-              onClick={() => void find()}
-            >
-              {bi('Find bill', 'बिल खोजें')}
-            </button>
-          </div>
-          {refBill && (
-            <>
-              <p>
-                <b>{refBill.no}</b> · {refBill.date} · {refBill.siteName} ·{' '}
-                {rupees(refBill.payable)}
-              </p>
-              {refBill.lines
-                .filter((l) => l.qty > 0)
-                .map((l) => {
-                  const left = pieces(l.qty - l.returned);
-                  return (
-                    <div className="posLine" key={l.id}>
-                      <b>
-                        {l.sku}
-                        <small>
-                          {bi('paid', 'चुकाया')} {rupees(l.net)} ·{' '}
-                          {bi('can return', 'वापसी योग्य')} {left}
-                        </small>
-                      </b>
-                      <input
-                        aria-label={bi('Pieces back', 'वापस पीस')}
-                        type="number"
-                        min={0}
-                        max={left}
-                        value={pieces(returns[l.id] ?? 0)}
-                        disabled={!left}
-                        onChange={(e) =>
-                          setReturns((r) => ({
-                            ...r,
-                            [l.id]:
-                              Math.min(
-                                left,
-                                Math.max(
-                                  0,
-                                  Math.round(Number(e.target.value) || 0),
-                                ),
-                              ) * 1000,
-                          }))
-                        }
-                      />
-                      <button
-                        type="button"
-                        disabled={!returns[l.id]}
-                        title={bi(
-                          'Same article, other size or colour',
-                          'वही आर्टिकल, दूसरा साइज़ या रंग',
-                        )}
-                        onClick={() => setParity(l.id)}
-                      >
-                        {bi('Swap size', 'साइज़ बदलें')}
-                      </button>
-                    </div>
-                  );
-                })}
-              <L label={bi('Reason for return', 'वापसी का कारण')}>
-                <input
-                  value={reason}
-                  maxLength={120}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-              </L>
-            </>
-          )}
-          {parity && (
-            <ParityPick
-              bi={bi}
-              call={call}
-              article={
-                refBill?.lines
-                  .find((l) => l.id === parity)
-                  ?.sku.split('-')[0] ?? ''
-              }
-              done={(f) => {
-                if (f)
-                  setCart((c) => [
-                    ...c,
-                    {
-                      item: f.id,
-                      sku: f.sku,
-                      name: f.style,
-                      qty: returns[parity] ?? 1000,
-                      parityOf: parity,
-                    },
-                  ]);
-                setParity('');
-              }}
-            />
-          )}
-        </details>
+        {!offline && (
+          <details className="posReturn" open={!!refBill}>
+            <summary>{bi('Return or exchange', 'वापसी या बदलाव')}</summary>
+            <div className="erpFilters">
+              <input
+                aria-label={bi(
+                  'Bill number or customer mobile',
+                  'बिल नंबर या ग्राहक मोबाइल',
+                )}
+                placeholder={bi('Bill number or mobile', 'बिल नंबर या मोबाइल')}
+                value={findQ}
+                onChange={(e) => setFindQ(e.target.value)}
+              />
+              <button
+                type="button"
+                disabled={findQ.trim().length < 3}
+                onClick={() => void find()}
+              >
+                {bi('Find bill', 'बिल खोजें')}
+              </button>
+            </div>
+            {refBill && (
+              <>
+                <p>
+                  <b>{refBill.no}</b> · {refBill.date} · {refBill.siteName} ·{' '}
+                  {rupees(refBill.payable)}
+                </p>
+                {refBill.lines
+                  .filter((l) => l.qty > 0)
+                  .map((l) => {
+                    const left = pieces(l.qty - l.returned);
+                    return (
+                      <div className="posLine" key={l.id}>
+                        <b>
+                          {l.sku}
+                          <small>
+                            {bi('paid', 'चुकाया')} {rupees(l.net)} ·{' '}
+                            {bi('can return', 'वापसी योग्य')} {left}
+                          </small>
+                        </b>
+                        <input
+                          aria-label={bi('Pieces back', 'वापस पीस')}
+                          type="number"
+                          min={0}
+                          max={left}
+                          value={pieces(returns[l.id] ?? 0)}
+                          disabled={!left}
+                          onChange={(e) =>
+                            setReturns((r) => ({
+                              ...r,
+                              [l.id]:
+                                Math.min(
+                                  left,
+                                  Math.max(
+                                    0,
+                                    Math.round(Number(e.target.value) || 0),
+                                  ),
+                                ) * 1000,
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          disabled={!returns[l.id]}
+                          title={bi(
+                            'Same article, other size or colour',
+                            'वही आर्टिकल, दूसरा साइज़ या रंग',
+                          )}
+                          onClick={() => setParity(l.id)}
+                        >
+                          {bi('Swap size', 'साइज़ बदलें')}
+                        </button>
+                      </div>
+                    );
+                  })}
+                <L label={bi('Reason for return', 'वापसी का कारण')}>
+                  <input
+                    value={reason}
+                    maxLength={120}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </L>
+              </>
+            )}
+            {parity && (
+              <ParityPick
+                bi={bi}
+                call={call}
+                article={
+                  refBill?.lines
+                    .find((l) => l.id === parity)
+                    ?.sku.split('-')[0] ?? ''
+                }
+                done={(f) => {
+                  if (f)
+                    setCart((c) => [
+                      ...c,
+                      {
+                        item: f.id,
+                        sku: f.sku,
+                        name: f.style,
+                        qty: returns[parity] ?? 1000,
+                        parityOf: parity,
+                      },
+                    ]);
+                  setParity('');
+                }}
+              />
+            )}
+          </details>
+        )}
       </section>
 
       <section className="nejCard posPay">
@@ -851,6 +1137,21 @@ export function CounterTab({
             onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
           />
         </L>
+        {/^[6-9][0-9]{9}$/.test(phone) && (
+          <label className="posConsent">
+            <input
+              type="checkbox"
+              checked={offers}
+              onChange={(e) => setOffers(e.target.checked)}
+            />
+            <span>
+              {bi(
+                'Customer agrees to get offers by SMS or WhatsApp',
+                'ग्राहक SMS या WhatsApp पर ऑफ़र पाने के लिए सहमत है',
+              )}
+            </span>
+          </label>
+        )}
         {points && (
           <p className="posStatus">
             {bi('Points', 'पॉइंट')}: <b>{points.points}</b> (
@@ -884,7 +1185,7 @@ export function CounterTab({
           disabled={
             busy ||
             !quote ||
-            !day ||
+            (!day && !offline) ||
             testMode ||
             tendered !== payable ||
             (returnLines.length > 0 && reason.trim().length < 2)
@@ -895,7 +1196,7 @@ export function CounterTab({
             ? bi('Save refund', 'रिफ़ंड सहेजें')
             : bi('Save bill', 'बिल सहेजें')}
         </button>
-        {!day && (
+        {!day && !offline && (
           <p className="erpEmpty">
             {bi('Open the day to bill.', 'बिलिंग के लिए दिन खोलें।')}
           </p>
@@ -953,6 +1254,195 @@ function ParityPick({
       <button type="button" className="erpRow" onClick={() => done(null)}>
         <b>{bi('Cancel', 'रद्द करें')}</b>
       </button>
+    </div>
+  );
+}
+
+// This device's counter: pick or add one, keep a copy of items and offers, and
+// see bills waiting to be sent or refused by the office.
+const WAIT_PROBLEM: Record<string, [string, string]> = {
+  OFFLINE_TOTAL_MISMATCH: [
+    'total does not match the office prices',
+    'कुल रकम ऑफ़िस की कीमतों से मेल नहीं खाती',
+  ],
+  COUNTER_NUMBER_USED: ['bill number already used', 'बिल नंबर पहले से इस्तेमाल'],
+  PERIOD_LOCKED: ['the month is closed', 'महीना बंद है'],
+};
+
+function CounterPanel({
+  bi,
+  call,
+  site,
+  online,
+  counter,
+  snap,
+  queue,
+  claim,
+  refreshCopy,
+  retry,
+}: {
+  bi: Bi;
+  call: Call;
+  site: string;
+  online: boolean;
+  counter: DeviceCounter | null;
+  snap: Snapshot | null;
+  queue: Waiting[];
+  claim: (id: string, force?: boolean) => Promise<void>;
+  refreshCopy: () => Promise<void>;
+  retry: (clientRef: string) => Promise<void>;
+}) {
+  const [list, setList] = useState<
+    { id: string; code: string; prefix: string; device: string | null }[]
+  >([]);
+  const [chosen, setChosen] = useState('');
+  const [code, setCode] = useState('');
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    if (!site || !online || counter) return;
+    call({ action: 'counters', site })
+      .then((r) => {
+        const c = (r as { counters: typeof list }).counters;
+        setList(c);
+        setChosen(c[0]?.id ?? '');
+      })
+      .catch(() => setList([]));
+  }, [call, site, online, counter]);
+  const waitingNow = queue.filter((w) => !w.problem);
+  const refused = queue.filter((w) => w.problem);
+  return (
+    <div
+      className="posCounter"
+      role="region"
+      aria-label={bi('This counter', 'यह काउंटर')}
+    >
+      <p className={online ? 'posStatus' : 'erpWarn'}>
+        {online
+          ? bi('Online', 'ऑनलाइन')
+          : counter && snap
+            ? bi(
+                'Offline: bills are kept on this device and sent when the internet is back.',
+                'ऑफ़लाइन: बिल इस डिवाइस पर रहेंगे और इंटरनेट आने पर भेजे जाएँगे।',
+              )
+            : bi(
+                'Offline. This device is not set up to bill without internet.',
+                'ऑफ़लाइन। यह डिवाइस बिना इंटरनेट बिलिंग के लिए सेट नहीं है।',
+              )}
+        {waitingNow.length > 0 &&
+          ' · ' +
+            bi(
+              `${waitingNow.length} bills waiting to be sent`,
+              `${waitingNow.length} बिल भेजने बाकी`,
+            )}
+      </p>
+      {counter ? (
+        <p className="posStatus">
+          {bi('Counter', 'काउंटर')} <b>{counter.code}</b> ·{' '}
+          {bi('bills numbered', 'बिल नंबर')} {counter.prefix}/…
+          {snap &&
+            ' · ' +
+              bi(
+                `copy of ${snap.items.length} items from ${new Date(snap.at).toLocaleString('en-IN')}`,
+                `${snap.items.length} आइटम की कॉपी, ${new Date(snap.at).toLocaleString('en-IN')}`,
+              )}{' '}
+          {online && (
+            <button type="button" onClick={() => void refreshCopy()}>
+              {bi('Refresh copy', 'कॉपी ताज़ा करें')}
+            </button>
+          )}
+        </p>
+      ) : (
+        online && (
+          <details>
+            <summary>
+              {bi('Set up offline billing', 'ऑफ़लाइन बिलिंग सेट करें')}
+            </summary>
+            {list.length > 0 && (
+              <div className="erpFilters">
+                <L label={bi('Counter', 'काउंटर')}>
+                  <select
+                    value={chosen}
+                    onChange={(e) => setChosen(e.target.value)}
+                  >
+                    {list.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.code} · {k.prefix}
+                        {k.device ? ' · ' + bi('in use', 'इस्तेमाल में') : ''}
+                      </option>
+                    ))}
+                  </select>
+                </L>
+                <button
+                  type="button"
+                  disabled={!chosen}
+                  onClick={() => {
+                    setNote('');
+                    void claim(chosen);
+                  }}
+                >
+                  {bi('Use on this device', 'इस डिवाइस पर इस्तेमाल करें')}
+                </button>
+                <button
+                  type="button"
+                  disabled={!chosen}
+                  onClick={() => void claim(chosen, true)}
+                >
+                  {bi('Move here (manager)', 'यहाँ लाएँ (मैनेजर)')}
+                </button>
+              </div>
+            )}
+            <form
+              className="erpFilters"
+              onSubmit={(e) => {
+                e.preventDefault();
+                call({ action: 'counterSave', site, code: code.trim() })
+                  .then((r) => {
+                    setCode('');
+                    return claim((r as { id: string }).id);
+                  })
+                  .catch((x) => setNote(errText(x)));
+              }}
+            >
+              <L label={bi('New counter code', 'नया काउंटर कोड')}>
+                <input
+                  value={code}
+                  maxLength={3}
+                  placeholder="C1"
+                  autoCapitalize="characters"
+                  onChange={(e) =>
+                    setCode(
+                      e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                    )
+                  }
+                />
+              </L>
+              <button disabled={!code}>
+                {bi('Add counter (manager)', 'काउंटर जोड़ें (मैनेजर)')}
+              </button>
+            </form>
+            {note && (
+              <p role="alert" className="erpWarn">
+                {note}
+              </p>
+            )}
+          </details>
+        )
+      )}
+      {refused.length > 0 && (
+        <ul className="erpWarn">
+          {refused.map((w) => (
+            <li key={w.clientRef}>
+              {w.no} · {rupees(w.payable)} ·{' '}
+              {w.problem && WAIT_PROBLEM[w.problem]
+                ? bi(...(WAIT_PROBLEM[w.problem] as [string, string]))
+                : w.problem}{' '}
+              <button type="button" onClick={() => void retry(w.clientRef)}>
+                {bi('Try again', 'फिर भेजें')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -1034,6 +1524,14 @@ function ReceiptCard({
           {bi(
             `${r.points.notRecovered} points from the original bill were already used and could not be taken back.`,
             `मूल बिल के ${r.points.notRecovered} पॉइंट पहले ही इस्तेमाल हो चुके थे, वापस नहीं लिए जा सके।`,
+          )}
+        </p>
+      )}
+      {r.offline && (
+        <p className="erpWarn">
+          {bi(
+            'Saved on this device with no internet. It is sent to the office when the internet is back.',
+            'बिना इंटरनेट के इस डिवाइस पर सहेजा गया। इंटरनेट आने पर ऑफ़िस भेजा जाएगा।',
           )}
         </p>
       )}
@@ -1124,6 +1622,14 @@ export function DayTab({
   useEffect(() => {
     void load();
   }, [load]);
+  // Bills made offline on this device that have not reached the office yet.
+  const [unsent, setUnsent] = useState(0);
+  useEffect(() => {
+    if (!site || typeof indexedDB === 'undefined') return;
+    waiting(site)
+      .then((w) => setUnsent(w.length))
+      .catch(() => setUnsent(0));
+  }, [site, d]);
   const counted = paise(deposit) + paise(keep);
   const expected = d?.expected ?? 0;
   const run = (body: Record<string, unknown>, ok: string) =>
@@ -1287,6 +1793,14 @@ export function DayTab({
           }}
         >
           <h3>{bi('Close the day', 'दिन बंद करें')}</h3>
+          {unsent > 0 && (
+            <p role="alert" className="erpWarn">
+              {bi(
+                `${unsent} bills made offline on this device have not reached the office yet. Close the day after they are sent, or their cash is left out of the count.`,
+                `इस डिवाइस पर ऑफ़लाइन बने ${unsent} बिल अभी ऑफ़िस नहीं पहुँचे। उनके भेजे जाने के बाद दिन बंद करें, वरना उनका नकद गिनती में नहीं आएगा।`,
+              )}
+            </p>
+          )}
           <L label={bi('Cash sent to bank (₹)', 'बैंक भेजा नकद (₹)')}>
             <input
               type="number"

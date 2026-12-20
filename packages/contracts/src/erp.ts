@@ -536,6 +536,26 @@ export const erpCommand = z.discriminatedUnion('action', [
       .optional(),
     customerName: z.string().trim().max(80).optional(),
     reason: z.string().trim().min(2).max(120).optional(),
+    /** The shopper agreed at the counter to receive offers. */
+    marketingConsent: z.boolean().optional(),
+    /**
+     * A bill made at a counter with no internet: the counter's own number,
+     * the device time, and the unit prices, offers, rounding and total the
+     * shopper was given, so the server can check and keep the printed bill.
+     */
+    offline: z
+      .strictObject({
+        counter: id,
+        device: id,
+        seq: z.int().min(1).max(999_999_999),
+        at: z.iso.datetime({ offset: true }),
+        printedPayable: z.int().min(-100_000_000_000).max(100_000_000_000),
+        roundTo: z.enum(['paise', 'rupee']),
+        maxManualBp: z.int().min(0).max(10_000),
+        promotions: z.array(id).max(50).default([]),
+        lines: z.array(z.strictObject({ price: paise, mrp: paise })).max(200),
+      })
+      .optional(),
   }),
   z.strictObject({
     action: z.literal('findBill'),
@@ -891,10 +911,56 @@ export const erpCommand = z.discriminatedUnion('action', [
     site: id.optional(),
     asOf: date.optional(),
     lapseDays: z.int().min(7).max(1095).default(90),
+    consented: z.boolean().optional(),
   }),
   z.strictObject({
     action: z.literal('shopper'),
     phone: z.string().regex(/^[6-9][0-9]{9}$/),
+  }),
+  z.strictObject({
+    action: z.literal('shopperConsent'),
+    phone: z.string().regex(/^[6-9][0-9]{9}$/),
+    granted: z.boolean(),
+    site: id.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('shopperErase'),
+    phone: z.string().regex(/^[6-9][0-9]{9}$/),
+    /** The mobile number typed again, so one slip cannot erase a shopper. */
+    confirm: z.string(),
+    reason: z.string().trim().min(2).max(200),
+  }),
+  // ---- Offline counters ----
+  z.strictObject({ action: z.literal('counters'), site: id }),
+  z.strictObject({
+    action: z.literal('counterSave'),
+    site: id,
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{1,3}$/),
+    /** Bill number prefix, 2 to 7 letters or digits; suggested when left out. */
+    prefix: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{2,7}$/)
+      .optional(),
+  }),
+  z.strictObject({
+    action: z.literal('counterClaim'),
+    counter: id,
+    device: id,
+    /** Move the counter from another device (its unsent bills are flagged). */
+    force: z.boolean().default(false),
+  }),
+  z.strictObject({ action: z.literal('counterSnapshot'), site: id }),
+  z.strictObject({
+    action: z.literal('counterIssues'),
+    site: id,
+    from: date.optional(),
+    to: date.optional(),
   }),
   // ---- Loyalty points ----
   z.strictObject({

@@ -1,8 +1,10 @@
 import { type ErpCommand, sitePolicy } from '@mba/contracts';
 import {
   type BillLineIn,
+  counterDocNo,
   mulDiv,
   priceBill,
+  priceCounterBill,
   roundBill,
   settleTenders,
   type SlabPromotion,
@@ -13,6 +15,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { counterById, istToday } from './erp-counters';
 import * as loyalty from './erp-loyalty';
 import {
   type Ctx,
@@ -37,7 +40,7 @@ export const POS_ROLES = new Set(['owner', 'admin', 'manager', 'member']);
 export const MANAGERS = new Set(['owner', 'admin', 'manager']);
 const DIGITS = /^[6-9][0-9]{9}$/;
 
-async function store(c: Ctx, id: string) {
+export async function store(c: Ctx, id: string) {
   const s = (
     await rows<{
       ou: string;
@@ -412,6 +415,98 @@ export async function price(c: Ctx, x: Cmd<'price'>) {
   };
 }
 
+// ---- Offline counter bills ------------------------------------------------------
+
+type Offline = NonNullable<Cmd<'bill'>['offline']>;
+const OFFLINE_TENDERS = new Set(['cash', 'card', 'upi']);
+const LATE_MS = 24 * 3_600_000;
+
+// A bill the counter made with no internet has already been printed and handed
+// over, so the server keeps it as printed. It prices the bill again with the
+// unit prices and offers the counter used, and the totals must match to the
+// paisa (a mismatch means a fault or tampering and the bill is refused). What
+// has changed since (a price, an offer, the discount cap, the rounding) is
+// kept as a flag for the office to look at.
+async function offlineQuote(
+  c: Ctx,
+  s: Awaited<ReturnType<typeof store>>,
+  x: Cmd<'bill'>,
+  off: Offline,
+  flags: Set<string>,
+) {
+  if (off.lines.length !== x.lines.length) fail('OFFLINE_LINES_MISMATCH');
+  const items = await itemsById(
+    c,
+    x.lines.map((l) => l.item),
+  );
+  const input: BillLineIn[] = x.lines.map((l, i) => {
+    const it = items.get(l.item) as Item;
+    const used = off.lines[i] as Offline['lines'][number];
+    if (used.price !== Number(it.rsp) || used.mrp !== Number(it.mrp))
+      flags.add('PRICE_CHANGED');
+    return {
+      id: String(i),
+      article: it.style,
+      hsn: it.hsn,
+      mrp: used.mrp,
+      price: used.price,
+      qty: l.qty,
+    };
+  });
+  const found = off.promotions.length
+    ? await rows<{
+        id: string;
+        basis: 'mrp' | 'net';
+        buy: string[];
+        get: string[] | null;
+        slabs: SlabRow[];
+        sites: string[];
+        from: string;
+        to: string;
+        status: string;
+      }>(
+        c.tx,
+        sql`select id,basis,buy_styles buy,get_styles get,slabs,sites,starts_on::text "from",ends_on::text "to",status from erp_promotion where id in (${sql.join(
+          off.promotions.map((p) => sql`${p}::uuid`),
+          sql`,`,
+        )})`,
+      )
+    : [];
+  const byId = new Map(found.map((p) => [p.id, p]));
+  // The counter's own order of offers, as it priced the bill.
+  const promos: SlabPromotion[] = off.promotions.map((pid) => {
+    const p = byId.get(pid);
+    if (!p || !p.sites.includes(x.site) || p.from > x.date || p.to < x.date)
+      fail('OFFLINE_PROMOTION_INVALID');
+    if (p.status !== 'active') flags.add('OFFER_CHANGED');
+    return {
+      id: p.id,
+      basis: p.basis,
+      buyPool: new Set(p.buy),
+      getPool: p.get ? new Set(p.get) : undefined,
+      slabs: toSlabs(p.slabs),
+    };
+  });
+  const current = await activePromotions(c, x.site, x.date, false);
+  if (current.map((p) => p.id).join() !== off.promotions.join())
+    flags.add('OFFER_CHANGED');
+  if (x.manualBp > s.policy.maxManualDiscountBp)
+    flags.add('DISCOUNT_ABOVE_CAP');
+  if (off.roundTo !== s.policy.roundTo) flags.add('ROUNDING_CHANGED');
+  const priced = guard(() =>
+    priceCounterBill(input, {
+      date: x.date,
+      promotions: promos,
+      manualBp: x.manualBp,
+      maxManualBp: Math.max(off.maxManualBp, s.policy.maxManualDiscountBp),
+      roundTo: off.roundTo,
+    }),
+  );
+  if (priced.payable !== off.printedPayable)
+    fail('OFFLINE_TOTAL_MISMATCH', 409);
+  return { priced, items, input };
+}
+
 // ---- Bills -----------------------------------------------------------------------
 
 export async function bill(c: Ctx, x: Cmd<'bill'>) {
@@ -432,9 +527,36 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
   if (!x.lines.length && !x.returns.length) fail('EMPTY_BILL');
   const s = await store(c, x.site);
   await periodOpen(c, s.ou, x.date);
-  const day = await openDay(c, x.site);
-  if (day && day.date !== x.date) fail('BILL_DATE_NOT_BUSINESS_DATE', 409);
-  if (!day && s.policy.dayEndRequired) fail('DAY_NOT_OPEN', 409);
+  const off = x.offline;
+  const flags = new Set<string>();
+  let counter: { id: string; prefix: string } | null = null;
+  let day: { id: string; date: string } | undefined;
+  if (off) {
+    // Offline: sales with cash, card or UPI only, on the counter's own series.
+    if (x.returns.length || x.lines.some((l) => l.parityOf))
+      fail('OFFLINE_NOT_SUPPORTED');
+    if (x.tenders.some((t) => !OFFLINE_TENDERS.has(t.mode)))
+      fail('OFFLINE_NOT_SUPPORTED');
+    if (x.date > istToday()) fail('BILL_DATE_IN_FUTURE');
+    const k = await counterById(c, off.counter);
+    if (k.site !== x.site) fail('COUNTER_OTHER_STORE');
+    if (k.device !== off.device) flags.add('DEVICE_MOVED');
+    counter = k;
+    const d = (
+      await rows<{ id: string; date: string; status: string }>(
+        c.tx,
+        sql`select id,business_date::text date,status from erp_pos_day where site_id=${x.site} and business_date=${x.date}::date`,
+      )
+    )[0];
+    if (d?.status === 'closed') flags.add('DAY_CLOSED');
+    if (!d && s.policy.dayEndRequired) flags.add('NO_DAY');
+    day = d;
+    if (Date.now() - Date.parse(off.at) > LATE_MS) flags.add('SENT_LATE');
+  } else {
+    day = await openDay(c, x.site);
+    if (day && day.date !== x.date) fail('BILL_DATE_NOT_BUSINESS_DATE', 409);
+    if (!day && s.policy.dayEndRequired) fail('DAY_NOT_OPEN', 409);
+  }
   if (x.returns.length && !x.reason) fail('RETURN_REASON_REQUIRED');
   if (new Set(x.returns.map((r) => r.line)).size !== x.returns.length)
     fail('DUPLICATE_LINE');
@@ -461,12 +583,14 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
       allowance.set(l.parityOf, left - l.qty);
     }
 
-  const sale = x.lines.length
-    ? await quote(c, s, { ...x, includeTest: false }, sold)
-    : null;
+  const sale = !x.lines.length
+    ? null
+    : off
+      ? await offlineQuote(c, s, x, off, flags)
+      : await quote(c, s, { ...x, includeTest: false }, sold);
   const p = sale?.priced;
   const net = (p?.net ?? 0) - back.reduce((a, b) => a + b.net, 0);
-  const payable = roundBill(net, s.policy.roundTo);
+  const payable = roundBill(net, off ? off.roundTo : s.policy.roundTo);
   const roundOff = payable - net;
 
   for (const t of x.tenders) {
@@ -477,6 +601,8 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     if (t.mode === 'credit' && !x.customerPhone) fail('CREDIT_NEEDS_CUSTOMER');
   }
   if (x.customerPhone && !DIGITS.test(x.customerPhone)) fail('INVALID_PHONE');
+  if (x.marketingConsent !== undefined && !x.customerPhone)
+    fail('CONSENT_NEEDS_CUSTOMER');
   // Gift vouchers: the code goes in the tender's reference; the balance must
   // cover it and the voucher must not have expired. Refunds never go onto a
   // voucher.
@@ -512,7 +638,15 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
   });
 
   const id = v7();
-  const no = await docNo(c, s.ou, 'pos_bill', x.date);
+  let no: string;
+  if (counter && off) {
+    no = guard(() => counterDocNo(counter.prefix, x.date, off.seq));
+    const taken = await rows<{ id: string }>(
+      c.tx,
+      sql`select id from erp_bill where ou_id=${s.ou} and doc_no=${no}`,
+    );
+    if (taken.length) fail('COUNTER_NUMBER_USED', 409);
+  } else no = await docNo(c, s.ou, 'pos_bill', x.date);
   const costs: number[] = [];
   const short: { item: string; qty: number }[] = [];
   for (const l of x.lines) {
@@ -523,10 +657,12 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
       docType: 'sale',
       doc: id,
       qty: l.qty,
-      allowNegative: s.policy.negativeStock,
+      // An offline bill's goods have already left the store.
+      allowNegative: s.policy.negativeStock || !!off,
     });
     costs.push(out.cost);
     if (out.short) short.push({ item: l.item, qty: out.short });
+    if (out.short && off && !s.policy.negativeStock) flags.add('OVERSOLD');
   }
   for (const b of back)
     await receive(c, {
@@ -544,7 +680,7 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     (p?.[k] ?? 0) - back.reduce((a, b) => a + b[k], 0);
 
   await c.tx.execute(
-    sql`insert into erp_bill(id,org_id,created_by,ou_id,site_id,day_id,doc_no,bill_date,client_ref,customer_phone,customer_name,ref_bill_id,reason,gross,promo_discount,manual_bp,manual_discount,net,taxable,cgst,sgst,igst,round_off,payable,cost)values(${id},${c.org},${c.user},${s.ou},${x.site},${day?.id ?? null},${no},${x.date},${x.clientRef},${x.customerPhone ?? null},${x.customerName ?? null},${[...refs][0] ?? null},${x.reason ?? null},${(p?.gross ?? 0) - back.reduce((a, b) => a + b.net, 0)},${p?.promoDiscount ?? 0},${x.manualBp},${p?.manualDiscount ?? 0},${sum('net')},${sum('taxable')},${sum('cgst')},${sum('sgst')},${sum('igst')},${roundOff},${payable},${cost})`,
+    sql`insert into erp_bill(id,org_id,created_by,ou_id,site_id,day_id,doc_no,bill_date,client_ref,customer_phone,customer_name,ref_bill_id,reason,gross,promo_discount,manual_bp,manual_discount,net,taxable,cgst,sgst,igst,round_off,payable,cost,counter_id,counter_seq,offline_at,printed_payable,sync_flags)values(${id},${c.org},${c.user},${s.ou},${x.site},${day?.id ?? null},${no},${x.date},${x.clientRef},${x.customerPhone ?? null},${x.customerName ?? null},${[...refs][0] ?? null},${x.reason ?? null},${(p?.gross ?? 0) - back.reduce((a, b) => a + b.net, 0)},${p?.promoDiscount ?? 0},${x.manualBp},${p?.manualDiscount ?? 0},${sum('net')},${sum('taxable')},${sum('cgst')},${sum('sgst')},${sum('igst')},${roundOff},${payable},${cost},${counter?.id ?? null},${off?.seq ?? null},${off?.at ?? null},${off?.printedPayable ?? null},${`{${[...flags].sort().join(',')}}`}::text[])`,
   );
   let n = 0;
   for (const [i, l] of (p?.lines ?? []).entries()) {
@@ -577,6 +713,11 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
   const loyaltyPoints = points
     ? await loyalty.applyBill(c, points, id, x.site)
     : null;
+  if (x.marketingConsent !== undefined && x.customerPhone) {
+    await c.tx.execute(
+      sql`insert into erp_shopper_consent(id,org_id,created_by,phone,purpose,granted,source,site_id,bill_id)values(${v7()},${c.org},${c.user},${x.customerPhone},'marketing',${x.marketingConsent},'counter',${x.site},${id})`,
+    );
+  }
   for (const d of short)
     await c.tx.execute(
       sql`insert into erp_stock_deficit(id,org_id,site_id,item_id,bill_id,on_date,qty,qty_left)values(${v7()},${c.org},${x.site},${d.item},${id},${x.date},${d.qty},${d.qty})`,
@@ -600,6 +741,7 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     promoDiscount: p?.promoDiscount ?? 0,
     manualDiscount: p?.manualDiscount ?? 0,
     deficits: short.length,
+    flags: [...flags].sort(),
     points: loyaltyPoints,
   };
 }

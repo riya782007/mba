@@ -1,13 +1,23 @@
-import { type ErpCommand } from '@mba/contracts';
-import { profileShoppers, SHOPPER_RULES, type ShopperRow } from '@mba/erp-core';
-import { sql } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
 
+import { type ErpCommand } from '@mba/contracts';
+import {
+  consentByPhone,
+  profileShoppers,
+  SHOPPER_RULES,
+  type ShopperRow,
+} from '@mba/erp-core';
+import { sql } from 'drizzle-orm';
+import { v7 } from 'uuid';
+
+import { fail } from './billing-book';
 import { billLines } from './erp-retail';
-import { type Ctx, guard, rows } from './erp-stock';
+import { type Ctx, guard, outbox, periodOpen, rows } from './erp-stock';
 
 // Store customer profiles: every mobile number on a store bill, with its
 // bills, spend, visits, returns and points, sorted into groups a store can act
-// on. Rules in @mba/erp-core (shoppers.ts). Read only.
+// on, with each shopper's consent to offers and erasure on request (India's
+// DPDP rules). Rules in @mba/erp-core (shoppers.ts, consent.ts).
 
 type Cmd<A extends ErpCommand['action']> = Extract<ErpCommand, { action: A }>;
 
@@ -51,12 +61,18 @@ export async function shoppers(c: Ctx, x: Cmd<'shoppers'>) {
   const { shoppers: all, summary } = guard(() =>
     profileShoppers(input, asOf, { ...SHOPPER_RULES, lapseDays: x.lapseDays }),
   );
+  const consent = await consentOf(c);
   const q = x.q.toLowerCase();
-  const picked = all.filter(
-    (s) =>
-      (!q || s.phone.includes(q) || (s.name ?? '').toLowerCase().includes(q)) &&
-      (!x.group || (x.group === 'top' ? s.top : s.group === x.group)),
-  );
+  const picked = all
+    .map((s) => ({ ...s, consent: consent.get(s.phone)?.granted ?? null }))
+    .filter(
+      (s) =>
+        (!q ||
+          s.phone.includes(q) ||
+          (s.name ?? '').toLowerCase().includes(q)) &&
+        (!x.group || (x.group === 'top' ? s.top : s.group === x.group)) &&
+        (x.consented === undefined || (s.consent === true) === x.consented),
+    );
   return {
     asOf,
     lapseDays: x.lapseDays,
@@ -89,10 +105,90 @@ export async function shopper(c: Ctx, x: Cmd<'shopper'>) {
       lapseDays: SHOPPER_RULES.lapseDays,
     })
   ).shoppers.find((s) => s.phone === x.phone);
+  const history = await rows(
+    c.tx,
+    sql`select k.granted,k.source,k.created_at at,st.code site from erp_shopper_consent k left join erp_site st on st.id=k.site_id where k.phone=${x.phone} order by k.created_at desc limit 20`,
+  );
   return {
     phone: x.phone,
     profile: profile ?? null,
+    consent: history,
     points: points.map((p) => ({ ...p, value: Number(p.value) })),
     bills,
   };
+}
+
+async function consentOf(c: Ctx) {
+  const log = await rows<{ phone: string; granted: boolean; at: string }>(
+    c.tx,
+    sql`select phone,granted,to_char(created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') at from erp_shopper_consent where purpose='marketing' order by created_at,id`,
+  );
+  return consentByPhone(log.map((r) => ({ ...r, purpose: 'marketing' })));
+}
+
+/** Records a shopper's yes or no to offers, at the counter or the office. */
+export async function shopperConsent(c: Ctx, x: Cmd<'shopperConsent'>) {
+  const id = v7();
+  const counter = c.role === 'manager' || c.role === 'member';
+  await c.tx.execute(
+    sql`insert into erp_shopper_consent(id,org_id,created_by,phone,purpose,granted,source,site_id)values(${id},${c.org},${c.user},${x.phone},'marketing',${x.granted},${counter ? 'counter' : 'office'},${x.site ?? null})`,
+  );
+  return { id, phone: x.phone, granted: x.granted };
+}
+
+/**
+ * Erases a shopper on request: their mobile number and name come off store
+ * bills (amounts and GST stay), points left are closed as expired, and points
+ * and consent history keep a random reference in place of the number.
+ */
+export async function shopperErase(c: Ctx, x: Cmd<'shopperErase'>) {
+  if (x.confirm !== x.phone) fail('CONFIRM_DOES_NOT_MATCH');
+  const on = today();
+  const ref = 'x' + randomBytes(16).toString('hex');
+  const live = await rows<{
+    id: string;
+    ou: string;
+    points: number;
+    value: string;
+  }>(
+    c.tx,
+    sql`select id,ou_id ou,points_left points,(points_left::bigint*point_value) value from erp_loyalty_lot where phone=${x.phone} and points_left>0 for update`,
+  );
+  const units = new Map<string, number>();
+  for (const l of live) {
+    await periodOpen(c, l.ou, on);
+    await c.tx.execute(
+      sql`update erp_loyalty_lot set points_left=0 where id=${l.id}`,
+    );
+    await c.tx.execute(
+      sql`insert into erp_loyalty_entry(id,org_id,created_by,ou_id,phone,lot_id,kind,on_date,points,value)values(${v7()},${c.org},${c.user},${l.ou},${x.phone},${l.id},'expire',${on},${-l.points},${-Number(l.value)})`,
+    );
+    units.set(l.ou, (units.get(l.ou) ?? 0) + Number(l.value));
+  }
+  for (const [unit, value] of units)
+    await outbox(c, 'loyalty.expired', v7(), {
+      unit,
+      date: on,
+      points: 0,
+      value,
+    });
+  const bills = await c.tx.execute(
+    sql`update erp_bill set customer_phone=null,customer_name=null where customer_phone=${x.phone}`,
+  );
+  await c.tx.execute(
+    sql`update erp_loyalty_lot set phone=${ref} where phone=${x.phone}`,
+  );
+  await c.tx.execute(
+    sql`update erp_loyalty_entry set phone=${ref} where phone=${x.phone}`,
+  );
+  await c.tx.execute(
+    sql`update erp_shopper_consent set phone=${ref} where phone=${x.phone}`,
+  );
+  const points = live.reduce((a, l) => a + Number(l.points), 0);
+  const value = live.reduce((a, l) => a + Number(l.value), 0);
+  const count = bills.rowCount ?? 0;
+  await c.tx.execute(
+    sql`insert into erp_shopper_erasure(id,org_id,created_by,ref,reason,bills,points,value)values(${v7()},${c.org},${c.user},${ref},${x.reason},${count},${points},${value})`,
+  );
+  return { bills: count, points, value };
 }

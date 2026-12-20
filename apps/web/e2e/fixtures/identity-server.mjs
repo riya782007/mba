@@ -798,6 +798,8 @@ async function route(req, res) {
         }
         // Store customers: a regular, a lapsed and a new shopper.
         case 'shoppers': {
+          const consent = (actor.shopperConsent ??= { 9876543210: true });
+          const erased = (actor.shopperErased ??= []);
           const plan = profileShoppers(
             [
               {
@@ -830,17 +832,22 @@ async function route(req, res) {
                 last: '2026-12-15',
                 points: 4,
               },
-            ].map((r) => ({ ...r, store: 'MUM1' })),
+            ]
+              .filter((r) => !erased.includes(r.phone))
+              .map((r) => ({ ...r, store: 'MUM1' })),
             '2026-12-20',
           );
           const q = (x.q ?? '').toLowerCase();
-          const picked = plan.shoppers.filter(
-            (r) =>
-              (!q ||
-                r.phone.includes(q) ||
-                (r.name ?? '').toLowerCase().includes(q)) &&
-              (!x.group || (x.group === 'top' ? r.top : r.group === x.group)),
-          );
+          const picked = plan.shoppers
+            .map((r) => ({ ...r, consent: consent[r.phone] ?? null }))
+            .filter(
+              (r) =>
+                (!x.consented || r.consent === true) &&
+                (!q ||
+                  r.phone.includes(q) ||
+                  (r.name ?? '').toLowerCase().includes(q)) &&
+                (!x.group || (x.group === 'top' ? r.top : r.group === x.group)),
+            );
           return json(res, 200, {
             asOf: '2026-12-20',
             lapseDays: 90,
@@ -850,9 +857,31 @@ async function route(req, res) {
             shoppers: picked,
           });
         }
-        case 'shopper':
+        case 'shopperConsent':
+          (actor.shopperConsent ??= { 9876543210: true })[x.phone] = x.granted;
+          return json(res, 200, { phone: x.phone, granted: x.granted });
+        case 'shopperErase':
+          if (x.confirm !== x.phone)
+            return json(res, 400, { code: 'CONFIRM_DOES_NOT_MATCH' });
+          (actor.shopperErased ??= []).push(x.phone);
+          return json(res, 200, { bills: 2, points: 0, value: 0 });
+        case 'shopper': {
+          const granted = (actor.shopperConsent ??= { 9876543210: true })[
+            x.phone
+          ];
           return json(res, 200, {
             phone: x.phone,
+            consent:
+              granted === undefined
+                ? []
+                : [
+                    {
+                      granted,
+                      source: 'office',
+                      at: '2026-12-20T10:00:00.000Z',
+                      site: null,
+                    },
+                  ],
             profile: null,
             points: [{ unit: 'MH', points: 120, value: 12000 }],
             bills: [
@@ -864,6 +893,7 @@ async function route(req, res) {
               },
             ],
           });
+        }
         case 'voucherSell':
           return json(res, 200, {
             id: randomUUID(),
@@ -1776,7 +1806,70 @@ async function route(req, res) {
             promotions: promo ? [{ code: 'TEE2', discount: promo }] : [],
           });
         }
+        // Offline counters: one counter per browser context.
+        case 'counters':
+          return json(res, 200, {
+            counters: actor.erpCounter
+              ? [{ ...actor.erpCounter, bills: 0, lastSeq: 0, gaps: [] }]
+              : [],
+          });
+        case 'counterSave':
+          actor.erpCounter = {
+            id: '88888888-8888-4888-8888-888888888881',
+            code: x.code,
+            prefix: 'MUM1' + x.code,
+            device: null,
+          };
+          return json(res, 200, actor.erpCounter);
+        case 'counterClaim':
+          actor.erpCounter = { ...actor.erpCounter, device: x.device };
+          return json(res, 200, {
+            id: actor.erpCounter.id,
+            site: '22222222-2222-4222-8222-222222222222',
+            code: actor.erpCounter.code,
+            prefix: actor.erpCounter.prefix,
+            used: [],
+          });
+        case 'counterSnapshot':
+          return json(res, 200, {
+            site: x.site,
+            at: '2026-12-17T04:30:00.000Z',
+            today: '2026-12-17',
+            store: {
+              name: 'Andheri West',
+              code: 'MUM1',
+              unit: 'Newvora Fashions Pvt Ltd',
+              gstin: '27AAPFU0939F1ZV',
+            },
+            policy: {
+              maxManualDiscountBp: 1000,
+              roundTo: 'rupee',
+              paymentModes: ['cash', 'card', 'upi'],
+            },
+            truncated: false,
+            items: items.map((i) => ({
+              id: i.id,
+              sku: i.sku,
+              barcode: i.barcode,
+              style: i.style,
+              article: '55555555-5555-4555-8555-555555555551',
+              name: `${i.style} ${i.size} / ${i.colour}`,
+              hsn: i.hsn,
+              mrp: i.mrp,
+              rsp: i.rsp,
+            })),
+            promotions: [],
+          });
         case 'bill':
+          if (x.offline) {
+            (actor.erpOfflineBills ??= []).push(x.clientRef);
+            return json(res, 200, {
+              id: randomUUID(),
+              no: 'MUM1C1/26/' + String(x.offline.seq).padStart(6, '0'),
+              payable: x.offline.printedPayable,
+              flags: [],
+            });
+          }
           return json(res, 200, {
             id: randomUUID(),
             no: 'MB/00043',
