@@ -264,6 +264,67 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
   await page.screenshot({ path: info.outputPath('hindi.png'), fullPage: true });
 });
 
+test('offline counter: bills with no internet and sends them later', async ({
+  page,
+  context,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'Billing counter', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Open day' }).click();
+  await expect(page.getByText('Day open:')).toBeVisible();
+  const panel = page.getByRole('region', { name: 'This counter' });
+  await panel.getByText('Set up offline billing').click();
+  await panel.getByLabel('New counter code').fill('c1');
+  await panel.getByRole('button', { name: 'Add counter (manager)' }).click();
+  await expect(
+    panel.getByText(/Counter C1 · bills numbered MUM1C1/),
+  ).toBeVisible();
+  await expect(panel.getByText(/copy of 3 items/)).toBeVisible();
+
+  // The internet drops: the counter keeps billing from its saved copy.
+  await context.setOffline(true);
+  await expect(panel.getByText(/^Offline: bills are kept/)).toBeVisible();
+  await expect(page.getByText('Return or exchange')).toBeHidden();
+  await page
+    .getByRole('searchbox', { name: 'Barcode, SKU or name' })
+    .fill('TEE');
+  await page.getByRole('button', { name: /TEE101-M-BLACK/ }).click();
+  await page.getByRole('spinbutton', { name: 'Quantity' }).fill('2');
+  await expect(page.getByText('To pay')).toBeVisible();
+  await page.getByRole('spinbutton', { name: 'UPI', exact: true }).focus();
+  await page.getByRole('button', { name: 'Save bill' }).click();
+  await expect(page.getByText('Bill saved · MUM1C1/26/000001')).toBeVisible();
+  await expect(
+    page.getByText(/^Saved on this device with no internet/),
+  ).toBeVisible();
+  await expect(panel.getByText(/1 bills waiting to be sent/)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('offline-receipt.png'),
+    fullPage: true,
+  });
+
+  // Back online: the waiting bill goes to the office on its own.
+  await context.setOffline(false);
+  await expect(panel.getByText('Online', { exact: true })).toBeVisible();
+  await expect(panel.getByText(/bills waiting to be sent/)).toBeHidden();
+});
+
 test('store counter: promotions, a bill with change, a return and the day end', async ({
   page,
 }, info) => {
@@ -778,6 +839,38 @@ test('reports: sales register, cross-tab, ageing and statements', async ({
       .getByRole('region', { name: 'Idle stock' })
       .getByRole('cell', { name: '₹900.00' }),
   ).toBeVisible();
+  // Store customers: Asha is a regular and the top spender; the lapsed
+  // group holds only the shopper last seen in July.
+  await page.getByRole('button', { name: 'Show customers' }).click();
+  const customers = page.getByRole('region', { name: 'Store customers' });
+  await expect(
+    customers.getByRole('cell', { name: 'Regular · ★' }),
+  ).toBeVisible();
+  // The select sits inside its label, so its name also holds the chosen
+  // option ("Group Everyone"); match the start only.
+  await page.getByRole('combobox', { name: /^Group\b/ }).selectOption('lapsed');
+  await page.getByRole('button', { name: 'Show customers' }).click();
+  await expect(customers.getByRole('row')).toHaveCount(2);
+  await customers.getByRole('button', { name: '9812345678' }).click();
+  const history = page.getByRole('region', { name: 'Customer history' });
+  await expect(history.getByRole('cell', { name: 'MB/00042' })).toBeVisible();
+  // Consent: record a yes, then erase the shopper. Only Asha agreed to
+  // offers once the erased shopper drops out of the list.
+  await expect(history.getByText('No consent recorded')).toBeVisible();
+  await history.getByRole('button', { name: 'Record yes to offers' }).click();
+  await expect(history.getByText(/^Agreed to offers/)).toBeVisible();
+  await history.getByText('Erase this customer').click();
+  await history.getByLabel('Type the mobile number again').fill('9812345678');
+  await history.getByLabel('Reason').fill('Asked to be forgotten');
+  await history.getByRole('button', { name: 'Erase customer' }).click();
+  await expect(
+    page.getByText(/^Erased: number removed from 2 bills/),
+  ).toBeVisible();
+  await page.getByRole('combobox', { name: /^Group\b/ }).selectOption('');
+  await page.getByLabel('Only those who agreed to offers').check();
+  await page.getByRole('button', { name: 'Show customers' }).click();
+  await expect(customers.getByRole('row')).toHaveCount(2);
+  await expect(customers.getByRole('cell', { name: 'Agreed' })).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);

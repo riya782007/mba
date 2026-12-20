@@ -29,6 +29,7 @@ import { fail } from './billing-book';
 import { databaseToken } from './console';
 import * as books from './erp-books';
 import * as count from './erp-count';
+import * as counters from './erp-counters';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
 import * as itemImport from './erp-import';
@@ -38,6 +39,7 @@ import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
+import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
 import * as stock from './erp-stock';
 import * as tdsReport from './erp-tds';
@@ -93,14 +95,27 @@ const READS = new Set([
   'alternates',
   'loyaltyProgram',
   'loyalty',
+  'shoppers',
+  'shopper',
+  'counters',
+  'counterSnapshot',
+  'counterIssues',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
-const COUNTER = new Set(['bill', 'dayOpen', 'pettyCash', 'voucherSell']);
+const COUNTER = new Set([
+  'bill',
+  'dayOpen',
+  'pettyCash',
+  'voucherSell',
+  'shopperConsent',
+  'counterClaim',
+]);
 function mayWrite(role: string, action: string) {
   if (role === 'owner' || role === 'admin') return true;
   if (COUNTER.has(action)) return retail.POS_ROLES.has(role);
-  if (action === 'dayClose') return retail.MANAGERS.has(role);
+  if (action === 'dayClose' || action === 'counterSave')
+    return retail.MANAGERS.has(role);
   return false;
 }
 // Counter staff (managers and cashiers) read only what the counter and day
@@ -120,6 +135,9 @@ const COUNTER_READS = new Set([
   'customers',
   'voucher',
   'loyalty',
+  'counters',
+  'counterSnapshot',
+  'counterIssues',
 ]);
 function mayRead(role: string, action: string) {
   return (
@@ -382,6 +400,24 @@ async function run(c: Ctx, x: ErpCommand) {
       return finance.ledger(c, x);
     case 'trial':
       return finance.trial(c, x);
+    case 'shoppers':
+      return shoppers.shoppers(c, x);
+    case 'shopper':
+      return shoppers.shopper(c, x);
+    case 'shopperConsent':
+      return shoppers.shopperConsent(c, x);
+    case 'shopperErase':
+      return shoppers.shopperErase(c, x);
+    case 'counters':
+      return counters.counters(c, x);
+    case 'counterSave':
+      return counters.counterSave(c, x);
+    case 'counterClaim':
+      return counters.counterClaim(c, x);
+    case 'counterSnapshot':
+      return counters.counterSnapshot(c, x);
+    case 'counterIssues':
+      return counters.counterIssues(c, x);
     case 'loyaltyRule':
       return loyaltyPoints.loyaltyRule(c, x);
     case 'loyaltyProgram':
