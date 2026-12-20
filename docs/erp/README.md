@@ -128,4 +128,15 @@ In **Reports → Loyalty reconciliation**, choose a legal entity or all entities
 
 The report never expires points or posts a journal. Closing value uses the original posted amounts even after a rule change.
 
+## Management dashboard
+
+Open **ERP → Dashboard** as the shop owner or admin. Choose a legal entity or all entities. Select a preset or enter dates and choose **Update**. Month to date and financial year to date follow India time, with the financial year starting in April. Each comparison covers the same number of days immediately before the selection, up to 366 days.
+
+- **Net sales and gross margin** follow the merchandise sales register. They include POS, wholesale and shop-in-shop merchandise, net of returns and excluding GST. Service-only invoices and unmanaged franchise sales are outside this measure. Gross margin subtracts recorded line cost. The rate divides the total margin by total positive net sales and shows a dash for zero or negative net sales. A change from 20% to 23% is 3 percentage points. Negative-stock sales trigger a warning because the books may include later cost adjustments.
+- **Daily trend** shows net sales and margin, including quiet days. Use the pointer or arrow keys to inspect a day. Expand Daily figures for all values. Compare periods shows the two date ranges and line costs.
+- **Stock at cost** uses signed stock movements through the end date. Age starts on receipt into the layer. Rank locations by Over 90 days to find slow stock, including warehouses with no sales. The oldest band starts on day 181. If a backdated issue creates a negative layer, check posting dates before acting on the totals.
+- **Trade working capital** measures money tied up in operations. Add inventory (1200), transit (1210), job work (1220) and customer receivables (1400), then subtract vendor payables (2100) and uninvoiced receipts (2110). Advances keep their signs. These are posted ledger balances, including receivables from services. Cash, tax, financing and custom accounts are excluded. Incomplete books show as unavailable. A stock difference is movement value less account 1200.
+
+**Export CSV** saves the selection, both periods, daily and location figures, stock bands, ledger components and warnings. Amounts are in rupees. Updating a filter removes the previous result until the next successful refresh.
+
 - **Store customers (this PR):** at the bottom of Reports. Everyone who gave a mobile number on a store bill, with sale bills, returns, spend (paid less refunded), average bill, first and last visit, the store of the last bill and points now. Shoppers fall into one group each: **lapsed** (no visit in 90 days, adjustable), **new** (one bill, first visit within 30 days), **regular** (three bills or more) or **occasional**; the top tenth by spend is starred. Search by mobile or name, filter by store or group, download CSV for campaigns, and open a shopper for their last 50 bills and points per company. Owner and back-office roles only (counter staff still find bills by mobile at the counter). Read only, no migration. Rules in `@mba/erp-core` (`shoppers.ts`).

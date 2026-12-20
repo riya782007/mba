@@ -18,4 +18,5 @@ export * from './count';
 export * from './restock';
 export * from './loyalty';
 export * from './loyalty-report';
+export * from './dashboard';
 export * from './shoppers';
