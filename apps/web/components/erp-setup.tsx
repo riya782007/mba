@@ -92,6 +92,7 @@ type View = {
 
 const TABS = [
   'dashboard',
+  'planning',
   'units',
   'sites',
   'series',
@@ -258,6 +259,7 @@ export function ErpSetup({ org }: { org: string }) {
   const unitName = (id: string) =>
     v.units.find((u) => u.id === id)?.code ?? '—';
   const tabName: Record<(typeof TABS)[number], string> = {
+    planning: bi('Purchase planning', 'खरीद योजना'),
     dashboard: bi('Dashboard', 'डैशबोर्ड'),
     units: bi('Legal entities', 'कानूनी इकाइयाँ'),
     sites: bi('Stores & warehouses', 'स्टोर व गोदाम'),
@@ -303,7 +305,7 @@ export function ErpSetup({ org }: { org: string }) {
       <div className="nejNotice" role="status">
         {notice}
       </div>
-      {tab !== 'dashboard' && (
+      {tab !== 'dashboard' && tab !== 'planning' && (
         <div className="nejStats">
           {[
             [tabName.units, v.units.length],
@@ -324,6 +326,15 @@ export function ErpSetup({ org }: { org: string }) {
             key={org}
             bi={bi}
             units={v.units}
+            sites={v.sites}
+            call={call}
+          />
+        )}
+        {manages && tab === 'planning' && (
+          <RestockCard
+            key={org}
+            entities={v.units}
+            bi={bi}
             sites={v.sites}
             call={call}
           />
@@ -710,7 +721,13 @@ export function ErpSetup({ org }: { org: string }) {
         {tab === 'reports' && (
           <>
             <ReportsTab bi={bi} units={v.units} sites={v.sites} call={call} />
-            <RestockCard bi={bi} sites={v.sites} call={call} />
+            <RestockCard
+              key={org}
+              entities={v.units}
+              bi={bi}
+              sites={v.sites}
+              call={call}
+            />
           </>
         )}
         {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}
