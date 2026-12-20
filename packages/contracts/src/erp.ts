@@ -963,6 +963,53 @@ export const erpCommand = z.discriminatedUnion('action', [
     from: date.optional(),
     to: date.optional(),
   }),
+  // ---- Card and UPI settlements ----
+  z.strictObject({
+    action: z.literal('settlementSave'),
+    site: id,
+    /** Who paid it: bank POS, Razorpay, Pine Labs, Paytm and the like. */
+    provider: z.string().trim().min(2).max(40),
+    /** The provider's reference for the payout (UTR or settlement id). */
+    reference: z.string().trim().min(1).max(40),
+    settledOn: date,
+    /** Bank account credited; the default bank account when left out. */
+    account: id.optional(),
+    /** GST on the charge: one IGST line, or half CGST and half SGST. */
+    feeTax: z.enum(['igst', 'cgst_sgst']).default('igst'),
+    note: z.string().trim().max(200).optional(),
+    lines: z
+      .array(
+        z.strictObject({
+          date,
+          mode: z.enum(['card', 'upi', 'wallet']),
+          /** Takings settled, refunds already netted off (may be negative). */
+          gross: z.int().min(-1_000_000_000).max(1_000_000_000),
+          fee: paise,
+          feeGst: paise,
+        }),
+      )
+      .min(1)
+      .max(400),
+  }),
+  z.strictObject({
+    action: z.literal('settlements'),
+    site: id.optional(),
+    from: date.optional(),
+    to: date.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('settlementMatch'),
+    site: id,
+    from: date.optional(),
+    to: date.optional(),
+    /** Days the provider usually takes to pay; later is flagged. */
+    lagDays: z.int().min(0).max(30).default(3),
+  }),
+  z.strictObject({
+    action: z.literal('settlementCancel'),
+    settlement: id,
+    reason: z.string().trim().min(3).max(200),
+  }),
   // ---- Loyalty points ----
   z.strictObject({
     action: z.literal('loyaltyRule'),

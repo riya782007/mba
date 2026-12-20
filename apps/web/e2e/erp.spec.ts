@@ -1193,3 +1193,58 @@ test('purchase planning: lead time, rates, store scope and CSV', async ({
   const hindi = await open(true);
   await hindi.screenshot({ path: info.outputPath('purchase-plan-hi.png') });
 });
+
+test('card and UPI payouts: enter, match and cancel', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch on finance' }).click();
+  await page
+    .getByRole('button', { name: 'Bank & year end', exact: true })
+    .click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Card and UPI payouts' }),
+  });
+  await card.getByRole('button', { name: 'Check takings' }).click();
+  const takings = card.getByRole('region', {
+    name: 'Takings against payouts',
+  });
+  await expect(takings.getByText('Overdue')).toBeVisible();
+  await card.getByText('Enter a payout').click();
+  await card.getByLabel('Provider', { exact: true }).fill('Pine Labs');
+  const ref = 'UTR' + Date.now();
+  await card.getByLabel('Payout reference (UTR)').fill(ref);
+  await card
+    .getByLabel(/^Paste from the report/)
+    .fill('2026-12-18,upi,3497.00,0,0');
+  await expect(card.getByLabel('Amount, line 1')).toHaveValue('3497.00');
+  await card.getByRole('button', { name: 'Save payout of ₹3,497.00' }).click();
+  await expect(
+    card.getByText(/^Saved: ₹3,497.00 to the bank, charge 0.00%/),
+  ).toBeVisible();
+  await expect(takings.getByText('Paid in full')).toBeVisible();
+  const payouts = card.getByRole('region', { name: 'Payouts entered' });
+  await expect(payouts.getByText(ref)).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('payouts.png'),
+    fullPage: true,
+  });
+  const row = payouts.getByRole('row', { name: new RegExp(ref) });
+  await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await row.getByLabel('Reason for cancelling').fill('entered twice');
+  await row.getByRole('button', { name: 'Confirm cancel' }).click();
+  await expect(card.getByText('Payout cancelled')).toBeVisible();
+  await expect(takings.getByText('Overdue')).toBeVisible();
+});

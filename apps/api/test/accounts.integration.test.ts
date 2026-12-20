@@ -2829,11 +2829,11 @@ describe('authenticated account API', () => {
     });
     // ...are posted in order when it is.
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 30,
+      accounts: 31,
       posted: 2,
     });
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 30,
+      accounts: 31,
       posted: 0,
     });
     const tr = (
@@ -4265,7 +4265,7 @@ describe('authenticated account API', () => {
         prefix: docType.slice(0, 3).toUpperCase() + '/',
         width: 5,
       });
-    expect((await ok({ action: 'financeSetup' })).accounts).toBe(30);
+    expect((await ok({ action: 'financeSetup' })).accounts).toBe(31);
     for (const [code, hsn, uom, price] of [
       ['FABRIC', '5208', 'MTR', 30000],
       ['BUTTON', '9606', 'PCS', 500],
@@ -4621,7 +4621,7 @@ describe('authenticated account API', () => {
     await refused({ ...dashboard, unit: foreignUnit }, 'UNIT_NOT_FOUND');
     expect((await ok({ ...pointsReport, unit: foreignUnit })).rows).toEqual([]);
     expect(await ok({ action: 'financeSetup' })).toEqual({
-      accounts: 30,
+      accounts: 31,
       posted: 0,
     });
     for (const [code, hsn, mrp] of [
@@ -5024,6 +5024,7 @@ describe('authenticated account API', () => {
       [dashboard, 403],
       [{ action: 'restock', leadDays: 7 }, 403],
       [{ action: 'trial' }, 403],
+      [{ action: 'settlements' }, 403],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
       [{ action: 'lookup', q: 'TEE' }, 200],
@@ -5848,6 +5849,155 @@ describe('authenticated account API', () => {
       to: 'MUM1C1/26/000002',
       total: 2,
     });
+
+    {
+      // Card and UPI payouts: the provider pays the takings less its charge.
+      freshMinute();
+      type Row = {
+        date: string;
+        mode: string;
+        pos: number;
+        status: string;
+        difference: number;
+      };
+      const all = {
+        action: 'settlementMatch',
+        site: mum,
+        from: '2026-01-01',
+        to: '2027-12-31',
+      };
+      const before = (await ok(all)).rows as Row[];
+      const due = before.filter((r) => r.pos > 0);
+      expect(due.length).toBe(1);
+      expect(
+        due.every((r) => r.status === 'not_settled' || r.status === 'waiting'),
+      ).toBe(true);
+      const [a] = due as [Row];
+      const fee = Math.floor((a.pos * 15) / 1000),
+        feeGst = Math.round((fee * 18) / 100);
+      const settledOn = a.date;
+      const payout = {
+        action: 'settlementSave',
+        site: mum,
+        provider: 'Pine Labs',
+        reference: 'UTR9001',
+        settledOn,
+        lines: [
+          { date: a.date, mode: a.mode, gross: a.pos, fee, feeGst },
+          // A card payout the counter has no record of.
+          { date: a.date, mode: 'card', gross: 1000, fee: 0, feeGst: 0 },
+        ],
+      };
+      const net = a.pos + 1000 - fee - feeGst;
+      expect(await ok(payout)).toMatchObject({
+        gross: a.pos + 1000,
+        fee,
+        feeGst,
+        net,
+        gstLooksOff: false,
+      });
+      await refused(payout, 'SETTLEMENT_ALREADY_SAVED');
+      await refused(
+        { ...payout, reference: 'UTR9002', settledOn: '2025-01-01' },
+        'SETTLED_BEFORE_SALE',
+      );
+      await refused(
+        {
+          ...payout,
+          reference: 'UTR9003',
+          lines: [{ ...payout.lines[0], fee: a.pos, feeGst: 1 }],
+        },
+        'SETTLEMENT_NOT_POSITIVE',
+      );
+      const after = (await ok(all)).rows as Row[];
+      const row = (r: Row) =>
+        after.find((x) => x.date === r.date && x.mode === r.mode);
+      expect(row(a)).toMatchObject({ status: 'matched', difference: 0 });
+      expect(
+        after.find((x) => x.date === a.date && x.mode === 'card'),
+      ).toMatchObject({ pos: 0, status: 'over', difference: 1000 });
+      const books = await ok({ action: 'trial' });
+      expect(books.debit).toBe(books.credit);
+      const code = (c: string) => {
+        const r = (
+          books.accounts as { code: string; debit: string; credit: string }[]
+        ).find((x) => x.code === c);
+        return Number(r?.debit) - Number(r?.credit);
+      };
+      expect(code('5600')).toBe(fee);
+      expect(code('1302')).toBe(feeGst);
+      // The bank line matches the payout's journal; a matched payout stays.
+      const bankId = (
+        (await ok({ action: 'view' })).accounts as {
+          id: string;
+          systemKey: string;
+        }[]
+      ).find((x) => x.systemKey === 'BANK')?.id;
+      await ok({
+        action: 'bankImport',
+        account: bankId,
+        lines: [
+          {
+            date: settledOn,
+            description: 'PINE LABS SETTLEMENT',
+            reference: 'UTR9001',
+            amount: net,
+          },
+        ],
+      });
+      const statement = (
+        await ok({ action: 'brs', account: bankId, asOf: '2027-12-31' })
+      ).notInBooks as { id: string; ref: string | null }[];
+      const bankLine = statement.find((l) => l.ref === 'UTR9001')?.id;
+      expect(
+        await ok({ action: 'bankAutoMatch', account: bankId }),
+      ).toMatchObject({ matched: 1 });
+      const listed = (
+        await ok({
+          action: 'settlements',
+          site: mum,
+          from: '2026-01-01',
+          to: '2027-12-31',
+        })
+      ).settlements;
+      expect(listed).toMatchObject([
+        {
+          reference: 'UTR9001',
+          net,
+          bankMatched: true,
+          cancelledAt: null,
+          mdrBp: expect.any(Number),
+        },
+      ]);
+      const cancel = {
+        action: 'settlementCancel',
+        settlement: listed[0].id,
+        reason: 'wrong day',
+      };
+      await refused(cancel, 'SETTLEMENT_MATCHED_TO_BANK');
+      await ok({ action: 'bankUnmatch', bankLine });
+      expect(await ok(cancel)).toEqual({ ok: true });
+      await refused(cancel, 'ALREADY_CANCELLED');
+      const undone = (await ok(all)).rows as Row[];
+      expect(
+        undone.find((x) => x.date === a.date && x.mode === a.mode)?.status,
+      ).toBe(
+        before.find((x) => x.date === a.date && x.mode === a.mode)?.status,
+      );
+      const books2 = await ok({ action: 'trial' });
+      expect(
+        Number(
+          books2.accounts.find((x: { code: string }) => x.code === '5600')
+            .debit,
+        ) -
+          Number(
+            books2.accounts.find((x: { code: string }) => x.code === '5600')
+              .credit,
+          ),
+      ).toBe(0);
+      // The same payout can be entered again once the wrong one is cancelled.
+      await ok(payout);
+    }
     nextMinute.mockRestore();
   }, 90000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {

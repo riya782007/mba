@@ -39,6 +39,7 @@ import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
+import * as settle from './erp-settlements';
 import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
 import * as stock from './erp-stock';
@@ -100,6 +101,8 @@ const READS = new Set([
   'counters',
   'counterSnapshot',
   'counterIssues',
+  'settlements',
+  'settlementMatch',
 ]);
 // Store security: cashiers (members) and managers run the counter; managers
 // close the day; everything else is owner/admin.
@@ -418,6 +421,14 @@ async function run(c: Ctx, x: ErpCommand) {
       return counters.counterSnapshot(c, x);
     case 'counterIssues':
       return counters.counterIssues(c, x);
+    case 'settlementSave':
+      return settle.settlementSave(c, x);
+    case 'settlements':
+      return settle.settlements(c, x);
+    case 'settlementMatch':
+      return settle.settlementMatch(c, x);
+    case 'settlementCancel':
+      return settle.settlementCancel(c, x);
     case 'loyaltyRule':
       return loyaltyPoints.loyaltyRule(c, x);
     case 'loyaltyProgram':

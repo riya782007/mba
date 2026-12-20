@@ -25,22 +25,21 @@ start or finish one.
 
 ## Migrations
 
-| Number | Feature         | Status                     |
-| ------ | --------------- | -------------------------- |
-| 0021   | Franchise sales | merged, live not confirmed |
-| 0022   | Stock count     | merged, live not confirmed |
-| 0023   | Loyalty points  | merged, live not confirmed |
-| 0024   | Shopper consent | claimed by Claude, PR #43  |
-| 0025   | Offline counter | claimed by Claude          |
-| 0026   | next free       |                            |
+| Number | Feature              | Status                     |
+| ------ | -------------------- | -------------------------- |
+| 0021   | Franchise sales      | merged, live not confirmed |
+| 0022   | Stock count          | merged, live not confirmed |
+| 0023   | Loyalty points       | merged, live not confirmed |
+| 0024   | Shopper consent      | merged, live not confirmed |
+| 0025   | Offline counter      | merged, live not confirmed |
+| 0026   | Card and UPI payouts | claimed by Claude          |
+| 0027   | next free            |                            |
 
 ## In progress
 
-| Item                        | Agent  | Branch                       |
-| --------------------------- | ------ | ---------------------------- |
-| Store customer profiles     | Claude | `feat/erp-shoppers` (PR #41) |
-| Shopper consent and erasure | Claude | `feat/erp-consent` (PR #43)  |
-| Offline counter             | Claude | `feat/erp-offline-counter`   |
+| Item                 | Agent  | Branch                 |
+| -------------------- | ------ | ---------------------- |
+| Card and UPI payouts | Claude | `feat/erp-settlements` |
 
 ## Lanes for what's next
 
@@ -66,4 +65,4 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Waiting on the owner
 
-- Run migrations 0021, 0022 and 0023 on the live database, in order.
+- Run migrations 0021 to 0025 on the live database, in order (0026 once this branch merges).

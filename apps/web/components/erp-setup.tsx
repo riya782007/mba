@@ -30,6 +30,7 @@ import { ReportsTab } from './erp-reports';
 import { RestockCard } from './erp-restock';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
+import { SettlementsCard } from './erp-settlements';
 import { ShoppersCard } from './erp-shoppers';
 import {
   PurchaseTab,
@@ -715,13 +716,23 @@ export function ErpSetup({ org }: { org: string }) {
           </>
         )}
         {tab === 'books' && (
-          <BooksTab
-            bi={bi}
-            units={v.units}
-            accounts={v.accounts}
-            role={v.role}
-            call={call}
-          />
+          <>
+            <BooksTab
+              bi={bi}
+              units={v.units}
+              accounts={v.accounts}
+              role={v.role}
+              call={call}
+            />
+            {v.finance && (
+              <SettlementsCard
+                bi={bi}
+                sites={v.sites}
+                accounts={v.accounts}
+                call={call}
+              />
+            )}
+          </>
         )}
         {tab === 'reports' && (
           <>
