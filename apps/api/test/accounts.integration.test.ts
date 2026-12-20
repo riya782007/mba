@@ -17,7 +17,12 @@ import {
   organizationCreatedSchema,
 } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
-import { gstinCheckDigit } from '@mba/erp-core';
+import {
+  gstinCheckDigit,
+  priceCounterBill,
+  promotionsOn,
+  type StoredPromotion,
+} from '@mba/erp-core';
 import { makeUser, startPostgres } from '@mba/testing';
 import { sql } from 'drizzle-orm';
 import {
@@ -5579,6 +5584,183 @@ describe('authenticated account API', () => {
           )
         ).rows[0],
       ).toEqual({ n: 0 });
+    });
+
+    // Offline counters: each counter numbers its own bills, a device keeps a
+    // copy of items and offers, and a bill made offline is kept as printed
+    // with flags for what changed.
+    const c1 = await ok({ action: 'counterSave', site: mum, code: 'C1' });
+    expect(c1).toMatchObject({ code: 'C1', prefix: 'MUM1C1' });
+    await refused(
+      { action: 'counterSave', site: mum, code: 'C1' },
+      'COUNTER_CODE_TAKEN',
+    );
+    await refused(
+      { action: 'counterSave', site: pun, code: 'C2', prefix: 'MUM1C1' },
+      'COUNTER_PREFIX_TAKEN',
+    );
+    const c2 = await ok({ action: 'counterSave', site: pun, code: 'C2' });
+    const d1 = randomUUID(),
+      d2 = randomUUID();
+    expect(
+      await ok({ action: 'counterClaim', counter: c1.id, device: d1 }),
+    ).toMatchObject({ prefix: 'MUM1C1', used: [] });
+    await refused(
+      { action: 'counterClaim', counter: c1.id, device: d2 },
+      'COUNTER_IN_USE',
+    );
+    await ok({ action: 'counterClaim', counter: c2.id, device: d1 });
+    const snap = await ok({ action: 'counterSnapshot', site: mum });
+    expect(snap.policy).toMatchObject({ roundTo: 'rupee' });
+    expect(snap.store).toMatchObject({
+      code: 'MUM1',
+      gstin: '27AAPFU0939F1ZV',
+    });
+    const snapItem = (id: string) =>
+      (
+        snap.items as {
+          id: string;
+          article: string;
+          hsn: string;
+          mrp: number;
+          rsp: number;
+        }[]
+      ).find((i) => i.id === id) as {
+        article: string;
+        hsn: string;
+        mrp: number;
+        rsp: number;
+      };
+    const offDate = '2026-12-10';
+    const offers = promotionsOn(snap.promotions as StoredPromotion[], offDate);
+    expect(offers.map((o) => o.id)).toEqual([promo.id]);
+    const offline = (
+      seq: number,
+      lines: { item: string; qty: number; price?: number }[],
+      site = mum,
+      counter = c1.id as string,
+      device = d1,
+    ) => {
+      const input = lines.map((l, i) => {
+        const it = snapItem(l.item);
+        return {
+          id: String(i),
+          article: it.article,
+          hsn: it.hsn,
+          mrp: it.mrp,
+          price: l.price ?? it.rsp,
+          qty: l.qty,
+        };
+      });
+      const priced = priceCounterBill(input, {
+        date: offDate,
+        promotions: site === mum ? offers : [],
+        manualBp: 0,
+        maxManualBp: 1000,
+        roundTo: 'rupee',
+      });
+      return {
+        action: 'bill',
+        site,
+        date: offDate,
+        clientRef: `offline-${counter.slice(-12)}-${seq}`,
+        lines: lines.map(({ item, qty }) => ({ item, qty })),
+        tenders: [{ mode: 'upi', amount: priced.payable }],
+        offline: {
+          counter,
+          device,
+          seq,
+          at: new Date().toISOString(),
+          printedPayable: priced.payable,
+          roundTo: 'rupee',
+          maxManualBp: 1000,
+          promotions: site === mum ? offers.map((o) => o.id) : [],
+          lines: input.map((l) => ({ price: l.price, mrp: l.mrp })),
+        },
+      };
+    };
+    const first = offline(1, [{ item: teeM, qty: 2000 }]);
+    const posted = await ok(first);
+    // The day for that date was closed before the bill reached the server.
+    expect(posted).toMatchObject({
+      no: 'MUM1C1/26/000001',
+      flags: ['DAY_CLOSED'],
+    });
+    expect(posted.promoDiscount).toBeGreaterThan(0);
+    expect(await ok(first)).toMatchObject({ repeated: true, id: posted.id });
+    await refused(
+      { ...first, clientRef: 'offline-again-0001' },
+      'COUNTER_NUMBER_USED',
+    );
+    await refused(
+      {
+        ...first,
+        clientRef: 'offline-wrong-0001',
+        offline: { ...first.offline, seq: 9, printedPayable: 100 },
+        tenders: [{ mode: 'upi', amount: 100 }],
+      },
+      'OFFLINE_TOTAL_MISMATCH',
+    );
+    await refused(
+      {
+        ...first,
+        clientRef: 'offline-gv-0001',
+        offline: { ...first.offline, seq: 9 },
+        tenders: [
+          {
+            mode: 'gift_voucher',
+            amount: first.offline.printedPayable,
+            reference: 'X',
+          },
+        ],
+      },
+      'OFFLINE_NOT_SUPPORTED',
+    );
+    // A cheaper price than today's, sent from a device that lost the counter.
+    const moved = await ok(
+      offline(2, [{ item: teeL, qty: 1000, price: 89900 }], mum, c1.id, d2),
+    );
+    expect(moved.flags).toEqual([
+      'DAY_CLOSED',
+      'DEVICE_MOVED',
+      'PRICE_CHANGED',
+    ]);
+    // Kothrud has no stock and does not allow selling below zero.
+    const oversold = await ok(
+      offline(1, [{ item: jeansM, qty: 1000 }], pun, c2.id),
+    );
+    expect(oversold).toMatchObject({
+      no: 'PUN1C2/26/000001',
+      flags: ['OVERSOLD'],
+    });
+    const list = (await ok({ action: 'counters', site: mum })).counters;
+    expect(list).toMatchObject([
+      { code: 'C1', prefix: 'MUM1C1', bills: 2, lastSeq: 2, gaps: [] },
+    ]);
+    expect(
+      await ok({
+        action: 'counterClaim',
+        counter: c1.id,
+        device: d2,
+        force: true,
+      }),
+    ).toMatchObject({ used: [{ date: offDate, seq: 2 }] });
+    const issues = await ok({
+      action: 'counterIssues',
+      site: mum,
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+    expect(issues.bills.map((b: { no: string }) => b.no)).toEqual([
+      'MUM1C1/26/000002',
+      'MUM1C1/26/000001',
+    ]);
+    const docs = (await ok({ action: 'gstr1', unit, month: '2026-12' })).docs;
+    expect(docs).toContainEqual({
+      kind: 'Invoices for outward supply (store bills)',
+      from: 'MUM1C1/26/000001',
+      to: 'MUM1C1/26/000002',
+      total: 2,
     });
     nextMinute.mockRestore();
   }, 90000);

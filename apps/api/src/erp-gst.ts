@@ -156,11 +156,12 @@ export async function gstr1(c: Ctx, x: Cmd<'gstr1'>) {
   );
   const docs = await rows(
     c.tx,
+    // One row per number series: each offline counter numbers its own bills.
     sql`select kind,min(no) "from",max(no) "to",count(*)::int total from (
-      select case kind when 'goods' then 'Invoices for outward supply' else 'Invoices for services' end kind,doc_no no from erp_sales_invoice where ou_id=${x.unit} and doc_date between ${from}::date and ${to}::date
-      union all select 'Invoices for outward supply (store bills)',doc_no from erp_bill where ou_id=${x.unit} and bill_date between ${from}::date and ${to}::date
-      union all select 'Credit notes',doc_no from erp_sales_return where ou_id=${x.unit} and doc_date between ${from}::date and ${to}::date
-    ) d group by kind order by kind`,
+      select case kind when 'goods' then 'Invoices for outward supply' else 'Invoices for services' end kind,doc_no no,'' series from erp_sales_invoice where ou_id=${x.unit} and doc_date between ${from}::date and ${to}::date
+      union all select 'Invoices for outward supply (store bills)',doc_no,coalesce(counter_id::text,'') from erp_bill where ou_id=${x.unit} and bill_date between ${from}::date and ${to}::date
+      union all select 'Credit notes',doc_no,'' from erp_sales_return where ou_id=${x.unit} and doc_date between ${from}::date and ${to}::date
+    ) d group by kind,series order by kind,min(no)`,
   );
   const sum = (list: Tax[]) => list.reduce((a, r) => add(a, r), zero());
   const total = add(
