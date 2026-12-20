@@ -5430,37 +5430,6 @@ describe('authenticated account API', () => {
         ledger: earn1 * 100,
       },
     ]);
-    const date = '2027-02-01';
-    await ok({
-      action: 'loyaltyRule',
-      from: date,
-      pointsPer100: 10,
-      pointValue: 50,
-      expiryDays: 0,
-      minRedeem: 10,
-      maxRedeemBp: 5000,
-    });
-    const lines = [{ item: teeL, qty: 1000 }];
-    const price = await ok({ action: 'price', site: pun, date, lines });
-    const lifetime = await ok({
-      action: 'bill',
-      site: pun,
-      date,
-      lines,
-      customerPhone: phone,
-      clientRef: 'loyalty-no-expiry',
-      tenders: [{ mode: 'card', amount: price.payable }],
-    });
-    const february = await ok({ ...pointsReport, from: date, to: date });
-    const points = lifetime.points.earned;
-    expect(points).toBeGreaterThan(0);
-    expect(february.rows).toMatchObject([
-      {
-        unit,
-        expiry: { never: { points, value: points * 50 } },
-        difference: 0,
-      },
-    ]);
 
     const planning = {
       action: 'restock',
@@ -5537,6 +5506,38 @@ describe('authenticated account API', () => {
       tx.execute(sql`update erp_vendor set active=false where id=${vendor}`),
     );
     expect((await ok(planning)).estimated).toBe(0);
+
+    const date = '2027-02-01';
+    await ok({
+      action: 'loyaltyRule',
+      from: date,
+      pointsPer100: 10,
+      pointValue: 50,
+      expiryDays: 0,
+      minRedeem: 10,
+      maxRedeemBp: 5000,
+    });
+    const lines = [{ item: teeL, qty: 1000 }];
+    const price = await ok({ action: 'price', site: pun, date, lines });
+    const lifetime = await ok({
+      action: 'bill',
+      site: pun,
+      date,
+      lines,
+      customerPhone: phone,
+      clientRef: 'loyalty-no-expiry',
+      tenders: [{ mode: 'card', amount: price.payable }],
+    });
+    const february = await ok({ ...pointsReport, from: date, to: date });
+    const points = lifetime.points.earned;
+    expect(points).toBeGreaterThan(0);
+    expect(february.rows).toMatchObject([
+      {
+        unit,
+        expiry: { never: { points, value: points * 50 } },
+        difference: 0,
+      },
+    ]);
   }, 90000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();

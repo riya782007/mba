@@ -80,7 +80,7 @@ type Style = {
 };
 type View = {
   units: Unit[];
-  sites: Site[];
+  sites: (Site & { unitCode: string })[];
   series: Series[];
   locks: Lock[];
   vendors: Vendor[];
@@ -156,7 +156,17 @@ export function ErpSetup({ org }: { org: string }) {
   );
   const refresh = useCallback(async () => {
     try {
-      setView((await call({ action: 'view' })) as View);
+      const data = (await call({ action: 'view' })) as Omit<View, 'sites'> & {
+        sites: Site[];
+      };
+      const unitCodes = new Map(data.units.map((u) => [u.id, u.code]));
+      setView({
+        ...data,
+        sites: data.sites.map((s) => ({
+          ...s,
+          unitCode: unitCodes.get(s.unit) ?? s.unit,
+        })),
+      });
       setStyles(
         ((await call({ action: 'styles', q: '' })) as { styles: Style[] })
           .styles,
@@ -320,7 +330,7 @@ export function ErpSetup({ org }: { org: string }) {
           ))}
         </div>
       )}
-      <fieldset disabled={busy}>
+      <fieldset key={org} disabled={busy}>
         {manages && tab === 'dashboard' && (
           <ManagementTab
             key={org}
@@ -331,13 +341,7 @@ export function ErpSetup({ org }: { org: string }) {
           />
         )}
         {manages && tab === 'planning' && (
-          <RestockCard
-            key={org}
-            entities={v.units}
-            bi={bi}
-            sites={v.sites}
-            call={call}
-          />
+          <RestockCard bi={bi} sites={v.sites} call={call} />
         )}
         {tab === 'units' && (
           <div className="nejGrid">
@@ -721,13 +725,7 @@ export function ErpSetup({ org }: { org: string }) {
         {tab === 'reports' && (
           <>
             <ReportsTab bi={bi} units={v.units} sites={v.sites} call={call} />
-            <RestockCard
-              key={org}
-              entities={v.units}
-              bi={bi}
-              sites={v.sites}
-              call={call}
-            />
+            <RestockCard bi={bi} sites={v.sites} call={call} />
           </>
         )}
         {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}

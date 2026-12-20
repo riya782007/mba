@@ -11,6 +11,7 @@ type Site = {
   code: string;
   name: string;
   unit: string;
+  unitCode: string;
   kind: string;
   active: boolean;
 };
@@ -36,12 +37,10 @@ const valid = (v: string, min: number, max: number) =>
 export function RestockCard({
   bi,
   sites,
-  entities,
   call,
 }: {
   bi: Bi;
   sites: Site[];
-  entities: { id: string; code: string }[];
   call: (body: Record<string, unknown>) => Promise<unknown>;
 }) {
   const [unit, setUnit] = useState(''),
@@ -55,7 +54,11 @@ export function RestockCard({
   const stores = sites.filter(
     (s) => s.active && SELLS.has(s.kind) && (!unit || unit === s.unit),
   );
-  const entity = (id: string) => entities.find((e) => e.id === id)?.code ?? id;
+  const codes = new Map(sites.map((s) => [s.unit, s.unitCode]));
+  const entities = Array.from(codes, ([id, code]) => ({ id, code })).sort(
+    (a, b) => a.code.localeCompare(b.code),
+  );
+  const entity = (id: string) => codes.get(id) ?? id;
   const ok =
     valid(windowDays, 7, 365) &&
     valid(coverDays, 1, 180) &&
