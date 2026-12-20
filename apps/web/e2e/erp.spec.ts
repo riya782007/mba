@@ -939,7 +939,9 @@ test('management dashboard: compare, drill down, export, recover and switch lang
     dash.getByText('₹6,70,000.00', { exact: true }).first(),
   ).toBeVisible();
   await dash.getByLabel('Legal entity').selectOption({ label: 'MH' });
-  await dash.getByLabel('Period', { exact: true }).selectOption('custom');
+  await dash
+    .getByRole('combobox', { name: 'Period', exact: true })
+    .selectOption('custom');
   const from = dash.getByLabel('From', { exact: true });
   const to = dash.getByLabel('To', { exact: true });
   await from.fill('2026-12-01');
@@ -950,7 +952,12 @@ test('management dashboard: compare, drill down, export, recover and switch lang
   ).toBeVisible();
   await expect(dash.getByText('Bhiwandi Warehouse')).toBeVisible();
   await dash.getByRole('button', { name: 'Over 90 days', exact: true }).click();
-  await expect(dash.locator('tbody tr').last()).toContainText('MUM1');
+  await expect(
+    dash
+      .getByRole('region', { name: 'Location performance' })
+      .locator('tbody tr')
+      .last(),
+  ).toContainText('MUM1');
   await dash.getByText('Daily figures', { exact: true }).click();
   await expect(
     dash.getByRole('cell', { name: '2026-12-14', exact: true }),
@@ -990,7 +997,9 @@ test('management dashboard: compare, drill down, export, recover and switch lang
   await to.fill('2020-01-31');
   await apply.click();
   await expect(dash.getByText('No activity for this selection.')).toBeVisible();
-  await dash.getByLabel('Period', { exact: true }).selectOption('week');
+  await dash
+    .getByRole('combobox', { name: 'Period', exact: true })
+    .selectOption('week');
   await apply.click();
   await expect(dash.getByRole('button', { name: 'Export CSV' })).toBeVisible();
   await page.goto('/hi/erp?shop=' + shop);
