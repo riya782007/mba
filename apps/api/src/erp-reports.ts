@@ -344,7 +344,7 @@ async function loyaltyReport(c: Ctx, x: Cmd<'report'>) {
              case when e.on_date < ${from}::date then 'opening' else e.kind end movement,
              case when l.expires_on is null then 'never'
                   when l.expires_on < ${to}::date then 'overdue'
-                  when l.expires_on < ${to}::date + 30 then 'soon'
+                  when l.expires_on <= ${to}::date + 30 then 'soon'
                   else 'later' end horizon
       from erp_loyalty_entry e join units u on u.id=e.ou_id
       join erp_loyalty_lot l on l.id=e.lot_id

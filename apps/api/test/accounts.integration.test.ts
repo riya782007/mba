@@ -5139,7 +5139,12 @@ describe('authenticated account API', () => {
       date: '2026-12-11',
     });
     expect(card.expiringSoon).toBe(0);
-    const nextDay = await ok({action:'loyalty',site:pun,phone,date:'2026-12-12'});
+    const nextDay = await ok({
+      action: 'loyalty',
+      site: pun,
+      phone,
+      date: '2026-12-12',
+    });
     expect(nextDay.expiringSoon).toBe(earn1);
     const use = Math.min(earn1, Math.floor(one.payable / 2 / 100));
     expect(card).toMatchObject({
