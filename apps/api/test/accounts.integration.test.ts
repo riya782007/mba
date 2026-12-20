@@ -4532,6 +4532,22 @@ describe('authenticated account API', () => {
         prefix: docType === 'grc' ? 'GR/' : 'MB/',
         width: 5,
       });
+    const pointsReport = {
+      action: 'report',
+      kind: 'loyalty',
+      unit,
+      from: '2026-12-11',
+      to: '2026-12-11',
+    };
+    expect((await ok(pointsReport)).rows).toMatchObject([
+      { unit, code: 'MH', ledger: null, difference: null },
+    ]);
+    await refused({ ...pointsReport, from: '2026-12-12' }, 'INVALID_PERIOD');
+    await refused({ ...pointsReport, to: undefined }, 'INVALID_PERIOD');
+    await refused({ ...pointsReport, site: pun }, 'INVALID_SCOPE');
+    expect((await ok({ ...pointsReport, unit: randomUUID() })).rows).toEqual(
+      [],
+    );
     expect(await ok({ action: 'financeSetup' })).toEqual({
       accounts: 30,
       posted: 0,
@@ -4932,6 +4948,7 @@ describe('authenticated account API', () => {
     expect(importAsCashier.statusCode).toBe(403);
     // Cashiers read what the counter needs, never the books or the staff list.
     for (const [payload, status] of [
+      [pointsReport, 403],
       [{ action: 'trial' }, 403],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
@@ -5220,6 +5237,40 @@ describe('authenticated account API', () => {
     expect(
       await ok({ action: 'loyaltyExpire', asOf: '2027-01-31' }),
     ).toMatchObject({ lots: 0, points: 0 });
+    // Earlier reports retain the obligation until expiry is actually posted.
+    const december = await ok(pointsReport);
+    expect(JSON.stringify(december)).not.toContain(phone);
+    expect(december.rows).toMatchObject([
+      {
+        unit,
+        code: 'MH',
+        opening: { points: 0, value: 0 },
+        earn: { points: earn1 + earn2 },
+        redeem: { points: -use },
+        refund: { points: use },
+        reverse: { points: -earn2 },
+        expire: { points: 0 },
+        closing: { points: earn1, value: earn1 * 100 },
+        ledger: earn1 * 100,
+        difference: 0,
+      },
+    ]);
+    const january = await ok({
+      ...pointsReport,
+      unit: undefined,
+      from: '2027-01-01',
+      to: '2027-01-31',
+    });
+    expect(january.rows).toMatchObject([
+      {
+        unit,
+        opening: { points: earn1, value: earn1 * 100 },
+        expire: { points: -earn1, value: -earn1 * 100 },
+        closing: { points: 0, value: 0 },
+        ledger: 0,
+        difference: 0,
+      },
+    ]);
     const tbPoints = await ok({ action: 'trial' });
     const pointsBal = (k: string) => {
       const id = keyed.find((a) => a.systemKey === k)?.id;

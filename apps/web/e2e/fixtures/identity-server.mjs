@@ -906,7 +906,27 @@ async function route(req, res) {
             lockedThrough: '2027-03-31',
           });
         case 'report': {
+          const mismatch = x.to === '2026-12-30';
           const reports = {
+            loyalty: {
+              from: x.from,
+              to: x.to,
+              rows: [
+                {
+                  unit: unit.id,
+                  code: unit.code,
+                  opening: { points: 50, value: 5000 },
+                  earn: { points: 120, value: 12000 },
+                  redeem: { points: -30, value: -3000 },
+                  refund: { points: 5, value: 500 },
+                  reverse: { points: -10, value: -1000 },
+                  expire: { points: -20, value: -2000 },
+                  closing: { points: 115, value: 11500 },
+                  ledger: mismatch ? 11000 : 11500,
+                  difference: mismatch ? 500 : 0,
+                },
+              ],
+            },
             sales: {
               rows: [
                 {

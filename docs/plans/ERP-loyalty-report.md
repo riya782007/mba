@@ -1,6 +1,6 @@
 # ERP loyalty reconciliation
 
-After E18, an accountant needs to check what the business owes in points at month end and locate any difference by legal entity. Add **ERP → Reports → Loyalty reconciliation** to the existing report command. Keep it read-only under existing report rights and tenant isolation. No new tables, migration, posting, expiry run, GST or permission change.
+An accountant needs to check what the business owes in points at month end and locate any difference by legal entity. Add **ERP → Reports → Loyalty reconciliation** to the existing report command. Keep it read-only under existing report rights and tenant isolation. No new tables, migration, posting, expiry run, GST or permission change.
 
 ## Acceptance and tests
 
