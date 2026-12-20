@@ -958,6 +958,8 @@ test('management dashboard: compare, drill down, export, recover and switch lang
       .locator('tbody tr')
       .last(),
   ).toContainText('MUM1');
+  const ranking=dash.getByRole('region',{name:'Location performance'});
+  expect(await ranking.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await dash.getByText('Daily figures', { exact: true }).click();
   await expect(
     dash.getByRole('cell', { name: '2026-12-14', exact: true }),
