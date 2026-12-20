@@ -40,6 +40,7 @@ start or finish one.
 | --------------------------- | ------ | ---------------------------- |
 | Store customer profiles     | Claude | `feat/erp-shoppers` (PR #41) |
 | Shopper consent and erasure | Claude | `feat/erp-consent` (PR #43)  |
+| Offline counter             | Claude | `feat/erp-offline-counter`   |
 
 ## Lanes for what's next
 
