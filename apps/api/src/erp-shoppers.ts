@@ -143,6 +143,37 @@ export async function shopperConsent(c: Ctx, x: Cmd<'shopperConsent'>) {
  */
 export async function shopperErase(c: Ctx, x: Cmd<'shopperErase'>) {
   if (x.confirm !== x.phone) fail('CONFIRM_DOES_NOT_MATCH');
+  if (x.request) {
+    const r = (
+      await rows<{ phone: string; status: string }>(
+        c.tx,
+        sql`select phone,status from erp_shopper_request where id=${x.request} for update`,
+      )
+    )[0];
+    if (!r) fail('REQUEST_NOT_FOUND', 404);
+    if (r.phone !== x.phone) fail('REQUEST_OTHER_SHOPPER');
+    if (r.status !== 'open') fail('REQUEST_CLOSED', 409);
+  }
+  const out = await eraseShopper(c, x.phone, x.reason, 'request');
+  if (x.request)
+    await c.tx.execute(
+      sql`update erp_shopper_request set status='done',closed_at=now(),closed_by=${c.user},outcome=${'Erased: number removed from ' + out.bills + ' bills'} where id=${x.request}`,
+    );
+  return out;
+}
+
+/**
+ * Takes a shopper's mobile number and name off every store bill (amounts and
+ * GST stay), closes points left, and swaps the number for a random reference
+ * in points, consent and request records, keeping a record of the erasure.
+ */
+export async function eraseShopper(
+  c: Ctx,
+  phone: string,
+  reason: string,
+  cause: 'request' | 'retention',
+) {
+  const x = { phone, reason };
   const on = today();
   const ref = 'x' + randomBytes(16).toString('hex');
   const live = await rows<{
@@ -184,11 +215,14 @@ export async function shopperErase(c: Ctx, x: Cmd<'shopperErase'>) {
   await c.tx.execute(
     sql`update erp_shopper_consent set phone=${ref} where phone=${x.phone}`,
   );
+  await c.tx.execute(
+    sql`update erp_shopper_request set phone=${ref} where phone=${x.phone}`,
+  );
   const points = live.reduce((a, l) => a + Number(l.points), 0);
   const value = live.reduce((a, l) => a + Number(l.value), 0);
   const count = bills.rowCount ?? 0;
   await c.tx.execute(
-    sql`insert into erp_shopper_erasure(id,org_id,created_by,ref,reason,bills,points,value)values(${v7()},${c.org},${c.user},${ref},${x.reason},${count},${points},${value})`,
+    sql`insert into erp_shopper_erasure(id,org_id,created_by,ref,reason,bills,points,value,cause)values(${v7()},${c.org},${c.user},${ref},${x.reason},${count},${points},${value},${cause})`,
   );
   return { bills: count, points, value };
 }

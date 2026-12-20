@@ -172,6 +172,8 @@ type Receipt = {
   deficits: number;
   /** Saved on this device with no internet; sent when it is back. */
   offline?: boolean;
+  /** Who answers privacy requests, printed when the bill has a mobile. */
+  privacy?: string;
   points?: {
     earned: number;
     redeemed: number;
@@ -245,11 +247,14 @@ export function CounterTab({
   sites,
   call,
   canTest,
+  privacy,
 }: {
   bi: Bi;
   sites: Site[];
   call: Call;
   canTest: boolean;
+  /** The company's privacy notice, shown before a mobile number is taken. */
+  privacy?: { notice: string; contact: string };
 }) {
   const stores = sites.filter((s) => STORE_KINDS.has(s.kind));
   const [site, pick] = useState(stores[0]?.id ?? '');
@@ -282,6 +287,8 @@ export function CounterTab({
   const [device, setDevice] = useState('');
   const [counter, setCounter] = useState<DeviceCounter | null>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const notice = privacy?.notice ?? snap?.privacy?.notice ?? '';
+  const contact = privacy?.contact ?? snap?.privacy?.contact ?? '';
   const [queue, setQueue] = useState<Waiting[]>([]);
   const offline = !online && !!counter && !!snap;
   const lost = (e: unknown) => {
@@ -642,6 +649,7 @@ export function CounterTab({
     setQueue(await waiting(site));
     const p = local.priced;
     setReceipt({
+      ...(phone && contact ? { privacy: contact } : {}),
       no,
       payable: p.payable,
       change,
@@ -699,7 +707,7 @@ export function CounterTab({
         ...(phone && offers ? { marketingConsent: true } : {}),
         ...(reason ? { reason } : {}),
       })) as Receipt;
-      setReceipt(r);
+      setReceipt(phone && contact ? { ...r, privacy: contact } : r);
       reset();
     } catch (e) {
       // The connection dropped: this counter can carry on offline. The same
@@ -1137,6 +1145,17 @@ export function CounterTab({
             onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
           />
         </L>
+        {/^[6-9][0-9]{9}$/.test(phone) && notice && (
+          <p className="posNotice">
+            {notice}
+            {contact && (
+              <>
+                {' '}
+                {bi('Questions or requests', 'सवाल या अनुरोध')}: {contact}
+              </>
+            )}
+          </p>
+        )}
         {/^[6-9][0-9]{9}$/.test(phone) && (
           <label className="posConsent">
             <input
@@ -1517,6 +1536,15 @@ function ReceiptCard({
           ]
             .filter(Boolean)
             .join(' · ')}
+        </p>
+      )}
+      {r.privacy && (
+        <p className="posStatus">
+          {bi(
+            'To see, correct or erase your mobile number, contact',
+            'अपना मोबाइल नंबर देखने, सुधारने या मिटाने के लिए संपर्क करें',
+          )}
+          : {r.privacy}
         </p>
       )}
       {r.points && r.points.notRecovered > 0 && (

@@ -1371,6 +1371,12 @@
   width: auto;
   margin-top: 0.2rem;
 }
+/* The privacy notice shown before a mobile number is taken. */
+.posNotice {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
 
 .posCounter {
   display: grid;

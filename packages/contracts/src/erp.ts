@@ -930,6 +930,52 @@ export const erpCommand = z.discriminatedUnion('action', [
     /** The mobile number typed again, so one slip cannot erase a shopper. */
     confirm: z.string(),
     reason: z.string().trim().min(2).max(200),
+    /** The erasure request this answers; it is closed as done. */
+    request: id.optional(),
+  }),
+  // ---- Shopper privacy (DPDP) ----
+  z.strictObject({ action: z.literal('privacy') }),
+  z.strictObject({
+    action: z.literal('privacySave'),
+    /** Shown at the counter before the mobile number is taken. */
+    notice: z.string().trim().min(20).max(600),
+    /** Who answers requests and complaints: a name with email or phone. */
+    contact: z.string().trim().min(5).max(200),
+    /** Erase shoppers not seen for this many months; null never does. */
+    retentionMonths: z.int().min(12).max(120).nullable(),
+  }),
+  z.strictObject({
+    action: z.literal('shopperRequest'),
+    phone: z.string().regex(/^[6-9][0-9]{9}$/),
+    kind: z.enum([
+      'access',
+      'correction',
+      'erasure',
+      'withdraw',
+      'grievance',
+      'nominate',
+    ]),
+    receivedOn: date.optional(),
+    note: z.string().trim().max(500).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('shopperRequestClose'),
+    request: id,
+    status: z.enum(['done', 'refused']),
+    outcome: z.string().trim().min(2).max(500),
+  }),
+  z.strictObject({
+    action: z.literal('shopperRequests'),
+    all: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('shopperExport'),
+    phone: z.string().regex(/^[6-9][0-9]{9}$/),
+  }),
+  z.strictObject({
+    action: z.literal('shopperRetention'),
+    /** Preview only; erase nothing. */
+    dryRun: z.boolean().default(true),
   }),
   // ---- Offline counters ----
   z.strictObject({ action: z.literal('counters'), site: id }),

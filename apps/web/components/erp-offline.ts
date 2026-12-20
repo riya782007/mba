@@ -28,6 +28,8 @@ export type Snapshot = {
   at: string;
   today: string;
   store: { name: string; code: string; unit: string; gstin: string | null };
+  /** The company's privacy notice and who answers requests. */
+  privacy?: { notice: string; contact: string };
   policy: {
     maxManualDiscountBp: number;
     roundTo: 'paise' | 'rupee';

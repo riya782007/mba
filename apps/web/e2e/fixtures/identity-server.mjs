@@ -448,6 +448,12 @@ async function route(req, res) {
             vendors,
             accounts: actor.erpFinance ? chart : [],
             finance: Boolean(actor.erpFinance),
+            privacy: {
+              notice:
+                actor.erpPrivacy?.notice ??
+                'We use your mobile number to send your bill, keep your points and, only if you agree, send offers. Ask the store to see, correct or erase it.',
+              contact: actor.erpPrivacy?.contact ?? '',
+            },
             role: 'owner',
             styles: 2,
           });
@@ -905,6 +911,16 @@ async function route(req, res) {
           if (x.confirm !== x.phone)
             return json(res, 400, { code: 'CONFIRM_DOES_NOT_MATCH' });
           (actor.shopperErased ??= []).push(x.phone);
+          if (x.request) {
+            const r = (actor.erpRequests ?? []).find((q) => q.id === x.request);
+            if (r)
+              Object.assign(r, {
+                status: 'done',
+                state: 'done',
+                phone: null,
+                outcome: 'Erased: number removed from 2 bills',
+              });
+          }
           return json(res, 200, { bills: 2, points: 0, value: 0 });
         case 'shopper': {
           const granted = (actor.shopperConsent ??= { 9876543210: true })[
@@ -1946,6 +1962,112 @@ async function route(req, res) {
           p.cancelledAt = new Date().toISOString();
           return json(res, 200, { ok: true });
         }
+        case 'privacy': {
+          const open = (actor.erpRequests ?? []).filter(
+            (r) => r.status === 'open',
+          );
+          return json(res, 200, {
+            notice:
+              actor.erpPrivacy?.notice ??
+              'We use your mobile number to send your bill, keep your points and, only if you agree, send offers. Ask the store to see, correct or erase it.',
+            contact: actor.erpPrivacy?.contact ?? '',
+            retentionMonths: actor.erpPrivacy?.retentionMonths ?? null,
+            updatedAt: null,
+            set: Boolean(actor.erpPrivacy),
+            open: open.length,
+            overdue: 0,
+            dueSoon: 0,
+          });
+        }
+        case 'privacySave':
+          actor.erpPrivacy = {
+            notice: x.notice,
+            contact: x.contact,
+            retentionMonths: x.retentionMonths,
+          };
+          return json(res, 200, { ok: true, ...actor.erpPrivacy });
+        case 'shopperRequest': {
+          actor.erpRequests ??= [];
+          const due = new Date(Date.parse(x.receivedOn) + 90 * 86400000)
+            .toISOString()
+            .slice(0, 10);
+          const r = {
+            id: randomUUID(),
+            phone: x.phone,
+            kind: x.kind,
+            receivedOn: x.receivedOn,
+            note: x.note ?? null,
+            status: 'open',
+            closedAt: null,
+            outcome: null,
+            due,
+            daysLeft: 90,
+            state: 'open',
+          };
+          actor.erpRequests.push(r);
+          return json(res, 200, { id: r.id, due, daysLeft: 90, state: 'open' });
+        }
+        case 'shopperRequests':
+          return json(res, 200, {
+            today: '2026-12-20',
+            requests: (actor.erpRequests ?? []).filter(
+              (r) => x.all || r.status === 'open',
+            ),
+          });
+        case 'shopperRequestClose': {
+          const r = (actor.erpRequests ?? []).find((q) => q.id === x.request);
+          if (!r) return json(res, 404, { code: 'REQUEST_NOT_FOUND' });
+          if (r.status !== 'open')
+            return json(res, 409, { code: 'REQUEST_CLOSED' });
+          Object.assign(r, {
+            status: x.status,
+            state: x.status,
+            outcome: x.outcome,
+            closedAt: new Date().toISOString(),
+          });
+          return json(res, 200, { id: r.id, status: x.status });
+        }
+        case 'shopperExport':
+          return json(res, 200, {
+            phone: x.phone,
+            names: ['Meera'],
+            exportedOn: '2026-12-20',
+            purposes: actor.erpPrivacy?.notice ?? '',
+            contact: actor.erpPrivacy?.contact ?? null,
+            bills: [],
+            consent: [],
+            points: [],
+            requests: (actor.erpRequests ?? []).filter(
+              (r) => r.phone === x.phone,
+            ),
+          });
+        case 'shopperRetention':
+          if (!actor.erpPrivacy?.retentionMonths)
+            return json(res, 409, { code: 'RETENTION_OFF' });
+          if (x.dryRun)
+            return json(res, 200, {
+              dryRun: true,
+              months: actor.erpPrivacy.retentionMonths,
+              cutoff: '2024-12-20',
+              due: actor.erpRetained ? 0 : 2,
+              held: 0,
+              sample: actor.erpRetained
+                ? []
+                : [
+                    { phone: '9000000071', lastSeen: '2023-01-05' },
+                    { phone: '9000000072', lastSeen: '2024-02-11' },
+                  ],
+            });
+          actor.erpRetained = true;
+          return json(res, 200, {
+            dryRun: false,
+            months: actor.erpPrivacy.retentionMonths,
+            cutoff: '2024-12-20',
+            erased: 2,
+            bills: 5,
+            left: 0,
+            held: 0,
+          });
         case 'counters':
           return json(res, 200, {
             counters: actor.erpCounter
