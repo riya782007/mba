@@ -492,98 +492,58 @@ export function SettlementsCard({
             }}
           />
         </label>
-        <div
-          className="gstTable"
-          role="region"
-          aria-label={bi('Payout lines', 'पेआउट लाइनें')}
-          tabIndex={0}
-        >
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{bi('Sales day', 'बिक्री का दिन')}</th>
-                <th scope="col">{bi('Mode', 'तरीका')}</th>
-                <th scope="col">{bi('Amount (₹)', 'रकम (₹)')}</th>
-                <th scope="col">{bi('Charge (₹)', 'चार्ज (₹)')}</th>
-                <th scope="col">
-                  {bi('GST on charge (₹)', 'चार्ज पर GST (₹)')}
-                </th>
-                <th scope="col">
-                  <span className="srOnly">{bi('Remove', 'हटाएँ')}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((l, i) => (
-                <tr key={i}>
-                  <td>
-                    <input
-                      type="date"
-                      aria-label={bi(
-                        `Sales day, line ${i + 1}`,
-                        `बिक्री का दिन, लाइन ${i + 1}`,
-                      )}
-                      value={l.date}
-                      onChange={(e) => set(i, 'date', e.target.value)}
-                    />
-                  </td>
-                  <td>
-                    <select
-                      aria-label={bi(
-                        `Mode, line ${i + 1}`,
-                        `तरीका, लाइन ${i + 1}`,
-                      )}
-                      value={l.mode}
-                      onChange={(e) => set(i, 'mode', e.target.value)}
-                    >
-                      {(Object.keys(MODE) as Mode[]).map((m) => (
-                        <option key={m} value={m}>
-                          {MODE[m]}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  {(['gross', 'fee', 'feeGst'] as const).map((k) => (
-                    <td key={k}>
-                      <input
-                        inputMode="decimal"
-                        aria-label={
-                          {
-                            gross: bi(
-                              `Amount, line ${i + 1}`,
-                              `रकम, लाइन ${i + 1}`,
-                            ),
-                            fee: bi(
-                              `Charge, line ${i + 1}`,
-                              `चार्ज, लाइन ${i + 1}`,
-                            ),
-                            feeGst: bi(
-                              `GST on charge, line ${i + 1}`,
-                              `चार्ज पर GST, लाइन ${i + 1}`,
-                            ),
-                          }[k]
-                        }
-                        value={l[k]}
-                        onChange={(e) => set(i, k, e.target.value)}
-                      />
-                    </td>
-                  ))}
-                  <td>
-                    <button
-                      type="button"
-                      disabled={lines.length === 1}
-                      onClick={() =>
-                        setLines((ls) => ls.filter((_, j) => j !== i))
-                      }
-                    >
-                      {bi('Remove', 'हटाएँ')}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {lines.map((l, i) => (
+          <fieldset key={i} className="payLine">
+            <legend>{bi(`Day ${i + 1}`, `दिन ${i + 1}`)}</legend>
+            <label>
+              <span>{bi('Sales day', 'बिक्री का दिन')}</span>
+              <input
+                type="date"
+                value={l.date}
+                onChange={(e) => set(i, 'date', e.target.value)}
+              />
+            </label>
+            <label>
+              <span>{bi('Mode', 'तरीका')}</span>
+              <select
+                value={l.mode}
+                onChange={(e) => set(i, 'mode', e.target.value)}
+              >
+                {(Object.keys(MODE) as Mode[]).map((m) => (
+                  <option key={m} value={m}>
+                    {MODE[m]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(['gross', 'fee', 'feeGst'] as const).map((k) => (
+              <label key={k}>
+                <span>
+                  {
+                    {
+                      gross: bi('Amount (₹)', 'रकम (₹)'),
+                      fee: bi('Charge (₹)', 'चार्ज (₹)'),
+                      feeGst: bi('GST on charge (₹)', 'चार्ज पर GST (₹)'),
+                    }[k]
+                  }
+                </span>
+                <input
+                  inputMode="decimal"
+                  value={l[k]}
+                  onChange={(e) => set(i, k, e.target.value)}
+                />
+              </label>
+            ))}
+            {lines.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
+              >
+                {bi(`Remove day ${i + 1}`, `दिन ${i + 1} हटाएँ`)}
+              </button>
+            )}
+          </fieldset>
+        ))}
         <div className="erpImportActions">
           <button
             type="button"
