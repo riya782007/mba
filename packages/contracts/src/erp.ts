@@ -798,6 +798,7 @@ export const erpCommand = z.discriminatedUnion('action', [
     kind: z.enum([
       'sales',
       'crossTab',
+      'dashboard',
       'loyalty',
       'stockAge',
       'receivables',
