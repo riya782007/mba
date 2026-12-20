@@ -64,6 +64,7 @@ export const CHART: [
   ['5210', 'Production wastage', 'expense', 'PRODUCTION_WASTAGE'],
   ['5300', 'Store petty expenses', 'expense', 'PETTY_CASH'],
   ['5400', 'Loyalty points cost', 'expense', 'LOYALTY_EXPENSE'],
+  ['5600', 'Card and UPI charges (MDR)', 'expense', 'PAYMENT_CHARGES'],
   ['5900', 'Rounding off', 'expense', 'ROUND_OFF'],
   ['5910', 'Cash short and excess', 'expense', 'CASH_SHORT_EXCESS'],
 ];
@@ -180,7 +181,8 @@ export async function post(
       | 'opening'
       | 'sis_sale'
       | 'stock_count'
-      | 'loyalty';
+      | 'loyalty'
+      | 'settlement';
     sourceId: string | null;
     reference: string;
     narration?: string;

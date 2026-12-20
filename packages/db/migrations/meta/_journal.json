@@ -183,6 +183,13 @@
       "when": 1798800000000,
       "tag": "0025_erp_pos_counters",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0026_erp_settlements",
+      "breakpoints": true
     }
   ]
 }

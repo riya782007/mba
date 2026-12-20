@@ -23,3 +23,4 @@ export * from './dashboard';
 export * from './shoppers';
 export * from './consent';
 export * from './counter';
+export * from './settlement';

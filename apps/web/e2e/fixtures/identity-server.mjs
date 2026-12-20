@@ -1848,6 +1848,104 @@ async function route(req, res) {
           });
         }
         // Offline counters: one counter per browser context.
+        case 'settlementMatch': {
+          const paid = (actor.erpPayouts ?? []).filter((p) => !p.cancelledAt);
+          const took = [{ date: '2026-12-18', mode: 'upi', pos: 349700 }];
+          const rows = took.map((r) => {
+            const lines = paid.flatMap((p) =>
+              p.lines.filter((l) => l.date === r.date && l.mode === r.mode),
+            );
+            const settled = lines.reduce((n, l) => n + l.gross, 0);
+            const fee = lines.reduce((n, l) => n + l.fee, 0);
+            return {
+              ...r,
+              settled,
+              fee,
+              difference: settled - r.pos,
+              status: !lines.length
+                ? 'not_settled'
+                : settled === r.pos
+                  ? 'matched'
+                  : settled < r.pos
+                    ? 'short'
+                    : 'over',
+            };
+          });
+          const due = rows.reduce(
+            (n, r) =>
+              n + (r.status === 'matched' ? 0 : Math.max(-r.difference, 0)),
+            0,
+          );
+          return json(res, 200, {
+            from: '2026-11-20',
+            to: '2026-12-20',
+            today: '2026-12-20',
+            lagDays: x.lagDays,
+            rows,
+            summary: {
+              pos: 349700,
+              settled: rows.reduce((n, r) => n + r.settled, 0),
+              fee: rows.reduce((n, r) => n + r.fee, 0),
+              due,
+              matched: rows.filter((r) => r.status === 'matched').length,
+              waiting: 0,
+              notSettled: rows.filter((r) => r.status === 'not_settled').length,
+              short: rows.filter((r) => r.status === 'short').length,
+              over: rows.filter((r) => r.status === 'over').length,
+            },
+          });
+        }
+        case 'settlements':
+          return json(res, 200, {
+            from: '2026-10-21',
+            to: '2026-12-20',
+            settlements: (actor.erpPayouts ?? []).toReversed(),
+          });
+        case 'settlementSave': {
+          actor.erpPayouts ??= [];
+          if (
+            actor.erpPayouts.some(
+              (p) => !p.cancelledAt && p.reference === x.reference,
+            )
+          )
+            return json(res, 409, { code: 'SETTLEMENT_ALREADY_SAVED' });
+          const gross = x.lines.reduce((n, l) => n + l.gross, 0),
+            fee = x.lines.reduce((n, l) => n + l.fee, 0),
+            feeGst = x.lines.reduce((n, l) => n + l.feeGst, 0);
+          const net = gross - fee - feeGst;
+          const mdrBp = gross > 0 ? Math.round((fee * 10000) / gross) : 0;
+          actor.erpPayouts.push({
+            id: randomUUID(),
+            siteName: 'Andheri West',
+            provider: x.provider,
+            reference: x.reference,
+            settledOn: x.settledOn,
+            gross,
+            fee,
+            feeGst,
+            net,
+            mdrBp,
+            accountName: 'Bank',
+            cancelledAt: null,
+            bankMatched: false,
+            lines: x.lines,
+          });
+          return json(res, 200, {
+            id: randomUUID(),
+            gross,
+            fee,
+            feeGst,
+            net,
+            mdrBp,
+            gstLooksOff: Math.abs(feeGst - Math.round(fee * 0.18)) > 100,
+          });
+        }
+        case 'settlementCancel': {
+          const p = (actor.erpPayouts ?? []).find((q) => q.id === x.settlement);
+          if (!p) return json(res, 404, { code: 'NOT_FOUND' });
+          p.cancelledAt = new Date().toISOString();
+          return json(res, 200, { ok: true });
+        }
         case 'counters':
           return json(res, 200, {
             counters: actor.erpCounter
