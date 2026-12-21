@@ -979,21 +979,109 @@
   border: 1px dashed var(--line);
   border-radius: 12px;
 }
+/* The printed tax invoice: a narrow slip like the counter printer's. */
+.invoicePaper {
+  --paper: 80mm;
+  width: min(var(--paper), 100%);
+  margin: 0.8em 0;
+  padding: 0.8em;
+  background: #fff;
+  color: #000;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.invoicePaper[data-width='58mm'] {
+  --paper: 58mm;
+  font-size: 10px;
+}
+.invoicePaper header {
+  display: grid;
+  text-align: center;
+}
+.invoicePaper h4 {
+  text-align: center;
+  margin: 0.6em 0;
+  letter-spacing: 0.08em;
+}
+.invoicePaper h4 em {
+  font-style: normal;
+}
+.invoicePaper p,
+.nej .invoicePaper p {
+  margin: 0.4em 0;
+  color: #000;
+}
+.invoicePaper dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.1em 0.8em;
+  margin: 0.4em 0;
+}
+.invoicePaper dd {
+  margin: 0;
+  text-align: right;
+}
+.invoicePaper table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0.4em 0;
+}
+.invoicePaper th,
+.invoicePaper td {
+  padding: 0.15em 0;
+  text-align: right;
+  vertical-align: top;
+  border-bottom: 1px dashed #999;
+}
+.invoicePaper th:first-child,
+.invoicePaper td:first-child {
+  text-align: left;
+}
+.invoiceLines th:first-child {
+  width: 46%;
+}
+.invoicePaper small {
+  display: block;
+  color: #333;
+}
+.invoicePaper .invoiceDue {
+  font-weight: 750;
+  font-size: 1.2em;
+  border-top: 1px solid #000;
+  padding-top: 0.2em;
+}
+.invoicePaper footer {
+  text-align: center;
+  margin-top: 0.6em;
+  font-size: 0.9em;
+}
+.invoicePaperPick {
+  max-width: 12em;
+}
 @media print {
   body * {
     visibility: hidden;
   }
-  .posReceipt,
-  .posReceipt * {
+  .printArea,
+  .printArea * {
     visibility: visible;
   }
-  .posReceipt {
+  .printArea {
     position: absolute;
     inset: 0 auto auto 0;
     width: 80mm;
+    margin: 0;
     border: 0;
   }
-  .posReceipt button {
+  .invoicePaper.printArea {
+    width: var(--paper);
+  }
+  .printArea button,
+  .printArea label {
     display: none;
   }
 }

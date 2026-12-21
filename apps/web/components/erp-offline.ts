@@ -27,7 +27,16 @@ export type Snapshot = {
   site: string;
   at: string;
   today: string;
-  store: { name: string; code: string; unit: string; gstin: string | null };
+  store: {
+    name: string;
+    code: string;
+    unit: string;
+    gstin: string | null;
+    /** Printed on the tax invoice; missing on copies saved before they were sent. */
+    address?: string | null;
+    stateCode?: string | null;
+    city?: string | null;
+  };
   /** The company's privacy notice and who answers requests. */
   privacy?: { notice: string; contact: string };
   policy: {

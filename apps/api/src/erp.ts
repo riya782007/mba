@@ -67,6 +67,7 @@ const READS = new Set([
   'promotions',
   'price',
   'findBill',
+  'billPrint',
   'bills',
   'day',
   'customers',
@@ -141,6 +142,7 @@ const COUNTER_READS = new Set([
   'price',
   'promotions',
   'findBill',
+  'billPrint',
   'bills',
   'day',
   'customers',
@@ -553,6 +555,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return retail.bill(c, x);
     case 'findBill':
       return retail.findBill(c, x);
+    case 'billPrint':
+      return retail.billPrint(c, x);
     case 'bills':
       return retail.bills(c, x);
     case 'dayOpen':

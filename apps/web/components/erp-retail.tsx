@@ -1,5 +1,6 @@
 'use client';
 
+import { type InvoiceView, invoiceView } from '@mba/erp-core';
 import {
   type ReactNode,
   useCallback,
@@ -8,6 +9,7 @@ import {
   useState,
 } from 'react';
 
+import { InvoicePaper, PaperPicker, usePaperWidth } from './erp-invoice';
 import {
   type DeviceCounter,
   deviceId,
@@ -158,6 +160,9 @@ type Quote = {
   promotions: { code: string; discount: number }[];
 };
 type Receipt = {
+  id?: string;
+  /** The printed tax invoice or credit note, once built. */
+  invoice?: InvoiceView;
   no: string;
   payable: number;
   change: number;
@@ -648,7 +653,47 @@ export function CounterTab({
     setCounter(next);
     setQueue(await waiting(site));
     const p = local.priced;
+    const names = new Map(snap.items.map((i) => [i.id, i.name]));
+    // The bill is already kept: a paper that can't be built must not stop
+    // the counter, or the cashier may save the same sale twice.
+    let invoice: InvoiceView | undefined;
+    try {
+      invoice = invoiceView({
+        seller: {
+          legalName: snap.store.unit,
+          address: snap.store.address ?? null,
+          gstin: snap.store.gstin,
+          stateCode: snap.store.stateCode ?? null,
+          store: snap.store.name,
+          city: snap.store.city ?? null,
+        },
+        no,
+        date,
+        at: body.offline.at,
+        customer: { phone: phone || null, name: null },
+        lines: p.lines.map((l, n) => ({
+          name: names.get(cart[n]?.item as string) ?? '',
+          hsn: local.input[n]?.hsn ?? '',
+          qty: local.input[n]?.qty ?? 0,
+          price: local.input[n]?.price ?? 0,
+          discount: l.promoDiscount + l.manualDiscount,
+          taxable: l.taxable,
+          rate: l.rate,
+          cgst: l.cgst,
+          sgst: l.sgst,
+          igst: l.igst,
+        })),
+        roundOff: p.roundOff,
+        payable: p.payable,
+        tenders: payTenders,
+        offline: true,
+        contact: contact || null,
+      });
+    } catch {
+      invoice = undefined;
+    }
     setReceipt({
+      ...(invoice ? { invoice } : {}),
       ...(phone && contact ? { privacy: contact } : {}),
       no,
       payable: p.payable,
@@ -1221,7 +1266,12 @@ export function CounterTab({
           </p>
         )}
         {receipt && (
-          <ReceiptCard bi={bi} r={receipt} close={() => setReceipt(null)} />
+          <ReceiptCard
+            bi={bi}
+            call={call}
+            r={receipt}
+            close={() => setReceipt(null)}
+          />
         )}
       </section>
     </div>
@@ -1468,44 +1518,70 @@ function CounterPanel({
 
 function ReceiptCard({
   bi,
+  call,
   r,
   close,
 }: {
   bi: Bi;
+  call: Call;
   r: Receipt;
   close: () => void;
 }) {
+  const [invoice, setInvoice] = useState<InvoiceView | null>(r.invoice ?? null);
+  const [width, setWidth] = usePaperWidth();
+  useEffect(() => {
+    if (r.invoice || !r.id) return;
+    let live = true;
+    call({ action: 'billPrint', bill: r.id })
+      .then((v) => live && setInvoice(v as InvoiceView))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [call, r.id, r.invoice]);
   return (
-    <div className="posReceipt" role="status">
+    <div
+      className={invoice ? 'posReceipt' : 'posReceipt printArea'}
+      role="status"
+    >
       <h3>
         {r.payable < 0
           ? bi('Refund saved', 'रिफ़ंड सहेजा गया')
           : bi('Bill saved', 'बिल सहेजा गया')}{' '}
         · {r.no}
       </h3>
-      <dl className="posTotals">
-        <FragmentRow
-          label={bi('Taxable value', 'कर योग्य मूल्य')}
-          value={rupees(r.taxable)}
-        />
-        {r.cgst !== 0 && <FragmentRow label="CGST" value={rupees(r.cgst)} />}
-        {r.sgst !== 0 && <FragmentRow label="SGST" value={rupees(r.sgst)} />}
-        {r.igst !== 0 && <FragmentRow label="IGST" value={rupees(r.igst)} />}
-        {r.roundOff !== 0 && (
+      {invoice ? (
+        r.change > 0 && (
+          <dl className="posTotals">
+            <dt className="posDue">{bi('Change given', 'वापस दिए')}</dt>
+            <dd className="posDue">{rupees(r.change)}</dd>
+          </dl>
+        )
+      ) : (
+        <dl className="posTotals">
           <FragmentRow
-            label={bi('Rounding', 'राउंडिंग')}
-            value={rupees(r.roundOff)}
+            label={bi('Taxable value', 'कर योग्य मूल्य')}
+            value={rupees(r.taxable)}
           />
-        )}
-        <dt className="posDue">{bi('Total', 'कुल')}</dt>
-        <dd className="posDue">{rupees(r.payable)}</dd>
-        {r.change > 0 && (
-          <FragmentRow
-            label={bi('Change given', 'वापस दिए')}
-            value={rupees(r.change)}
-          />
-        )}
-      </dl>
+          {r.cgst !== 0 && <FragmentRow label="CGST" value={rupees(r.cgst)} />}
+          {r.sgst !== 0 && <FragmentRow label="SGST" value={rupees(r.sgst)} />}
+          {r.igst !== 0 && <FragmentRow label="IGST" value={rupees(r.igst)} />}
+          {r.roundOff !== 0 && (
+            <FragmentRow
+              label={bi('Rounding', 'राउंडिंग')}
+              value={rupees(r.roundOff)}
+            />
+          )}
+          <dt className="posDue">{bi('Total', 'कुल')}</dt>
+          <dd className="posDue">{rupees(r.payable)}</dd>
+          {r.change > 0 && (
+            <FragmentRow
+              label={bi('Change given', 'वापस दिए')}
+              value={rupees(r.change)}
+            />
+          )}
+        </dl>
+      )}
       {r.points && (
         <p className="posStatus">
           {[
@@ -1538,7 +1614,7 @@ function ReceiptCard({
             .join(' · ')}
         </p>
       )}
-      {r.privacy && (
+      {r.privacy && !invoice && (
         <p className="posStatus">
           {bi(
             'To see, correct or erase your mobile number, contact',
@@ -1571,8 +1647,14 @@ function ReceiptCard({
           )}
         </p>
       )}
+      {invoice && <InvoicePaper v={invoice} width={width} />}
+      {invoice && <PaperPicker bi={bi} width={width} set={setWidth} />}
       <button type="button" onClick={() => window.print()}>
-        {bi('Print', 'प्रिंट')}
+        {invoice
+          ? invoice.title === 'credit_note'
+            ? bi('Print credit note', 'क्रेडिट नोट प्रिंट करें')
+            : bi('Print invoice', 'इनवॉइस प्रिंट करें')
+          : bi('Print', 'प्रिंट')}
       </button>{' '}
       <button type="button" onClick={close}>
         {bi('Next customer', 'अगला ग्राहक')}
@@ -1625,6 +1707,9 @@ export function DayTab({
   const [site, pick] = useState(stores[0]?.id ?? '');
   const [d, setD] = useState<DayView | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
+  // A reprint of a saved bill: the paper says DUPLICATE.
+  const [copy, setCopy] = useState<InvoiceView | null>(null);
+  const [width, setWidth] = usePaperWidth();
   const [deposit, setDeposit] = useState('');
   const [keep, setKeep] = useState('');
   const [note, setNote] = useState('');
@@ -1938,8 +2023,40 @@ export function DayTab({
                 {b.tenders.map((t) => MODE[t.mode]?.[0] ?? t.mode).join(' + ')}
               </span>
               <span>{rupees(b.payable)}</span>
+              <span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setCopy(
+                        (await call({
+                          action: 'billPrint',
+                          bill: b.id,
+                          duplicate: true,
+                        })) as InvoiceView,
+                      );
+                    } catch (e) {
+                      say(errText(e));
+                    }
+                  }}
+                >
+                  {bi('Print copy', 'कॉपी प्रिंट करें')}
+                </button>
+              </span>
             </div>
           ))}
+        </section>
+      )}
+      {copy && (
+        <section className="posReceipt" aria-label={copy.no}>
+          <InvoicePaper v={copy} width={width} />
+          <PaperPicker bi={bi} width={width} set={setWidth} />
+          <button type="button" onClick={() => window.print()}>
+            {bi('Print', 'प्रिंट')}
+          </button>{' '}
+          <button type="button" onClick={() => setCopy(null)}>
+            {bi('Close', 'बंद करें')}
+          </button>
         </section>
       )}
     </div>

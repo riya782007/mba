@@ -6045,6 +6045,53 @@ describe('authenticated account API', () => {
       await ok(payout);
     }
 
+    // The printed bill: a tax invoice, or a credit note for a refund, that
+    // adds up to the bill and names each item's HSN code.
+    {
+      freshMinute();
+      const days = ['2026-12-10', '2026-12-11', '2026-12-12', offDate];
+      const printed: {
+        no: string;
+        title: string;
+        totals: { payable: number };
+      }[] = [];
+      for (const date of days)
+        for (const bill of (await ok({ action: 'bills', site: mum, date }))
+          .bills as { id: string; payable: string; no: string }[]) {
+          const paper = await ok({ action: 'billPrint', bill: bill.id });
+          expect(paper.no).toBe(bill.no);
+          expect(paper.totals.payable).toBe(Number(bill.payable));
+          expect(paper.seller).toMatchObject({
+            legalName: 'Kurta Ghar LLP',
+            gstin: '27AAPFU0939F1ZV',
+          });
+          expect(
+            paper.lines.every((l: { hsn: string }) =>
+              /^[0-9]{4,8}$/.test(l.hsn),
+            ),
+          ).toBe(true);
+          printed.push(paper);
+        }
+      expect(printed.length).toBeGreaterThan(2);
+      expect(printed.some((p) => p.title === 'tax_invoice')).toBe(true);
+      for (const p of printed.filter((p) => p.title === 'credit_note'))
+        expect(p.totals.payable).toBeLessThan(0);
+      const first = printed[0] as { no: string };
+      expect(first.no).toBeTruthy();
+      const bill = (
+        (await ok({ action: 'findBill', q: first.no })).bills as {
+          id: string;
+        }[]
+      )[0]?.id;
+      expect(
+        (await ok({ action: 'billPrint', bill, duplicate: true })).duplicate,
+      ).toBe(true);
+      await refused(
+        { action: 'billPrint', bill: randomUUID() },
+        'BILL_NOT_FOUND',
+      );
+    }
+
     // Shopper privacy: notice, requests with their 90-day limit, a copy of
     // what is held, erasure on request and the retention rule.
     {

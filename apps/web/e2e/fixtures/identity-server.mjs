@@ -1817,7 +1817,70 @@ async function route(req, res) {
             variance: 0,
           });
         case 'bills':
-          return json(res, 200, { bills: [] });
+          return json(res, 200, {
+            bills: actor.erpBilled
+              ? [
+                  {
+                    id: '77777777-7777-4777-8777-777777777743',
+                    no: 'MB/00043',
+                    payable: 143800,
+                    lines: [{ id: '1' }],
+                    tenders: [{ mode: 'cash', amount: 143800 }],
+                  },
+                ]
+              : [],
+          });
+        case 'billPrint':
+          return json(res, 200, {
+            title: 'tax_invoice',
+            duplicate: Boolean(x.duplicate),
+            offline: false,
+            seller: {
+              legalName: 'Newvora Fashions Pvt Ltd',
+              address: '12 Link Road, Andheri West',
+              gstin: '27AAPFU0939F1ZV',
+              stateCode: '27',
+              store: 'Andheri West',
+              city: 'Mumbai',
+            },
+            no: 'MB/00043',
+            date: '2026-12-17',
+            time: '10:05',
+            refNo: null,
+            customer: { phone: 'XXXXXX3210', name: null },
+            lines: [
+              {
+                name: 'Crew Neck Tee M / Black',
+                hsn: '6109',
+                qty: '2',
+                price: 89900,
+                discount: 35960,
+                taxable: 136990,
+                ratePct: 5,
+                tax: 6850,
+                amount: 143840,
+              },
+            ],
+            taxes: [
+              { ratePct: 5, taxable: 136990, cgst: 3425, sgst: 3425, igst: 0 },
+            ],
+            totals: {
+              pieces: '2',
+              discount: 35960,
+              taxable: 136990,
+              cgst: 3425,
+              sgst: 3425,
+              igst: 0,
+              roundOff: -40,
+              payable: 143800,
+            },
+            words: 'Rupees one thousand four hundred and thirty-eight only',
+            tenders: [
+              { mode: 'loyalty', amount: 12000 },
+              { mode: 'cash', amount: 131800 },
+            ],
+            contact: 'privacy@newvora.in',
+          });
         case 'findBill':
           return json(res, 200, {
             bills: [
@@ -2117,6 +2180,9 @@ async function route(req, res) {
               code: 'MUM1',
               unit: 'Newvora Fashions Pvt Ltd',
               gstin: '27AAPFU0939F1ZV',
+              address: '12 Link Road, Andheri West',
+              stateCode: '27',
+              city: 'Mumbai',
             },
             policy: {
               maxManualDiscountBp: 1000,
@@ -2147,6 +2213,7 @@ async function route(req, res) {
               flags: [],
             });
           }
+          actor.erpBilled = true;
           return json(res, 200, {
             id: randomUUID(),
             no: 'MB/00043',

@@ -563,6 +563,12 @@ export const erpCommand = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('bills'), site: id, date }),
   z.strictObject({
+    action: z.literal('billPrint'),
+    bill: id,
+    /** A reprint: the paper says DUPLICATE. */
+    duplicate: z.boolean().default(false),
+  }),
+  z.strictObject({
     action: z.literal('pettyCash'),
     site: id,
     head: z.string().trim().min(1).max(40),

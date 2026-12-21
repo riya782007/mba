@@ -2,6 +2,7 @@ import { type ErpCommand, sitePolicy } from '@mba/contracts';
 import {
   type BillLineIn,
   counterDocNo,
+  invoiceView,
   mulDiv,
   priceBill,
   priceCounterBill,
@@ -757,6 +758,85 @@ export const billLines = (
 function billScope(c: Ctx) {
   if (c.role === 'owner' || c.role === 'admin') return sql`true`;
   return sql`(not exists(select 1 from erp_site_user u where u.user_id=${c.user}) or b.site_id in (select site_id from erp_site_user u where u.user_id=${c.user}))`;
+}
+
+// The printed bill: a GST tax invoice, or a credit note for a refund, with the
+// seller, each item's HSN and the tax by rate (Rule 46 and 53). Counter staff
+// print only bills of stores they may use.
+export async function billPrint(c: Ctx, x: Cmd<'billPrint'>) {
+  const b = (
+    await rows<{
+      legalName: string;
+      address: string | null;
+      gstin: string | null;
+      stateCode: string | null;
+      store: string;
+      city: string | null;
+      no: string;
+      date: string;
+      at: string;
+      phone: string | null;
+      name: string | null;
+      roundOff: string;
+      payable: string;
+      refNo: string | null;
+      offline: boolean;
+      contact: string | null;
+    }>(
+      c.tx,
+      sql`select u.legal_name "legalName",u.address,u.gstin,u.state_code "stateCode",st.name store,st.city,
+        b.doc_no no,b.bill_date::text date,b.created_at::text at,b.customer_phone phone,b.customer_name name,
+        b.round_off "roundOff",b.payable,(select doc_no from erp_bill r where r.id=b.ref_bill_id) "refNo",
+        b.offline_at is not null offline,(select contact from erp_privacy) contact
+        from erp_bill b join erp_site st on st.id=b.site_id join erp_org_unit u on u.id=b.ou_id
+        where b.id=${x.bill} and ${billScope(c)}`,
+    )
+  )[0];
+  if (!b) fail('BILL_NOT_FOUND', 404);
+  const lines = await rows<Record<string, string>>(
+    c.tx,
+    sql`select s.name||' '||i.size||' / '||i.colour name,s.hsn,l.qty,l.price,(l.promo_discount+l.manual_discount) discount,l.taxable,l.rate,l.cgst,l.sgst,l.igst
+      from erp_bill_line l join erp_item i on i.id=l.item_id join erp_style s on s.id=i.style_id where l.bill_id=${x.bill} order by l.line_no`,
+  );
+  const tenders = await rows<{ mode: string; amount: string }>(
+    c.tx,
+    sql`select mode,sum(amount) amount from erp_bill_tender where bill_id=${x.bill} group by mode order by mode`,
+  );
+  return guard(() =>
+    invoiceView({
+      seller: {
+        legalName: b.legalName,
+        address: b.address,
+        gstin: b.gstin,
+        stateCode: b.stateCode,
+        store: b.store,
+        city: b.city,
+      },
+      no: b.no,
+      date: b.date,
+      at: b.at,
+      customer: { phone: b.phone, name: b.name },
+      lines: lines.map((l) => ({
+        name: String(l.name),
+        hsn: String(l.hsn),
+        qty: Number(l.qty),
+        price: Number(l.price),
+        discount: Number(l.discount),
+        taxable: Number(l.taxable),
+        rate: Number(l.rate),
+        cgst: Number(l.cgst),
+        sgst: Number(l.sgst),
+        igst: Number(l.igst),
+      })),
+      roundOff: Number(b.roundOff),
+      payable: Number(b.payable),
+      tenders: tenders.map((t) => ({ mode: t.mode, amount: Number(t.amount) })),
+      refNo: b.refNo,
+      duplicate: x.duplicate,
+      offline: b.offline,
+      contact: b.contact,
+    }),
+  );
 }
 
 export async function findBill(c: Ctx, x: Cmd<'findBill'>) {
