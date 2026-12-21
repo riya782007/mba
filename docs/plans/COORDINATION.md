@@ -25,23 +25,22 @@ start or finish one.
 
 ## Migrations
 
-| Number | Feature              | Status                     |
-| ------ | -------------------- | -------------------------- |
-| 0021   | Franchise sales      | merged, live not confirmed |
-| 0022   | Stock count          | merged, live not confirmed |
-| 0023   | Loyalty points       | merged, live not confirmed |
-| 0024   | Shopper consent      | merged, live not confirmed |
-| 0025   | Offline counter      | merged, live not confirmed |
-| 0026   | Card and UPI payouts | claimed by Claude          |
-| 0027   | Shopper privacy      | claimed by Claude          |
-| 0028   | next free            |                            |
+| Number | Feature              | Status        |
+| ------ | -------------------- | ------------- |
+| 0021   | Franchise sales      | live verified |
+| 0022   | Stock count          | live verified |
+| 0023   | Loyalty points       | live verified |
+| 0024   | Shopper consent      | live verified |
+| 0025   | Offline counter      | live verified |
+| 0026   | Card and UPI payouts | live verified |
+| 0027   | Shopper privacy      | live verified |
+| 0028   | next free            |               |
 
 ## In progress
 
-| Item                 | Agent  | Branch                 |
-| -------------------- | ------ | ---------------------- |
-| Card and UPI payouts | Claude | `feat/erp-settlements` |
-| Shopper privacy      | Claude | `feat/erp-privacy`     |
+| Item                         | Agent | Branch                 |
+| ---------------------------- | ----- | ---------------------- |
+| Command bar and report links | Codex | `feat/erp-command-bar` |
 
 ## Lanes for what's next
 
@@ -65,6 +64,6 @@ can change it.
 **Needs the owner first:** e-invoice and e-way bill (a GSP account), marketplace
 orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
-## Waiting on the owner
+## Production status
 
-- Run migrations 0021 to 0025 on the live database, in order (0026 and 0027 once those branches merge).
+Verified through 0027 on Neon main. The next migration number remains 0028.

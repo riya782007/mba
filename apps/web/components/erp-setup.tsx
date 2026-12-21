@@ -24,6 +24,12 @@ import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { ImportCard } from './erp-import';
 import { LoyaltyCard } from './erp-loyalty';
+import {
+  CommandBar,
+  type Report,
+  reportNames,
+  setAddress,
+} from './erp-navigation';
 import { OpeningStockCard } from './erp-opening';
 import { PrivacyCard } from './erp-privacy';
 import { ProductionTab } from './erp-production';
@@ -116,6 +122,7 @@ const TABS = [
   'gst',
   'reports',
 ] as const;
+type Tab = (typeof TABS)[number];
 const COUNTER_TABS = new Set(['counter', 'day']);
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
 const fy = (d = new Date()) => {
@@ -183,11 +190,31 @@ export function ErpSetup({ org }: { org: string }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  // Cashiers and store managers land on the counter.
   const role = v?.role;
+  const manages = role === 'owner' || role === 'admin';
+  const tabs = manages ? TABS : TABS.filter((t) => COUNTER_TABS.has(t));
+  const [revision, remount] = useState(0);
   useEffect(() => {
-    if (role && role !== 'owner' && role !== 'admin') go('counter');
-  }, [role]);
+    if (!role) return;
+    function restore() {
+      const requested = new URLSearchParams(location.search).get('tab');
+      const allowed = TABS.find(
+        (t) => t === requested && (manages || COUNTER_TABS.has(t)),
+      );
+      go(allowed ?? (manages ? 'units' : 'counter'));
+      remount((n) => n + 1);
+    }
+    restore();
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [role, manages]);
+  function navigate(next: Tab, report?: Report) {
+    if (!tabs.includes(next) || (!report && next === tab)) return;
+    setAddress(next, { report }, true);
+    go(next);
+    say('');
+    remount((n) => n + 1);
+  }
   const loadDocs = useCallback(async () => {
     const get = async (kind: string) =>
       ((await call({ action: 'documents', kind })) as { documents: never[] })
@@ -294,14 +321,23 @@ export function ErpSetup({ org }: { org: string }) {
     gst: bi('GST returns', 'GST रिटर्न'),
     reports: bi('Reports', 'रिपोर्ट'),
   };
-  const manages = v.role === 'owner' || v.role === 'admin';
-  const tabs = manages ? TABS : TABS.filter((t) => COUNTER_TABS.has(t));
+  const entries = [
+    ...tabs.map((t) => ({ tab: t, label: tabName[t] })),
+    ...(manages
+      ? Object.entries(reportNames(bi)).map(([key, label]) => ({
+          tab: 'reports' as const,
+          report: key as Report,
+          label,
+        }))
+      : []),
+  ];
 
   return (
     <main className="nej" aria-busy={busy}>
       <header>
         <strong>{bi('Retail ERP · Setup', 'रिटेल ERP · सेटअप')}</strong>
         <div>
+          <CommandBar entries={entries} bi={bi} open={navigate} />
           <a href="/orgs">{bi('My shop', 'मेरी दुकान')}</a>
         </div>
       </header>
@@ -310,7 +346,7 @@ export function ErpSetup({ org }: { org: string }) {
           <button
             key={name}
             aria-pressed={tab === name}
-            onClick={() => go(name)}
+            onClick={() => navigate(name)}
           >
             {tabName[name]}
           </button>
@@ -337,7 +373,7 @@ export function ErpSetup({ org }: { org: string }) {
       <fieldset key={org} disabled={busy}>
         {manages && tab === 'dashboard' && (
           <ManagementTab
-            key={org}
+            key={revision}
             bi={bi}
             units={v.units}
             sites={v.sites}
@@ -347,7 +383,7 @@ export function ErpSetup({ org }: { org: string }) {
         {manages && tab === 'planning' && (
           <RestockCard bi={bi} sites={v.sites} call={call} />
         )}
-        {tab === 'units' && (
+        {manages && tab === 'units' && (
           <div className="nejGrid">
             <section className="nejCard">
               <h3>{tabName.units}</h3>
@@ -738,7 +774,13 @@ export function ErpSetup({ org }: { org: string }) {
         )}
         {tab === 'reports' && (
           <>
-            <ReportsTab bi={bi} units={v.units} sites={v.sites} call={call} />
+            <ReportsTab
+              key={revision}
+              bi={bi}
+              units={v.units}
+              sites={v.sites}
+              call={call}
+            />
             <RestockCard bi={bi} sites={v.sites} call={call} />
             <ShoppersCard bi={bi} sites={v.sites} call={call} />
             {manages && <PrivacyCard bi={bi} call={call} />}
