@@ -2379,6 +2379,71 @@ describe('authenticated account API', () => {
       lines: [{ item: A, qty: 6000, poLine: lineA }],
     });
     expect(g1).toMatchObject({ docNo: 'GR/00001', value: 60000 });
+    // Labels for the receipt go to a label counter's print queue.
+    expect(
+      (await erp({ action: 'labelPrint', counter: 'Main', grc: g1.id })).body,
+    ).toMatchObject({ code: 'LABEL_COUNTER_NOT_FOUND' });
+    await db.withTenant({ userId: me.id, orgId: shop }, (tx) =>
+      tx.execute(
+        sql`insert into counter_printer(id,org_id,counter,profile)values(${randomUUID()},${shop},'Main','{}'::jsonb)`,
+      ),
+    );
+    expect(await ok({ action: 'labelCounters' })).toEqual({
+      counters: ['Main'],
+    });
+    const printed = await ok({
+      action: 'labelPrint',
+      counter: 'Main',
+      grc: g1.id,
+    });
+    expect(printed).toMatchObject({ counter: 'Main', total: 6, items: 1 });
+    expect(
+      await ok({
+        action: 'labelPrint',
+        counter: 'Main',
+        lines: [
+          { item: A, copies: 2 },
+          { item: A, copies: 1 },
+        ],
+      }),
+    ).toMatchObject({ total: 3, items: 1 });
+    expect(
+      (
+        await erp({
+          action: 'labelPrint',
+          counter: 'Main',
+          grc: g1.id,
+          lines: [{ item: A, copies: 1 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'LABELS_GRC_OR_ITEMS' });
+    expect(
+      (
+        await erp({
+          action: 'labelPrint',
+          counter: 'Main',
+          lines: [{ item: randomUUID(), copies: 1 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'ITEM_NOT_FOUND' });
+    const queued = await db.withTenant(
+      { userId: me.id, orgId: shop },
+      async (tx) =>
+        (
+          await tx.execute<{
+            total: number;
+            state: string;
+            snapshot: { copies: number; p: { id: string; code: string } }[];
+          }>(
+            sql`select total,state,snapshot from print_job where id=${printed.id}`,
+          )
+        ).rows[0],
+    );
+    expect(queued).toMatchObject({
+      total: 6,
+      state: 'ready',
+      snapshot: [{ copies: 6, p: { id: A } }],
+    });
     expect(
       (
         await erp({

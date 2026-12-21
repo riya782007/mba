@@ -1857,6 +1857,17 @@ async function route(req, res) {
                 ]
               : [],
           });
+        case 'labelCounters':
+          return json(res, 200, { counters: ['Main counter'] });
+        case 'labelPrint':
+          if (Boolean(x.grc) === Boolean(x.lines?.length))
+            return json(res, 400, { code: 'LABELS_GRC_OR_ITEMS' });
+          return json(res, 200, {
+            id: randomUUID(),
+            counter: x.counter,
+            total: x.grc ? 6 : x.lines.reduce((n, l) => n + l.copies, 0),
+            items: x.grc ? 1 : x.lines.length,
+          });
         case 'billPrint':
           return json(res, 200, {
             title: 'tax_invoice',
