@@ -1,0 +1,73 @@
+.nej .erpFind {
+  background: var(--tint);
+  gap: 0.65rem;
+}
+.erpFind kbd {
+  font-size: 0.78em;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  padding: 0.1em 0.4em;
+}
+.nej .erpCommands {
+  margin: auto;
+  width: min(32rem, 93vw);
+  padding: 1.25rem;
+  background: var(--sheet);
+  color: var(--foreground);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 20px 75px #00180944;
+}
+.erpCommands::backdrop {
+  background: rgb(5 25 20 / 45%);
+}
+.erpCommands label {
+  font-weight: 700;
+}
+.erpCommands .erpClose {
+  position: absolute;
+  right: 0.55rem;
+  top: 0.4rem;
+  font-size: 1.35rem;
+  padding: 0.25em 0.65em;
+}
+.nej .erpCommands input {
+  width: 100%;
+  margin: 1rem 0 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: inherit;
+}
+.erpCommands ul {
+  max-height: min(48dvh, 22rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+}
+.erpCommands li {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  min-height: 44px;
+  border-radius: 0.55rem;
+}
+.erpCommands li[aria-selected='true'] {
+  background: var(--tint);
+  color: var(--gem);
+  font-weight: 600;
+}
+.erpCommands li:hover {
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .erpFind kbd {
+    display: none;
+  }
+}
