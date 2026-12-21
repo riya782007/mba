@@ -2,6 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
+import { LineEntry } from './erp-line-entry';
 import { FranchiseTab, SisTab } from './erp-sis';
 
 // ERP E4 sales and distribution screens: customers with credit limits, B2B
@@ -40,7 +41,6 @@ type SoLine = {
   rate: number;
   rule: string | null;
 };
-type Found = { id: string; sku: string; style: string };
 
 const rupees = (p: number | string | null | undefined) => {
   const v = Number(p ?? 0) / 100;
@@ -479,56 +479,6 @@ function Prices({ bi, lists, run }: { bi: Bi; lists: PriceList[]; run: Run }) {
   );
 }
 
-function ItemPicker({
-  bi,
-  call,
-  pick,
-}: {
-  bi: Bi;
-  call: Call;
-  pick: (f: Found) => void;
-}) {
-  const [q, setQ] = useState('');
-  const [hits, setHits] = useState<Found[]>([]);
-  return (
-    <>
-      <input
-        type="search"
-        aria-label={bi('Find item by SKU or name', 'SKU या नाम से आइटम खोजें')}
-        placeholder={bi('Find item by SKU or name', 'SKU या नाम से आइटम खोजें')}
-        value={q}
-        onChange={(e) => {
-          const t = e.target.value;
-          setQ(t);
-          if (t.trim().length < 2) return setHits([]);
-          void call({ action: 'lookup', q: t.trim() })
-            .then((r) => setHits((r as { items: Found[] }).items))
-            .catch(() => setHits([]));
-        }}
-      />
-      {hits.length > 0 && (
-        <div className="nejList posHits">
-          {hits.map((h) => (
-            <button
-              type="button"
-              className="erpRow"
-              key={h.id}
-              onClick={() => {
-                pick(h);
-                setQ('');
-                setHits([]);
-              }}
-            >
-              <b>{h.sku}</b>
-              <span>{h.style}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
 function Orders({
   bi,
   units,
@@ -755,17 +705,18 @@ function Orders({
           <L label={bi('Date', 'तारीख')}>
             <input name="date" type="date" defaultValue={today()} required />
           </L>
-          <ItemPicker
+          <LineEntry
+            sales
             bi={bi}
             call={call}
-            pick={(f) =>
+            pick={(f) => {
               setLines((v) => [
                 ...v,
                 { item: f.id, sku: f.sku, qty: '1', disc: '' },
-              ])
-            }
-          />
-          <div className="erpLines">
+              ]);
+              return lines.length;
+            }}
+          >
             {lines.map((l, i) => (
               <div className="erpLine" key={l.item + i}>
                 <b>{l.sku}</b>
@@ -807,7 +758,7 @@ function Orders({
                 </button>
               </div>
             ))}
-          </div>
+          </LineEntry>
           <p>
             {bi(
               "Rates come from the customer's price list. An order that takes the customer over the credit limit goes on hold until the owner or an admin releases it.",

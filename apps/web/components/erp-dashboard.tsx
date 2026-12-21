@@ -9,6 +9,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 import { csv, Table } from './erp-gst';
+import { readFilters, setAddress } from './erp-navigation';
 
 type Bi = (en: string, hi: string) => string;
 type Place = { id: string; code: string; name: string };
@@ -137,16 +138,21 @@ export function ManagementTab({
   sites: Place[];
   units: { id: string; code: string }[];
 }) {
-  const [filters, set] = useState<Filters>(() => ({
-    ...dates('month'),
-    preset: 'month',
-    unit: '',
-  }));
+  const [filters, set] = useState<Filters>(() => {
+    const f = readFilters('dashboard');
+    const unit = units.find((u) => u.id === f.unit)?.id ?? '';
+    if (f.from && f.to)
+      return { from: f.from, to: f.to, preset: 'custom', unit };
+    return { ...dates('month'), preset: 'month', unit };
+  });
   const [data, show] = useState<Dashboard | null>(null);
   const [error, say] = useState('');
   const [busy, wait] = useState(false);
   const request = useRef(0);
   const { unit, from, to, preset } = filters;
+  useEffect(() => {
+    setAddress('dashboard', { unit, from, to });
+  }, [unit, from, to]);
   const scope = units.find((u) => u.id === unit)?.code ?? 'All';
   function change(patch: Partial<Filters>) {
     request.current++;

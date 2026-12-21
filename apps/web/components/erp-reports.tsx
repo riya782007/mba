@@ -1,9 +1,15 @@
 'use client';
 
 import type { LoyaltyReconciliation } from '@mba/erp-core';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { csv, Table } from './erp-gst';
+import {
+  readFilters,
+  type Report as Kind,
+  reportNames,
+  setAddress,
+} from './erp-navigation';
 
 // ERP E7 reports: sales register with margin, store × month cross-tab, stock
 // ageing, receivables and payables ageing, P&L and balance sheet.
@@ -11,15 +17,6 @@ import { csv, Table } from './erp-gst';
 type Bi = (en: string, hi: string) => string;
 type Call = (body: Record<string, unknown>) => Promise<unknown>;
 type Named = { id: string; code: string; name?: string; kind?: string };
-type Kind =
-  | 'loyalty'
-  | 'sales'
-  | 'franchise'
-  | 'crossTab'
-  | 'stockAge'
-  | 'receivables'
-  | 'payables'
-  | 'statements';
 type Line = { code: string; name: string; amount: number };
 
 const r = (p: number) =>
@@ -58,24 +55,28 @@ export function ReportsTab({
   sites: Named[];
   call: Call;
 }) {
-  const [kind, setKind] = useState<Kind>('sales');
-  const [by, setBy] = useState('style');
-  const [unit, setUnit] = useState('');
-  const [site, setSite] = useState('');
-  const [from, setFrom] = useState(() => today().slice(0, 8) + '01');
-  const [to, setTo] = useState(today);
+  const names = reportNames(bi);
+  const [initial] = useState(() => readFilters('reports'));
+  const [kind, setKind] = useState<Kind>(
+    initial.report && Object.hasOwn(names, initial.report)
+      ? (initial.report as Kind)
+      : 'sales',
+  );
+  const [by, setBy] = useState(() =>
+    initial.by && groupsFor(kind).includes(initial.by) ? initial.by : 'style',
+  );
+  const [unit, setUnit] = useState(
+    () => units.find((u) => u.id === initial.unit)?.id ?? '',
+  );
+  const [site, setSite] = useState(
+    () => sites.find((s) => s.id === initial.site)?.id ?? '',
+  );
+  const [from, setFrom] = useState(
+    () => initial.from ?? today().slice(0, 8) + '01',
+  );
+  const [to, setTo] = useState(() => initial.to ?? today());
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [msg, say] = useState('');
-  const names: Record<Kind, string> = {
-    sales: bi('Sales register & margin', 'बिक्री रजिस्टर व मार्जिन'),
-    franchise: bi('Franchise sell-through', 'फ्रैंचाइज़ी बिक्री'),
-    crossTab: bi('Store × month', 'स्टोर × महीना'),
-    stockAge: bi('Stock ageing', 'स्टॉक की उम्र'),
-    receivables: bi('Customer dues', 'ग्राहकों का बकाया'),
-    payables: bi('Vendor dues', 'वेंडर का बकाया'),
-    loyalty: bi('Loyalty reconciliation', 'लॉयल्टी अंकों का मिलान'),
-    statements: bi('P&L and balance sheet', 'लाभ-हानि व बैलेंस शीट'),
-  };
   const request = useRef(0);
   const [loading, setLoading] = useState(false);
   const period = [
@@ -86,6 +87,16 @@ export function ReportsTab({
     'loyalty',
   ].includes(kind);
   const store = kind === 'sales' || kind === 'franchise' || kind === 'stockAge';
+  useEffect(() => {
+    setAddress('reports', {
+      report: kind,
+      unit,
+      site: store ? site : '',
+      by: store ? by : '',
+      from: period ? from : '',
+      to,
+    });
+  }, [kind, unit, site, by, from, to, store, period]);
   function clear() {
     request.current++;
     setLoading(false);
@@ -118,10 +129,12 @@ export function ReportsTab({
       if (current === request.current) setLoading(false);
     }
   }
-  const groups =
-    kind === 'stockAge'
+  const groups = groupsFor(kind);
+  function groupsFor(kind: Kind) {
+    return kind === 'stockAge'
       ? ['style', 'store', 'brand', 'category']
       : ['day', 'month', 'store', 'style', 'brand', 'category'];
+  }
   const groupName: Record<string, string> = {
     day: bi('Day', 'दिन'),
     month: bi('Month', 'महीना'),

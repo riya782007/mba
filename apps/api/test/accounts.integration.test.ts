@@ -38,6 +38,7 @@ import {
 import { createAccessVerifier, requireRecentAuth } from '../src/access-token';
 import { createApplication } from '../src/application';
 import { createCognitoProvider } from '../src/cognito-account';
+import { lookup, searchStyles } from '../src/erp-stock';
 import { createLogger } from '../src/logging';
 
 const pool = 'ap-south-1_TestPool';
@@ -1792,6 +1793,49 @@ describe('authenticated account API', () => {
     ).toBe(400);
     vi.unstubAllEnvs();
   }, 30000);
+  it('searches 50,010 items with literal identifiers and isolated tenant results', async () => {
+    const shop = await postgres.seedOrganization();
+    const other = await postgres.seedOrganization();
+    // Ten sizes per style. Keep each insert within the normal query timeout.
+    await db.withTenant(shop, async (tx) => {
+      await tx.execute(sql`insert into erp_style(id,org_id,code,name,hsn)
+       select gen_random_uuid(),${shop.orgId},'CAT'||lpad(n::text,5,'0'),
+         case when n=5001 then 'नीला Cotton' else 'Basic Tee' end,'6109'
+       from generate_series(1,5001) n`);
+      for (let i = 0; i <= 5000; i += 500)
+        await tx.execute(sql`insert into erp_item(id,org_id,style_id,size,colour,sku,barcode,mrp,rsp,wsp)
+         select gen_random_uuid(),org_id,id,n::text,'Blue',code||'-'||n,'BC%'||code||'-'||n,10000,9000,8000
+         from (select * from erp_style order by code limit 500 offset ${i}) s cross join generate_series(1,10) n`);
+    });
+    const run = (who: typeof shop, q: string, page = 0) =>
+      db.withTenant(who, async (tx) => {
+        const ctx = { tx, org: who.orgId, user: who.userId, role: 'owner' };
+        return {
+          ...(await lookup(ctx, { action: 'lookup', q })),
+          ...(await searchStyles(ctx, { action: 'styles', q, page })),
+        };
+      });
+    const scan = await run(shop, 'bc%cat05001-9');
+    expect(scan.items).toMatchObject([{ sku: 'CAT05001-9' }]);
+    expect(scan.styles).toMatchObject([{ code: 'CAT05001', items: 10 }]);
+    expect((await run(shop, 'cat05001-1')).items).toMatchObject([
+      { sku: 'CAT05001-1' },
+    ]);
+    expect((await run(shop, 'नीला cot')).items).toHaveLength(10);
+    expect((await run(shop, '_')).items).toHaveLength(0);
+    expect((await run(shop, '%')).styles).toHaveLength(0);
+    const page = await run(shop, 'CAT', 1);
+    expect(page.items).toHaveLength(20);
+    expect(page.styles).toHaveLength(50);
+    expect(page.styles[0]).toMatchObject({ code: 'CAT00051', items: 10 });
+    expect(page.hasMore).toBe(true);
+    expect((await run(shop, 'CAT', 100)).hasMore).toBe(false);
+    expect(await run(other, 'BC%CAT05001-9')).toEqual({
+      items: [],
+      styles: [],
+      hasMore: false,
+    });
+  }, 60000);
   it('ERP foundation: units, sites, numbering, period locks and the item matrix', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

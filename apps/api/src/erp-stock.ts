@@ -673,11 +673,49 @@ export async function alternates(c: Ctx, x: Cmd<'alternates'>) {
   };
 }
 
+// Count variants only after paging styles. Both halves of the lookup stay
+// in the caller's tenant transaction. Treat %, _ and backslash literally.
+export async function searchStyles(c: Ctx, x: Cmd<'styles'>) {
+  const code = x.q.toUpperCase();
+  const styles = await rows(
+    c.tx,
+    sql`
+    with page as materialized (
+      select s.id,s.code,s.name,s.hsn,s.brand,s.category from erp_style s
+      where s.org_id=${c.org} and (${x.q}='' or strpos(s.code,${code})>0
+        or strpos(lower(s.name),lower(${x.q}))>0 or s.id in (
+          select style_id from erp_item where org_id=${c.org} and (sku=${code} or barcode=${code})
+        ))
+      order by s.code limit 51 offset ${x.page * 50}
+    )
+    select p.*, (select count(*)::int from erp_item i where i.org_id=${c.org} and i.style_id=p.id) items
+    from page p order by p.code`,
+  );
+  return {
+    styles: styles.slice(0, 50),
+    hasMore: styles.length > 50 && x.page < 1000,
+  };
+}
+
 export async function lookup(c: Ctx, x: Cmd<'lookup'>) {
+  const code = x.q.toUpperCase();
+  // Resolve a scan against the tenant's unique indexes before attempting
+  // a partial search. A product name must never outrank a barcode.
+  const fields = sql`i.id,i.sku,i.size,i.colour,s.name style,s.hsn,i.mrp::int mrp,i.rsp::int rsp,i.wsp::int wsp`;
+  const source = sql`from erp_item i join erp_style s on s.org_id=i.org_id and s.id=i.style_id
+    where i.org_id=${c.org} and i.active`;
+  const exact = await rows(
+    c.tx,
+    sql`select ${fields} ${source} and (i.barcode=${code} or i.sku=${code})
+    order by (i.barcode=${code}) desc nulls last, i.sku`,
+  );
+  if (exact.length) return { items: exact };
   return {
     items: await rows(
       c.tx,
-      sql`select i.id,i.sku,i.size,i.colour,s.name style,s.hsn,i.mrp::int mrp,i.rsp::int rsp,i.wsp::int wsp from erp_item i join erp_style s on s.id=i.style_id where i.active and (i.sku ilike ${x.q + '%'} or i.barcode=${x.q} or s.name ilike ${'%' + x.q + '%'}) order by i.sku limit 20`,
+      sql`select ${fields} ${source}
+      and (starts_with(i.sku,${code}) or strpos(lower(s.name),lower(${x.q}))>0)
+      order by i.sku limit 20`,
     ),
   };
 }

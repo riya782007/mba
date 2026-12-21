@@ -24,6 +24,12 @@ import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { ImportCard } from './erp-import';
 import { LoyaltyCard } from './erp-loyalty';
+import {
+  CommandBar,
+  type Report,
+  reportNames,
+  setAddress,
+} from './erp-navigation';
 import { OpeningStockCard } from './erp-opening';
 import { PrivacyCard } from './erp-privacy';
 import { ProductionTab } from './erp-production';
@@ -116,6 +122,7 @@ const TABS = [
   'gst',
   'reports',
 ] as const;
+type Tab = (typeof TABS)[number];
 const COUNTER_TABS = new Set(['counter', 'day']);
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
 const fy = (d = new Date()) => {
@@ -146,7 +153,7 @@ export function ErpSetup({ org }: { org: string }) {
     [locked, lock] = useState(false),
     [busy, wait] = useState(false),
     [styles, setStyles] = useState<Style[]>([]),
-    [q, search] = useState(''),
+    [moreStyles, setMoreStyles] = useState(false),
     [docs, setDocs] = useState<{
       po: never[];
       grc: never[];
@@ -171,10 +178,12 @@ export function ErpSetup({ org }: { org: string }) {
           unitCode: unitCodes.get(s.unit) ?? s.unit,
         })),
       });
-      setStyles(
-        ((await call({ action: 'styles', q: '' })) as { styles: Style[] })
-          .styles,
-      );
+      const first = (await call({ action: 'styles', q: '' })) as {
+        styles: Style[];
+        hasMore?: boolean;
+      };
+      setStyles(first.styles);
+      setMoreStyles(Boolean(first.hasMore));
     } catch (e) {
       if (e instanceof AccountRequestError && e.status === 402) lock(true);
       else say(e instanceof AccountRequestError ? e.code : 'LOAD_FAILED');
@@ -183,11 +192,31 @@ export function ErpSetup({ org }: { org: string }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  // Cashiers and store managers land on the counter.
   const role = v?.role;
+  const manages = role === 'owner' || role === 'admin';
+  const tabs = manages ? TABS : TABS.filter((t) => COUNTER_TABS.has(t));
+  const [revision, remount] = useState(0);
   useEffect(() => {
-    if (role && role !== 'owner' && role !== 'admin') go('counter');
-  }, [role]);
+    if (!role) return;
+    function restore() {
+      const requested = new URLSearchParams(location.search).get('tab');
+      const allowed = TABS.find(
+        (t) => t === requested && (manages || COUNTER_TABS.has(t)),
+      );
+      go(allowed ?? (manages ? 'units' : 'counter'));
+      remount((n) => n + 1);
+    }
+    restore();
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [role, manages]);
+  function navigate(next: Tab, report?: Report) {
+    if (!tabs.includes(next) || (!report && next === tab)) return;
+    setAddress(next, { report }, true);
+    go(next);
+    say('');
+    remount((n) => n + 1);
+  }
   const loadDocs = useCallback(async () => {
     const get = async (kind: string) =>
       ((await call({ action: 'documents', kind })) as { documents: never[] })
@@ -294,14 +323,23 @@ export function ErpSetup({ org }: { org: string }) {
     gst: bi('GST returns', 'GST रिटर्न'),
     reports: bi('Reports', 'रिपोर्ट'),
   };
-  const manages = v.role === 'owner' || v.role === 'admin';
-  const tabs = manages ? TABS : TABS.filter((t) => COUNTER_TABS.has(t));
+  const entries = [
+    ...tabs.map((t) => ({ tab: t, label: tabName[t] })),
+    ...(manages
+      ? Object.entries(reportNames(bi)).map(([key, label]) => ({
+          tab: 'reports' as const,
+          report: key as Report,
+          label,
+        }))
+      : []),
+  ];
 
   return (
     <main className="nej" aria-busy={busy}>
       <header>
         <strong>{bi('Retail ERP · Setup', 'रिटेल ERP · सेटअप')}</strong>
         <div>
+          <CommandBar entries={entries} bi={bi} open={navigate} />
           <a href="/orgs">{bi('My shop', 'मेरी दुकान')}</a>
         </div>
       </header>
@@ -310,7 +348,7 @@ export function ErpSetup({ org }: { org: string }) {
           <button
             key={name}
             aria-pressed={tab === name}
-            onClick={() => go(name)}
+            onClick={() => navigate(name)}
           >
             {tabName[name]}
           </button>
@@ -337,7 +375,7 @@ export function ErpSetup({ org }: { org: string }) {
       <fieldset key={org} disabled={busy}>
         {manages && tab === 'dashboard' && (
           <ManagementTab
-            key={org}
+            key={revision}
             bi={bi}
             units={v.units}
             sites={v.sites}
@@ -347,7 +385,7 @@ export function ErpSetup({ org }: { org: string }) {
         {manages && tab === 'planning' && (
           <RestockCard bi={bi} sites={v.sites} call={call} />
         )}
-        {tab === 'units' && (
+        {manages && tab === 'units' && (
           <div className="nejGrid">
             <section className="nejCard">
               <h3>{tabName.units}</h3>
@@ -646,11 +684,8 @@ export function ErpSetup({ org }: { org: string }) {
         {tab === 'items' && (
           <ItemsTab
             bi={bi}
-            styles={styles.filter((s) =>
-              (s.code + ' ' + s.name).toLowerCase().includes(q.toLowerCase()),
-            )}
-            q={q}
-            search={search}
+            first={styles}
+            more={moreStyles}
             send={send}
             call={call}
             refresh={refresh}
@@ -738,7 +773,13 @@ export function ErpSetup({ org }: { org: string }) {
         )}
         {tab === 'reports' && (
           <>
-            <ReportsTab bi={bi} units={v.units} sites={v.sites} call={call} />
+            <ReportsTab
+              key={revision}
+              bi={bi}
+              units={v.units}
+              sites={v.sites}
+              call={call}
+            />
             <RestockCard bi={bi} sites={v.sites} call={call} />
             <ShoppersCard bi={bi} sites={v.sites} call={call} />
             {manages && <PrivacyCard bi={bi} call={call} />}
@@ -928,17 +969,15 @@ function SeriesTab({
 
 function ItemsTab({
   bi,
-  styles,
-  q,
-  search,
+  first,
+  more,
   send,
   call,
   refresh,
 }: {
   bi: Bi;
-  styles: Style[];
-  q: string;
-  search: (q: string) => void;
+  first: Style[];
+  more: boolean;
   send: SendFn;
   call: (body: Record<string, unknown>) => Promise<unknown>;
   refresh: () => Promise<void>;
@@ -951,6 +990,51 @@ function ItemsTab({
     [items, setItems] = useState<
       { id: string; sku: string; size: string; colour: string; mrp: number }[]
     >([]);
+  const [q, search] = useState('');
+  const [page, setPage] = useState(0);
+  const [results, show] = useState<{ styles: Style[]; hasMore: boolean }>();
+  const [error, fail] = useState(false);
+  const [retry, again] = useState(0);
+  const initial = !q.trim() && !page;
+  const current = initial ? { styles: first, hasMore: more } : results;
+  useEffect(() => {
+    setOpen(undefined);
+    setItems([]);
+    show(undefined);
+    fail(false);
+    if (initial) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void call({ action: 'styles', q: q.trim(), page })
+        .then((r) => {
+          if (live) show(r as { styles: Style[]; hasMore: boolean });
+        })
+        .catch(() => {
+          if (live) fail(true);
+        });
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [q, page, initial, call, first, retry]);
+  const [itemError, setItemError] = useState(false);
+  useEffect(() => {
+    setItems([]);
+    setItemError(false);
+    if (!open) return;
+    let live = true;
+    void call({ action: 'items', style: open })
+      .then((r) => {
+        if (live) setItems((r as { items: typeof items }).items);
+      })
+      .catch(() => {
+        if (live) setItemError(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [open, call]);
   const count = split(sizes).length * split(colours).length;
   let band = '';
   try {
@@ -973,24 +1057,43 @@ function ItemsTab({
         <input
           type="search"
           value={q}
-          onChange={(e) => search(e.target.value)}
-          placeholder={bi('Search code or name', 'कोड या नाम खोजें')}
+          maxLength={40}
+          onChange={(e) => {
+            search(e.target.value);
+            setPage(0);
+          }}
+          aria-label={bi('Search styles', 'स्टाइल खोजें')}
+          placeholder={bi(
+            'Code, name, SKU or barcode',
+            'कोड, नाम, SKU या बारकोड',
+          )}
         />
         <div className="nejList">
-          {styles.map((s) => (
+          {error ? (
+            <button type="button" onClick={() => again((n) => n + 1)}>
+              {bi('Search failed. Retry', 'खोज विफल। फिर कोशिश करें')}
+            </button>
+          ) : (
+            <small role="status">
+              {!current
+                ? bi('Searching…', 'खोज जारी है…')
+                : !current.styles.length
+                  ? bi('No styles found', 'कोई स्टाइल नहीं मिली')
+                  : bi('Styles', 'स्टाइल') +
+                    ' ' +
+                    (page * 50 + 1) +
+                    '–' +
+                    (page * 50 + current.styles.length)}
+            </small>
+          )}
+          {current?.styles.map((s) => (
             <button
               className="erpRow"
               key={s.id}
               aria-expanded={open === s.id}
-              onClick={async () => {
-                setOpen(s.id);
-                setItems(
-                  (
-                    (await call({ action: 'items', style: s.id })) as {
-                      items: typeof items;
-                    }
-                  ).items,
-                );
+              onClick={() => {
+                setItems([]);
+                setOpen(open === s.id ? undefined : s.id);
               }}
             >
               <b>{s.code}</b>
@@ -1002,6 +1105,27 @@ function ItemsTab({
             </button>
           ))}
         </div>
+        {(page > 0 || current?.hasMore) && (
+          <div className="erpFilters">
+            <button
+              type="button"
+              disabled={!page}
+              onClick={() => setPage(page - 1)}
+            >
+              {bi('Previous styles', 'पिछली स्टाइल')}
+            </button>
+            <button
+              type="button"
+              disabled={!current?.hasMore}
+              onClick={() => setPage(page + 1)}
+            >
+              {bi('Next styles', 'अगली स्टाइल')}
+            </button>
+          </div>
+        )}
+        {open && itemError && (
+          <p role="alert">{bi('Could not load items', 'आइटम नहीं मिल सके')}</p>
+        )}
         {open && (
           <div className="nejList">
             {items.map((i) => (
