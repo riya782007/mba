@@ -70,4 +70,4 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 Verified through 0027 on Neon main. The next migration number remains 0028.
 
-Codex is checking bank statement fixture identity on `test/erp-bank-fixture`. No migration.
+Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.

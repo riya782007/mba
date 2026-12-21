@@ -903,6 +903,9 @@ test('bank and year end: statement upload, booking charges, debit note', async (
     .getByRole('button', { name: 'Bank & year end', exact: true })
     .click();
   await expect(page.getByText('Balance as per bank')).toBeVisible();
+  await expect(
+    page.getByRole('combobox', { name: 'Book to account' }),
+  ).toHaveCount(0);
   await page.getByLabel(/Bank statement/).setInputFiles({
     name: 'statement.csv',
     mimeType: 'text/csv',
@@ -913,7 +916,7 @@ test('bank and year end: statement upload, booking charges, debit note', async (
   await expect(page.getByText(/matched automatically/)).toBeVisible();
   await page
     .getByRole('combobox', { name: 'Book to account' })
-    .selectOption({ label: "3000 · Owner's capital" });
+    .selectOption({ label: '5900 · Bank charges' });
   await page.getByRole('button', { name: 'Book', exact: true }).click();
   await expect(
     page.getByText('Everything on the statement is in the books.'),
