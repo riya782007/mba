@@ -59,7 +59,7 @@ can change it.
 **Codex:** reports, dashboards and back-office speed.
 
 - Ctrl+K command bar and links that keep report filters in the address.
-- Keyboard-first entry grids for purchase and sales documents.
+- Keyboard-first entry grids for purchase and sales documents. Codex claimed this in `feat/erp-entry-keys`.
 - Search that stays fast with 50,000+ items.
 
 **Needs the owner first:** e-invoice and e-way bill (a GSP account), marketplace
