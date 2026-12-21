@@ -38,6 +38,8 @@ start or finish one.
 
 ## In progress
 
+Codex is working on 50,000-item search in `perf/erp-catalog-search`.
+
 | Item                 | Agent  | Branch                 |
 | -------------------- | ------ | ---------------------- |
 | Card and UPI payouts | Claude | `feat/erp-settlements` |
