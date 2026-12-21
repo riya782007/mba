@@ -42,6 +42,8 @@ start or finish one.
 | ---------------------------- | ----- | ---------------------- |
 | Command bar and report links | Codex | `feat/erp-command-bar` |
 
+Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
+
 ## Lanes for what's next
 
 Proposed split, so the two agents rarely touch the same screens. The owner
