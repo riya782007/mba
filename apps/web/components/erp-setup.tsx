@@ -23,7 +23,7 @@ import { StockCountCard } from './erp-count';
 import { ManagementTab } from './erp-dashboard';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
-import { ImportCard } from './erp-import';
+import { CatalogueCard, ImportCard } from './erp-import';
 import { LoyaltyCard } from './erp-loyalty';
 import {
   CommandBar,
@@ -1244,6 +1244,7 @@ function ItemsTab({
         </button>
       </form>
       <ImportCard bi={bi} call={call} done={refresh} />
+      <CatalogueCard bi={bi} call={call} done={refresh} />
     </div>
   );
 }

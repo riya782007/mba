@@ -22,6 +22,7 @@ const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
 const {
   buildDashboard,
+  catalogueRows,
   dashboardPeriod,
   checkLoyaltyRule,
   reconcile2B,
@@ -781,6 +782,85 @@ async function route(req, res) {
             return json(res, 422, { status: 422, code: 'IMPORT_HAS_ERRORS' });
           actor.erpImported = plan.summary;
           return json(res, 200, { committed: true, summary: plan.summary });
+        }
+        // One item list: two shop items from supplier bills; the second
+        // article clashes with the first item's colour and is listed.
+        case 'catalogueImport': {
+          if (!x.hsn)
+            return json(res, 422, {
+              status: 422,
+              code: 'DEFAULT_HSN_REQUIRED',
+            });
+          const variants = [
+            {
+              variant: 'v1',
+              product: 'p1',
+              article: 'KND-101',
+              name: 'Kundan Choker',
+              unit: 'piece',
+              size: '',
+              colour: 'gold',
+              sku: 'KND101G',
+              rate: 29900,
+            },
+            {
+              variant: 'v2',
+              product: 'p1',
+              article: 'KND-101',
+              name: 'Kundan Choker',
+              unit: 'piece',
+              size: '',
+              colour: 'gold',
+              sku: 'KND101X',
+              rate: 29900,
+            },
+            {
+              variant: 'v3',
+              product: 'p2',
+              article: 'ER-204',
+              name: 'Pearl Drop',
+              unit: 'pair',
+              size: '',
+              colour: 'pearl',
+              sku: 'ER204P',
+              rate: 19900,
+            },
+          ];
+          const plan = planItemImport(catalogueRows(variants, x.hsn), {
+            styles: [],
+            items: [],
+          });
+          const failed = new Set(
+            plan.results
+              .filter((r) => r.status === 'error')
+              .map((r) => r.styleCode),
+          );
+          const newItems = plan.newItems.filter(
+            (i) => !failed.has(i.styleCode),
+          ).length;
+          const summary = { ...plan.summary, newItems };
+          const results = plan.results
+            .filter((r) => r.errors.length)
+            .map((r) => ({
+              ...r,
+              article: variants[r.line - 2].article,
+              name: variants[r.line - 2].name,
+            }));
+          if (x.dryRun)
+            return json(res, 200, {
+              committed: false,
+              waiting: 3,
+              hsn: x.hsn,
+              summary,
+              results,
+            });
+          return json(res, 200, {
+            committed: true,
+            waiting: 2,
+            hsn: x.hsn,
+            summary: { ...summary, linked: 0, notLinked: 0 },
+            results,
+          });
         }
         // Loyalty, per browser context: rules saved from the settings screen;
         // the counter customer holds 120 points at ₹1, and 40 more that ran

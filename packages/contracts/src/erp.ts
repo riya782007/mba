@@ -252,6 +252,16 @@ export const erpCommand = z.discriminatedUnion('action', [
       .min(1)
       .max(1000),
   }),
+  // One item list: bring the shop's catalogue items (billing and labels) in.
+  z.strictObject({
+    action: z.literal('catalogueImport'),
+    dryRun: z.boolean(),
+    /** HSN for catalogue items that carry none; billing's own by default. */
+    hsn: z
+      .string()
+      .regex(/^[0-9]{4}([0-9]{2}){0,2}$/)
+      .optional(),
+  }),
   z.strictObject({
     action: z.literal('vendor'),
     id: id.optional(),

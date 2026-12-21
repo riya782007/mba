@@ -2191,6 +2191,117 @@ describe('authenticated account API', () => {
         })
       ).json().results[0].errors,
     ).toEqual(['DUPLICATE_BARCODE']);
+
+    // One item list: the shop's catalogue items (billing and labels) come
+    // into the ERP once, linked, and their label codes scan at the counter.
+    {
+      const catalogue = async (payload: Record<string, unknown>) => {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/me/catalogue/' + shop,
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload,
+        });
+        expect(r.statusCode, r.body.slice(0, 160)).toBe(200);
+        return r.json();
+      };
+      const made = (
+        sku: string,
+        colour: string,
+        supplier = 'Studio',
+        product?: string,
+      ) =>
+        catalogue({
+          action: 'create',
+          ...(product ? { product } : {}),
+          sku,
+          name: 'Kundan Choker',
+          article: 'knd 101',
+          supplier,
+          pack: 1,
+          colour,
+          polish: 'Gold',
+          size: '',
+          details: {
+            category: 'Necklace',
+            subcategory: '',
+            style: '',
+            tags: '',
+          },
+          rate: 29900,
+          aliases: [],
+        });
+      await made('KND101G', 'Gold');
+      const choker = (await catalogue({ action: 'view' })).items[0]
+        .product as string;
+      await made('KND101R', 'Ruby', 'Studio', choker);
+      // Another supplier's 101 is a different product: it gets its own style.
+      await made('OTH101R', 'Ruby', 'Other');
+      expect(
+        (await erp({ action: 'catalogueImport', dryRun: true })).json(),
+      ).toMatchObject({ code: 'DEFAULT_HSN_REQUIRED' });
+      const dry = (
+        await erp({ action: 'catalogueImport', dryRun: true, hsn: '7117' })
+      ).json();
+      expect(dry).toMatchObject({
+        committed: false,
+        waiting: 3,
+        summary: { newStyles: 2, newItems: 3, errors: 0 },
+      });
+      const done = (
+        await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' })
+      ).json();
+      expect(done).toMatchObject({
+        committed: true,
+        waiting: 0,
+        summary: { newItems: 3, linked: 0, notLinked: 0 },
+      });
+      // The label code is the ERP barcode: a shelf label scans at the counter.
+      const found = (await erp({ action: 'lookup', q: 'oth101r' })).json()
+        .items as { sku: string; style: string; hsn: string; rsp: number }[];
+      expect(found).toEqual([
+        expect.objectContaining({
+          // The catalogue keeps colour and polish together.
+          sku: 'KND-101-2-FREE-RUBYGOLD',
+          style: 'Kundan Choker',
+          hsn: '7117',
+          rsp: 29900,
+        }),
+      ]);
+      // Nothing is left to bring in, and a second run adds nothing.
+      expect(
+        (
+          await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' })
+        ).json(),
+      ).toMatchObject({ committed: false, waiting: 0 });
+      // A new catalogue item is picked up next time, and an ERP item made by
+      // hand for the same cell is linked instead of duplicated.
+      await made('KND101B', 'Blue', 'Studio', choker);
+      const blue = (
+        await erp({
+          action: 'importItems',
+          dryRun: false,
+          rows: [
+            {
+              styleCode: 'KND-101',
+              size: 'FREE',
+              colour: 'blue / gold',
+              mrp: '299',
+            },
+          ],
+        })
+      ).json();
+      expect(blue).toMatchObject({ committed: true });
+      expect(
+        (
+          await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' })
+        ).json(),
+      ).toMatchObject({
+        committed: true,
+        waiting: 0,
+        summary: { newItems: 0, linked: 1 },
+      });
+    }
     vi.unstubAllEnvs();
   }, 60000);
   it('ERP stock: PO maker-checker, GRC against PO, FIFO transfers, shortages and locks', async () => {
