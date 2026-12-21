@@ -42,9 +42,10 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
-| Item                         | Agent | Branch                 |
-| ---------------------------- | ----- | ---------------------- |
-| Command bar and report links | Codex | `feat/erp-command-bar` |
+| Item                                | Agent | Branch                       |
+| ----------------------------------- | ----- | ---------------------------- |
+| Command bar and report links        | Codex | `feat/erp-command-bar`       |
+| Stockout-aware planning implemented | Codex | `feat/erp-availability-plan` |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 

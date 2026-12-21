@@ -20,6 +20,10 @@ export type RestockStock = {
   item: string;
   sku: string;
   uom: string;
+  size?: string;
+  colour?: string;
+  /** Days with evidence of availability for this exact item and site. */
+  availableDays?: number;
   /** Milli-units sold (net of returns) in the window. */
   sold: number;
   /** Milli-units on hand (negative when sold short). */
@@ -32,6 +36,7 @@ export type RestockStock = {
 };
 export type RestockOptions = {
   windowDays: number;
+  adjustForStockouts?: boolean;
   coverDays: number;
   leadDays?: number;
   site?: string;
@@ -72,6 +77,11 @@ export type StockForecast = Pick<
 > & {
   code: string;
   unit: string;
+  size?: string;
+  colour?: string;
+  availableDays?: number;
+  rateDays: number;
+  calendarTarget: number;
   onOrder: number;
   perWeek: number;
   daysLeft: number;
@@ -104,6 +114,8 @@ export function planRestock(
     r: RestockStock;
     s: RestockSite;
     target: number;
+    rateDays: number;
+    calendarTarget: number;
     have: number;
     daysLeft: number;
     spare: number;
@@ -115,13 +127,11 @@ export function planRestock(
   const forecasts: StockForecast[] = [];
   const suggestions: Suggestion[] = [];
   const selected = (site: string) => !opts.site || opts.site === site;
-  const days = (qty: number, sold: number) =>
+  const days = (qty: number, sold: number, rateDays: number) =>
     sold <= 0
       ? 0
       : safe(
-          Number(
-            (BigInt(Math.max(0, qty)) * BigInt(windowDays)) / BigInt(sold),
-          ),
+          Number((BigInt(Math.max(0, qty)) * BigInt(rateDays)) / BigInt(sold)),
         );
   for (const r of stock) {
     const s = siteOf.get(r.site);
@@ -132,16 +142,28 @@ export function planRestock(
       idle.push({ site, code: s.code, item, sku, qty: onHand, value });
     const step = WHOLE.has(r.uom) ? UNIT : 1;
     // Divide once, rounding the exact requirement up to the sale unit.
-    const divisor = BigInt(windowDays * step);
-    const target =
-      s.sells && sold > 0
-        ? safe(
-            Number(
-              (BigInt(sold) * BigInt(coverDays + leadDays) + divisor - 1n) /
-                divisor,
-            ) * step,
-          )
-        : 0;
+    const observed = r.availableDays;
+    if (
+      observed !== undefined &&
+      (!Number.isInteger(observed) || observed < 0 || observed > windowDays)
+    )
+      throw new ErpError('INVALID_AVAILABLE_DAYS');
+    // A single clearance or launch day is too little evidence to extrapolate.
+    const rateDays =
+      opts.adjustForStockouts && observed !== undefined && observed >= 7
+        ? observed
+        : windowDays;
+    const required = (d: number) => {
+      if (!s.sells || sold <= 0) return 0;
+      const divisor = BigInt(d * step);
+      return safe(
+        Number(
+          (BigInt(sold) * BigInt(coverDays + leadDays) + divisor - 1n) /
+            divisor,
+        ) * step,
+      );
+    };
+    const target = required(rateDays);
     const have = safe(onHand + safe(inTransit + onOrder));
     const spare = Math.max(onHand - target, 0);
     // Only warehouses can offer pending receipts. First cover their shortages.
@@ -153,12 +175,21 @@ export function planRestock(
       s,
       target,
       have,
-      daysLeft: days(onHand, sold),
+      daysLeft: days(onHand, sold, rateDays),
+      rateDays,
+      calendarTarget: rateDays === windowDays ? target : required(windowDays),
       spare,
       pending,
       step,
     });
     buckets.set(key, bucket);
+  }
+  // Compare exact net rates, even when stores have different exposure.
+  function rateOrder(a: Row, b: Row) {
+    const diff =
+      BigInt(a.r.sold) * BigInt(b.rateDays) -
+      BigInt(b.r.sold) * BigInt(a.rateDays);
+    return diff < 0n ? -1 : diff > 0n ? 1 : 0;
   }
   const ordered = [...buckets.values()].sort(
     ([a], [b]) =>
@@ -171,7 +202,7 @@ export function planRestock(
       .sort(
         (a, b) =>
           a.daysLeft - b.daysLeft ||
-          b.r.sold - a.r.sold ||
+          rateOrder(b, a) ||
           a.s.code.localeCompare(b.s.code),
       );
     const sources = list
@@ -179,7 +210,7 @@ export function planRestock(
       .sort(
         (a, b) =>
           Number(a.s.sells) - Number(b.s.sells) ||
-          a.r.sold - b.r.sold ||
+          rateOrder(a, b) ||
           b.spare - a.spare ||
           a.s.code.localeCompare(b.s.code),
       );
@@ -193,13 +224,13 @@ export function planRestock(
     for (const n of needs) {
       const { r, s, step, have, target, daysLeft } = n;
       const { sku, item, uom, sold, site, onHand, onOrder = 0, inTransit } = r;
-      const perWeek = mulDiv(sold, 7, windowDays);
+      const perWeek = mulDiv(sold, 7, n.rateDays);
       const base = {
         sku,
         item,
         to: site,
         toCode: s.code,
-        coverDays: days(have, sold),
+        coverDays: days(have, sold, n.rateDays),
         perWeek,
       };
       const visible = selected(site);
@@ -238,6 +269,11 @@ export function planRestock(
       if (left > 0)
         suggestions.push({ ...base, from: null, fromCode: null, qty: left });
       forecasts.push({
+        size: r.size,
+        colour: r.colour,
+        availableDays: r.availableDays,
+        rateDays: n.rateDays,
+        calendarTarget: n.calendarTarget,
         sku,
         item,
         uom,

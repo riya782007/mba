@@ -613,6 +613,16 @@ async function route(req, res) {
               item: item.id,
               style: item.id,
               sku: item.sku,
+              size: item.size,
+              colour: item.colour,
+              ...(x.adjustForStockouts
+                ? {
+                    availableDays:
+                      item === items[0]
+                        ? Math.min(14, x.windowDays)
+                        : x.windowDays,
+                  }
+                : {}),
               uom: 'PCS',
               sold: sold * 1000,
               onHand: onHand * 1000,
@@ -637,6 +647,7 @@ async function route(req, res) {
               asOf: '2026-12-19',
               site: x.site,
               leadDays: x.leadDays,
+              adjustForStockouts: x.adjustForStockouts,
               windowDays: x.windowDays ?? 28,
               coverDays: x.coverDays ?? 21,
             },

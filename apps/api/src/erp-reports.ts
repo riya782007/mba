@@ -493,6 +493,33 @@ export async function restock(c: Ctx, x: Cmd<'restock'>) {
   const from = new Date(Date.parse(asOf) - (x.windowDays - 1) * 86_400_000)
     .toISOString()
     .slice(0, 10);
+  // Compress each site's history into an opening balance and event days.
+  // A sell-out day still counts, as does a sale fulfilled from negative stock.
+  // Carry positive balances through gaps without a calendar cross join.
+  const history = x.adjustForStockouts
+    ? sql`
+    events as (
+      select m.site_id site,m.item_id item,greatest(m.on_date, ${from}::date-1) d,
+        sum(m.qty) delta,bool_or(m.qty>0) supplied
+      from erp_stock_move m join sold s on s.item=m.item_id and s.site=m.site_id
+      join sites st on st.id=s.site and st.sells
+      where s.qty>0 and m.on_date<=${asOf}::date group by 1,2,3
+      union all
+      select site,item,d,0,true from lines where qty>0 group by 1,2,3
+    ), daily as (
+      select site,item,d,sum(delta) delta,bool_or(supplied) supplied
+      from events group by 1,2,3
+    ), balances as (
+      select *,sum(delta) over w closing,
+        lead(d,1,${asOf}::date+1) over w next_day
+      from daily window w as (partition by site,item order by d)
+    ), availability as (
+      select site,item,sum(
+        case when d>=${from}::date and (closing-delta>0 or supplied) then 1 else 0 end
+        + case when closing>0 then next_day-d-1 else 0 end
+      )::int days from balances group by 1,2
+    ),`
+    : sql``;
   // One statement keeps receipts and remaining commitments in the same snapshot.
   const [snapshot] = await rows<{
     sites: RestockSite[];
@@ -503,8 +530,9 @@ export async function restock(c: Ctx, x: Cmd<'restock'>) {
     sql`with sites as (
     select id,code,ou_id as unit,kind in ('store_coco','store_fofo','shop_in_shop') as sells
     from erp_site where active and kind<>'unmanaged' and (${x.unit ?? null}::uuid is null or ou_id=${x.unit ?? null}::uuid)),
-    sold as (
-          select s.site,s.item,sum(s.qty) qty from ${salesLines({ from, to: asOf })} s where s.site is not null group by 1,2),
+    lines as (select s.site,s.item,s.d,s.qty from ${salesLines({ from, to: asOf })} s join sites st on st.id=s.site),
+    sold as (select site,item,sum(qty) qty from lines group by 1,2),
+    ${history}
         held as (
           select site_id site,item_id item,sum(qty_left) qty,sum(value_left) value from erp_stock_layer where qty_left>0 group by 1,2),
         short as (
@@ -517,11 +545,13 @@ export async function restock(c: Ctx, x: Cmd<'restock'>) {
           where p.status='approved' and l.qty>l.received group by 1,2),
         keys as (select site,item from sold union select site,item from held union select site,item from short union select site,item from moving union select site,item from ordered),
         inventory as (
-          select k.site,k.item,i.sku,i.style_id style,y.uom,coalesce(so.qty,0) sold,
+          select k.site,k.item,i.sku,i.size,i.colour,i.style_id style,y.uom,coalesce(so.qty,0) sold,
+            ${x.adjustForStockouts ? sql`coalesce(av.days,0) "availableDays",` : sql``}
             coalesce(h.qty,0)-coalesce(sh.qty,0) "onHand",coalesce(m.qty,0) "inTransit",
             coalesce(o.qty,0) "onOrder",coalesce(h.value,0) value
           from keys k join sites st on st.id=k.site
           join erp_item i on i.id=k.item and i.active join erp_style y on y.id=i.style_id and y.active
+          ${x.adjustForStockouts ? sql`left join availability av on av.site=k.site and av.item=k.item` : sql``}
           left join sold so on so.site=k.site and so.item=k.item
           left join held h on h.site=k.site and h.item=k.item
           left join short sh on sh.site=k.site and sh.item=k.item

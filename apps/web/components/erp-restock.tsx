@@ -45,6 +45,7 @@ export function RestockCard({
 }) {
   const [unit, setUnit] = useState(''),
     [site, setSite] = useState(''),
+    [adjust, setAdjust] = useState(false),
     [windowDays, setWindow] = useState('28'),
     [coverDays, setCover] = useState('21'),
     [leadDays, setLead] = useState('0'),
@@ -75,6 +76,7 @@ export function RestockCard({
       setOut(
         (await call({
           action: 'restock',
+          ...(adjust ? { adjustForStockouts: true } : {}),
           windowDays: Number(windowDays),
           coverDays: Number(coverDays),
           leadDays: Number(leadDays),
@@ -115,6 +117,7 @@ export function RestockCard({
         'Sales to',
         'Cover days',
         'Lead days',
+        'Demand basis',
       ],
       plan.groups.flatMap((g) =>
         g.lines.map((l) => {
@@ -135,9 +138,50 @@ export function RestockCard({
             plan.asOf,
             coverDays,
             leadDays,
+            adjust ? 'Availability with fallback' : 'Calendar',
           ];
         }),
       ),
+    );
+  const exportCover = (plan: Result) =>
+    csv(
+      'stock-cover-' + plan.asOf + '.csv',
+      [
+        'Entity',
+        'Store',
+        'SKU',
+        'Size',
+        'Colour',
+        'UOM',
+        'From',
+        'To',
+        'Net units',
+        'Available days',
+        'Days used',
+        'Calendar target',
+        'Plan target',
+        'Move',
+        'Buy',
+      ],
+      plan.forecasts.map((f) => [
+        ...[
+          entity(f.unit),
+          f.code,
+          f.sku,
+          f.size ?? '',
+          f.colour ?? '',
+          f.uom,
+        ].map(safeCell),
+        plan.from,
+        plan.asOf,
+        decimal(f.sold, 3),
+        String(f.availableDays ?? ''),
+        String(f.rateDays),
+        decimal(f.calendarTarget, 3),
+        decimal(f.target, 3),
+        decimal(f.move, 3),
+        decimal(f.buy, 3),
+      ]),
     );
   const s = out?.summary;
   const dayField = (
@@ -223,6 +267,18 @@ export function RestockCard({
           1,
           180,
         )}
+        <label>
+          {bi('Demand basis', 'माँग का आधार')}
+          <select
+            value={adjust ? 'available' : 'calendar'}
+            onChange={(e) => setAdjust(e.target.value === 'available')}
+          >
+            <option value="calendar">{bi('Calendar days', 'सभी दिन')}</option>
+            <option value="available">
+              {bi('In-stock days', 'स्टॉक वाले दिन')}
+            </option>
+          </select>
+        </label>
         <button
           type="button"
           className="primary"
@@ -268,7 +324,32 @@ export function RestockCard({
               </div>
             ))}
           </dl>
-          <h4>{bi('Stock cover', 'स्टॉक कितने दिन चलेगा')}</h4>
+          <div className="planHeading">
+            <h4>{bi('Stock cover', 'स्टॉक कितने दिन चलेगा')}</h4>
+            {out.forecasts.length > 0 && (
+              <button type="button" onClick={() => exportCover(out)}>
+                {bi('Export stock cover', 'स्टॉक अवधि डाउनलोड करें')}
+              </button>
+            )}
+          </div>
+          {adjust && (
+            <div className="planEvidence">
+              <strong>
+                {bi('In-stock rate used', 'स्टॉक वाले दिनों की दर')} ·{' '}
+                {
+                  out.forecasts.filter((f) => f.rateDays < Number(windowDays))
+                    .length
+                }{' '}
+                / {out.forecasts.length}
+              </strong>
+              <p>
+                {bi(
+                  'We count days with opening stock, a receipt or a sale for this size and colour. With fewer than 7 such days we use the full calendar. Check launches, store closures and late bills before buying.',
+                  'हर साइज़ और रंग के लिए शुरुआती स्टॉक, आवक या बिक्री वाले दिन गिने हैं। ऐसे 7 से कम दिन होने पर पूरी अवधि ली है। खरीद से पहले नई लॉन्च, बंद दिन और देर से आए बिल जाँचें।',
+                )}
+              </p>
+            </div>
+          )}
           <p>
             {bi(
               'Days left uses physical stock and recent net sales. Check delivery dates on highlighted lines. Incoming warehouse stock still needs a transfer after receipt.',
@@ -497,7 +578,14 @@ function ForecastTable({
         head={labels}
         empty={bi('No matching stock.', 'कोई स्टॉक नहीं मिला।')}
         rows={matches.slice(start, start + size).map((f) => [
-          f.sku + ' · ' + f.uom,
+          <>
+            {f.sku + ' · ' + f.uom}
+            {f.size && (
+              <small className="planTrace">
+                {f.size} · {f.colour}
+              </small>
+            )}
+          </>,
           f.code,
           f.daysLeft <= lead ? (
             <strong className="planAlert">
@@ -506,11 +594,26 @@ function ForecastTable({
           ) : (
             f.daysLeft
           ),
-          units(f.perWeek),
+          <>
+            {units(f.perWeek)}
+            {f.availableDays !== undefined && (
+              <small className="planTrace">
+                {f.availableDays} {bi('in stock', 'स्टॉक दिन')} · {f.rateDays}{' '}
+                {bi('used', 'गिने')}
+              </small>
+            )}
+          </>,
           units(f.onHand),
           units(f.inTransit),
           units(f.onOrder),
-          units(f.target),
+          <>
+            {units(f.target)}
+            {f.calendarTarget !== f.target && (
+              <small className="planTrace">
+                {bi('Calendar', 'सभी दिन')} {units(f.calendarTarget)}
+              </small>
+            )}
+          </>,
           units(f.move),
           f.incoming.map((a) => a.code + ' × ' + units(a.qty)).join(', ') ||
             '—',
