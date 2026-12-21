@@ -52,10 +52,13 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 | Command bar and report links        | Codex  | `feat/erp-command-bar`       |
 | Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
 | One item list (shop items in ERP)   | Claude | `feat/erp-one-item-list`     |
+| Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
 Claude is linking the shop's billing and label items to the ERP item master on `feat/erp-one-item-list`. Migration 0028 (one unique index) must run on production before merging.
+
+Claude is adding label printing from ERP items and goods receipts on `feat/erp-print-labels`. It uses the Labels print queue (`print_job`, `counter_printer`). No migration.
 
 ## Lanes for what's next
 

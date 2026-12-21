@@ -24,6 +24,7 @@ import { ManagementTab } from './erp-dashboard';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { CatalogueCard, ImportCard } from './erp-import';
+import { ItemLabels } from './erp-labels';
 import { LoyaltyCard } from './erp-loyalty';
 import {
   CommandBar,
@@ -1153,6 +1154,15 @@ function ItemsTab({
               </div>
             ))}
           </div>
+        )}
+        {open && (
+          <ItemLabels
+            key={open}
+            bi={bi}
+            call={call}
+            items={items}
+            style={current?.styles.find((s) => s.id === open)?.code ?? ''}
+          />
         )}
       </section>
       <form
