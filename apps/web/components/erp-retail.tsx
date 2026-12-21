@@ -13,6 +13,7 @@ import { InvoicePaper, PaperPicker, usePaperWidth } from './erp-invoice';
 import {
   type DeviceCounter,
   deviceId,
+  isBusy,
   isNetworkError,
   keepWaiting,
   loadCounter,
@@ -344,7 +345,8 @@ export function CounterTab({
   }, []);
 
   // Send waiting bills in the order they were made. A refusal stays on the
-  // list for a manager to look at; a lost connection stops the round.
+  // list for a manager to look at; a lost connection or a busy office stops
+  // the round, and the next one starts within 20 s.
   const sending = useRef(false);
   const flush = useCallback(async () => {
     if (!site || sending.current || typeof indexedDB === 'undefined') return;
@@ -360,6 +362,8 @@ export function CounterTab({
             setOnline(false);
             break;
           }
+          // A busy office: stop this round and try again in 20 s, in order.
+          if (isBusy(e)) break;
           await keepWaiting({ ...w, problem: errText(e) });
         }
       }
