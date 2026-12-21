@@ -48,6 +48,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
+Codex is building GSTR-2B exception review on `feat/erp-gst-review`. No migration.
+
 ## Lanes for what's next
 
 Codex implemented a synthetic provider test lab in `feat/erp-integration-lab`. It has no live connections or migrations.
