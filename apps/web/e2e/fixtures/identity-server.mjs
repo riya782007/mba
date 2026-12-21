@@ -383,6 +383,7 @@ async function route(req, res) {
           'STOCK_SHORTAGE',
           false,
         ],
+        ['5900', 'Bank charges', 'expense', null, false],
       ].map(([code, name, kind, systemKey, isCash], i) => ({
         id: '77777777-7777-4777-8777-7777777777' + String(10 + i),
         code,
@@ -1002,23 +1003,38 @@ async function route(req, res) {
                 narration: 'Reversal of capital',
               },
             ],
-            notInBooks: actor.erpBanked
-              ? []
-              : [
-                  {
-                    id: randomUUID(),
-                    date: '2026-12-31',
-                    amount: -250,
-                    ref: null,
-                    description: 'Account charges',
-                  },
-                ],
+            notInBooks:
+              !actor.erpBankLine || actor.erpBanked
+                ? []
+                : [
+                    {
+                      id: actor.erpBankLine,
+                      date: '2026-12-31',
+                      amount: -250,
+                      ref: null,
+                      description: 'Account charges',
+                    },
+                  ],
           });
         case 'bankImport':
+          // The same statement line keeps its ID across reconciliation reads.
+          actor.erpBankLine ??= randomUUID();
           return json(res, 200, { added: x.lines.length, skipped: 0 });
         case 'bankAutoMatch':
           return json(res, 200, { matched: 2, left: 1 });
         case 'bankBook':
+          if (
+            !actor.erpBankLine ||
+            actor.erpBanked ||
+            x.bankLine !== actor.erpBankLine ||
+            x.against !== chart.find((a) => a.code === '5900')?.id
+          )
+            return json(res, 422, {
+              status: 422,
+              code: 'INVALID_TEST_BOOKING',
+            });
+          actor.erpBanked = true;
+          return json(res, 200, { ok: true });
         case 'bankMatch':
           actor.erpBanked = true;
           return json(res, 200, { ok: true });
