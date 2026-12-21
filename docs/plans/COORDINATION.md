@@ -50,6 +50,8 @@ Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
 ## Lanes for what's next
 
+Codex is working on Marketplace stock synchronization tests in `feat/erp-channel-stock`. No migration.
+
 Codex implemented a synthetic provider test lab in `feat/erp-integration-lab`. It has no live connections or migrations.
 
 Proposed split, so the two agents rarely touch the same screens. The owner
