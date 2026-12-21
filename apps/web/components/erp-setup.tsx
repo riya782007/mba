@@ -6,6 +6,7 @@ import './console.css';
 
 import { docType, siteKind } from '@mba/contracts';
 import { ErpError, fromInclusive } from '@mba/erp-core';
+import dynamic from 'next/dynamic';
 import { useLocale } from 'next-intl';
 import {
   type FormEvent,
@@ -46,6 +47,10 @@ import {
   type Vendor,
   VendorsTab,
 } from './erp-stock';
+
+const ProviderLab = dynamic(() =>
+  import('./erp-integration-lab').then((m) => m.IntegrationLab),
+);
 
 type Unit = {
   id: string;
@@ -146,6 +151,7 @@ function Labelled({ label, children }: { label: string; children: ReactNode }) {
 
 export function ErpSetup({ org }: { org: string }) {
   const hi = useLocale() === 'hi';
+  const [showLab, setShowLab] = useState(false);
   const bi = (en: string, h: string) => (hi ? h : en);
   const [v, setView] = useState<View>(),
     [tab, go] = useState<(typeof TABS)[number]>('units'),
@@ -783,6 +789,16 @@ export function ErpSetup({ org }: { org: string }) {
             <RestockCard bi={bi} sites={v.sites} call={call} />
             <ShoppersCard bi={bi} sites={v.sites} call={call} />
             {manages && <PrivacyCard bi={bi} call={call} />}
+            {manages && (
+              <details
+                className="nejCard"
+                open={showLab}
+                onToggle={(e) => setShowLab(e.currentTarget.open)}
+              >
+                <summary>{bi('Provider sandbox', 'प्रदाता सैंडबॉक्स')}</summary>
+                {showLab && <ProviderLab hi={hi} />}
+              </details>
+            )}
           </>
         )}
         {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}

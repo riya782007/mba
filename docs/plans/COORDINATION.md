@@ -46,7 +46,7 @@ Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
 ## Lanes for what's next
 
-Codex is building a synthetic provider test lab in `feat/erp-integration-lab`. It has no live connections or migrations.
+Codex implemented a synthetic provider test lab in `feat/erp-integration-lab`. It has no live connections or migrations.
 
 Proposed split, so the two agents rarely touch the same screens. The owner
 can change it.
