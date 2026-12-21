@@ -807,6 +807,7 @@ export const erpCommand = z.discriminatedUnion('action', [
   // quantities to buy, from each store's sales over the last windowDays.
   z.strictObject({
     action: z.literal('restock'),
+    adjustForStockouts: z.boolean().optional(),
     unit: id.optional(),
     site: id.optional(),
     windowDays: z.int().min(7).max(365).default(28),
