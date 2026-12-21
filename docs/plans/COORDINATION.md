@@ -42,6 +42,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
+Codex is testing invoice registration recovery in `feat/erp-irp-recovery`. No live credentials or migration.
+
 | Item                         | Agent | Branch                 |
 | ---------------------------- | ----- | ---------------------- |
 | Command bar and report links | Codex | `feat/erp-command-bar` |
