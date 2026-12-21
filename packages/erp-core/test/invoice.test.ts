@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   amountInWords,
-  inWords,
   invoiceView,
+  inWords,
   maskPhone,
   pieces,
 } from '../src/invoice';
