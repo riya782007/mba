@@ -50,11 +50,11 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 | ----------------------------------- | ------ | ---------------------------- |
 | Command bar and report links        | Codex  | `feat/erp-command-bar`       |
 | Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
-| Printed GST tax invoice             | Claude | `feat/erp-tax-invoice`       |
+| Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
-Claude is adding the printed GST tax invoice and credit note at the counter on `feat/erp-tax-invoice`. No migration.
+Claude is adding label printing from ERP items and goods receipts on `feat/erp-print-labels`. It uses the Labels print queue (`print_job`, `counter_printer`). No migration.
 
 ## Lanes for what's next
 

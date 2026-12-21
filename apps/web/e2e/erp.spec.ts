@@ -64,6 +64,17 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
   await expect(page.getByText('12 SKUs will be created')).toBeVisible();
   await expect(page.getByText(/18% GST/)).toBeVisible();
 
+  // Labels for a style's items go to a label counter's print queue.
+  await page.getByRole('button', { name: /TEE101 Crew Neck Tee/ }).click();
+  await page.getByLabel('Labels for TEE101-M-BLACK').fill('3');
+  await expect(
+    page.getByRole('button', { name: 'Print labels for TEE101' }),
+  ).toHaveText('Print 5 labels');
+  await page.getByRole('button', { name: 'Print labels for TEE101' }).click();
+  await expect(
+    page.getByText('Sent 5 labels to the Main counter queue.'),
+  ).toBeVisible();
+
   // E10: import from Excel. Cells pasted from Excel are checked by the server
   // first; nothing is imported while any row has an error.
   const cells = [
@@ -122,6 +133,15 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     path: info.outputPath('po-list-rate.png'),
     fullPage: true,
   });
+
+  // A goods receipt prints one label a piece on the label printer.
+  await page.getByRole('button', { name: 'Labels for MUM/2627/00030' }).click();
+  await page
+    .getByRole('button', { name: 'Print labels for MUM/2627/00030' })
+    .click();
+  await expect(
+    page.getByText('Sent 6 labels to the Main counter queue.'),
+  ).toBeVisible();
 
   // Alternate-item receipt: off-white tees arrive for the black ones ordered.
   await page.getByRole('button', { name: 'Receive', exact: true }).click();

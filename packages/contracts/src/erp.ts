@@ -252,6 +252,19 @@ export const erpCommand = z.discriminatedUnion('action', [
       .min(1)
       .max(1000),
   }),
+  // ERP items on the shop's label printers (the Labels print queue).
+  z.strictObject({ action: z.literal('labelCounters') }),
+  z.strictObject({
+    action: z.literal('labelPrint'),
+    counter: z.string().trim().min(1).max(40),
+    /** Labels for every piece received on this goods receipt… */
+    grc: id.optional(),
+    /** …or for these items. */
+    lines: z
+      .array(z.strictObject({ item: id, copies: z.int().min(1).max(5000) }))
+      .max(250)
+      .optional(),
+  }),
   z.strictObject({
     action: z.literal('vendor'),
     id: id.optional(),

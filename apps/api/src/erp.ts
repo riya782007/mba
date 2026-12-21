@@ -33,6 +33,7 @@ import * as counters from './erp-counters';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
 import * as itemImport from './erp-import';
+import * as labels from './erp-labels';
 import * as loyaltyPoints from './erp-loyalty';
 import * as opening from './erp-opening';
 import * as privacyRules from './erp-privacy';
@@ -55,6 +56,7 @@ import { platformId } from './shop';
 
 const READS = new Set([
   'view',
+  'labelCounters',
   'styles',
   'items',
   'lookup',
@@ -125,7 +127,8 @@ function mayWrite(role: string, action: string) {
   if (
     action === 'dayClose' ||
     action === 'counterSave' ||
-    action === 'shopperRequest'
+    action === 'shopperRequest' ||
+    action === 'labelPrint'
   )
     return retail.MANAGERS.has(role);
   return false;
@@ -151,6 +154,7 @@ const COUNTER_READS = new Set([
   'counters',
   'counterSnapshot',
   'counterIssues',
+  'labelCounters',
 ]);
 const PERSONAL_READS = new Set(['shoppers', 'shopper', 'shopperExport']);
 function mayRead(role: string, action: string) {
@@ -369,6 +373,10 @@ async function run(c: Ctx, x: ErpCommand) {
       return style(c, x.style);
     case 'importItems':
       return itemImport.importItems(c, x);
+    case 'labelCounters':
+      return labels.labelCounters(c);
+    case 'labelPrint':
+      return labels.labelPrint(c, x);
     case 'openingStock':
       return opening.openingStock(c, x);
     case 'openings':
