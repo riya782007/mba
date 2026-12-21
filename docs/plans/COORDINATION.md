@@ -23,6 +23,10 @@ start or finish one.
 6. **Money and tax stay deterministic.** AI suggests; rules in
    `@mba/erp-core` compute and post.
 
+## Supplier review
+
+Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
+
 ## Migrations
 
 | Number | Feature              | Status        |
@@ -47,8 +51,6 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 | Command bar and report links | Codex | `feat/erp-command-bar` |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
-
-Codex is building GSTR-2B exception review on `feat/erp-gst-review`. No migration.
 
 ## Lanes for what's next
 

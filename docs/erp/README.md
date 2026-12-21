@@ -165,3 +165,7 @@ Owners and admins can bookmark the Dashboard or Reports page and use Back and Fo
 ## Test integrations
 
 Owners and admins can use the [provider sandbox](integration-lab.md) under Reports for synthetic marketplace, GST, payment terminal and WhatsApp tests.
+
+## GST exception review
+
+Use [supplier invoice review](gst-exception-review.md) under GST returns for GSTR-2B exceptions and optional IMS decisions from an uploaded CSV.

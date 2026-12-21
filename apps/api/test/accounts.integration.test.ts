@@ -4077,9 +4077,17 @@ describe('authenticated account API', () => {
       action: 'recon2b',
       unit,
       month: '2026-12',
-      portal: [{ gstin: ka, number: 'X-1', taxable: 100, tax: 5 }],
+      portal: [
+        { gstin: ka, number: 'X-1', taxable: 100, tax: 5 },
+        { gstin: ka, number: 'D-2', taxable: 3000, tax: 150 },
+        { gstin: ka, number: 'D/002', taxable: 4000, tax: 200 },
+      ],
     });
-    expect(r2b.summary).toMatchObject({ onlyInPortal: 1, match: 0 });
+    expect(r2b.summary).toMatchObject({
+      onlyInPortal: 1,
+      match: 0,
+      ambiguous: 2,
+    });
 
     // Reports from the same books.
     const reg = await ok({ action: 'report', kind: 'sales', by: 'style' });

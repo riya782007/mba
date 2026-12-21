@@ -26,3 +26,4 @@ export * from './counter';
 export * from './settlement';
 export * from './privacy';
 export * from './integration-lab';
+export * from './gst-import';
