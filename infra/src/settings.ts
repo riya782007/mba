@@ -17,6 +17,16 @@ export function readSettings(app: App) {
   // Offline synthesis is deterministic. Deployment requires the operator's real account and origin.
   const settings = {
     stage,
+    dailyReports: z
+      .array(z.strictObject({ orgId: z.uuid(), userId: z.uuid() }))
+      .max(50)
+      .refine(
+        (entries) =>
+          new Set(entries.map((e) => e.orgId.toLowerCase())).size ===
+          entries.length,
+        'Only one daily export per organization',
+      )
+      .parse(JSON.parse(process.env.MBA_DAILY_REPORTS ?? '[]')),
     prefix,
     account,
     image: ctx('imageTag', 'MBA_IMAGE_TAG', 'bootstrap'),

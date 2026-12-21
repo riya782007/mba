@@ -150,6 +150,8 @@ export function compute(
   cluster: ecs.Cluster,
   ping: sqs.Queue,
   auth: Authentication,
+  reports: sqs.Queue | undefined,
+  exportsBucket: s3.IBucket,
 ) {
   const stack = c.stack('Compute');
   const secretKey = kms.Key.fromKeyArn(stack, 'SecretKey', k.secrets.keyArn);
@@ -277,6 +279,12 @@ export function compute(
           ? { HOSTNAME: '127.0.0.1' }
           : { PGHOST: db.cluster.clusterEndpoint.hostname, PGDATABASE: 'mba' }),
         ...(name === 'worker' ? { QUEUE_URL: ping.queueUrl } : {}),
+        ...(name === 'worker' && reports
+          ? {
+              ERP_REPORT_QUEUE_URL: reports.queueUrl,
+              ERP_EXPORT_BUCKET: exportsBucket.bucketName,
+            }
+          : {}),
       },
       healthCheck: {
         command: ['CMD-SHELL', healthScript],
@@ -296,6 +304,26 @@ export function compute(
     executionPolicy(task);
     if (name === 'worker') {
       ping.grantConsumeMessages(task.taskRole);
+      if (reports) {
+        reports.grantConsumeMessages(task.taskRole);
+        task.taskRole.addToPrincipalPolicy(
+          new iam.PolicyStatement({
+            actions: ['s3:PutObject'],
+            resources: c.dailyReports.map((r) =>
+              exportsBucket.arnForObjects(
+                'erp/daily/' + r.orgId.toLowerCase() + '/*.json',
+              ),
+            ),
+            conditions: { StringEquals: { 's3:if-none-match': '*' } },
+          }),
+        );
+        task.taskRole.addToPrincipalPolicy(
+          new iam.PolicyStatement({
+            actions: ['kms:GenerateDataKey'],
+            resources: [k.storage.keyArn],
+          }),
+        );
+      }
       // Only the durable deletion reconciler needs Cognito administrative access.
       task.taskRole.addToPrincipalPolicy(
         new iam.PolicyStatement({
@@ -309,7 +337,7 @@ export function compute(
           {
             id: 'AwsSolutions-IAM5',
             reason:
-              'KMS data operations are CDK-granted on the single queue key for encrypted SQS delivery.',
+              'Queue key use is restricted to encrypted SQS delivery. Conditional PutObject covers only dated JSON files under configured tenant prefixes.',
           },
         ],
         true,

@@ -36,6 +36,10 @@ start or finish one.
 | 0027   | Shopper privacy      | live verified |
 | 0028   | next free            |               |
 
+## Scheduled reports
+
+Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migration.
+
 ## In progress
 
 | Item                         | Agent | Branch                 |

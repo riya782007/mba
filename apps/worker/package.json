@@ -20,7 +20,9 @@
     "@mba/contracts": "workspace:*",
     "@mba/db": "workspace:*",
     "@vercel/oidc-aws-credentials-provider": "^3.3.23",
-    "pino": "^9.9.4"
+    "drizzle-orm": "^0.45.1",
+    "pino": "^9.9.4",
+    "zod": "^4.1.0"
   },
   "devDependencies": {
     "@mba/testing": "workspace:*",
