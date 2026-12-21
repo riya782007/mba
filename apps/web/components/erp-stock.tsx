@@ -1,6 +1,15 @@
 'use client';
 
-import { type ReactNode, useEffect, useState } from 'react';
+import {
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+import { type EntryItem as Found, LineEntry } from './erp-line-entry';
 
 // ERP E1 screens: vendors, purchase orders + goods receipts, stock transfers,
 // and the stock book. Quantities are entered in pieces (or metres) and sent
@@ -25,14 +34,7 @@ type Named = {
   legalName?: string;
   unit?: string;
 };
-type Found = {
-  id: string;
-  sku: string;
-  style: string;
-  size: string;
-  colour: string;
-  wsp: number;
-};
+
 type Line = {
   item: string;
   sku: string;
@@ -106,71 +108,42 @@ function Lines({
   bi: Bi;
   call: Call;
   lines: Line[];
-  set: (l: Line[]) => void;
+  set: Dispatch<SetStateAction<Line[]>>;
   withRate: boolean;
   /** Looks up the vendor's list rate (paise) for an item, if any. */
   listRate?: (item: string) => Promise<number | null>;
 }) {
-  const [q, setQ] = useState(''),
-    [found, setFound] = useState<Found[]>([]);
+  // This picker is keyed by vendor, date and receipt. A late quote
+  // from an unmounted picker must not be applied to another document.
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   return (
-    <div className="erpLines">
-      <L
-        label={bi(
-          'Add item (SKU, barcode or name)',
-          'आइटम जोड़ें (SKU, बारकोड या नाम)',
-        )}
-      >
-        <input
-          value={q}
-          onChange={async (e) => {
-            setQ(e.target.value);
-            setFound(
-              e.target.value.trim().length < 2
-                ? []
-                : (
-                    (await call({
-                      action: 'lookup',
-                      q: e.target.value.trim(),
-                    })) as { items: Found[] }
-                  ).items,
-            );
-          }}
-        />
-      </L>
-      {found.length > 0 && (
-        <div className="nejList">
-          {found.map((f) => (
-            <button
-              type="button"
-              className="erpRow"
-              key={f.id}
-              onClick={async () => {
-                setQ('');
-                setFound([]);
-                if (lines.some((l) => l.item === f.id)) return;
-                const list = listRate ? await listRate(f.id) : null;
-                set([
-                  ...lines,
-                  {
-                    item: f.id,
-                    sku: f.sku,
-                    qty: '1',
-                    rate: withRate ? String((list ?? f.wsp) / 100) : '',
-                    list,
-                  },
-                ]);
-              }}
-            >
-              <b>{f.sku}</b>
-              <span>{f.style}</span>
-              <span>
-                {f.size} · {f.colour}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+    <LineEntry
+      bi={bi}
+      call={call}
+      pick={async (f) => {
+        const existing = lines.findIndex((l) => l.item === f.id);
+        if (existing >= 0) return existing;
+        const list = listRate ? await listRate(f.id) : null;
+        if (!active.current) return -1;
+        set((prev) => [
+          ...prev,
+          {
+            item: f.id,
+            sku: f.sku,
+            qty: '1',
+            rate: withRate ? String((list ?? f.wsp) / 100) : '',
+            list,
+          },
+        ]);
+        return lines.length;
+      }}
+    >
       {lines.map((l, i) => (
         <div className="erpLine" key={l.poLine ?? l.item}>
           <b>{l.sku}</b>
@@ -280,7 +253,7 @@ function Lines({
           </b>
         </p>
       )}
-    </div>
+    </LineEntry>
   );
 }
 
@@ -564,17 +537,23 @@ export function PurchaseTab({
     [unit, setUnit] = useState(units[0]?.id ?? ''),
     [vendor, setVendor] = useState(vendors.find((v) => v.active)?.id ?? ''),
     [date, setDate] = useState(today()),
-    [against, setAgainst] = useState<Po>();
+    [against, setAgainst] = useState<Po>(),
+    [pricing, setPricing] = useState(false);
   // New purchase orders take the vendor's list rate for the order date.
   const listRate = async (item: string) => {
     if (against || !vendor) return null;
-    const res = (await call({
-      action: 'purchaseRates',
-      vendor,
-      date,
-      items: [item],
-    })) as { rates: { list: { rate: number } | null }[] };
-    return res.rates[0]?.list?.rate ?? null;
+    setPricing(true);
+    try {
+      const res = (await call({
+        action: 'purchaseRates',
+        vendor,
+        date,
+        items: [item],
+      })) as { rates: { list: { rate: number } | null }[] };
+      return res.rates[0]?.list?.rate ?? null;
+    } finally {
+      setPricing(false);
+    }
   };
   const managed = sites.filter((s) => s.unit === unit);
   const status: Record<string, string> = {
@@ -679,6 +658,7 @@ export function PurchaseTab({
           e.preventDefault();
           const d = new FormData(e.currentTarget),
             g = (n: string) => String(d.get(n) ?? '').trim();
+          if (pricing) return;
           const receipt = g('kind') === 'grc';
           void send(
             {
@@ -772,6 +752,7 @@ export function PurchaseTab({
           <input name="ref" maxLength={40} />
         </L>
         <Lines
+          key={[vendor, date, against?.id].join(':')}
           bi={bi}
           call={call}
           lines={lines}
@@ -779,7 +760,7 @@ export function PurchaseTab({
           withRate
           listRate={listRate}
         />
-        <button className="primary" disabled={!lines.length}>
+        <button className="primary" disabled={pricing || !lines.length}>
           {bi('Save', 'सहेजें')}
         </button>
         {against && (
