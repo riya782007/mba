@@ -59,7 +59,7 @@ can change it.
 
 - Ctrl+K command bar and links that keep report filters in the address.
 - Keyboard-first entry grids for purchase and sales documents.
-- Search that stays fast with 50,000+ items.
+- Search that stays fast with 50,000+ items. Codex implemented this in `perf/erp-catalog-search`.
 
 **Needs the owner first:** e-invoice and e-way bill (a GSP account), marketplace
 orders (seller API access), WhatsApp messages (a WhatsApp Business account).
