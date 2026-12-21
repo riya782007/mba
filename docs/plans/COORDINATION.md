@@ -23,6 +23,10 @@ start or finish one.
 6. **Money and tax stay deterministic.** AI suggests; rules in
    `@mba/erp-core` compute and post.
 
+## Supplier review
+
+Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
+
 ## Migrations
 
 | Number | Feature              | Status        |

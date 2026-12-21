@@ -230,30 +230,28 @@ export async function recon2b(c: Ctx, x: Cmd<'recon2b'>) {
     c.tx,
     sql`select v.gstin,p.vendor_invoice_no number,p.taxable,(p.cgst+p.sgst+p.igst) tax,v.name vendor,p.doc_no "docNo" from erp_purchase_invoice p join erp_vendor v on v.id=p.vendor_id where p.ou_id=${x.unit} and v.gstin is not null and p.vendor_invoice_date between ${from}::date and ${to}::date`,
   );
-  const meta = new Map(books.map((b) => [b.gstin + '|' + b.number, b]));
-  const result = reconcile2B(
-    books.map((b) => ({
-      gstin: b.gstin as string,
-      number: b.number as string,
-      taxable: Number(b.taxable),
-      tax: Number(b.tax),
-    })),
-    x.portal,
-  );
+  // Keep a reference to the originating book row even for repeated supplier
+  // numbers. A GSTIN and invoice number alone may identify multiple records.
+  const invoices = books.map((b) => ({
+    gstin: b.gstin as string,
+    number: b.number as string,
+    taxable: Number(b.taxable),
+    tax: Number(b.tax),
+  }));
+  const meta = new Map(invoices.map((invoice, i) => [invoice, books[i]]));
+  const result = reconcile2B(invoices, x.portal);
   const count = (s: string) => result.filter((r) => r.status === s).length;
   return {
     period: { from, to },
     rows: result.map((r) => ({
       ...r,
-      vendor: r.book
-        ? meta.get(r.book.gstin + '|' + r.book.number)?.vendor
-        : null,
-      docNo: r.book
-        ? meta.get(r.book.gstin + '|' + r.book.number)?.docNo
-        : null,
+      vendor: r.book ? meta.get(r.book)?.vendor : null,
+      docNo: r.book ? meta.get(r.book)?.docNo : null,
     })),
     summary: {
       match: count('match'),
+      ambiguous: count('ambiguous'),
+      creditReview: count('credit_review'),
       valueMismatch: count('value_mismatch'),
       invoiceMismatch: count('invoice_mismatch'),
       onlyInBooks: count('only_in_books'),

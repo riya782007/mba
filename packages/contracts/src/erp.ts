@@ -725,6 +725,8 @@ export const erpCommand = z.discriminatedUnion('action', [
     portal: z
       .array(
         z.strictObject({
+          ims: z.enum(['accepted', 'pending', 'rejected']).optional(),
+          itcUnavailable: z.boolean().optional(),
           gstin: z
             .string()
             .trim()

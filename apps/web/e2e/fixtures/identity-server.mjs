@@ -24,6 +24,7 @@ const {
   buildDashboard,
   dashboardPeriod,
   checkLoyaltyRule,
+  reconcile2B,
   costSheet,
   maxRedeem,
   profileShoppers,
@@ -1533,24 +1534,39 @@ async function route(req, res) {
             cash: { igst: 0, cgst: 7286, sgst: 114310 },
             carryForward: { igst: 0, cgst: 0, sgst: 0 },
           });
-        case 'recon2b':
+        case 'recon2b': {
+          const rows = reconcile2B(
+            [
+              {
+                gstin: '33AAPFU0939F1Z2',
+                number: 'TK/2026/0042',
+                taxable: 310000,
+                tax: 15500,
+              },
+            ],
+            x.portal,
+          );
+          const count = (status) =>
+            rows.filter((r) => r.status === status).length;
           return json(res, 200, {
             period: {},
-            rows: x.portal.map((p, i) => ({
-              status: i === 0 ? 'match' : 'only_in_portal',
-              portal: p,
-              ...(i === 0
-                ? { book: p, vendor: 'Tiruppur Knits', docNo: 'PU/00001' }
+            rows: rows.map((row) => ({
+              ...row,
+              ...(row.book
+                ? { vendor: 'Tiruppur Knits', docNo: 'PU/00001' }
                 : {}),
             })),
             summary: {
-              match: 1,
-              valueMismatch: 0,
-              invoiceMismatch: 0,
-              onlyInBooks: 0,
-              onlyInPortal: Math.max(x.portal.length - 1, 0),
+              match: count('match'),
+              valueMismatch: count('value_mismatch'),
+              invoiceMismatch: count('invoice_mismatch'),
+              onlyInBooks: count('only_in_books'),
+              onlyInPortal: count('only_in_portal'),
+              ambiguous: count('ambiguous'),
+              creditReview: count('credit_review'),
             },
           });
+        }
         case 'customers':
           return json(res, 200, {
             customers: [
