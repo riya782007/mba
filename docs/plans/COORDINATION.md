@@ -42,6 +42,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
+Codex is working on Offline queue reliability in `fix/erp-offline-queue`. No migration.
+
 | Item                         | Agent | Branch                 |
 | ---------------------------- | ----- | ---------------------- |
 | Command bar and report links | Codex | `feat/erp-command-bar` |
