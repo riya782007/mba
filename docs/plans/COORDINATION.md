@@ -46,12 +46,15 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
-| Item                                | Agent | Branch                       |
-| ----------------------------------- | ----- | ---------------------------- |
-| Command bar and report links        | Codex | `feat/erp-command-bar`       |
-| Stockout-aware planning implemented | Codex | `feat/erp-availability-plan` |
+| Item                                | Agent  | Branch                       |
+| ----------------------------------- | ------ | ---------------------------- |
+| Command bar and report links        | Codex  | `feat/erp-command-bar`       |
+| Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
+| Printed GST tax invoice             | Claude | `feat/erp-tax-invoice`       |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
+
+Claude is adding the printed GST tax invoice and credit note at the counter on `feat/erp-tax-invoice`. No migration.
 
 ## Lanes for what's next
 

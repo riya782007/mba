@@ -304,6 +304,16 @@ test('offline counter: bills with no internet and sends them later', async ({
     page.getByText(/^Saved on this device with no internet/),
   ).toBeVisible();
   await expect(panel.getByText(/1 bills waiting to be sent/)).toBeVisible();
+  // The shopper still gets a full tax invoice, built on this device.
+  const offPaper = page.getByRole('article', { name: 'Tax invoice' });
+  await expect(offPaper.getByText('TAX INVOICE')).toBeVisible();
+  await expect(offPaper.getByText('GSTIN 27AAPFU0939F1ZV')).toBeVisible();
+  await expect(offPaper.getByText('12 Link Road, Andheri West')).toBeVisible();
+  await expect(offPaper.getByText(/^HSN 6109/)).toBeVisible();
+  await expect(
+    offPaper.getByText('Billed with no internet on this counter.'),
+  ).toBeVisible();
+  await expect(offPaper.getByText(/^Rupees .+ only$/)).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);
@@ -418,6 +428,22 @@ test('store counter: promotions, a bill with change, a return and the day end', 
       '120 points used · 65 points earned · balance 65 points (₹65.00)',
     ),
   ).toBeVisible();
+  // The printed bill is a GST tax invoice.
+  const paper = page.getByRole('article', { name: 'Tax invoice' });
+  await expect(paper.getByText('TAX INVOICE', { exact: true })).toBeVisible();
+  await expect(paper.getByText('GSTIN 27AAPFU0939F1ZV')).toBeVisible();
+  await expect(paper.getByText(/^HSN 6109 · GST 5%/)).toBeVisible();
+  await expect(
+    paper.getByText('Rupees one thousand four hundred and thirty-eight only'),
+  ).toBeVisible();
+  await expect(paper.getByText('XXXXXX3210')).toBeVisible();
+  await page.getByLabel('Printer paper').selectOption('58mm');
+  await expect(paper).toHaveAttribute('data-width', '58mm');
+  await expect(
+    page.getByRole('button', { name: 'Print invoice' }),
+  ).toBeVisible();
+  await fits();
+  await axe();
   await page.screenshot({
     path: info.outputPath('counter-receipt.png'),
     fullPage: true,
@@ -462,6 +488,9 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await page.getByLabel('Cash sent to bank (₹)').fill('2344');
   await page.getByLabel('Float kept for tomorrow (₹)').fill('2000');
   await expect(page.getByText('Short (−) / excess').last()).toBeVisible();
+  // A reprint from the day's bills says DUPLICATE.
+  await page.getByRole('button', { name: 'Print copy' }).click();
+  await expect(page.getByText('TAX INVOICE · DUPLICATE')).toBeVisible();
   await fits();
   await axe();
   await page.screenshot({

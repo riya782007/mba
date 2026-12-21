@@ -197,9 +197,12 @@ export async function counterSnapshot(c: Ctx, x: Cmd<'counterSnapshot'>) {
       code: string;
       unit: string;
       gstin: string | null;
+      address: string | null;
+      stateCode: string | null;
+      city: string | null;
     }>(
       c.tx,
-      sql`select st.name,st.code,u.legal_name unit,u.gstin from erp_site st join erp_org_unit u on u.id=st.ou_id where st.id=${x.site}`,
+      sql`select st.name,st.code,u.legal_name unit,u.gstin,u.address,u.state_code "stateCode",st.city from erp_site st join erp_org_unit u on u.id=st.ou_id where st.id=${x.site}`,
     )
   )[0];
   return {
