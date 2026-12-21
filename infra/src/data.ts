@@ -195,6 +195,7 @@ export function messaging(c: Settings, k: Keys) {
     scheduler: queue('scheduler', 120),
     integrations: queue('integrations', 120),
     ping: queue('ping', 60),
+    reports: c.dailyReports.length ? queue('reports', 120) : undefined,
   };
   const role = new iam.Role(stack, 'SchedulerRole', {
     assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com'),
@@ -202,7 +203,10 @@ export function messaging(c: Settings, k: Keys) {
   role.addToPolicy(
     new iam.PolicyStatement({
       actions: ['sqs:SendMessage'],
-      resources: [queues.scheduler.queueArn],
+      resources: [
+        queues.scheduler.queueArn,
+        ...(queues.reports ? [queues.reports.queueArn] : []),
+      ],
     }),
   );
   role.addToPolicy(
@@ -221,5 +225,28 @@ export function messaging(c: Settings, k: Keys) {
       input: JSON.stringify({ type: 'scheduler.tick', version: 1 }),
     },
   });
+  if (queues.reports) {
+    for (const { orgId, userId } of c.dailyReports) {
+      new scheduler.CfnSchedule(stack, 'Report' + orgId.replaceAll('-', ''), {
+        scheduleExpression: 'cron(15 6 * * ? *)',
+        scheduleExpressionTimezone: 'Asia/Kolkata',
+        flexibleTimeWindow: { mode: 'OFF' },
+        target: {
+          arn: queues.reports.queueArn,
+          roleArn: role.roleArn,
+          input: JSON.stringify({
+            type: 'erp.daily.v1',
+            orgId,
+            userId,
+            scheduledAt: '<aws.scheduler.scheduled-time>',
+          }),
+          retryPolicy: {
+            maximumEventAgeInSeconds: 3600,
+            maximumRetryAttempts: 5,
+          },
+        },
+      });
+    }
+  }
   return queues;
 }

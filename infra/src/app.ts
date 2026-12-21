@@ -28,6 +28,8 @@ const services = compute(
   cluster,
   queues.ping,
   identity,
+  queues.reports,
+  buckets.exports,
 );
 wafStack(c);
 edge(c, services.originSecret, buckets.archive, keys);

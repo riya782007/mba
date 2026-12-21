@@ -38,7 +38,7 @@ start or finish one.
 
 ## Scheduled reports
 
-Codex is building daily POS exports on `feat/erp-daily-exports`. No migration.
+Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migration.
 
 ## In progress
 

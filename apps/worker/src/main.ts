@@ -8,6 +8,7 @@ import pino from 'pino';
 
 import { createDeletionReconciler } from './account-deletion';
 import { consumeMessage } from './consume';
+import { pollReports } from './daily-reports';
 import { heartbeatFile } from './heartbeat';
 import { createQueueClient } from './queue-client';
 import { deferDelivery } from './retry';
@@ -47,6 +48,11 @@ async function main(): Promise<void> {
   const reconciliation = Promise.all([
     reconcileUntilStopped(),
     pollDomains(stop.signal),
+    pollReports(db, sqs, config.region, stop.signal, () =>
+      log.warn(
+        'Scheduled ERP export deferred. Check report queue and bucket configuration.',
+      ),
+    ),
   ]);
   try {
     await rm(heartbeatFile, { force: true });
