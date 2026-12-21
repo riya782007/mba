@@ -150,6 +150,12 @@ export function isNetworkError(e: unknown) {
   );
 }
 
+// The office asked the counter to slow down (too many requests in a minute):
+// the bill is fine and is sent again on the next round, not set aside.
+export function isBusy(e: unknown) {
+  return !!e && typeof e === 'object' && 'status' in e && e.status === 429;
+}
+
 // Item search on the saved copy: SKU from the start, barcode exactly, or name.
 export function searchItems(items: readonly SnapItem[], q: string, max = 20) {
   const t = q.trim().toLowerCase();
