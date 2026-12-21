@@ -390,12 +390,7 @@ async function run(c: Ctx, x: ErpCommand) {
     case 'franchiseSales':
       return sis.franchiseSales(c, x);
     case 'styles':
-      return {
-        styles: await rows(
-          c.tx,
-          sql`select s.id,s.code,s.name,s.hsn,s.brand,s.category,count(i.id)::int items from erp_style s left join erp_item i on i.style_id=s.id where (${x.q}='' or s.code ilike ${'%' + x.q + '%'} or s.name ilike ${'%' + x.q + '%'}) group by s.id order by s.code limit 50 offset ${x.page * 50}`,
-        ),
-      };
+      return stock.searchStyles(c, x);
     case 'financeSetup':
       return finance.setup(c);
     case 'account':
