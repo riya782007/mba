@@ -161,3 +161,7 @@ Open **ERP → Dashboard** as the shop owner or admin. Choose a legal entity or 
 On the ERP page, select **Find a screen** or press **Ctrl+K** (⌘K on macOS). Type part of a screen or report name, move with the arrow keys and press Enter. Escape closes the dialog. Store roles only see Billing counter and Store day.
 
 Owners and admins can bookmark the Dashboard or Reports page and use Back and Forward. Dashboard links store fixed dates, so reopening a month-to-date link shows the same period. Report links restore the selected report, legal entity, applicable store, grouping and dates. Select **Show report** to read current figures. The address contains no report rows or shopper search terms. Access still requires shop membership and the right role.
+
+## Test integrations
+
+Owners and admins can use the [provider sandbox](integration-lab.md) under Reports for synthetic marketplace, GST, payment terminal and WhatsApp tests.
