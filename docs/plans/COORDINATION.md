@@ -42,8 +42,6 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
-Codex is testing invoice registration recovery in `feat/erp-irp-recovery`. No live credentials or migration.
-
 | Item                         | Agent | Branch                 |
 | ---------------------------- | ----- | ---------------------- |
 | Command bar and report links | Codex | `feat/erp-command-bar` |
@@ -79,3 +77,5 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 Verified through 0027 on Neon main. The next migration number remains 0028.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
+
+Codex implemented simulated invoice registration recovery in `feat/erp-irp-recovery`. No provider calls or migration.

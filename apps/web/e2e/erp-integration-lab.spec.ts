@@ -30,7 +30,24 @@ test('provider sandbox stays local through replay, timeout, withdrawal and reset
   await expect(lab.getByText('12 / 36')).toBeVisible();
   await click('Bad GSTIN');
   await expect(lab.getByRole('status')).toContainText('rejected');
-  await click('Test invoice');
+  await click('Simulate IRP timeout');
+  for (const name of [
+    'Test invoice',
+    'Cancel order',
+    'Use portal B',
+    'Test e-way bill',
+  ]) {
+    await expect(lab.getByRole('button', { name, exact: true })).toBeDisabled();
+  }
+  await click('Receipt mismatch');
+  await expect(lab.getByRole('status')).toContainText('mismatch');
+  await click('Still unknown');
+  await expect(lab.getByRole('status')).toContainText('unknown');
+  await click('Confirmed absent');
+  await click('Use portal B');
+  await expect(lab.getByText(/IRP B/)).toBeVisible();
+  await click('Retry invoice');
+  await expect(lab.getByRole('status')).toContainText('Already processed');
   await click('Test e-way bill');
   await expect(lab.getByText(/TEST-EWB-/)).toContainText('2026-12-26');
   await click('Timeout');
@@ -66,6 +83,13 @@ test('provider sandbox stays local through replay, timeout, withdrawal and reset
   ).toEqual([]);
   await click('Reset demo');
   await expect(lab.getByText('36 / 36')).toBeVisible();
+  await click('Import order');
+  await click('Simulate IRP timeout');
+  await click('Already registered');
+  await expect(lab.getByText(/IRP A/)).toBeVisible();
+  await expect(
+    lab.getByRole('button', { name: 'Test e-way bill' }),
+  ).toBeEnabled();
   expect(calls).toEqual([]);
   await page.goto('/hi' + target);
   await page.locator('summary').filter({ hasText: 'प्रदाता सैंडबॉक्स' }).click();
