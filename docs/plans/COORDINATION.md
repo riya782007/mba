@@ -23,6 +23,10 @@ start or finish one.
 6. **Money and tax stay deterministic.** AI suggests; rules in
    `@mba/erp-core` compute and post.
 
+## Supplier review
+
+Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
+
 ## Migrations
 
 | Number | Feature              | Status        |
@@ -42,10 +46,11 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
-| Item                         | Agent  | Branch                 |
-| ---------------------------- | ------ | ---------------------- |
-| Command bar and report links | Codex  | `feat/erp-command-bar` |
-| Printed GST tax invoice      | Claude | `feat/erp-tax-invoice` |
+| Item                                | Agent  | Branch                       |
+| ----------------------------------- | ------ | ---------------------------- |
+| Command bar and report links        | Codex  | `feat/erp-command-bar`       |
+| Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
+| Printed GST tax invoice             | Claude | `feat/erp-tax-invoice`       |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
@@ -80,3 +85,5 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 Verified through 0027 on Neon main. The next migration number remains 0028.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
+
+Codex implemented simulated invoice registration recovery in `feat/erp-irp-recovery`. No provider calls or migration.

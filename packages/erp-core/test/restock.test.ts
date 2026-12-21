@@ -129,3 +129,78 @@ describe('restock', () => {
     ).toBe('INVALID_RESTOCK_WINDOW');
   });
 });
+
+describe('availability-adjusted planning', () => {
+  const adjust = { ...opts, adjustForStockouts: true };
+  it('uses net demand for each size and keeps the calendar comparison', () => {
+    const medium = {
+      ...row('mum', 'tee-m', 14, 4),
+      availableDays: 14,
+      size: 'M',
+      colour: 'Blue',
+    };
+    const large = {
+      ...row('mum', 'tee-l', 14, 4),
+      availableDays: 28,
+      size: 'L',
+      colour: 'Blue',
+    };
+    const plan = planRestock(sites, [medium, large], adjust);
+    expect(plan.forecasts).toMatchObject([
+      {
+        size: 'M',
+        colour: 'Blue',
+        rateDays: 14,
+        daysLeft: 4,
+        perWeek: 7000,
+        target: 14000,
+        calendarTarget: 7000,
+        buy: 10000,
+      },
+      { size: 'L', rateDays: 28, daysLeft: 8, target: 7000, buy: 3000 },
+    ]);
+    expect(planRestock(sites, [medium], opts).forecasts[0]).toMatchObject({
+      target: 7000,
+      rateDays: 28,
+    });
+  });
+  it('protects constrained donor stock, includes lead time and keeps incoming supply single-use', () => {
+    const plan = planRestock(
+      sites,
+      [
+        { ...row('mum', 'tee', 7, 16), availableDays: 7 },
+        row('pune', 'tee', 28, 0),
+        row('blr', 'tee', 0, 50),
+      ],
+      { ...adjust, leadDays: 1, site: 'pune' },
+    );
+    expect(plan.forecasts[0]).toMatchObject({ move: 1000, buy: 14000 });
+  });
+  it('keeps calendar demand with fewer than seven observed days and refuses invalid evidence', () => {
+    for (const availableDays of [0, 1, 6, undefined])
+      expect(
+        planRestock(
+          sites,
+          [{ ...row('mum', 'tee', 2, 1), availableDays }],
+          adjust,
+        ).forecasts[0]?.rateDays,
+      ).toBe(28);
+    for (const availableDays of [-1, 1.1, 29])
+      expect(
+        code(() =>
+          planRestock(
+            sites,
+            [{ ...row('mum', 'tee', 2, 1), availableDays }],
+            adjust,
+          ),
+        ),
+      ).toBe('INVALID_AVAILABLE_DAYS');
+    expect(
+      planRestock(
+        sites,
+        [{ ...row('mum', 'tee', -3, 1), availableDays: 8 }],
+        adjust,
+      ).forecasts,
+    ).toEqual([]);
+  });
+});

@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode, useState } from 'react';
+import { read2B, type reconcile2B, review2B, type Status } from '@mba/erp-core';
+import { type ReactNode, useMemo, useState } from 'react';
 
 // ERP E5 GST returns screens: GSTR-1 tables with CSV downloads, the GSTR-3B
 // summary with credit set-off, and GSTR-2B reconciliation of purchase invoices
@@ -8,7 +9,12 @@ import { type ReactNode, useState } from 'react';
 
 type Bi = (en: string, hi: string) => string;
 type Call = (body: Record<string, unknown>) => Promise<unknown>;
-type Named = { id: string; code: string; legalName?: string };
+type Named = {
+  gstin?: string | null;
+  id: string;
+  code: string;
+  legalName?: string;
+};
 type Tax = { taxable: number; igst: number; cgst: number; sgst: number };
 type Rated = Tax & { rate: number };
 type Doc = {
@@ -39,16 +45,11 @@ type R3 = {
   cash: { igst: number; cgst: number; sgst: number };
   carryForward: { igst: number; cgst: number; sgst: number };
 };
-type Recon = {
-  rows: {
-    status: string;
-    vendor?: string | null;
-    docNo?: string | null;
-    book?: { gstin: string; number: string; taxable: number; tax: number };
-    portal?: { gstin: string; number: string; taxable: number; tax: number };
-  }[];
-  summary: Record<string, number>;
+type ReconRow = ReturnType<typeof reconcile2B>[number] & {
+  vendor?: string | null;
+  docNo?: string | null;
 };
+type Recon = { rows: ReconRow[]; summary: Record<string, number> };
 
 const r = (p: number) =>
   (p < 0 ? '−' : '') +
@@ -80,38 +81,201 @@ export function csv(name: string, head: string[], body: (string | number)[][]) {
 }
 const rupee = (p: number) => (p / 100).toFixed(2);
 
-// GSTR-2B JSON from the portal (amounts in rupees), or a simple CSV with
-// gstin,invoice,taxable,tax columns.
-export function parse2B(text: string) {
-  const out: { gstin: string; number: string; taxable: number; tax: number }[] =
-    [];
-  const p = (v: unknown) => Math.round(Number(v ?? 0) * 100);
-  try {
-    const j = JSON.parse(text) as {
-      data?: {
-        docdata?: { b2b?: { ctin: string; inv?: Record<string, unknown>[] }[] };
-      };
-    };
-    for (const s of j.data?.docdata?.b2b ?? [])
-      for (const i of s.inv ?? [])
-        out.push({
-          gstin: s.ctin,
-          number: String(i.inum),
-          taxable: p(i.txval),
-          tax: p(i.igst) + p(i.cgst) + p(i.sgst),
-        });
-    return out;
-  } catch {
-    const lines = text.trim().split(/\r?\n/);
-    for (const line of lines.slice(1)) {
-      const [gstin, number, taxable, tax] = line
-        .split(',')
-        .map((x) => x.trim().replace(/^"|"$/g, ''));
-      if (gstin && number)
-        out.push({ gstin, number, taxable: p(taxable), tax: p(tax) });
-    }
-    return out;
-  }
+export const parse2B = read2B;
+function fileCell(value?: string | null) {
+  const clean = (value ?? '').replace(/[\r\n\t]/g, ' ');
+  return /^\s*[=+@-]/.test(clean) ? "'" + clean : clean;
+}
+
+function GstReview({
+  rows,
+  bi,
+  month,
+  unit,
+}: {
+  rows: ReconRow[];
+  bi: Bi;
+  month: string;
+  unit: string;
+}) {
+  const review = useMemo(() => review2B(rows), [rows]);
+  const [vendor, select] = useState('');
+  const [exceptions, only] = useState(false);
+  const [page, go] = useState(0);
+  const labels: Record<Status, string> = {
+    match: bi('Matched', 'मिलान'),
+    only_in_books: bi('In books only', 'केवल किताबों में'),
+    only_in_portal: bi('In file only', 'केवल फ़ाइल में'),
+    invoice_mismatch: bi('Check number', 'नंबर जाँचें'),
+    value_mismatch: bi('Check amount', 'राशि जाँचें'),
+    ambiguous: bi('Ambiguous', 'अस्पष्ट'),
+    credit_review: bi('Review credit', 'क्रेडिट जाँचें'),
+  };
+  const gstin = (x: ReconRow) => x.book?.gstin ?? x.portal?.gstin ?? '';
+  const pending = rows.filter(
+    (x) => x.status !== 'match' && (!vendor || vendor === gstin(x)),
+  );
+  const shown = exceptions || vendor ? pending : rows;
+  const size = 50;
+  const download = () =>
+    csv(
+      'gst-review-' + month + '.csv',
+      [
+        'Entity',
+        'Period',
+        'Supplier GSTIN',
+        'Vendor',
+        'Review reason',
+        'Book document',
+        'Book invoice',
+        'File invoice',
+        'Taxable books INR',
+        'Taxable file INR',
+        'Book tax INR',
+        'File tax INR',
+        'IMS',
+        'ITC unavailable',
+      ],
+      pending.map((x) => [
+        fileCell(unit),
+        month,
+        fileCell(gstin(x)),
+        fileCell(x.vendor),
+        x.status,
+        fileCell(x.docNo),
+        fileCell(x.book?.number),
+        fileCell(x.portal?.number),
+        x.book ? rupee(x.book.taxable) : '',
+        x.portal ? rupee(x.portal.taxable) : '',
+        x.book ? rupee(x.book.tax) : '',
+        x.portal ? rupee(x.portal.tax) : '',
+        x.portal?.ims ?? '',
+        x.portal?.itcUnavailable ? 'Y' : '',
+      ]),
+    );
+  return (
+    <>
+      <h4>{bi('Supplier review before payment', 'भुगतान से पहले विक्रेता जाँच')}</h4>
+      <p>
+        {bi(
+          'B2B invoices only. Compare notes and amendments separately. A missing row can reflect timing or file scope. Review with the supplier before paying or claiming credit. This report cannot hold a payment or file a return.',
+          'केवल B2B इनवॉइस। नोट्स और संशोधन अलग जाँचें। तारीख या फ़ाइल के दायरे से भी अंतर आ सकता है। भुगतान या क्रेडिट लेने से पहले विक्रेता से जाँचें। यहाँ भुगतान नहीं रुकता और रिटर्न फ़ाइल नहीं होता।',
+        )}
+      </p>
+      <dl className="posTotals">
+        <dt>{bi('Rows to review', 'जाँच की पंक्तियाँ')}</dt>
+        <dd>{review.exceptions}</dd>
+        <dt>{bi('Positive book tax under review', 'जाँच के अधीन धनात्मक कर')}</dt>
+        <dd>₹{r(review.bookTax)}</dd>
+      </dl>
+      {review.vendors.length > 0 && (
+        <>
+          <label>
+            {bi('Supplier exceptions', 'विक्रेता अंतर')}
+            <select
+              value={vendor}
+              onChange={(e) => {
+                select(e.target.value);
+                go(0);
+              }}
+            >
+              <option value="">{bi('All suppliers', 'सभी विक्रेता')}</option>
+              {review.vendors.map((g) => (
+                <option key={g.gstin} value={g.gstin}>
+                  {g.gstin} · ₹{r(g.bookTax)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {vendor &&
+            review.vendors
+              .filter((g) => g.gstin === vendor)
+              .map((g) => (
+                <p key={g.gstin}>
+                  {bi('Book rows', 'किताबें')} {g.bookCount} · ₹{r(g.bookTax)} /
+                  −₹{r(g.bookReversals)}
+                  <br />
+                  {bi('File rows', 'फ़ाइल')} {g.portalCount} · ₹{r(g.portalTax)}{' '}
+                  / −₹{r(g.portalReversals)}
+                </p>
+              ))}
+          <div className="planHeading">
+            {!vendor && (
+              <button
+                type="button"
+                aria-pressed={exceptions}
+                onClick={() => {
+                  only(!exceptions);
+                  go(0);
+                }}
+              >
+                {exceptions
+                  ? bi('Show all rows', 'सभी दिखाएँ')
+                  : bi('Show exceptions only', 'केवल अंतर दिखाएँ')}
+              </button>
+            )}
+            <button type="button" onClick={download}>
+              {bi('Export exceptions', 'अंतर डाउनलोड करें')} ({pending.length})
+            </button>
+          </div>
+        </>
+      )}
+      {shown.length > size && (
+        <div className="planHeading">
+          <button type="button" disabled={!page} onClick={() => go(page - 1)}>
+            {bi('Previous', 'पिछला')}
+          </button>
+          {page * size + 1}–{Math.min((page + 1) * size, shown.length)} /{' '}
+          {shown.length}
+          <button
+            type="button"
+            disabled={(page + 1) * size >= shown.length}
+            onClick={() => go(page + 1)}
+          >
+            {bi('Next', 'अगला')}
+          </button>
+        </div>
+      )}
+      <Table
+        label={bi('GSTR-2B comparison', 'GSTR-2B तुलना')}
+        head={[
+          bi('Status', 'स्थिति'),
+          'GSTIN',
+          bi('Our bill', 'हमारा बिल'),
+          bi('File', 'फ़ाइल'),
+          bi('Taxable (books)', 'कर योग्य (किताबें)'),
+          bi('Taxable (file)', 'कर योग्य (फ़ाइल)'),
+          bi('Tax (books)', 'कर (किताबें)'),
+          bi('Tax (file)', 'कर (फ़ाइल)'),
+          'IMS / ITC',
+        ]}
+        rows={shown
+          .slice(page * size, (page + 1) * size)
+          .map((x) => [
+            labels[x.status],
+            gstin(x),
+            x.book ? x.book.number + (x.vendor ? ' · ' + x.vendor : '') : '—',
+            x.portal?.number ?? '—',
+            x.book ? r(x.book.taxable) : '—',
+            x.portal ? r(x.portal.taxable) : '—',
+            x.book ? r(x.book.tax) : '—',
+            x.portal ? r(x.portal.tax) : '—',
+            [
+              x.portal?.ims,
+              x.portal?.itcUnavailable
+                ? bi('ITC unavailable', 'ITC उपलब्ध नहीं')
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ') || '—',
+          ])}
+        empty={bi(
+          'Nothing to match this month.',
+          'इस महीने मिलान के लिए कुछ नहीं।',
+        )}
+      />
+    </>
+  );
 }
 
 export function Table({
@@ -171,6 +335,7 @@ export function GstTab({
   const [view, go] = useState<'r1' | 'r3' | 'r2b' | 'tds'>('r1');
   const [r1, set1] = useState<R1 | null>(null);
   const [r3, set3] = useState<R3 | null>(null);
+  const [reading, setReading] = useState(false);
   const [recon, setRecon] = useState<Recon | null>(null);
   const [msg, say] = useState('');
   async function load(which = view) {
@@ -217,12 +382,14 @@ export function GstTab({
     <>
       <div className="erpFilters">
         <select
+          disabled={reading}
           aria-label={bi('Legal entity', 'कानूनी इकाई')}
           value={unit}
           onChange={(e) => (
             setUnit(e.target.value),
             set1(null),
             set3(null),
+            say(''),
             setRecon(null)
           )}
         >
@@ -233,6 +400,7 @@ export function GstTab({
           ))}
         </select>
         <input
+          disabled={reading}
           aria-label={bi('Return month', 'रिटर्न का महीना')}
           type="month"
           value={month}
@@ -240,6 +408,7 @@ export function GstTab({
             setMonth(e.target.value),
             set1(null),
             set3(null),
+            say(''),
             setRecon(null)
           )}
         />
@@ -554,6 +723,12 @@ export function GstTab({
               'वेंडर बिल का GSTR-2B से मिलान',
             )}
           </h3>
+          <p>
+            {bi(
+              'Optional fifth CSV column ims accepts accepted, pending or rejected. Upload one entity and month per file. The invoice number and both amounts are required.',
+              'CSV में पाँचवाँ कॉलम ims वैकल्पिक है। accepted, pending या rejected लिखें। हर फ़ाइल में एक इकाई और एक महीना रखें। इनवॉइस नंबर और दोनों राशियाँ ज़रूरी हैं।',
+            )}
+          </p>
           <label>
             <span>
               {bi(
@@ -563,12 +738,22 @@ export function GstTab({
             </span>
             <input
               type="file"
+              disabled={reading || !month || !unit}
               accept=".json,.csv,application/json,text/csv"
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
+                e.target.value = '';
+                setRecon(null);
+                say('');
+                setReading(true);
                 try {
-                  const portal = parse2B(await f.text());
+                  if (f.size > 8 * 1024 * 1024)
+                    throw new Error('FILE_TOO_LARGE');
+                  const portal = parse2B(await f.text(), {
+                    month,
+                    gstin: units.find((u) => u.id === unit)?.gstin,
+                  });
                   setRecon(
                     (await call({
                       action: 'recon2b',
@@ -579,11 +764,45 @@ export function GstTab({
                   );
                   say('');
                 } catch (x) {
-                  say(errText(x));
+                  const code = errText(x);
+                  say(
+                    code === 'WRONG_PERIOD'
+                      ? bi(
+                          'The file is for another return month.',
+                          'फ़ाइल दूसरे महीने की है।',
+                        )
+                      : code === 'WRONG_GSTIN'
+                        ? bi(
+                            'The recipient GSTIN does not match this entity.',
+                            'प्राप्तकर्ता GSTIN इस इकाई से मेल नहीं खाता।',
+                          )
+                        : code === 'INVALID_GSTIN' ||
+                            code === 'INVALID_STATE_CODE'
+                          ? bi(
+                              'Check supplier GSTINs and their check digits.',
+                              'विक्रेता GSTIN और चेक अंक जाँचें।',
+                            )
+                          : code === 'INVALID_2B_FILE' ||
+                              x instanceof SyntaxError ||
+                              f.size > 8 * 1024 * 1024
+                            ? bi(
+                                'Check the B2B file format, amounts and IMS column. Use 1–5,000 rows and up to 8 MB.',
+                                'B2B फ़ाइल का प्रारूप, राशि व IMS जाँचें। 1–5,000 पंक्तियाँ और अधिकतम 8 MB रखें।',
+                              )
+                            : bi(
+                                'Could not compare bills. Try again.',
+                                'मिलान नहीं हुआ। फिर कोशिश करें।',
+                              ),
+                  );
+                } finally {
+                  setReading(false);
                 }
               }}
             />
           </label>
+          {reading && (
+            <p role="status">{bi('Checking invoices…', 'इनवॉइस जाँच रहे हैं…')}</p>
+          )}
           {recon && (
             <>
               <dl className="posTotals">
@@ -593,44 +812,20 @@ export function GstTab({
                 <dd>{recon.summary.valueMismatch}</dd>
                 <dt>{bi('Invoice number differs', 'इनवॉइस नंबर अलग')}</dt>
                 <dd>{recon.summary.invoiceMismatch}</dd>
-                <dt>
-                  {bi(
-                    'In books, not filed by vendor',
-                    'किताबों में, वेंडर ने फ़ाइल नहीं किया',
-                  )}
-                </dt>
+                <dt>{bi('In books only', 'केवल किताबों में')}</dt>
                 <dd>{recon.summary.onlyInBooks}</dd>
-                <dt>
-                  {bi(
-                    'Filed by vendor, not in books',
-                    'वेंडर ने फ़ाइल किया, किताबों में नहीं',
-                  )}
-                </dt>
+                <dt>{bi('In file only', 'केवल फ़ाइल में')}</dt>
                 <dd>{recon.summary.onlyInPortal}</dd>
+                <dt>{bi('Ambiguous rows', 'अस्पष्ट पंक्तियाँ')}</dt>
+                <dd>{recon.summary.ambiguous}</dd>
+                <dt>{bi('Credit flags', 'क्रेडिट की जाँच')}</dt>
+                <dd>{recon.summary.creditReview}</dd>
               </dl>
-              <Table
-                head={[
-                  bi('Status', 'स्थिति'),
-                  'GSTIN',
-                  bi('Our bill', 'हमारा बिल'),
-                  bi('Portal', 'पोर्टल'),
-                  bi('Tax (books)', 'कर (किताबें)'),
-                  bi('Tax (portal)', 'कर (पोर्टल)'),
-                ]}
-                rows={recon.rows.map((x) => [
-                  x.status.replace(/_/g, ' '),
-                  x.book?.gstin ?? x.portal?.gstin ?? '',
-                  x.book
-                    ? `${x.book.number}${x.vendor ? ' · ' + x.vendor : ''}`
-                    : '—',
-                  x.portal?.number ?? '—',
-                  x.book ? r(x.book.tax) : '—',
-                  x.portal ? r(x.portal.tax) : '—',
-                ])}
-                empty={bi(
-                  'Nothing to match this month.',
-                  'इस महीने मिलान के लिए कुछ नहीं।',
-                )}
+              <GstReview
+                rows={recon.rows}
+                month={month}
+                unit={units.find((u) => u.id === unit)?.code ?? unit}
+                bi={bi}
               />
             </>
           )}

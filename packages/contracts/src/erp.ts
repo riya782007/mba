@@ -731,6 +731,8 @@ export const erpCommand = z.discriminatedUnion('action', [
     portal: z
       .array(
         z.strictObject({
+          ims: z.enum(['accepted', 'pending', 'rejected']).optional(),
+          itcUnavailable: z.boolean().optional(),
           gstin: z
             .string()
             .trim()
@@ -813,6 +815,7 @@ export const erpCommand = z.discriminatedUnion('action', [
   // quantities to buy, from each store's sales over the last windowDays.
   z.strictObject({
     action: z.literal('restock'),
+    adjustForStockouts: z.boolean().optional(),
     unit: id.optional(),
     site: id.optional(),
     windowDays: z.int().min(7).max(365).default(28),

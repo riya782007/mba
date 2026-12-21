@@ -658,7 +658,7 @@ test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', asy
           docdata: {
             b2b: [
               {
-                ctin: '33AAPFU0939F1ZW',
+                ctin: '33AAPFU0939F1Z2',
                 inv: [
                   {
                     inum: 'TK/2026/0042',
@@ -682,7 +682,7 @@ test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', asy
       }),
     ),
   });
-  await expect(page.getByText('Filed by vendor, not in books')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'In file only' })).toBeVisible();
   await expect(
     page.getByRole('cell', { name: 'TK/2026/0042 · Tiruppur Knits' }),
   ).toBeVisible();

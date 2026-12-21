@@ -1495,3 +1495,20 @@
 .payLine button {
   margin-bottom: 0.9em;
 }
+.purchasePlan .planEvidence {
+  background: var(--tint);
+  color: var(--gem);
+  padding: 1em;
+  border-radius: 12px;
+  margin: 0.8em 0;
+}
+.nej .planEvidence p {
+  color: inherit;
+  margin-bottom: 0;
+}
+.purchasePlan .planTrace {
+  display: block;
+  font-size: 0.88em;
+  color: var(--muted);
+  white-space: normal;
+}

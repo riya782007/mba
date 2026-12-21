@@ -139,3 +139,55 @@ describe('synthetic shop', () => {
     expect(run(sent, { ...consent, granted: false }).code).toBe('withdrawn');
   });
 });
+
+describe('invoice registration recovery', () => {
+  const timeout = { ...invoice, outcome: 'timeout' } as const;
+  const lost = run(reserved, timeout).state;
+  const lookup = {
+    type: 'lookupIrn',
+    key: lost.registration?.key ?? '',
+    buyerGstin: invoice.buyerGstin,
+    gross: 5418000,
+    outcome: 'registered',
+  } as const;
+  it('keeps an unknown result locked and accepts only the original receipt', () => {
+    expect(lost.registration?.phase).toBe('unknown');
+    expect(run(lost, invoice).code).toBe('lookupFirst');
+    expect(run(lost, { type: 'backupIrp' }).code).toBe('lookupFirst');
+    expect(run(lost, { type: 'cancel' }).code).toBe('locked');
+    expect(run(lost, waybill).code).toBe('invoiceFirst');
+    expect(run(lost, card).code).toBe('invoiceFirst');
+    for (const other of [
+      { key: 'DIFFERENT' },
+      { gross: 1 },
+      { buyerGstin: labBuyer('27') },
+    ]) {
+      expect(run(lost, { ...lookup, ...other })).toEqual({
+        code: 'wrongReceipt',
+        state: lost,
+      });
+    }
+    expect(run(lost, { ...lookup, outcome: 'unknown' }).state).toBe(lost);
+    const found = run(lost, lookup).state;
+    expect(found.irn).toBe(billed.irn);
+    expect(found.registration?.phase).toBe('primary');
+    expect(run(found, { type: 'backupIrp' }).state).toBe(found);
+    expect(run(found, lookup).state).toBe(found);
+  });
+  it('uses the second portal only after definitive non-registration, once', () => {
+    expect(run(reserved, { type: 'backupIrp' }).code).toBe('notCleared');
+    expect(run(reserved, lookup).code).toBe('noLookup');
+    expect(run(reserved, { ...timeout, buyerGstin: 'bad' }).state).toBe(
+      reserved,
+    );
+    const cleared = run(lost, { ...lookup, outcome: 'confirmedAbsent' }).state;
+    expect(cleared.registration?.phase).toBe('cleared');
+    expect(run(cleared, invoice).code).toBe('useBackup');
+    const second = run(cleared, { type: 'backupIrp' }).state;
+    expect(second.irn).toBe(billed.irn);
+    expect(second.registration?.phase).toBe('secondary');
+    expect(run(second, invoice).code).toBe('duplicate');
+    expect(run(second, lookup).state).toBe(second);
+    expect(run(second, { type: 'backupIrp' }).state).toBe(second);
+  });
+});

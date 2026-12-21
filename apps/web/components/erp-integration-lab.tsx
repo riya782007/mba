@@ -45,6 +45,31 @@ const results: Record<LabResult, [string, string]> = {
     'Buyer GSTIN rejected. Correct it and retry.',
     'खरीदार का GSTIN गलत है। सुधार कर फिर कोशिश करें।',
   ],
+  irpTimeout: [
+    'Portal A timed out. Look up this invoice before retrying.',
+    'पोर्टल A का समय समाप्त। फिर भेजने से पहले इनवॉइस जाँचें।',
+  ],
+  lookupFirst: [
+    'Result unknown. Registration and cancellation remain blocked.',
+    'परिणाम अज्ञात। पंजीकरण और रद्द करना रुके हैं।',
+  ],
+  noLookup: ['No lookup pending.', 'कोई जाँच लंबित नहीं है।'],
+  useBackup: [
+    'Portal A confirmed no registration. Try portal B.',
+    'पोर्टल A पर पंजीकरण नहीं हुआ। पोर्टल B आज़माएँ।',
+  ],
+  wrongReceipt: [
+    'Receipt mismatch. Keep the invoice locked.',
+    'रसीद का मिलान नहीं हुआ। इनवॉइस लॉक रखें।',
+  ],
+  notCleared: [
+    'Portal B needs confirmation from A.',
+    'पोर्टल B के लिए A की पुष्टि चाहिए।',
+  ],
+  backupIssued: [
+    'Portal B registered the same test document.',
+    'पोर्टल B ने उसी टेस्ट दस्तावेज़ का पंजीकरण किया।',
+  ],
   invoiced: ['Test invoice accepted.', 'टेस्ट इनवॉइस स्वीकार हुआ।'],
   invoiceFirst: ['Create the test invoice first.', 'पहले टेस्ट इनवॉइस बनाएँ।'],
   below: ['Below the sample e-way threshold.', 'राशि ई-वे की नमूना सीमा से कम है।'],
@@ -134,6 +159,13 @@ export function IntegrationLab({ hi = false }: { hi?: boolean }) {
     destination,
   } as const;
   const buyerGstin = labBuyer(destination);
+  const registration = s.registration;
+  const lookup = {
+    type: 'lookupIrn',
+    key: registration?.key ?? '',
+    buyerGstin,
+    gross: q.gross,
+  } as const;
   const totals = s.paid?.totals;
   const latest = log[0];
   return (
@@ -236,7 +268,7 @@ export function IntegrationLab({ hi = false }: { hi?: boolean }) {
             {action(
               t('Cancel order', 'रद्द करें'),
               { type: 'cancel' },
-              !active || !!s.irn,
+              !active || !!registration,
             )}
           </div>
           <p>
@@ -270,13 +302,13 @@ export function IntegrationLab({ hi = false }: { hi?: boolean }) {
                 ? t('Retry invoice', 'फिर जाँचें')
                 : t('Test invoice', 'टेस्ट इनवॉइस'),
               { type: 'invoice', buyerGstin },
-              !active,
+              !active || (!!registration && !s.irn),
               true,
             )}
             {action(
               t('Bad GSTIN', 'गलत GSTIN'),
               { type: 'invoice', buyerGstin: 'INVALID' },
-              !active || !!s.irn,
+              !active || !!registration,
             )}
             {action(
               t('Test e-way bill', 'टेस्ट ई-वे बिल'),
@@ -284,6 +316,57 @@ export function IntegrationLab({ hi = false }: { hi?: boolean }) {
               !s.irn || !q.needsWaybill || !!s.waybill,
             )}
           </div>
+          {!s.irn && active && (
+            <div className="labActions">
+              {!registration &&
+                action(t('Simulate IRP timeout', 'IRP टाइमआउट जाँचें'), {
+                  type: 'invoice',
+                  buyerGstin,
+                  outcome: 'timeout',
+                })}
+              {registration?.phase === 'unknown' && (
+                <>
+                  <b>{t('Simulate a lookup on portal A', 'पोर्टल A पर जाँचें')}</b>
+                  {action(
+                    t('Already registered', 'पंजीकरण मिला'),
+                    { ...lookup, outcome: 'registered' },
+                    false,
+                    true,
+                  )}
+                  {action(t('Receipt mismatch', 'गलत रसीद'), {
+                    ...lookup,
+                    outcome: 'registered',
+                    gross: q.gross + 1,
+                  })}
+                  {action(t('Still unknown', 'अभी अज्ञात'), {
+                    ...lookup,
+                    outcome: 'unknown',
+                  })}
+                  {action(t('Confirmed absent', 'पंजीकरण नहीं हुआ'), {
+                    ...lookup,
+                    outcome: 'confirmedAbsent',
+                  })}
+                </>
+              )}
+              {registration &&
+                action(
+                  t('Use portal B', 'पोर्टल B चुनें'),
+                  { type: 'backupIrp' },
+                  registration.phase !== 'cleared',
+                  true,
+                )}
+            </div>
+          )}
+          {registration && (
+            <p>
+              {registration.key} ·{' '}
+              {registration.phase === 'secondary'
+                ? 'IRP B'
+                : registration.phase === 'primary'
+                  ? 'IRP A'
+                  : t('Awaiting registration', 'पंजीकरण शेष')}
+            </p>
+          )}
           <p>
             {s.irn}{' '}
             {s.waybill && (

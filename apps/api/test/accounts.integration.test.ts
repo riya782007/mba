@@ -38,6 +38,7 @@ import {
 import { createAccessVerifier, requireRecentAuth } from '../src/access-token';
 import { createApplication } from '../src/application';
 import { createCognitoProvider } from '../src/cognito-account';
+import { restock as stockPlan } from '../src/erp-reports';
 import { lookup, searchStyles } from '../src/erp-stock';
 import { createLogger } from '../src/logging';
 
@@ -4077,9 +4078,17 @@ describe('authenticated account API', () => {
       action: 'recon2b',
       unit,
       month: '2026-12',
-      portal: [{ gstin: ka, number: 'X-1', taxable: 100, tax: 5 }],
+      portal: [
+        { gstin: ka, number: 'X-1', taxable: 100, tax: 5 },
+        { gstin: ka, number: 'D-2', taxable: 3000, tax: 150 },
+        { gstin: ka, number: 'D/002', taxable: 4000, tax: 200 },
+      ],
     });
-    expect(r2b.summary).toMatchObject({ onlyInPortal: 1, match: 0 });
+    expect(r2b.summary).toMatchObject({
+      onlyInPortal: 1,
+      match: 0,
+      ambiguous: 2,
+    });
 
     // Reports from the same books.
     const reg = await ok({ action: 'report', kind: 'sales', by: 'style' });
@@ -5191,6 +5200,46 @@ describe('authenticated account API', () => {
       ['TEE-M-BLUE', 'MUM1', 'PUN1', 1000],
       ['TEE-M-BLUE', 'MUM1', null, 3000],
     ]);
+    // First TEE-M delivery was 9 December. Carry it through the 20th.
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      const context = { tx, user: me.id, org: shop, role: 'owner' };
+      const observed = await stockPlan(context, {
+        leadDays: 0,
+        action: 'restock',
+        windowDays: 14,
+        coverDays: 180,
+        asOf: '2026-12-20',
+        adjustForStockouts: true,
+        site: mum,
+      });
+      expect(observed.forecasts).toContainEqual(
+        expect.objectContaining({
+          sku: 'TEE-M-BLUE',
+          site: mum,
+          availableDays: 12,
+          rateDays: 12,
+          size: 'M',
+          calendarTarget: 13000,
+          target: 15000,
+        }),
+      );
+      const carry = await stockPlan(context, {
+        leadDays: 0,
+        action: 'restock',
+        windowDays: 7,
+        coverDays: 14,
+        asOf: '2026-12-16',
+        adjustForStockouts: true,
+        site: mum,
+      });
+      expect(carry.forecasts).toContainEqual(
+        expect.objectContaining({
+          sku: 'TEE-L-BLUE',
+          availableDays: 7,
+          rateDays: 7,
+        }),
+      );
+    });
     expect(restock.idle).toMatchObject([
       { code: 'PUN1', sku: 'TEE-M-BLUE', qty: 1000, value: 30000 },
     ]);
