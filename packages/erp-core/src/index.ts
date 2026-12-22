@@ -28,3 +28,4 @@ export * from './privacy';
 export * from './integration-lab';
 export * from './gst-import';
 export * from './invoice';
+export * from './setup-guide';
