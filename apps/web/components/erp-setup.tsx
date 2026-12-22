@@ -23,6 +23,7 @@ import { StockCountCard } from './erp-count';
 import { ManagementTab } from './erp-dashboard';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
+import { SetupGuide } from './erp-guide';
 import { ImportCard } from './erp-import';
 import { ItemLabels } from './erp-labels';
 import { LoyaltyCard } from './erp-loyalty';
@@ -364,6 +365,14 @@ export function ErpSetup({ org }: { org: string }) {
       <div className="nejNotice" role="status">
         {notice}
       </div>
+      {manages && (
+        <SetupGuide
+          bi={bi}
+          call={call}
+          open={(t) => navigate(t as Tab)}
+          stamp={v}
+        />
+      )}
       {tab !== 'dashboard' && tab !== 'planning' && (
         <div className="nejStats">
           {[

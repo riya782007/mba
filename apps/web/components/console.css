@@ -1512,3 +1512,25 @@
   color: var(--muted);
   white-space: normal;
 }
+
+.erpGuide ol {
+  display: grid;
+  gap: 0.5em;
+  padding-left: 1.4em;
+  margin: 0.5em 0;
+}
+.erpGuide li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75em;
+}
+.erpGuide li span {
+  display: grid;
+}
+.erpGuide li[data-done='true'] {
+  color: var(--muted, #555);
+}
+.erpGuide progress {
+  width: 100%;
+}
