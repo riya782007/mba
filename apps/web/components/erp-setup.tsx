@@ -24,7 +24,7 @@ import { ManagementTab } from './erp-dashboard';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { SetupGuide } from './erp-guide';
-import { ImportCard } from './erp-import';
+import { CatalogueCard, ImportCard } from './erp-import';
 import { ItemLabels } from './erp-labels';
 import { LoyaltyCard } from './erp-loyalty';
 import {
@@ -1317,6 +1317,7 @@ function ItemsTab({
         </button>
       </form>
       <ImportCard bi={bi} call={call} done={refresh} />
+      <CatalogueCard bi={bi} call={call} done={refresh} />
     </div>
   );
 }

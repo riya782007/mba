@@ -1,3 +1,4 @@
+import { scan } from '@mba/billing';
 import {
   counterDocNo,
   nextCounterSeq,
@@ -181,6 +182,33 @@ export function isNetworkError(e: unknown) {
 // the bill is fine and is sent again on the next round, not set aside.
 export function isBusy(e: unknown) {
   return !!e && typeof e === 'object' && 'status' in e && e.status === 429;
+}
+
+// A shop label scanned at the ERP counter: the code it carries and the pieces
+// it stands for (a packet of 6 is 6). Plain codes and names return null and
+// are searched as typed. The label's printed rate is ignored: the ERP's own
+// price list decides.
+export function labelScan(
+  raw: string,
+): { code: string; pieces: number } | null {
+  const t = raw.trim();
+  const pieces = (n: unknown) =>
+    Number.isInteger(n) && (n as number) > 0 ? Math.min(n as number, 9999) : 1;
+  if (t.startsWith('{')) {
+    try {
+      const j = JSON.parse(t) as { s?: unknown; q?: unknown };
+      return typeof j.s === 'string' && j.s.trim()
+        ? { code: j.s.trim().toUpperCase(), pieces: pieces(j.q) }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  if (!/^(RJ1\||RJ2-|https?:\/\/|\/p\/)|~/i.test(t)) return null;
+  const r = scan(t);
+  return r.kind === 'item' && r.code
+    ? { code: r.code, pieces: pieces(r.pieces) }
+    : null;
 }
 
 // Item search on the saved copy: SKU from the start, barcode exactly, or name.

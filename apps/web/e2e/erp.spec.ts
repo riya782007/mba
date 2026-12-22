@@ -1109,6 +1109,45 @@ test('workbook import checks values, protects barcodes and invalidates the previ
   await page.getByLabel('Or paste cells from Excel').fill('different');
   await expect(upload).toHaveValue('');
   await expect(save).toHaveCount(0);
+
+  // One item list: shop items from billing and labels come in once.
+  const shopItems = page.getByRole('region', { name: 'Bring in shop items' });
+  await shopItems.getByRole('button', { name: 'Check shop items' }).click();
+  await expect(
+    shopItems.getByText(/Enter the HSN code to use for items/),
+  ).toBeVisible();
+  await shopItems.getByLabel('HSN code for items that have none').fill('7117');
+  await shopItems.getByRole('button', { name: 'Check shop items' }).click();
+  // Two shop items share a cell: that style waits; the pearl drop comes in.
+  await expect(
+    shopItems.getByText(/Items with problems are skipped/),
+  ).toBeVisible();
+  await expect(
+    shopItems.getByRole('cell', { name: 'Kundan Choker' }).first(),
+  ).toBeVisible();
+  const bring = shopItems.getByRole('button', {
+    name: 'Bring in 1 and link 0',
+  });
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('shop-items.png'),
+    fullPage: true,
+  });
+  await bring.click();
+  await expect(
+    shopItems.getByText(
+      'Items brought in: 1. Linked to items already here: 0. Still to bring in: 2.',
+    ),
+  ).toBeVisible();
 });
 
 test('management dashboard: compare, drill down, export, recover and switch languages', async ({

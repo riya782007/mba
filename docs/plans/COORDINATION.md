@@ -29,16 +29,17 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 
 ## Migrations
 
-| Number | Feature              | Status        |
-| ------ | -------------------- | ------------- |
-| 0021   | Franchise sales      | live verified |
-| 0022   | Stock count          | live verified |
-| 0023   | Loyalty points       | live verified |
-| 0024   | Shopper consent      | live verified |
-| 0025   | Offline counter      | live verified |
-| 0026   | Card and UPI payouts | live verified |
-| 0027   | Shopper privacy      | live verified |
-| 0028   | next free            |               |
+| Number | Feature              | Status                                                  |
+| ------ | -------------------- | ------------------------------------------------------- |
+| 0021   | Franchise sales      | live verified                                           |
+| 0022   | Stock count          | live verified                                           |
+| 0023   | Loyalty points       | live verified                                           |
+| 0024   | Shopper consent      | live verified                                           |
+| 0025   | Offline counter      | live verified                                           |
+| 0026   | Card and UPI payouts | live verified                                           |
+| 0027   | Shopper privacy      | live verified                                           |
+| 0028   | One item list        | waiting on the owner (Claude, `feat/erp-one-item-list`) |
+| 0029   | next free            |                                                         |
 
 ## Scheduled reports
 
@@ -50,9 +51,12 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 | ----------------------------------- | ------ | ---------------------------- |
 | Command bar and report links        | Codex  | `feat/erp-command-bar`       |
 | Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
+| One item list (shop items in ERP)   | Claude | `feat/erp-one-item-list`     |
 | Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
+
+Claude is linking the shop's billing and label items to the ERP item master on `feat/erp-one-item-list`. Migration 0028 (one unique index) must run on production before merging.
 
 Claude is adding label printing from ERP items and goods receipts on `feat/erp-print-labels`. It uses the Labels print queue (`print_job`, `counter_printer`). No migration.
 

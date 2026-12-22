@@ -375,6 +375,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return style(c, x.style);
     case 'importItems':
       return itemImport.importItems(c, x);
+    case 'catalogueImport':
+      return itemImport.catalogueImport(c, x);
     case 'labelCounters':
       return labels.labelCounters(c);
     case 'setupGuide':
@@ -653,6 +655,7 @@ export class Erp {
           // An import dry run writes nothing but is still owner/admin only.
           const dryRun =
             (x.action === 'importItems' ||
+              x.action === 'catalogueImport' ||
               x.action === 'openingStock' ||
               x.action === 'stockCount' ||
               x.action === 'sisSale' ||

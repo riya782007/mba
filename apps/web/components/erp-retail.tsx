@@ -23,6 +23,7 @@ import {
   isBusy,
   isNetworkError,
   keepWaiting,
+  labelScan,
   loadCounter,
   loadSnapshot,
   localQuote,
@@ -497,8 +498,13 @@ export function CounterTab({
     };
   }, [call, site, date, cart, returns, manual, testMode, offline, snap]);
 
-  async function search(term: string) {
-    setQ(term);
+  // A scanned shop label: search its code and add the pieces it stands for.
+  const scanned = useRef(1);
+  async function search(typed: string) {
+    setQ(typed);
+    const label = labelScan(typed);
+    scanned.current = label?.pieces ?? 1;
+    const term = label?.code ?? typed;
     if (term.trim().length < 2) return setHits([]);
     if (offline && snap)
       return setHits(
@@ -520,15 +526,17 @@ export function CounterTab({
       );
     } catch (e) {
       setHits([]);
-      if (lost(e) && snap) void search(term);
+      if (lost(e) && snap) void search(typed);
     }
   }
   function add(f: Found) {
+    const qty = scanned.current * 1000;
+    scanned.current = 1;
     setCart((c) => {
       const i = c.findIndex((l) => l.item === f.id && !l.parityOf);
       if (i >= 0)
-        return c.map((l, j) => (j === i ? { ...l, qty: l.qty + 1000 } : l));
-      return [...c, { item: f.id, sku: f.sku, name: f.style, qty: 1000 }];
+        return c.map((l, j) => (j === i ? { ...l, qty: l.qty + qty } : l));
+      return [...c, { item: f.id, sku: f.sku, name: f.style, qty }];
     });
     setQ('');
     setHits([]);
