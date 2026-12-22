@@ -2,7 +2,7 @@
 // reopen the page with no internet and keep billing from its saved copy.
 // Only ERP page loads and the hashed build files they use are kept; every
 // other request, the API included, goes to the network untouched.
-const CACHE = 'mba-erp-shell-v1';
+const CACHE = 'mba-erp-shell-v2';
 const PAGES = /^\/(?:(?:en|hi)\/)?erp\/?$/;
 const MAX_FILES = 400;
 
@@ -24,11 +24,16 @@ async function trim(cache) {
     await cache.delete(old);
 }
 
+// Each shop's page is kept under its own address, because the page is built
+// for the shop named in it.
+function pageKey(url) {
+  return url.origin + url.pathname + url.search;
+}
+
 // The page: the network first, the saved copy when the network fails.
 async function page(request) {
   const cache = await caches.open(CACHE);
-  const url = new URL(request.url);
-  const key = url.origin + '/erp';
+  const key = pageKey(new URL(request.url));
   try {
     const fresh = await fetch(request);
     if (fresh.ok && !fresh.redirected) await cache.put(key, fresh.clone());
@@ -99,7 +104,7 @@ self.addEventListener('message', (event) => {
           if (url.origin !== self.location.origin) continue;
           const isPage = PAGES.test(url.pathname);
           if (!isPage && !url.pathname.startsWith('/_next/static/')) continue;
-          const key = isPage ? url.origin + '/erp' : url.href;
+          const key = isPage ? pageKey(url) : url.href;
           if (await cache.match(key)) continue;
           const fresh = await fetch(url.href, { credentials: 'same-origin' });
           if (fresh.ok && !fresh.redirected) await cache.put(key, fresh);
