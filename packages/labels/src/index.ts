@@ -14,6 +14,7 @@ export {
   cutterTestJob,
   escpos,
   formatThermalReceipt,
+  type Line as EscposLine,
   sanitizeEscposText,
   type ThermalReceiptData,
   type ThermalReceiptItem,

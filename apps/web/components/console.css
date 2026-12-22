@@ -1062,6 +1062,17 @@
 .invoicePaperPick {
   max-width: 12em;
 }
+.invoicePrinter {
+  display: grid;
+  gap: 0.5em;
+  margin: 0.5em 0;
+}
+.invoicePrinter summary {
+  cursor: pointer;
+}
+.invoicePrinter .invoicePaperPick {
+  max-width: 22em;
+}
 @media print {
   body * {
     visibility: hidden;
