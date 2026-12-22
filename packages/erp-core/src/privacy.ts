@@ -106,3 +106,116 @@ export function checkPrivacy(p: PrivacySettings): PrivacySettings {
 
 export const DEFAULT_NOTICE =
   'We use your mobile number to send your bill, keep your points and, only if you agree, send offers. Ask the store to see, correct or erase it.';
+
+// ---- Personal data breaches (DPDP Rules, rule 7) ----
+// When shoppers' data is lost, stolen or seen by someone who should not see
+// it, the company tells the Data Protection Board and each affected shopper
+// without delay, and sends the Board a full report within 72 hours of finding
+// out (the Board can allow longer on a written request). The register keeps
+// when each step was done, so the owner can show it later.
+
+export const BREACH_REPORT_HOURS = 72;
+const HOUR = 3_600_000;
+
+export interface BreachInput {
+  /** When the company found out: the 72 hours run from here. */
+  awareAt: string;
+  /** What happened: how, how much, when and where. */
+  summary: string;
+  /** Which personal data: numbers, names, bills… */
+  data: string;
+  /** How many shoppers, if known. */
+  affected: number | null;
+  /** What it may mean for the shoppers. */
+  impact: string;
+  /** What the company has done or is doing to limit it. */
+  mitigation: string;
+  /** What shoppers can do to protect themselves. */
+  shopperSteps: string;
+}
+
+const instant = (value: string, code: string) => {
+  const t = Date.parse(value);
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(value) || Number.isNaN(t))
+    throw new ErpError(code, { value });
+  return t;
+};
+const text = (value: string, min: number, max: number, code: string) => {
+  const v = value.trim();
+  if (v.length < min || v.length > max) throw new ErpError(code);
+  return v;
+};
+
+/** Checks a breach as first recorded; `now` is the server's clock. */
+export function checkBreach(b: BreachInput, now: string): BreachInput {
+  const aware = instant(b.awareAt, 'INVALID_AWARE_AT');
+  if (aware > instant(now, 'INVALID_NOW'))
+    throw new ErpError('AWARE_IN_FUTURE');
+  if (b.affected !== null) int(b.affected, 'affected');
+  return {
+    awareAt: new Date(aware).toISOString(),
+    summary: text(b.summary, 10, 1000, 'INVALID_SUMMARY'),
+    data: text(b.data, 3, 300, 'INVALID_DATA'),
+    affected: b.affected,
+    impact: text(b.impact, 5, 600, 'INVALID_IMPACT'),
+    mitigation: text(b.mitigation, 5, 600, 'INVALID_MITIGATION'),
+    shopperSteps: text(b.shopperSteps, 5, 600, 'INVALID_SHOPPER_STEPS'),
+  };
+}
+
+/**
+ * A step done at `at`: not before the company found out and not in the
+ * future. Returns the time in ISO form.
+ */
+export function checkStepTime(at: string, awareAt: string, now: string) {
+  const t = instant(at, 'INVALID_STEP_AT');
+  if (t > instant(now, 'INVALID_NOW')) throw new ErpError('STEP_IN_FUTURE');
+  if (t < instant(awareAt, 'INVALID_AWARE_AT'))
+    throw new ErpError('STEP_BEFORE_AWARE');
+  return new Date(t).toISOString();
+}
+
+export type BreachStep = 'done' | 'due' | 'late';
+export type BreachState =
+  'open' | 'report_due' | 'overdue' | 'reported' | 'closed';
+
+/**
+ * Where a breach stands: the report deadline, hours left (negative once
+ * past), each step (the Board told, shoppers told, the full report) and an
+ * overall state. A step not done by the deadline is late; the report turns
+ * report_due in its last 24 hours.
+ */
+export function breachState(
+  b: {
+    awareAt: string;
+    boardToldAt: string | null;
+    shoppersToldAt: string | null;
+    boardReportAt: string | null;
+    closedAt: string | null;
+  },
+  now: string,
+) {
+  const due =
+    instant(b.awareAt, 'INVALID_AWARE_AT') + BREACH_REPORT_HOURS * HOUR;
+  const at = instant(now, 'INVALID_NOW');
+  const hoursLeft = Math.floor((due - at) / HOUR);
+  const step = (doneAt: string | null): BreachStep =>
+    doneAt ? 'done' : at > due ? 'late' : 'due';
+  const state: BreachState = b.closedAt
+    ? 'closed'
+    : b.boardReportAt
+      ? 'reported'
+      : at > due
+        ? 'overdue'
+        : hoursLeft < 24
+          ? 'report_due'
+          : 'open';
+  return {
+    reportDue: new Date(due).toISOString(),
+    hoursLeft,
+    board: step(b.boardToldAt),
+    shoppers: step(b.shoppersToldAt),
+    report: step(b.boardReportAt),
+    state,
+  };
+}

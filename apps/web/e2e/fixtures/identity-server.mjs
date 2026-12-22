@@ -37,6 +37,9 @@ const {
   planStockCount,
   rateFor,
   setupGuide,
+  breachState,
+  checkBreach,
+  checkStepTime,
 } = createRequire(import.meta.url)('@mba/erp-core');
 
 function json(res, status, value) {
@@ -2199,6 +2202,60 @@ async function route(req, res) {
             retentionMonths: x.retentionMonths,
           };
           return json(res, 200, { ok: true, ...actor.erpPrivacy });
+        case 'breaches': {
+          const now = new Date().toISOString();
+          return json(res, 200, {
+            now,
+            breaches: (actor.erpBreaches ?? [])
+              .filter((b) => x.all || !b.closedAt)
+              .map((b) => ({ ...b, ...breachState(b, now) })),
+          });
+        }
+        case 'breach': {
+          const now = new Date().toISOString();
+          let b;
+          try {
+            b = checkBreach(x, now);
+          } catch (e) {
+            return json(res, 400, { code: e.code });
+          }
+          const row = {
+            id: randomUUID(),
+            version: 1,
+            ...b,
+            boardToldAt: null,
+            shoppersToldAt: null,
+            shoppersTold: null,
+            cause: null,
+            remedial: null,
+            boardReportAt: null,
+            closedAt: null,
+            outcome: null,
+          };
+          (actor.erpBreaches ??= []).push(row);
+          return json(res, 200, { id: row.id, ...breachState(row, now) });
+        }
+        case 'breachUpdate': {
+          const now = new Date().toISOString();
+          const b = (actor.erpBreaches ?? []).find((q) => q.id === x.breach);
+          if (!b) return json(res, 404, { code: 'BREACH_NOT_FOUND' });
+          if (b.closedAt) return json(res, 409, { code: 'BREACH_CLOSED' });
+          if (b.version !== x.version)
+            return json(res, 409, { code: 'VERSION_CONFLICT' });
+          for (const k of ['affected', 'impact', 'mitigation', 'shopperSteps'])
+            if (x[k] !== undefined) b[k] = x[k];
+          for (const k of ['boardToldAt', 'shoppersToldAt', 'boardReportAt'])
+            if (x[k] !== undefined) b[k] = checkStepTime(x[k], b.awareAt, now);
+          if (x.shoppersTold !== undefined) b.shoppersTold = x.shoppersTold;
+          if (x.cause !== undefined) b.cause = x.cause;
+          if (x.remedial !== undefined) b.remedial = x.remedial;
+          if (x.outcome !== undefined) {
+            b.closedAt = now;
+            b.outcome = x.outcome;
+          }
+          b.version++;
+          return json(res, 200, { ...b, ...breachState(b, now) });
+        }
         case 'shopperRequest': {
           actor.erpRequests ??= [];
           const due = new Date(Date.parse(x.receivedOn) + 90 * 86400000)

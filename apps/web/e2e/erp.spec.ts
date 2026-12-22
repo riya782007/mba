@@ -1462,3 +1462,88 @@ test('shopper privacy: notice, requests and retention', async ({
   await card.getByRole('button', { name: 'Erase 2 shoppers' }).click();
   await expect(card.getByText('2 shoppers erased')).toBeVisible();
 });
+
+test('data breach: tell the Board and shoppers, full report within 72 hours', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Data breaches' }),
+  });
+  await expect(card.getByText('No open breaches.')).toBeVisible();
+  await card.getByText('Record a breach').click();
+  await card
+    .getByLabel('What happened (how, how much, when and where)')
+    .fill('A counter tablet with the shopper list was stolen at MUM1.');
+  await card.getByLabel('Which personal data').fill('Mobile numbers and names');
+  await card.getByLabel('Shoppers affected (if known)').fill('140');
+  await card
+    .getByLabel('What it may mean for shoppers')
+    .fill('Shoppers may get calls from strangers.');
+  await card
+    .getByLabel('What you have done to limit it')
+    .fill('Tablet locked and wiped remotely.');
+  await card
+    .getByLabel('What shoppers can do')
+    .fill('Ignore calls asking for OTPs or payments.');
+  await card.getByRole('button', { name: 'Record breach' }).click();
+  await expect(
+    card.getByText(/^Breach recorded\. Tell the Board/),
+  ).toBeVisible();
+
+  const breach = card.getByRole('article', {
+    name: 'A counter tablet with the shopper list was stolen at MUM1.',
+  });
+  await expect(breach.getByText(/hours left\)/)).toBeVisible();
+  await breach.getByRole('button', { name: 'I told the Board' }).click();
+  await expect(card.getByText('Board told: recorded')).toBeVisible();
+  await expect(breach.getByText(/^Board told /)).toBeVisible();
+  await breach.getByLabel('Shoppers told', { exact: true }).fill('138');
+  await breach.getByRole('button', { name: 'I told the shoppers' }).click();
+  await expect(breach.getByText(/^138 shoppers told /)).toBeVisible();
+
+  await breach.getByText('Message for shoppers').click();
+  await expect(
+    breach.getByRole('textbox', { name: 'Message for shoppers' }),
+  ).toHaveValue(/What you can do: Ignore calls asking for OTPs or payments\./);
+  await breach.getByText('Full report for the Board').click();
+  const send = breach.getByRole('button', { name: 'I sent the full report' });
+  await expect(send).toBeDisabled();
+  await breach
+    .getByLabel('What caused it')
+    .fill('The tablet was left unlocked at the counter.');
+  await breach
+    .getByLabel('What stops it happening again')
+    .fill('Screen lock after one minute; shopper list off tablets.');
+  await expect(
+    breach.getByRole('textbox', { name: 'Report text' }),
+  ).toHaveValue(/Cause: The tablet was left unlocked at the counter\./);
+  await send.click();
+  await expect(card.getByText('Full report: recorded')).toBeVisible();
+  await expect(breach.getByText('Reported', { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('breach.png'),
+    fullPage: true,
+  });
+  await breach
+    .getByLabel('Outcome', { exact: true })
+    .fill('Board acknowledged the report.');
+  await breach.getByRole('button', { name: 'Close breach' }).click();
+  await expect(card.getByText('Breach closed')).toBeVisible();
+  await expect(card.getByText('No open breaches.')).toBeVisible();
+});
