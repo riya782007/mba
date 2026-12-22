@@ -313,6 +313,22 @@ test('offline counter: bills with no internet and sends them later', async ({
   ).toBeVisible();
   await expect(panel.getByText(/copy of 3 items/)).toBeVisible();
 
+  // The page is kept on this device so it can reopen with no internet.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+        const cache = await caches.open('mba-erp-shell-v1');
+        const files = performance
+          .getEntriesByType('resource')
+          .map((e) => e.name)
+          .filter((u) => new URL(u).pathname.startsWith('/_next/static/'));
+        for (const f of files) if (!(await cache.match(f))) return false;
+        return Boolean(await cache.match(location.origin + '/erp'));
+      }),
+    )
+    .toBe(true);
+
   // The internet drops: the counter keeps billing from its saved copy.
   await context.setOffline(true);
   await expect(panel.getByText(/^Offline: bills are kept/)).toBeVisible();
@@ -352,6 +368,20 @@ test('offline counter: bills with no internet and sends them later', async ({
   ).toEqual([]);
   await page.screenshot({
     path: info.outputPath('offline-receipt.png'),
+    fullPage: true,
+  });
+
+  // The page is reopened with the internet still down: billing carries on.
+  await page.reload();
+  await expect(
+    page.getByText(/^No internet\. The billing counter works from this device/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Legal entities', exact: true }),
+  ).toBeHidden();
+  await expect(panel.getByText(/1 bills waiting to be sent/)).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('offline-reopened.png'),
     fullPage: true,
   });
 

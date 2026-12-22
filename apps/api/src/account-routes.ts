@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type {
   AccountPatch,
   OrganizationCreate,
@@ -49,7 +51,7 @@ export type AccountRequest = FastifyRequest & {
   principal: {
     token: string;
     identity: AccessIdentity;
-    user: Awaited<ReturnType<AccountDependencies['provider']['identity']>>;
+    user: CognitoUser;
   };
 };
 function meta(req: AccountRequest) {
@@ -58,6 +60,49 @@ function meta(req: AccountRequest) {
     ip: req.ip,
     userAgent: req.headers['user-agent']?.slice(0, 1024),
   };
+}
+
+type CognitoUser = Awaited<
+  ReturnType<AccountDependencies['provider']['identity']>
+>;
+
+// Cognito's answer for a token is kept for up to a minute, so a busy counter
+// does not wait on Amazon for every scan. A token signed out everywhere or a
+// deleted account is dropped at once on the server that handled it; other
+// server copies stop accepting it within the minute.
+export const IDENTITY_CACHE_MS = 60_000;
+const IDENTITY_CACHE_MAX = 5_000;
+const verified = new Map<
+  string,
+  { user: CognitoUser; sub: string; until: number }
+>();
+const tokenKey = (token: string) =>
+  createHash('sha256').update(token).digest('base64url');
+export function forgetIdentity(sub: string) {
+  for (const [k, v] of verified) if (v.sub === sub) verified.delete(k);
+}
+async function cognitoUser(
+  auth: AccountDependencies,
+  token: string,
+  identity: AccessIdentity,
+  now = Date.now(),
+) {
+  const key = tokenKey(token);
+  const hit = verified.get(key);
+  if (hit && hit.until > now && hit.sub === identity.sub) return hit.user;
+  verified.delete(key);
+  const user = await auth.provider.identity(token, identity.sub);
+  if (verified.size >= IDENTITY_CACHE_MAX) {
+    for (const [k, v] of verified) if (v.until <= now) verified.delete(k);
+    while (verified.size >= IDENTITY_CACHE_MAX)
+      verified.delete(verified.keys().next().value as string);
+  }
+  verified.set(key, {
+    user,
+    sub: identity.sub,
+    until: Math.min(now + IDENTITY_CACHE_MS, identity.exp * 1000),
+  });
+  return user;
 }
 
 @Injectable()
@@ -82,8 +127,9 @@ export class AccountGuard implements CanActivate {
     const count = this.counts.get(identity.sub) ?? 0;
     if (count >= 120) throw new AccountProblem(429, 'RATE_LIMITED');
     this.counts.set(identity.sub, count + 1);
-    // Online validation immediately enforces Cognito revocation and global sign-out.
-    const user = await this.auth.provider.identity(token, identity.sub);
+    // Online validation enforces Cognito revocation and global sign-out; the
+    // answer is reused for at most a minute (see IDENTITY_CACHE_MS).
+    const user = await cognitoUser(this.auth, token, identity);
     if (user.username !== identity.username)
       throw new AccountProblem(401, 'UNAUTHENTICATED');
     request.principal = { token, identity, user };
@@ -158,6 +204,7 @@ export class AccountController {
       });
     if (result.state === 'pending') {
       try {
+        forgetIdentity(identity.sub);
         await this.auth.provider.deleteUser(token);
         await this.auth.accounts.completeDeletion(identity.sub);
       } catch {
@@ -186,6 +233,7 @@ export class AccountController {
     const { token, identity } = req.principal;
     requireRecentAuth(identity);
     await this.auth.accounts.get(identity.sub);
+    forgetIdentity(identity.sub);
     await this.auth.provider.globalSignOut(token);
     await this.auth.accounts.recordEvent(
       identity.sub,
