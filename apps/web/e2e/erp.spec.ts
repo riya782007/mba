@@ -493,8 +493,15 @@ test('store counter: promotions, a bill with change, a return and the day end', 
     paper.getByText('Rupees one thousand four hundred and thirty-eight only'),
   ).toBeVisible();
   await expect(paper.getByText('XXXXXX3210')).toBeVisible();
+  // Paper width and where bills print are set once on this counter.
+  await page.getByText('Printer: print box · 80 mm').click();
   await page.getByLabel('Printer paper').selectOption('58mm');
   await expect(paper).toHaveAttribute('data-width', '58mm');
+  await expect(
+    page.getByLabel('Print to').locator('option', {
+      hasText: 'Receipt printer through QZ Tray',
+    }),
+  ).toHaveCount(1);
   await expect(
     page.getByRole('button', { name: 'Print invoice' }),
   ).toBeVisible();
