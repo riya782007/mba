@@ -23,6 +23,7 @@ import { StockCountCard } from './erp-count';
 import { ManagementTab } from './erp-dashboard';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
+import { SetupGuide } from './erp-guide';
 import { ImportCard } from './erp-import';
 import { ItemLabels } from './erp-labels';
 import { LoyaltyCard } from './erp-loyalty';
@@ -417,6 +418,14 @@ export function ErpSetup({ org }: { org: string }) {
             'इंटरनेट नहीं है। बिलिंग काउंटर इस डिवाइस से चलता है; बाकी स्क्रीन इंटरनेट आने पर खुलेंगी।',
           )}
         </p>
+      )}
+      {manages && !offline && (
+        <SetupGuide
+          bi={bi}
+          call={call}
+          open={(t) => navigate(t as Tab)}
+          stamp={v}
+        />
       )}
       {tab !== 'dashboard' && tab !== 'planning' && (
         <div className="nejStats">

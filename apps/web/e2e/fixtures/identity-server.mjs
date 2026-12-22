@@ -35,6 +35,7 @@ const {
   planSisSale,
   planStockCount,
   rateFor,
+  setupGuide,
 } = createRequire(import.meta.url)('@mba/erp-core');
 
 function json(res, status, value) {
@@ -1857,6 +1858,21 @@ async function route(req, res) {
                 ]
               : [],
           });
+        case 'setupGuide':
+          return json(
+            res,
+            200,
+            setupGuide({
+              gstUnits: 1,
+              stores: 2,
+              billSeries: 1,
+              items: 3,
+              stockLots: 4,
+              labelPrinters: 0,
+              bills: 0,
+              closedDays: 0,
+            }),
+          );
         case 'labelCounters':
           return json(res, 200, { counters: ['Main counter'] });
         case 'labelPrint':
