@@ -264,6 +264,8 @@ export const erpCommand = z.discriminatedUnion('action', [
   }),
   // ERP items on the shop's label printers (the Labels print queue).
   z.strictObject({ action: z.literal('labelCounters') }),
+  // The first-day setup guide: what the shop has set up so far.
+  z.strictObject({ action: z.literal('setupGuide') }),
   z.strictObject({
     action: z.literal('labelPrint'),
     counter: z.string().trim().min(1).max(40),

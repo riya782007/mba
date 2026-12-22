@@ -118,6 +118,32 @@ export async function deviceId(): Promise<string> {
 }
 
 export const loadSnapshot = (site: string) => get<Snapshot>('snap:' + site);
+/** The ERP page's last view for a shop, so a counter can open with no internet. */
+export const loadView = <T>(org: string) => get<T>('view:' + org);
+export const saveView = (org: string, view: unknown) =>
+  put('view:' + org, view);
+
+/** Keeps the ERP page on this device (service worker), best effort. */
+export async function keepPageOffline() {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator))
+    return;
+  try {
+    const reg = await navigator.serviceWorker.register('/erp-sw.js', {
+      scope: '/',
+    });
+    const worker = reg.active ?? (await navigator.serviceWorker.ready).active;
+    const urls = [
+      location.pathname,
+      ...performance
+        .getEntriesByType('resource')
+        .map((e) => e.name)
+        .filter((u) => new URL(u).pathname.startsWith('/_next/static/')),
+    ];
+    worker?.postMessage({ type: 'keep', urls });
+  } catch {
+    // Without a service worker the counter still bills offline while open.
+  }
+}
 export const saveSnapshot = (s: Snapshot) => put('snap:' + s.site, s);
 export const loadCounter = (site: string) =>
   get<DeviceCounter>('counter:' + site);

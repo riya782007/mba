@@ -32,6 +32,7 @@ import * as count from './erp-count';
 import * as counters from './erp-counters';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
+import * as guide from './erp-guide';
 import * as itemImport from './erp-import';
 import * as labels from './erp-labels';
 import * as loyaltyPoints from './erp-loyalty';
@@ -57,6 +58,7 @@ import { platformId } from './shop';
 const READS = new Set([
   'view',
   'labelCounters',
+  'setupGuide',
   'styles',
   'items',
   'lookup',
@@ -377,6 +379,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return itemImport.catalogueImport(c, x);
     case 'labelCounters':
       return labels.labelCounters(c);
+    case 'setupGuide':
+      return guide.setupProgress(c);
     case 'labelPrint':
       return labels.labelPrint(c, x);
     case 'openingStock':

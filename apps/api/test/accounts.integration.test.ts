@@ -2555,6 +2555,20 @@ describe('authenticated account API', () => {
       state: 'ready',
       snapshot: [{ copies: 6, p: { id: A } }],
     });
+    // The first-day guide sees the company, items, stock and label printer.
+    const guide = (await ok({ action: 'setupGuide' })) as {
+      steps: { key: string; done: boolean }[];
+      total: number;
+    };
+    expect(guide.total).toBe(8);
+    const done = Object.fromEntries(guide.steps.map((s) => [s.key, s.done]));
+    expect(done).toMatchObject({
+      company: true,
+      items: true,
+      stock: true,
+      labels: true,
+      day: false,
+    });
     expect(
       (
         await erp({
@@ -6943,6 +6957,27 @@ describe('authenticated account API', () => {
       (await bootstrap(bearer(identity.sub, {}, other.privateKey))).statusCode,
     ).toBe(401);
     expect(calls).toEqual([]);
+  });
+  it('asks Cognito about a token at most once a minute', async () => {
+    const headers = bearer(identity.sub, { jti: randomUUID() });
+    expect((await bootstrap(headers)).statusCode).toBe(200);
+    expect(
+      (await app.inject({ method: 'GET', url: '/v1/me', headers })).statusCode,
+    ).toBe(200);
+    expect(calls.filter((c) => c === 'get')).toHaveLength(1);
+    // A minute later the next request asks again and sees the revocation.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 61_000);
+      revoked = true;
+      expect(
+        (await app.inject({ method: 'GET', url: '/v1/me', headers }))
+          .statusCode,
+      ).toBe(401);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(calls.filter((c) => c === 'get')).toHaveLength(2);
   });
   it('rejects unverified email and subject mismatch', async () => {
     identity.verified = false;
