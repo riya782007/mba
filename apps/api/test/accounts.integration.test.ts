@@ -6833,6 +6833,27 @@ describe('authenticated account API', () => {
     ).toBe(401);
     expect(calls).toEqual([]);
   });
+  it('asks Cognito about a token at most once a minute', async () => {
+    const headers = bearer(identity.sub, { jti: randomUUID() });
+    expect((await bootstrap(headers)).statusCode).toBe(200);
+    expect(
+      (await app.inject({ method: 'GET', url: '/v1/me', headers })).statusCode,
+    ).toBe(200);
+    expect(calls.filter((c) => c === 'get')).toHaveLength(1);
+    // A minute later the next request asks again and sees the revocation.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 61_000);
+      revoked = true;
+      expect(
+        (await app.inject({ method: 'GET', url: '/v1/me', headers }))
+          .statusCode,
+      ).toBe(401);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(calls.filter((c) => c === 'get')).toHaveLength(2);
+  });
   it('rejects unverified email and subject mismatch', async () => {
     identity.verified = false;
     expect((await bootstrap()).statusCode).toBe(403);
