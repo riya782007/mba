@@ -132,7 +132,8 @@ export async function keepPageOffline() {
     });
     const worker = reg.active ?? (await navigator.serviceWorker.ready).active;
     const urls = [
-      location.pathname,
+      // With the shop in the address: the page is built for that shop.
+      location.pathname + location.search,
       ...performance
         .getEntriesByType('resource')
         .map((e) => e.name)

@@ -318,13 +318,13 @@ test('offline counter: bills with no internet and sends them later', async ({
     .poll(() =>
       page.evaluate(async () => {
         await navigator.serviceWorker.ready;
-        const cache = await caches.open('mba-erp-shell-v1');
+        const cache = await caches.open('mba-erp-shell-v2');
         const files = performance
           .getEntriesByType('resource')
           .map((e) => e.name)
           .filter((u) => new URL(u).pathname.startsWith('/_next/static/'));
         for (const f of files) if (!(await cache.match(f))) return false;
-        return Boolean(await cache.match(location.origin + '/erp'));
+        return Boolean(await cache.match(location.href));
       }),
     )
     .toBe(true);
