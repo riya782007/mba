@@ -32,6 +32,12 @@ import {
   reportNames,
   setAddress,
 } from './erp-navigation';
+import {
+  isNetworkError,
+  keepPageOffline,
+  loadView,
+  saveView,
+} from './erp-offline';
 import { OpeningStockCard } from './erp-opening';
 import { PrivacyCard } from './erp-privacy';
 import { ProductionTab } from './erp-production';
@@ -159,6 +165,7 @@ export function ErpSetup({ org }: { org: string }) {
     [notice, say] = useState(''),
     [locked, lock] = useState(false),
     [busy, wait] = useState(false),
+    [offline, setOffline] = useState(false),
     [styles, setStyles] = useState<Style[]>([]),
     [moreStyles, setMoreStyles] = useState(false),
     [docs, setDocs] = useState<{
@@ -177,6 +184,15 @@ export function ErpSetup({ org }: { org: string }) {
       const data = (await call({ action: 'view' })) as Omit<View, 'sites'> & {
         sites: Site[];
       };
+      setOffline(false);
+      // What a counter needs to open this page again with no internet.
+      void saveView(org, {
+        ...data,
+        series: [],
+        locks: [],
+        vendors: [],
+        accounts: [],
+      }).catch(() => undefined);
       const unitCodes = new Map(data.units.map((u) => [u.id, u.code]));
       setView({
         ...data,
@@ -193,15 +209,44 @@ export function ErpSetup({ org }: { org: string }) {
       setMoreStyles(Boolean(first.hasMore));
     } catch (e) {
       if (e instanceof AccountRequestError && e.status === 402) lock(true);
-      else say(e instanceof AccountRequestError ? e.code : 'LOAD_FAILED');
+      else if (isNetworkError(e)) {
+        // No internet: open the billing counter from this device's copy.
+        const saved = await loadView<Omit<View, 'sites'> & { sites: Site[] }>(
+          org,
+        ).catch(() => undefined);
+        if (!saved) return say('LOAD_FAILED');
+        const unitCodes = new Map(saved.units.map((u) => [u.id, u.code]));
+        setOffline(true);
+        setView({
+          ...saved,
+          sites: saved.sites.map((s) => ({
+            ...s,
+            unitCode: unitCodes.get(s.unit) ?? s.unit,
+          })),
+        });
+      } else say(e instanceof AccountRequestError ? e.code : 'LOAD_FAILED');
     }
-  }, [call]);
+  }, [call, org]);
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  useEffect(() => {
+    void keepPageOffline();
+  }, []);
+  // Back online: load everything again.
+  useEffect(() => {
+    if (!offline) return;
+    const up = () => void refresh();
+    window.addEventListener('online', up);
+    return () => window.removeEventListener('online', up);
+  }, [offline, refresh]);
   const role = v?.role;
   const manages = role === 'owner' || role === 'admin';
-  const tabs = manages ? TABS : TABS.filter((t) => COUNTER_TABS.has(t));
+  const tabs = offline
+    ? TABS.filter((t) => t === 'counter')
+    : manages
+      ? TABS
+      : TABS.filter((t) => COUNTER_TABS.has(t));
   const [revision, remount] = useState(0);
   useEffect(() => {
     if (!role) return;
@@ -210,13 +255,13 @@ export function ErpSetup({ org }: { org: string }) {
       const allowed = TABS.find(
         (t) => t === requested && (manages || COUNTER_TABS.has(t)),
       );
-      go(allowed ?? (manages ? 'units' : 'counter'));
+      go(offline ? 'counter' : (allowed ?? (manages ? 'units' : 'counter')));
       remount((n) => n + 1);
     }
     restore();
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
-  }, [role, manages]);
+  }, [role, manages, offline]);
   function navigate(next: Tab, report?: Report) {
     if (!tabs.includes(next) || (!report && next === tab)) return;
     setAddress(next, { report }, true);
@@ -364,6 +409,14 @@ export function ErpSetup({ org }: { org: string }) {
       <div className="nejNotice" role="status">
         {notice}
       </div>
+      {offline && (
+        <p className="erpWarn" role="alert">
+          {bi(
+            'No internet. The billing counter works from this device; other screens open when the internet is back.',
+            'इंटरनेट नहीं है। बिलिंग काउंटर इस डिवाइस से चलता है; बाकी स्क्रीन इंटरनेट आने पर खुलेंगी।',
+          )}
+        </p>
+      )}
       {tab !== 'dashboard' && tab !== 'planning' && (
         <div className="nejStats">
           {[
