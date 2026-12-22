@@ -230,9 +230,10 @@ export function ErpSetup({ org }: { org: string }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  // Each screen may load more build files; keep them too.
   useEffect(() => {
     void keepPageOffline();
-  }, []);
+  }, [tab]);
   // Back online: load everything again.
   useEffect(() => {
     if (!offline) return;

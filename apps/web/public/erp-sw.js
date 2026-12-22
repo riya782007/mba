@@ -84,7 +84,16 @@ self.addEventListener('message', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      for (const raw of data.urls.slice(0, MAX_FILES)) {
+      // Build files first and the page last, so a kept page always has the
+      // files it needs.
+      const urls = data.urls
+        .slice(0, MAX_FILES)
+        .sort(
+          (a, b) =>
+            Number(PAGES.test(new URL(a, self.location.origin).pathname)) -
+            Number(PAGES.test(new URL(b, self.location.origin).pathname)),
+        );
+      for (const raw of urls) {
         try {
           const url = new URL(raw, self.location.origin);
           if (url.origin !== self.location.origin) continue;
