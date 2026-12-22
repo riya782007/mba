@@ -318,13 +318,13 @@ test('offline counter: bills with no internet and sends them later', async ({
     .poll(() =>
       page.evaluate(async () => {
         await navigator.serviceWorker.ready;
-        const cache = await caches.open('mba-erp-shell-v1');
+        const cache = await caches.open('mba-erp-shell-v2');
         const files = performance
           .getEntriesByType('resource')
           .map((e) => e.name)
           .filter((u) => new URL(u).pathname.startsWith('/_next/static/'));
         for (const f of files) if (!(await cache.match(f))) return false;
-        return Boolean(await cache.match(location.origin + '/erp'));
+        return Boolean(await cache.match(location.href));
       }),
     )
     .toBe(true);
@@ -493,8 +493,15 @@ test('store counter: promotions, a bill with change, a return and the day end', 
     paper.getByText('Rupees one thousand four hundred and thirty-eight only'),
   ).toBeVisible();
   await expect(paper.getByText('XXXXXX3210')).toBeVisible();
+  // Paper width and where bills print are set once on this counter.
+  await page.getByText('Printer: print box · 80 mm').click();
   await page.getByLabel('Printer paper').selectOption('58mm');
   await expect(paper).toHaveAttribute('data-width', '58mm');
+  await expect(
+    page.getByLabel('Print to').locator('option', {
+      hasText: 'Receipt printer through QZ Tray',
+    }),
+  ).toHaveCount(1);
   await expect(
     page.getByRole('button', { name: 'Print invoice' }),
   ).toBeVisible();

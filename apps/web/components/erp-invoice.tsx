@@ -1,7 +1,17 @@
 'use client';
 
 import type { InvoiceView } from '@mba/erp-core';
+import { isWebSerialSupported, listQzPrinters } from '@mba/labels';
 import { useEffect, useState } from 'react';
+
+import {
+  type Cols,
+  type CounterPrinter,
+  printFailure,
+  printInvoice,
+  type PrintTo,
+  testInvoice,
+} from './erp-receipt';
 
 // The printed store bill: a GST tax invoice (Rule 46), or a credit note for a
 // refund (Rule 53), sized for an 80 mm or 58 mm counter printer. Built by the
@@ -41,6 +51,169 @@ export function usePaperWidth() {
       setWidth(w);
     },
   ] as const;
+}
+
+const PRINTER_KEY = 'mba.erp.printer';
+
+export const colsFor = (w: PaperWidth): Cols => (w === '58mm' ? 32 : 48);
+
+export function printProblem(bi: Bi, e: unknown) {
+  const kind = printFailure(e);
+  return kind === 'qz'
+    ? bi(
+        'Could not reach QZ Tray. Start it on this computer, or print with the print box.',
+        'QZ Tray से जुड़ नहीं सका। इस कंप्यूटर पर इसे चालू करें, या प्रिंट बॉक्स से प्रिंट करें।',
+      )
+    : kind === 'serial'
+      ? bi(
+          'Could not reach the printer on the USB cable. Check the cable, or print with the print box.',
+          'USB केबल वाले प्रिंटर तक नहीं पहुँच सका। केबल देखें, या प्रिंट बॉक्स से प्रिंट करें।',
+        )
+      : bi(
+          'The printer did not take the bill. Try again, or print with the print box.',
+          'प्रिंटर ने बिल नहीं लिया। फिर कोशिश करें, या प्रिंट बॉक्स से प्रिंट करें।',
+        );
+}
+const BROWSER: CounterPrinter = { to: 'browser', printer: '', auto: false };
+
+/** Where this counter prints bills, kept on this device. */
+export function useCounterPrinter() {
+  const [printer, setPrinter] = useState<CounterPrinter>(BROWSER);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(
+        window.localStorage.getItem(PRINTER_KEY) ?? 'null',
+      ) as Partial<CounterPrinter> | null;
+      if (saved && ['browser', 'qz', 'serial'].includes(saved.to as string))
+        setPrinter({
+          to: saved.to as PrintTo,
+          printer: typeof saved.printer === 'string' ? saved.printer : '',
+          auto: saved.auto === true,
+        });
+    } catch {
+      // A damaged setting falls back to the print box.
+    }
+  }, []);
+  return [
+    printer,
+    (p: CounterPrinter) => {
+      window.localStorage.setItem(PRINTER_KEY, JSON.stringify(p));
+      setPrinter(p);
+    },
+  ] as const;
+}
+
+/** Paper width and where bills print: the browser box or the printer itself. */
+export function PrinterPicker({
+  bi,
+  width,
+  setWidth,
+  printer,
+  setPrinter,
+}: {
+  bi: Bi;
+  width: PaperWidth;
+  setWidth: (w: PaperWidth) => void;
+  printer: CounterPrinter;
+  setPrinter: (p: CounterPrinter) => void;
+}) {
+  const [names, setNames] = useState<string[]>([]);
+  const [note, say] = useState('');
+  return (
+    <details className="invoicePrinter">
+      <summary>
+        {bi('Printer', 'प्रिंटर')}:{' '}
+        {printer.to === 'browser'
+          ? bi('print box', 'प्रिंट बॉक्स')
+          : printer.to === 'qz'
+            ? printer.printer || 'QZ Tray'
+            : bi('USB cable', 'USB केबल')}{' '}
+        · {width === '80mm' ? '80 mm' : '58 mm'}
+      </summary>
+      <PaperPicker bi={bi} width={width} set={setWidth} />
+      <label className="invoicePaperPick">
+        {bi('Print to', 'कहाँ प्रिंट करें')}
+        <select
+          value={printer.to}
+          onChange={(e) =>
+            setPrinter({ ...printer, to: e.target.value as PrintTo })
+          }
+        >
+          <option value="browser">
+            {bi('Browser print box', 'ब्राउज़र प्रिंट बॉक्स')}
+          </option>
+          <option value="qz">
+            {bi('Receipt printer through QZ Tray', 'QZ Tray से रसीद प्रिंटर')}
+          </option>
+          <option value="serial" disabled={!isWebSerialSupported()}>
+            {bi(
+              'Receipt printer on a USB cable (Chrome or Edge)',
+              'USB केबल पर रसीद प्रिंटर (Chrome या Edge)',
+            )}
+          </option>
+        </select>
+      </label>
+      {printer.to === 'qz' && (
+        <label className="invoicePaperPick">
+          {bi('Receipt printer', 'रसीद प्रिंटर')}
+          <select
+            value={printer.printer}
+            onFocus={() => {
+              if (names.length) return;
+              say('');
+              void listQzPrinters()
+                .then(setNames)
+                .catch(() =>
+                  say(
+                    bi(
+                      'QZ Tray is not running on this computer. Start it, or use the print box.',
+                      'इस कंप्यूटर पर QZ Tray नहीं चल रहा। इसे चालू करें, या प्रिंट बॉक्स चुनें।',
+                    ),
+                  ),
+                );
+            }}
+            onChange={(e) =>
+              setPrinter({ ...printer, printer: e.target.value })
+            }
+          >
+            <option value="">{bi('Choose a printer', 'प्रिंटर चुनें')}</option>
+            {[...new Set([printer.printer, ...names].filter(Boolean))].map(
+              (n) => (
+                <option key={n}>{n}</option>
+              ),
+            )}
+          </select>
+        </label>
+      )}
+      {printer.to !== 'browser' && (
+        <>
+          <label className="invoicePaperPick">
+            <input
+              type="checkbox"
+              checked={printer.auto}
+              onChange={(e) =>
+                setPrinter({ ...printer, auto: e.target.checked })
+              }
+            />{' '}
+            {bi('Print each bill when saved', 'हर बिल सहेजते ही प्रिंट करें')}
+          </label>
+          <button
+            type="button"
+            disabled={printer.to === 'qz' && !printer.printer}
+            onClick={() => {
+              say('');
+              printInvoice(testInvoice(), printer, colsFor(width))
+                .then(() => say(bi('Test bill sent', 'टेस्ट बिल भेजा')))
+                .catch((e: unknown) => say(printProblem(bi, e)));
+            }}
+          >
+            {bi('Print a test bill', 'टेस्ट बिल प्रिंट करें')}
+          </button>
+        </>
+      )}
+      {note && <small role="status">{note}</small>}
+    </details>
+  );
 }
 
 export function PaperPicker({

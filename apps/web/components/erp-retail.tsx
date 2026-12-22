@@ -9,7 +9,14 @@ import {
   useState,
 } from 'react';
 
-import { InvoicePaper, PaperPicker, usePaperWidth } from './erp-invoice';
+import {
+  colsFor,
+  InvoicePaper,
+  PrinterPicker,
+  printProblem,
+  useCounterPrinter,
+  usePaperWidth,
+} from './erp-invoice';
 import {
   type DeviceCounter,
   deviceId,
@@ -29,6 +36,7 @@ import {
   type Waiting,
   waiting,
 } from './erp-offline';
+import { printInvoice } from './erp-receipt';
 
 // ERP E3 store screens: the billing counter (sale, return, same-article exchange,
 // promotions, manual discount within the store's limit, split tenders), the
@@ -1541,6 +1549,23 @@ function ReceiptCard({
 }) {
   const [invoice, setInvoice] = useState<InvoiceView | null>(r.invoice ?? null);
   const [width, setWidth] = usePaperWidth();
+  const [printer, setPrinter] = useCounterPrinter();
+  const [printNote, setPrintNote] = useState('');
+  const printed = useRef(false);
+  const print = (v: InvoiceView | null) => {
+    setPrintNote('');
+    if (!v) return window.print();
+    printInvoice(v, printer, colsFor(width)).catch((e: unknown) =>
+      setPrintNote(printProblem(bi, e)),
+    );
+  };
+  // Straight to the receipt printer once the bill is ready, when set to.
+  useEffect(() => {
+    if (!invoice || printed.current || !printer.auto) return;
+    if (printer.to === 'browser') return;
+    printed.current = true;
+    print(invoice);
+  }, [invoice, printer]);
   useEffect(() => {
     if (r.invoice || !r.id) return;
     let live = true;
@@ -1660,8 +1685,17 @@ function ReceiptCard({
         </p>
       )}
       {invoice && <InvoicePaper v={invoice} width={width} />}
-      {invoice && <PaperPicker bi={bi} width={width} set={setWidth} />}
-      <button type="button" onClick={() => window.print()}>
+      {invoice && (
+        <PrinterPicker
+          bi={bi}
+          width={width}
+          setWidth={setWidth}
+          printer={printer}
+          setPrinter={setPrinter}
+        />
+      )}
+      {printNote && <p role="alert">{printNote}</p>}
+      <button type="button" onClick={() => print(invoice)}>
         {invoice
           ? invoice.title === 'credit_note'
             ? bi('Print credit note', 'क्रेडिट नोट प्रिंट करें')
@@ -1722,6 +1756,8 @@ export function DayTab({
   // A reprint of a saved bill: the paper says DUPLICATE.
   const [copy, setCopy] = useState<InvoiceView | null>(null);
   const [width, setWidth] = usePaperWidth();
+  const [printer, setPrinter] = useCounterPrinter();
+  const [printNote, setPrintNote] = useState('');
   const [deposit, setDeposit] = useState('');
   const [keep, setKeep] = useState('');
   const [note, setNote] = useState('');
@@ -2062,8 +2098,23 @@ export function DayTab({
       {copy && (
         <section className="posReceipt" aria-label={copy.no}>
           <InvoicePaper v={copy} width={width} />
-          <PaperPicker bi={bi} width={width} set={setWidth} />
-          <button type="button" onClick={() => window.print()}>
+          <PrinterPicker
+            bi={bi}
+            width={width}
+            setWidth={setWidth}
+            printer={printer}
+            setPrinter={setPrinter}
+          />
+          {printNote && <p role="alert">{printNote}</p>}
+          <button
+            type="button"
+            onClick={() => {
+              setPrintNote('');
+              printInvoice(copy, printer, colsFor(width)).catch((e: unknown) =>
+                setPrintNote(printProblem(bi, e)),
+              );
+            }}
+          >
             {bi('Print', 'प्रिंट')}
           </button>{' '}
           <button type="button" onClick={() => setCopy(null)}>
