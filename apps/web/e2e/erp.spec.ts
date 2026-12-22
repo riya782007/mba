@@ -20,6 +20,12 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     headers: { 'x-playwright-fixture': '1' },
   });
   await page.reload();
+  // A new shop sees what is left to set up, starting with the next step.
+  const guide = page.getByRole('region', { name: 'Get your shop ready' });
+  await expect(guide.getByText('5 of 8 done.', { exact: false })).toBeVisible();
+  await expect(guide.getByRole('link', { name: 'Open Labels' })).toHaveClass(
+    /primary/,
+  );
   const tabs: [string, string][] = [
     ['Legal entities', 'Add legal entity'],
     ['Stores & warehouses', 'Add store or warehouse'],
