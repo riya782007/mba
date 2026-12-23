@@ -2212,6 +2212,41 @@ async function route(req, res) {
           p.cancelledAt = new Date().toISOString();
           return json(res, 200, { ok: true });
         }
+        case 'connections':
+          return json(res, 200, {
+            connections: Object.values(actor.erpConnections ?? {}),
+          });
+        case 'connectionSave':
+        case 'connectionTest': {
+          const list = (actor.erpConnections ??= {});
+          const provider = x.credentials?.provider ?? x.provider;
+          if (x.action === 'connectionTest' && !list[provider])
+            return json(res, 404, { code: 'CONNECTION_NOT_FOUND' });
+          const good =
+            x.action === 'connectionTest' ||
+            x.credentials.keySecret !== 'wrong-secret';
+          list[provider] = {
+            provider,
+            hint:
+              x.action === 'connectionSave'
+                ? x.credentials.keyId.slice(0, 9) +
+                  '…' +
+                  x.credentials.keyId.slice(-4)
+                : list[provider].hint,
+            status: good ? 'ok' : 'failed',
+            problem: good ? null : 'KEYS_REFUSED',
+            checkedAt: new Date().toISOString(),
+          };
+          return json(res, 200, {
+            id: randomUUID(),
+            provider,
+            status: list[provider].status,
+            problem: list[provider].problem,
+          });
+        }
+        case 'connectionRemove':
+          delete actor.erpConnections?.[x.provider];
+          return json(res, 200, { id: randomUUID() });
         case 'privacy': {
           const open = (actor.erpRequests ?? []).filter(
             (r) => r.status === 'open',

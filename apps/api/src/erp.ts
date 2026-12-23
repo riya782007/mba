@@ -29,6 +29,7 @@ import { fail } from './billing-book';
 import { databaseToken } from './console';
 import * as binRules from './erp-bins';
 import * as books from './erp-books';
+import * as connectionRules from './erp-connections';
 import * as count from './erp-count';
 import * as counters from './erp-counters';
 import * as finance from './erp-finance';
@@ -59,6 +60,7 @@ import { platformId } from './shop';
 
 const READS = new Set([
   'view',
+  'connections',
   'labelCounters',
   'setupGuide',
   'styles',
@@ -487,6 +489,14 @@ async function run(c: Ctx, x: ErpCommand) {
       return binRules.binStock(c, x);
     case 'binFind':
       return binRules.binFind(c, x);
+    case 'connections':
+      return connectionRules.connections(c);
+    case 'connectionSave':
+      return connectionRules.connectionSave(c, x);
+    case 'connectionTest':
+      return connectionRules.connectionTest(c, x);
+    case 'connectionRemove':
+      return connectionRules.connectionRemove(c, x);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':
