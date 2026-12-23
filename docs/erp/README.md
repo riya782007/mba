@@ -174,7 +174,8 @@ Owners and admins can bookmark the Dashboard or Reports page and use Back and Fo
 
 ## Test integrations
 
-Owners and admins can use the [provider sandbox](integration-lab.md) under Reports for synthetic marketplace, GST, payment terminal and WhatsApp tests.
+- **E-invoice JSON (this PR):** each GST invoice under **Invoices & credit notes** has an **E-invoice JSON** button. It builds the government e-invoice in the IRP schema (version 1.1: document, seller, buyer with place of supply, item list with HSN, quantity, unit price, discount, taxable value, rate and tax, and the invoice totals) from the saved invoice, and downloads it once nothing is missing. Otherwise it lists, in plain words, what stops the portal registering it: a missing GSTIN, address, town or PIN code for either side, seller and buyer with the same GSTIN, or totals that don't add up. Legal entities (Setup) and registered customers get an **e-invoice address** form for the address, town and PIN code. Nothing is sent to any portal: this is the payload a GST provider (GSP) will send once its sandbox keys are in place. Action `einvoice` (read); `unit` and `customer` take `city`, `pin` (and `address` for customers). Migration `0032_erp_einvoice_address` (additive) must run on production before merging.
+  Owners and admins can use the [provider sandbox](integration-lab.md) under Reports for synthetic marketplace, GST, payment terminal and WhatsApp tests.
 
 ## GST exception review
 

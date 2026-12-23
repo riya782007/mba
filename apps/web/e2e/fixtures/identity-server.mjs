@@ -44,6 +44,9 @@ const {
 
 /** Pieces (in thousandths) of each item at a site, for the bins card. */
 const BIN_ON_HAND = 12000;
+// Set once a customer address with a PIN code is saved; until then the
+// e-invoice export lists what is missing.
+let buyerPin = null;
 const SALESPEOPLE = [
   {
     id: '99999999-9999-4999-8999-999999999901',
@@ -1810,7 +1813,27 @@ async function route(req, res) {
           };
           return json(res, 200, { documents: docs[x.kind] ?? [] });
         }
+        case 'einvoice': {
+          if (!buyerPin)
+            return json(res, 200, {
+              payload: {},
+              problems: [
+                { code: 'ADDRESS_MISSING', party: 'buyer' },
+                { code: 'PIN_MISSING', party: 'buyer' },
+              ],
+            });
+          return json(res, 200, {
+            problems: [],
+            payload: {
+              Version: '1.1',
+              DocDtls: { Typ: 'INV', No: 'INV/00031', Dt: '05/12/2026' },
+              BuyerDtls: { Gstin: '29AAPFU0939F1ZT', Pin: Number(buyerPin) },
+            },
+          });
+        }
         case 'customer':
+          if (x.pin) buyerPin = x.pin;
+          return json(res, 200, { id: x.id ?? randomUUID() });
         case 'priceList':
         case 'soRelease':
         case 'soCancel':

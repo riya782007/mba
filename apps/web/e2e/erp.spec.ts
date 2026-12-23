@@ -632,8 +632,29 @@ test('sales and distribution: credit hold, pick and dispatch, invoices, credit n
   await expect(
     page.getByRole('heading', { name: 'Money received from a customer' }),
   ).toBeVisible();
+  // E-invoice JSON: missing address first, then a download once it's added.
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page.getByRole('button', { name: 'E-invoice JSON' }).first().click();
+  await expect(
+    page.getByRole('heading', { name: "INV/00031 can't be e-invoiced yet" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('The customer: add a 6-digit PIN code.'),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Customers', exact: true }).click();
   await expect(page.getByText('Bengaluru Traders')).toBeVisible();
+  await page.getByText('Add e-invoice address').first().click();
+  const address = page.getByRole('form', { name: 'E-invoice address' });
+  await address.getByLabel('Billing address').fill('12 MG Road');
+  await address.getByLabel('Town or city').fill('Bengaluru');
+  await address.getByLabel('PIN code').fill('560001');
+  await address.getByRole('button', { name: 'Save address' }).click();
+  await expect(page.getByText('Address saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'E-invoice JSON' }).first().click();
+  expect((await download).suggestedFilename()).toBe('einvoice-INV_00031.json');
+  await page.getByRole('button', { name: 'Customers', exact: true }).click();
   await page.getByRole('button', { name: 'Price lists', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'New price list' }),

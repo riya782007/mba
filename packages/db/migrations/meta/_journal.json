@@ -225,6 +225,13 @@
       "when": 1799400000000,
       "tag": "0031_erp_bins",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1799500000000,
+      "tag": "0032_erp_einvoice_address",
+      "breakpoints": true
     }
   ]
 }

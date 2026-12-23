@@ -69,6 +69,8 @@ type Unit = {
   gstin: string | null;
   stateCode: string;
   address: string | null;
+  city?: string | null;
+  pin?: string | null;
   version: number;
 };
 type Site = {
@@ -476,6 +478,63 @@ export function ErpSetup({ org }: { org: string }) {
                     <span>
                       {bi('State', 'राज्य')} {u.stateCode}
                     </span>
+                    <details>
+                      <summary>
+                        {u.pin
+                          ? `${u.city ?? ''} ${u.pin}`
+                          : bi('Add e-invoice address', 'ई-इनवॉइस पता जोड़ें')}
+                      </summary>
+                      <form
+                        aria-label={bi('E-invoice address', 'ई-इनवॉइस पता')}
+                        onSubmit={(e) => {
+                          const { get } = form(e);
+                          void send(
+                            {
+                              action: 'unit',
+                              id: u.id,
+                              version: u.version,
+                              code: u.code,
+                              legalName: u.legalName,
+                              ...(u.gstin
+                                ? { gstin: u.gstin }
+                                : { stateCode: u.stateCode }),
+                              ...(get('address')
+                                ? { address: get('address') }
+                                : {}),
+                              ...(get('city') ? { city: get('city') } : {}),
+                              ...(get('pin') ? { pin: get('pin') } : {}),
+                            },
+                            bi('Address saved', 'पता सहेजा गया'),
+                          );
+                        }}
+                      >
+                        <Labelled label={bi('Address', 'पता')}>
+                          <input
+                            name="address"
+                            maxLength={300}
+                            defaultValue={u.address ?? ''}
+                          />
+                        </Labelled>
+                        <Labelled label={bi('Town or city', 'शहर')}>
+                          <input
+                            name="city"
+                            minLength={3}
+                            maxLength={50}
+                            defaultValue={u.city ?? ''}
+                          />
+                        </Labelled>
+                        <Labelled label={bi('PIN code', 'पिन कोड')}>
+                          <input
+                            name="pin"
+                            pattern="[1-9][0-9]{5}"
+                            maxLength={6}
+                            inputMode="numeric"
+                            defaultValue={u.pin ?? ''}
+                          />
+                        </Labelled>
+                        <button>{bi('Save address', 'पता सहेजें')}</button>
+                      </form>
+                    </details>
                   </div>
                 ))}
               </div>
@@ -493,6 +552,8 @@ export function ErpSetup({ org }: { org: string }) {
                       ? { gstin: get('gstin') }
                       : { stateCode: get('stateCode') }),
                     ...(get('address') ? { address: get('address') } : {}),
+                    ...(get('city') ? { city: get('city') } : {}),
+                    ...(get('pin') ? { pin: get('pin') } : {}),
                   },
                   bi('Legal entity saved', 'इकाई सहेजी गई'),
                 ).then((ok) => ok && el.reset());
@@ -522,6 +583,17 @@ export function ErpSetup({ org }: { org: string }) {
               </Labelled>
               <Labelled label={bi('Address', 'पता')}>
                 <input name="address" maxLength={300} />
+              </Labelled>
+              <Labelled label={bi('Town or city', 'शहर')}>
+                <input name="city" minLength={3} maxLength={50} />
+              </Labelled>
+              <Labelled label={bi('PIN code', 'पिन कोड')}>
+                <input
+                  name="pin"
+                  pattern="[1-9][0-9]{5}"
+                  maxLength={6}
+                  inputMode="numeric"
+                />
               </Labelled>
               <button className="primary">{bi('Save', 'सहेजें')}</button>
             </form>

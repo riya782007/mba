@@ -1,5 +1,6 @@
 import type { ErpCommand } from '@mba/contracts';
 import {
+  buildEinvoice,
   creditCheck,
   ewbRequired,
   exclusiveLine,
@@ -99,7 +100,7 @@ export async function customer(c: Ctx, x: Cmd<'customer'>) {
   if (!x.id) {
     const id = v7();
     await c.tx.execute(
-      sql`insert into erp_customer(id,org_id,created_by,updated_by,code,name,gstin,state_code,credit_limit,credit_days,price_list_id,phone,active)values(${id},${c.org},${c.user},${c.user},${x.code},${x.name},${gstin},${state},${x.creditLimit},${x.creditDays},${list},${x.phone ?? null},${x.active})`,
+      sql`insert into erp_customer(id,org_id,created_by,updated_by,code,name,gstin,state_code,credit_limit,credit_days,price_list_id,phone,address,city,pin,active)values(${id},${c.org},${c.user},${c.user},${x.code},${x.name},${gstin},${state},${x.creditLimit},${x.creditDays},${list},${x.phone ?? null},${x.address ?? null},${x.city ?? null},${x.pin ?? null},${x.active})`,
     );
     return { id };
   }
@@ -114,7 +115,7 @@ export async function customer(c: Ctx, x: Cmd<'customer'>) {
   // Credit limits are a control: only the owner or an admin may change them,
   // which the controller already enforces for this action.
   const done = await c.tx.execute(
-    sql`update erp_customer set name=${x.name},gstin=${gstin},state_code=${state},credit_limit=${x.creditLimit},credit_days=${x.creditDays},price_list_id=${list},phone=${x.phone ?? null},active=${x.active},version=version+1,updated_at=now(),updated_by=${c.user} where id=${x.id} and version=${x.version ?? 0}`,
+    sql`update erp_customer set name=${x.name},gstin=${gstin},state_code=${state},credit_limit=${x.creditLimit},credit_days=${x.creditDays},price_list_id=${list},phone=${x.phone ?? null},address=${x.address ?? null},city=${x.city ?? null},pin=${x.pin ?? null},active=${x.active},version=version+1,updated_at=now(),updated_by=${c.user} where id=${x.id} and version=${x.version ?? 0}`,
   );
   if (!done.rowCount) conflict();
   return { id: x.id };
@@ -123,7 +124,7 @@ export async function customer(c: Ctx, x: Cmd<'customer'>) {
 export async function customers(c: Ctx, x: Cmd<'customers'>) {
   const list = await rows<Record<string, unknown>>(
     c.tx,
-    sql`select c.id,c.code,c.name,c.gstin,c.state_code "stateCode",c.credit_limit "creditLimit",c.credit_days "creditDays",c.price_list_id "priceList",c.phone,c.active,c.version from erp_customer c where (${x.q}='' or c.code ilike ${'%' + x.q + '%'} or c.name ilike ${'%' + x.q + '%'}) order by c.code limit 200`,
+    sql`select c.id,c.code,c.name,c.gstin,c.state_code "stateCode",c.credit_limit "creditLimit",c.credit_days "creditDays",c.price_list_id "priceList",c.phone,c.address,c.city,c.pin,c.active,c.version from erp_customer c where (${x.q}='' or c.code ilike ${'%' + x.q + '%'} or c.name ilike ${'%' + x.q + '%'}) order by c.code limit 200`,
   );
   for (const r of list) r.outstanding = await outstanding(c, r.id as string);
   return { customers: list };
@@ -704,4 +705,96 @@ export async function salesDocs(c: Ctx, x: Cmd<'salesDocs'>) {
             ? sql`select d.id,d.doc_no "docNo",d.doc_date::text date,d.total,d.reason,c.name customer,(select doc_no from erp_sales_invoice where id=d.invoice_id) "invoiceNo" from erp_sales_return d join erp_customer c on c.id=d.customer_id where ${who} order by d.created_at desc limit 100`
             : sql`select d.id,d.doc_no "docNo",d.doc_date::text date,d.amount,d.mode,d.reference,c.name customer from erp_receipt d join erp_customer c on c.id=d.customer_id where ${who} order by d.created_at desc limit 100`;
   return { documents: await rows(c.tx, q) };
+}
+
+// ---- E-invoice JSON ---------------------------------------------------------------
+
+/** The IRP e-invoice JSON for one tax invoice, and what would stop it registering. */
+export async function einvoice(c: Ctx, x: Cmd<'einvoice'>) {
+  const inv = (
+    await rows<{
+      kind: 'goods' | 'service';
+      docNo: string;
+      date: string;
+      pos: string;
+      taxable: string;
+      cgst: string;
+      sgst: string;
+      igst: string;
+      roundOff: string;
+      total: string;
+      sName: string;
+      sGstin: string | null;
+      sState: string;
+      sAddress: string | null;
+      sCity: string | null;
+      sPin: string | null;
+      bName: string;
+      bGstin: string | null;
+      bState: string;
+      bAddress: string | null;
+      bCity: string | null;
+      bPin: string | null;
+    }>(
+      c.tx,
+      sql`select d.kind,d.doc_no "docNo",d.doc_date::text date,d.place_of_supply pos,d.taxable::text,d.cgst::text,d.sgst::text,d.igst::text,d.round_off::text "roundOff",d.total::text,u.legal_name "sName",u.gstin "sGstin",u.state_code "sState",u.address "sAddress",u.city "sCity",u.pin "sPin",cu.name "bName",cu.gstin "bGstin",cu.state_code "bState",cu.address "bAddress",cu.city "bCity",cu.pin "bPin" from erp_sales_invoice d join erp_org_unit u on u.id=d.ou_id join erp_customer cu on cu.id=d.customer_id where d.id=${x.invoice}`,
+    )
+  )[0];
+  if (!inv) fail('NOT_FOUND', 404);
+  const lines = await rows<{
+    lineNo: number;
+    description: string;
+    hsn: string;
+    qty: string;
+    rate: string;
+    taxable: string;
+    taxBp: number;
+    cgst: string;
+    sgst: string;
+    igst: string;
+  }>(
+    c.tx,
+    sql`select l.line_no "lineNo",coalesce(l.description,i.sku,'Item') description,l.hsn,l.qty::text,l.rate::text,l.taxable::text,l.tax_bp "taxBp",l.cgst::text,l.sgst::text,l.igst::text from erp_sales_invoice_line l left join erp_item i on i.id=l.item_id where l.invoice_id=${x.invoice} order by l.line_no`,
+  );
+  const n = Number;
+  return buildEinvoice({
+    kind: inv.kind,
+    docNo: inv.docNo,
+    docDate: inv.date,
+    placeOfSupply: inv.pos,
+    seller: {
+      legalName: inv.sName,
+      gstin: inv.sGstin,
+      stateCode: inv.sState,
+      address: inv.sAddress,
+      city: inv.sCity,
+      pin: inv.sPin,
+    },
+    buyer: {
+      legalName: inv.bName,
+      gstin: inv.bGstin,
+      stateCode: inv.bState,
+      address: inv.bAddress,
+      city: inv.bCity,
+      pin: inv.bPin,
+    },
+    lines: lines.map((l) => ({
+      lineNo: l.lineNo,
+      description: l.description,
+      hsn: l.hsn,
+      qty: n(l.qty),
+      rate: n(l.rate),
+      taxable: n(l.taxable),
+      taxBp: l.taxBp,
+      cgst: n(l.cgst),
+      sgst: n(l.sgst),
+      igst: n(l.igst),
+    })),
+    taxable: n(inv.taxable),
+    cgst: n(inv.cgst),
+    sgst: n(inv.sgst),
+    igst: n(inv.igst),
+    roundOff: n(inv.roundOff),
+    total: n(inv.total),
+  });
 }
