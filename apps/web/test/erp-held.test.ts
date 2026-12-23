@@ -21,6 +21,10 @@ describe('held bills', () => {
     const { bill: back, rest } = resume(list, 'a');
     expect(back).toMatchObject({ phone: '9876543210', lines: [line] });
     expect(rest).toEqual([]);
+    const named = { ...line, salesperson: 'sp1' };
+    expect(
+      freshHeld([{ ...bill, id: 'c', at: 1000, lines: [named] }], 2000),
+    ).toMatchObject([{ lines: [named] }]);
     expect(resume(list, 'b')).toEqual({ bill: undefined, rest: list });
   });
   it('refuses an empty cart and a full list', () => {

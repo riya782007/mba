@@ -18,6 +18,7 @@ import { v7 } from 'uuid';
 import { fail } from './billing-book';
 import { counterById, istToday } from './erp-counters';
 import * as loyalty from './erp-loyalty';
+import { checkSalespeople } from './erp-salespeople';
 import {
   type Ctx,
   docNo,
@@ -558,6 +559,11 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     if (day && day.date !== x.date) fail('BILL_DATE_NOT_BUSINESS_DATE', 409);
     if (!day && s.policy.dayEndRequired) fail('DAY_NOT_OPEN', 409);
   }
+  await checkSalespeople(
+    c,
+    x.lines.map((l) => l.salesperson),
+    Boolean(off),
+  );
   if (x.returns.length && !x.reason) fail('RETURN_REASON_REQUIRED');
   if (new Set(x.returns.map((r) => r.line)).size !== x.returns.length)
     fail('DUPLICATE_LINE');
@@ -688,12 +694,12 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     const src = x.lines[i] as (typeof x.lines)[number];
     const inp = sale?.input[i] as BillLineIn;
     await c.tx.execute(
-      sql`insert into erp_bill_line(id,org_id,bill_id,line_no,item_id,qty,mrp,price,promotion_id,promo_discount,manual_discount,net,taxable,rate,cgst,sgst,igst,cost)values(${v7()},${c.org},${id},${++n},${src.item},${src.qty},${inp.mrp},${inp.price},${l.promotion},${l.promoDiscount},${l.manualDiscount},${l.net},${l.taxable},${l.rate},${l.cgst},${l.sgst},${l.igst},${costs[i] ?? 0})`,
+      sql`insert into erp_bill_line(id,org_id,bill_id,line_no,item_id,qty,mrp,price,promotion_id,promo_discount,manual_discount,net,taxable,rate,cgst,sgst,igst,cost,salesperson_id)values(${v7()},${c.org},${id},${++n},${src.item},${src.qty},${inp.mrp},${inp.price},${l.promotion},${l.promoDiscount},${l.manualDiscount},${l.net},${l.taxable},${l.rate},${l.cgst},${l.sgst},${l.igst},${costs[i] ?? 0},${src.salesperson ?? null})`,
     );
   }
   for (const b of back)
     await c.tx.execute(
-      sql`insert into erp_bill_line(id,org_id,bill_id,line_no,item_id,qty,mrp,price,net,taxable,rate,cgst,sgst,igst,cost,ref_line_id)values(${v7()},${c.org},${id},${++n},${b.o.item},${-b.r.qty},${b.o.mrp},${b.o.price},${-b.net},${-b.taxable},${b.o.rate},${-b.cgst},${-b.sgst},${-b.igst},${-b.cost},${b.o.id})`,
+      sql`insert into erp_bill_line(id,org_id,bill_id,line_no,item_id,qty,mrp,price,net,taxable,rate,cgst,sgst,igst,cost,ref_line_id,salesperson_id)values(${v7()},${c.org},${id},${++n},${b.o.item},${-b.r.qty},${b.o.mrp},${b.o.price},${-b.net},${-b.taxable},${b.o.rate},${-b.cgst},${-b.sgst},${-b.igst},${-b.cost},${b.o.id},(select salesperson_id from erp_bill_line where id=${b.o.id}))`,
     );
   for (const t of x.tenders)
     await c.tx.execute(

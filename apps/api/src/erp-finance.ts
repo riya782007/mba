@@ -199,6 +199,9 @@ export async function post(
       if (!account) fail('ACCOUNT_MISSING');
       return { ...l, account: account as string };
     });
+  // A document that moved no money (an even exchange of the same item at
+  // the same cost) has nothing to post.
+  if (!lines.length) return null;
   try {
     balanced(
       lines.map((l) => ({

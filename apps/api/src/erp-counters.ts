@@ -11,6 +11,7 @@ import { v7 } from 'uuid';
 import { fail } from './billing-book';
 import { privacySettings } from './erp-privacy';
 import { MANAGERS, store } from './erp-retail';
+import { salespeople } from './erp-salespeople';
 import { type Ctx, guard, rows } from './erp-stock';
 
 // Offline counters: each billing counter in a store gets its own bill number
@@ -219,6 +220,8 @@ export async function counterSnapshot(c: Ctx, x: Cmd<'counterSnapshot'>) {
       rsp: Number(i.rsp),
     })),
     promotions,
+    // Who can be named on a bill line while the internet is down.
+    salespeople: (await salespeople(c, {})).salespeople,
   };
 }
 

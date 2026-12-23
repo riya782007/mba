@@ -48,6 +48,8 @@ export type Snapshot = {
   truncated: boolean;
   items: SnapItem[];
   promotions: (StoredPromotion & { code: string })[];
+  /** Missing on copies saved before salespeople were added. */
+  salespeople?: { id: string; code: string; name: string; active: boolean }[];
 };
 export type DeviceCounter = {
   id: string;

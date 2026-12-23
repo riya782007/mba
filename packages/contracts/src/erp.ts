@@ -524,7 +524,15 @@ export const erpCommand = z.discriminatedUnion('action', [
     date,
     clientRef: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
     lines: z
-      .array(z.strictObject({ item: id, qty, parityOf: id.optional() }))
+      .array(
+        z.strictObject({
+          item: id,
+          qty,
+          parityOf: id.optional(),
+          /** Who helped the shopper with this item. */
+          salesperson: id.optional(),
+        }),
+      )
       .max(200)
       .default([]),
     returns: z
@@ -1010,6 +1018,75 @@ export const erpCommand = z.discriminatedUnion('action', [
     action: z.literal('shopperRetention'),
     /** Preview only; erase nothing. */
     dryRun: z.boolean().default(true),
+  }),
+  // ---- Salespeople ----
+  z.strictObject({
+    action: z.literal('salespeople'),
+    /** Switched-off salespeople too. */
+    all: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('salesperson'),
+    /** Leave out to add a new salesperson. */
+    id: id.optional(),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{1,12}$/),
+    name: z.string().trim().min(2).max(80),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({
+    action: z.literal('salespersonSales'),
+    from: date,
+    to: date,
+    site: id.optional(),
+  }),
+  // ---- Warehouse bins ----
+  z.strictObject({
+    action: z.literal('bins'),
+    site: id,
+    /** Switched-off bins too. */
+    all: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('bin'),
+    /** Leave out to add a new bin. */
+    id: id.optional(),
+    site: id,
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9][A-Z0-9-]{0,15}$/),
+    zone: z.string().trim().min(1).max(40).optional(),
+    active: z.boolean().default(true),
+  }),
+  z
+    .strictObject({
+      action: z.literal('binMove'),
+      site: id,
+      item: id,
+      /** Leave out to put away from the site's unbinned stock. */
+      from: id.optional(),
+      /** Leave out to pick out of a bin, back to unbinned. */
+      to: id.optional(),
+      /** Thousandths of a piece, as everywhere else. */
+      qty,
+      note: z.string().trim().max(200).optional(),
+    })
+    .refine((x) => x.from || x.to, { message: 'from or to' })
+    .refine((x) => x.from !== x.to, { message: 'from and to differ' }),
+  z.strictObject({
+    action: z.literal('binStock'),
+    site: id,
+    q: z.string().trim().max(60).default(''),
+  }),
+  z.strictObject({
+    action: z.literal('binFind'),
+    site: id,
+    item: id,
   }),
   // ---- Personal data breaches (DPDP Rules, rule 7) ----
   z.strictObject({

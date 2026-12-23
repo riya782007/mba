@@ -27,6 +27,7 @@ import {
 } from './account-routes';
 import { fail } from './billing-book';
 import { databaseToken } from './console';
+import * as binRules from './erp-bins';
 import * as books from './erp-books';
 import * as count from './erp-count';
 import * as counters from './erp-counters';
@@ -42,6 +43,7 @@ import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
+import * as salespeopleRules from './erp-salespeople';
 import * as settle from './erp-settlements';
 import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
@@ -111,6 +113,11 @@ const READS = new Set([
   'settlementMatch',
   'privacy',
   'breaches',
+  'salespeople',
+  'salespersonSales',
+  'bins',
+  'binStock',
+  'binFind',
   'shopperRequests',
   'shopperExport',
 ]);
@@ -131,7 +138,8 @@ function mayWrite(role: string, action: string) {
     action === 'dayClose' ||
     action === 'counterSave' ||
     action === 'shopperRequest' ||
-    action === 'labelPrint'
+    action === 'labelPrint' ||
+    action === 'binMove'
   )
     return retail.MANAGERS.has(role);
   return false;
@@ -158,6 +166,10 @@ const COUNTER_READS = new Set([
   'counterSnapshot',
   'counterIssues',
   'labelCounters',
+  'salespeople',
+  'bins',
+  'binStock',
+  'binFind',
 ]);
 const PERSONAL_READS = new Set(['shoppers', 'shopper', 'shopperExport']);
 function mayRead(role: string, action: string) {
@@ -458,6 +470,22 @@ async function run(c: Ctx, x: ErpCommand) {
       return privacyRules.privacySave(c, x);
     case 'breaches':
       return privacyRules.breaches(c, x);
+    case 'salespeople':
+      return salespeopleRules.salespeople(c, x);
+    case 'salesperson':
+      return salespeopleRules.salesperson(c, x);
+    case 'salespersonSales':
+      return salespeopleRules.salespersonSales(c, x);
+    case 'bins':
+      return binRules.bins(c, x);
+    case 'bin':
+      return binRules.bin(c, x);
+    case 'binMove':
+      return binRules.binMove(c, x);
+    case 'binStock':
+      return binRules.binStock(c, x);
+    case 'binFind':
+      return binRules.binFind(c, x);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':

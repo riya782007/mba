@@ -17,6 +17,7 @@ import {
 } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { BinsCard } from './erp-bins';
 import { BooksTab } from './erp-books';
 import { CostSheetCard } from './erp-cost-sheet';
 import { StockCountCard } from './erp-count';
@@ -46,6 +47,7 @@ import { ReportsTab } from './erp-reports';
 import { RestockCard } from './erp-restock';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
+import { SalespeopleCard, SalespersonSalesCard } from './erp-salespeople';
 import { SettlementsCard } from './erp-settlements';
 import { ShoppersCard } from './erp-shoppers';
 import {
@@ -683,6 +685,7 @@ export function ErpSetup({ org }: { org: string }) {
                 {bi('Save', 'सहेजें')}
               </button>
             </form>
+            {manages && <SalespeopleCard bi={bi} call={call} />}
           </div>
         )}
 
@@ -799,6 +802,7 @@ export function ErpSetup({ org }: { org: string }) {
             <StockTab bi={bi} sites={v.sites} call={call} />
             <OpeningStockCard bi={bi} sites={v.sites} call={call} />
             <StockCountCard bi={bi} sites={v.sites} call={call} />
+            <BinsCard bi={bi} sites={v.sites} call={call} />
           </>
         )}
         {tab === 'sales' && (
@@ -852,6 +856,7 @@ export function ErpSetup({ org }: { org: string }) {
             />
             <RestockCard bi={bi} sites={v.sites} call={call} />
             <ShoppersCard bi={bi} sites={v.sites} call={call} />
+            <SalespersonSalesCard bi={bi} sites={v.sites} call={call} />
             {manages && <PrivacyCard bi={bi} call={call} />}
             {manages && <BreachCard bi={bi} call={call} />}
             {manages && (

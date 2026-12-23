@@ -2490,6 +2490,77 @@ describe('authenticated account API', () => {
       lines: [{ item: A, qty: 6000, poLine: lineA }],
     });
     expect(g1).toMatchObject({ docNo: 'GR/00001', value: 60000 });
+    // Bins: shelf locations inside the warehouse.
+    const r1 = (
+      await ok({ action: 'bin', site: wh, code: 'a-01', zone: 'Rack A' })
+    ).id as string;
+    const r2 = (await ok({ action: 'bin', site: wh, code: 'A-02' }))
+      .id as string;
+    expect(
+      (await erp({ action: 'bin', site: wh, code: 'A-01' })).body,
+    ).toMatchObject({ code: 'DUPLICATE' });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, to: r1, qty: 7000 }))
+        .body,
+    ).toMatchObject({ code: 'NOT_ENOUGH_UNBINNED' });
+    expect(
+      await ok({ action: 'binMove', site: wh, item: A, to: r1, qty: 4000 }),
+    ).toMatchObject({ onHand: '6000', binned: '4000' });
+    await ok({
+      action: 'binMove',
+      site: wh,
+      item: A,
+      from: r1,
+      to: r2,
+      qty: 1000,
+      note: 'Fast seller to front rack',
+    });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, from: r2, qty: 2000 }))
+        .body,
+    ).toMatchObject({ code: 'BIN_SHORT' });
+    expect(
+      (await ok({ action: 'binFind', site: wh, item: A })).bins.map(
+        (b: { code: string; qty: string }) => [b.code, b.qty],
+      ),
+    ).toEqual([
+      ['A-01', '3000'],
+      ['A-02', '1000'],
+    ]);
+    const held = (await ok({ action: 'binStock', site: wh, q: 'TEE' }))
+      .stock as { sku: string; unbinned: string; over: string | null }[];
+    expect(held.find((h) => h.sku === 'TEE-M-BLACK')).toMatchObject({
+      onHand: '6000',
+      binned: '4000',
+      unbinned: '2000',
+      over: null,
+    });
+    expect(
+      (
+        await erp({
+          action: 'bin',
+          id: r2,
+          site: wh,
+          code: 'A-02',
+          active: false,
+        })
+      ).body,
+    ).toMatchObject({ code: 'BIN_NOT_EMPTY' });
+    expect(
+      (await erp({ action: 'bin', id: r2, site: wh, code: 'B-02' })).body,
+    ).toMatchObject({ code: 'BIN_CODE_FIXED' });
+    // Picked out of the bin, back to unbinned, then the bin is switched off.
+    await ok({ action: 'binMove', site: wh, item: A, from: r2, qty: 1000 });
+    await ok({ action: 'bin', id: r2, site: wh, code: 'A-02', active: false });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, to: r2, qty: 1000 }))
+        .body,
+    ).toMatchObject({ code: 'BIN_INACTIVE' });
+    expect(
+      ((await ok({ action: 'bins', site: wh })).bins as { code: string }[]).map(
+        (b) => b.code,
+      ),
+    ).toEqual(['A-01']);
     // Labels for the receipt go to a label counter's print queue.
     expect(
       (await erp({ action: 'labelPrint', counter: 'Main', grc: g1.id })).body,
@@ -5271,6 +5342,11 @@ describe('authenticated account API', () => {
       [{ action: 'shopperRequests' }, 403],
       [{ action: 'shopperExport', phone: '9876543210' }, 403],
       [{ action: 'breaches' }, 403],
+      [
+        { action: 'salespersonSales', from: '2026-12-01', to: '2026-12-31' },
+        403,
+      ],
+      [{ action: 'salespeople' }, 200],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
       [{ action: 'lookup', q: 'TEE' }, 200],
@@ -6575,6 +6651,111 @@ describe('authenticated account API', () => {
           impact: 'Nothing here',
         },
         'BREACH_NOT_FOUND',
+      );
+    }
+
+    // Salespeople: named on bill lines, switched off but never deleted; an
+    // exchange's return line comes off the salesperson who sold it.
+    {
+      freshMinute();
+      const rk = await ok({
+        action: 'salesperson',
+        code: 'rk',
+        name: 'Ravi Kumar',
+      });
+      expect(rk).toMatchObject({
+        code: 'RK',
+        name: 'Ravi Kumar',
+        active: true,
+      });
+      await refused(
+        { action: 'salesperson', code: 'RK', name: 'Ravi again' },
+        'DUPLICATE',
+      );
+      const ms = await ok({
+        action: 'salesperson',
+        code: 'MS',
+        name: 'Meena Shah',
+      });
+      const sold = await ok({
+        action: 'bill',
+        site: pun,
+        date,
+        lines: [{ ...lines[0], salesperson: rk.id }],
+        clientRef: 'salesperson-rk-0001',
+        tenders: [{ mode: 'card', amount: price.payable }],
+      });
+      await ok({
+        action: 'salesperson',
+        id: ms.id,
+        code: 'MS',
+        name: 'Meena Shah',
+        active: false,
+      });
+      await refused(
+        {
+          action: 'bill',
+          site: pun,
+          date,
+          lines: [{ ...lines[0], salesperson: ms.id }],
+          clientRef: 'salesperson-off-0001',
+          tenders: [{ mode: 'card', amount: price.payable }],
+        },
+        'SALESPERSON_INACTIVE',
+      );
+      await refused(
+        {
+          action: 'bill',
+          site: pun,
+          date,
+          lines: [{ ...lines[0], salesperson: randomUUID() }],
+          clientRef: 'salesperson-none-0001',
+          tenders: [{ mode: 'card', amount: price.payable }],
+        },
+        'SALESPERSON_NOT_FOUND',
+      );
+      await refused(
+        { action: 'salesperson', id: ms.id, code: 'MX', name: 'Meena Shah' },
+        'SALESPERSON_CODE_FIXED',
+      );
+      expect((await ok({ action: 'salespeople' })).salespeople).toMatchObject([
+        { code: 'RK' },
+      ]);
+      expect(
+        (await ok({ action: 'salespeople', all: true })).salespeople.map(
+          (p: { code: string }) => p.code,
+        ),
+      ).toEqual(['RK', 'MS']);
+      const soldLine = (await ok({ action: 'findBill', q: sold.no })).bills[0]
+        .lines[0].id;
+      await ok({
+        action: 'bill',
+        site: pun,
+        date,
+        clientRef: 'salesperson-swap-0001',
+        reason: 'Size exchange',
+        returns: [{ line: soldLine, qty: 1000 }],
+        lines: [{ item: teeL, qty: 1000, parityOf: soldLine }],
+      });
+      const report = await ok({
+        action: 'salespersonSales',
+        from: date,
+        to: date,
+        site: pun,
+      });
+      expect(report.rows[0]).toMatchObject({
+        code: 'RK',
+        name: 'Ravi Kumar',
+        bills: 1,
+        pieces: 1000,
+        returned: 1000,
+        taxable: 0,
+        net: 0,
+      });
+      expect(report.rows.at(-1)).toMatchObject({ code: null });
+      await refused(
+        { action: 'salespersonSales', from: date, to: '2027-01-01' },
+        'DATE_RANGE',
       );
     }
     nextMinute.mockRestore();

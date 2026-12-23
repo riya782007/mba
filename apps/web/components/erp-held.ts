@@ -8,6 +8,7 @@ export type HeldLine = {
   name: string;
   qty: number;
   parityOf?: string;
+  salesperson?: string;
 };
 export type HeldBill = {
   id: string;
@@ -34,7 +35,8 @@ const isLine = (l: unknown): l is HeldLine => {
     typeof x.name === 'string' &&
     Number.isInteger(x.qty) &&
     (x.qty as number) > 0 &&
-    (x.parityOf === undefined || typeof x.parityOf === 'string')
+    (x.parityOf === undefined || typeof x.parityOf === 'string') &&
+    (x.salesperson === undefined || typeof x.salesperson === 'string')
   );
 };
 const isHeld = (b: unknown): b is HeldBill => {
