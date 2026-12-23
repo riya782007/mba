@@ -1810,7 +1810,31 @@ async function route(req, res) {
           };
           return json(res, 200, { documents: docs[x.kind] ?? [] });
         }
+        case 'einvoice': {
+          if (!actor.buyerPin)
+            return json(res, 200, {
+              payload: {},
+              problems: [
+                { code: 'ADDRESS_MISSING', party: 'buyer' },
+                { code: 'PIN_MISSING', party: 'buyer' },
+              ],
+            });
+          return json(res, 200, {
+            problems: [],
+            payload: {
+              Version: '1.1',
+              DocDtls: { Typ: 'INV', No: 'INV/00031', Dt: '05/12/2026' },
+              BuyerDtls: {
+                Gstin: '29AAPFU0939F1ZT',
+                Pin: Number(actor.buyerPin),
+              },
+            },
+          });
+        }
         case 'customer':
+          // Kept per browser so desktop and mobile runs don't share it.
+          if (x.pin) actor.buyerPin = x.pin;
+          return json(res, 200, { id: x.id ?? randomUUID() });
         case 'priceList':
         case 'soRelease':
         case 'soCancel':

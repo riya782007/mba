@@ -4235,6 +4235,49 @@ describe('authenticated account API', () => {
       'CHALLAN_ALREADY_INVOICED',
     );
 
+    // E-invoice JSON: lists what is missing, then builds once addresses exist.
+    const missing = await ok({ action: 'einvoice', invoice: inv.id });
+    expect(missing.problems).toEqual(
+      expect.arrayContaining([
+        { code: 'ADDRESS_MISSING', party: 'seller' },
+        { code: 'PIN_MISSING', party: 'buyer' },
+      ]),
+    );
+    await ok({
+      action: 'unit',
+      id: unit,
+      version: 1,
+      code: 'MH',
+      legalName: 'Kapda Wholesale LLP',
+      gstin: '27AAPFU0939F1ZV',
+      address: 'Gala 7, Bhiwandi Road',
+      city: 'Thane',
+      pin: '421302',
+    });
+    await ok({
+      action: 'customer',
+      id: dealer,
+      version: 1,
+      code: 'BLR1',
+      name: 'Bengaluru Traders',
+      gstin: ka,
+      creditLimit: 1000000,
+      creditDays: 45,
+      priceList: list,
+      address: '12 MG Road',
+      city: 'Bengaluru',
+      pin: '560001',
+    });
+    const ein = await ok({ action: 'einvoice', invoice: inv.id });
+    expect(ein.problems).toEqual([]);
+    expect(ein.payload).toMatchObject({
+      Version: '1.1',
+      DocDtls: { Typ: 'INV', Dt: '05/12/2026' },
+      SellerDtls: { Gstin: '27AAPFU0939F1ZV', Loc: 'Thane', Pin: 421302 },
+      BuyerDtls: { Gstin: ka, Pos: '29', Pin: 560001 },
+      ValDtls: { AssVal: 11994, IgstVal: 599.7, TotInvVal: 12594 },
+    });
+
     // Credit note for 2 shirts: proportional value, stock back at cost.
     const invLine = (
       (await ok({ action: 'salesDocs', kind: 'invoice' })).documents as {

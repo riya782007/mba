@@ -30,3 +30,4 @@ export * from './gst-import';
 export * from './invoice';
 export * from './catalogue-link';
 export * from './setup-guide';
+export * from './einvoice';

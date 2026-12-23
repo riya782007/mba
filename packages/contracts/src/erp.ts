@@ -97,6 +97,12 @@ export const erpCommand = z.discriminatedUnion('action', [
     gstin: z.string().trim().toUpperCase().optional(),
     stateCode: stateCode.optional(),
     address: z.string().trim().max(300).optional(),
+    // E-invoice address (IRP schema): town and PIN code.
+    city: z.string().trim().min(3).max(50).optional(),
+    pin: z
+      .string()
+      .regex(/^[1-9][0-9]{5}$/)
+      .optional(),
   }),
   z.strictObject({
     action: z.literal('site'),
@@ -633,6 +639,13 @@ export const erpCommand = z.discriminatedUnion('action', [
       .string()
       .regex(/^[6-9][0-9]{9}$/)
       .optional(),
+    // Billing address for the e-invoice (IRP schema); optional for B2C.
+    address: z.string().trim().min(1).max(100).optional(),
+    city: z.string().trim().min(3).max(50).optional(),
+    pin: z
+      .string()
+      .regex(/^[1-9][0-9]{5}$/)
+      .optional(),
     active: z.boolean().default(true),
   }),
   z.strictObject({
@@ -735,6 +748,9 @@ export const erpCommand = z.discriminatedUnion('action', [
     reason: z.string().trim().min(2).max(120),
     lines: lines({ line: id, qty }),
   }),
+  // The government e-invoice JSON for one B2B tax invoice, with anything
+  // that would stop the portal registering it.
+  z.strictObject({ action: z.literal('einvoice'), invoice: id }),
   z.strictObject({
     action: z.literal('salesDocs'),
     kind: z.enum(['so', 'challan', 'invoice', 'return', 'receipt']),
