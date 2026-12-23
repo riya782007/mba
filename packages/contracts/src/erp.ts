@@ -1011,6 +1011,45 @@ export const erpCommand = z.discriminatedUnion('action', [
     /** Preview only; erase nothing. */
     dryRun: z.boolean().default(true),
   }),
+  // ---- Personal data breaches (DPDP Rules, rule 7) ----
+  z.strictObject({
+    action: z.literal('breaches'),
+    /** Closed breaches too; open ones only by default. */
+    all: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('breach'),
+    /** When the company found out; the full report is due 72 hours later. */
+    awareAt: z.iso.datetime({ offset: true }),
+    summary: z.string().trim().min(10).max(1000),
+    data: z.string().trim().min(3).max(300),
+    affected: z.int().min(0).max(100_000_000).nullable(),
+    impact: z.string().trim().min(5).max(600),
+    mitigation: z.string().trim().min(5).max(600),
+    shopperSteps: z.string().trim().min(5).max(600),
+  }),
+  z.strictObject({
+    action: z.literal('breachUpdate'),
+    breach: id,
+    version,
+    /** Better figures as they come in. */
+    affected: z.int().min(0).max(100_000_000).nullable().optional(),
+    impact: z.string().trim().min(5).max(600).optional(),
+    mitigation: z.string().trim().min(5).max(600).optional(),
+    shopperSteps: z.string().trim().min(5).max(600).optional(),
+    /** The Board was told (first notice). */
+    boardToldAt: z.iso.datetime({ offset: true }).optional(),
+    /** The affected shoppers were told, and how many. */
+    shoppersToldAt: z.iso.datetime({ offset: true }).optional(),
+    shoppersTold: z.int().min(0).max(100_000_000).optional(),
+    /** For the full report: what caused it and what stops it again. */
+    cause: z.string().trim().min(5).max(1000).optional(),
+    remedial: z.string().trim().min(5).max(1000).optional(),
+    /** The full report went to the Board. */
+    boardReportAt: z.iso.datetime({ offset: true }).optional(),
+    /** Closes the breach. */
+    outcome: z.string().trim().min(2).max(500).optional(),
+  }),
   // ---- Offline counters ----
   z.strictObject({ action: z.literal('counters'), site: id }),
   z.strictObject({

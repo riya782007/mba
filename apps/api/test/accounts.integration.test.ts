@@ -5270,6 +5270,7 @@ describe('authenticated account API', () => {
       [{ action: 'settlements' }, 403],
       [{ action: 'shopperRequests' }, 403],
       [{ action: 'shopperExport', phone: '9876543210' }, 403],
+      [{ action: 'breaches' }, 403],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
       [{ action: 'lookup', q: 'TEE' }, 200],
@@ -6466,6 +6467,115 @@ describe('authenticated account API', () => {
       ).toMatchObject({ erased: 1, left: 0, held: 1 });
       expect((await ok({ action: 'shopperRetention' })).due).toBe(0);
       expect((await ok({ action: 'privacy' })).open).toBe(1);
+    }
+
+    // Data breaches: the Board and shoppers told, the full report within
+    // 72 hours with its cause and fix, then closed; nothing is deleted.
+    {
+      freshMinute();
+      const hour = 3_600_000;
+      // The server reads the real clock; Date.now() is moved on above.
+      const ago = (h: number) =>
+        new Date(new Date().getTime() - h * hour).toISOString();
+      const found = {
+        action: 'breach',
+        awareAt: ago(5),
+        summary: 'A counter tablet with the shopper list was stolen at MUM1.',
+        data: 'Mobile numbers and names',
+        affected: null,
+        impact: 'Shoppers may get calls from strangers.',
+        mitigation: 'Tablet locked and wiped remotely.',
+        shopperSteps: 'Ignore calls asking for OTPs or payments.',
+      };
+      await refused({ ...found, awareAt: ago(-1) }, 'AWARE_IN_FUTURE');
+      const made = await ok(found);
+      expect(made).toMatchObject({
+        hoursLeft: 66,
+        board: 'due',
+        shoppers: 'due',
+        report: 'due',
+        state: 'open',
+      });
+      const list = async () =>
+        (await ok({ action: 'breaches' })).breaches as {
+          id: string;
+          version: number;
+          state: string;
+        }[];
+      expect(await list()).toMatchObject([{ id: made.id, version: 1 }]);
+      const step = (version: number, more: Record<string, unknown>) =>
+        erp({ action: 'breachUpdate', breach: made.id, version, ...more });
+      await refused(
+        {
+          action: 'breachUpdate',
+          breach: made.id,
+          version: 1,
+          boardToldAt: ago(6),
+        },
+        'STEP_BEFORE_AWARE',
+      );
+      expect(
+        (await step(1, { boardToldAt: ago(4), affected: 140 })).body,
+      ).toMatchObject({ version: 2, affected: 140, board: 'done' });
+      expect((await step(2, { boardToldAt: ago(3) })).body).toMatchObject({
+        code: 'BREACH_STEP_DONE',
+      });
+      expect((await step(1, { impact: 'Late edit' })).body).toMatchObject({
+        code: 'VERSION_CONFLICT',
+      });
+      expect((await step(2, { shoppersToldAt: ago(3) })).body).toMatchObject({
+        code: 'SHOPPERS_TOLD_NEEDS_COUNT',
+      });
+      expect((await step(2, { boardReportAt: ago(1) })).body).toMatchObject({
+        code: 'REPORT_NEEDS_CAUSE',
+      });
+      await ok({
+        action: 'breachUpdate',
+        breach: made.id,
+        version: 2,
+        shoppersToldAt: ago(3),
+        shoppersTold: 138,
+      });
+      const reported = await ok({
+        action: 'breachUpdate',
+        breach: made.id,
+        version: 3,
+        cause: 'The tablet was left unlocked at the counter.',
+        remedial: 'Screen lock after one minute; shopper list off tablets.',
+        boardReportAt: ago(1),
+      });
+      expect(reported).toMatchObject({
+        shoppersTold: 138,
+        report: 'done',
+        state: 'reported',
+      });
+      expect((await step(4, { cause: 'Changed story' })).body).toMatchObject({
+        code: 'BREACH_STEP_DONE',
+      });
+      expect(
+        await ok({
+          action: 'breachUpdate',
+          breach: made.id,
+          version: 4,
+          outcome: 'Board acknowledged the report.',
+        }),
+      ).toMatchObject({ state: 'closed' });
+      expect(await list()).toEqual([]);
+      expect(
+        (await ok({ action: 'breaches', all: true })).breaches,
+      ).toMatchObject([{ id: made.id, state: 'closed' }]);
+      expect((await step(5, { impact: 'After closing' })).body).toMatchObject({
+        code: 'BREACH_CLOSED',
+      });
+      await refused(
+        {
+          action: 'breachUpdate',
+          breach: randomUUID(),
+          version: 1,
+          impact: 'Nothing here',
+        },
+        'BREACH_NOT_FOUND',
+      );
     }
     nextMinute.mockRestore();
   }, 90000);

@@ -40,7 +40,7 @@ import {
   saveView,
 } from './erp-offline';
 import { OpeningStockCard } from './erp-opening';
-import { PrivacyCard } from './erp-privacy';
+import { BreachCard, PrivacyCard } from './erp-privacy';
 import { ProductionTab } from './erp-production';
 import { ReportsTab } from './erp-reports';
 import { RestockCard } from './erp-restock';
@@ -853,6 +853,7 @@ export function ErpSetup({ org }: { org: string }) {
             <RestockCard bi={bi} sites={v.sites} call={call} />
             <ShoppersCard bi={bi} sites={v.sites} call={call} />
             {manages && <PrivacyCard bi={bi} call={call} />}
+            {manages && <BreachCard bi={bi} call={call} />}
             {manages && (
               <details
                 className="nejCard"

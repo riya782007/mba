@@ -110,6 +110,7 @@ const READS = new Set([
   'settlements',
   'settlementMatch',
   'privacy',
+  'breaches',
   'shopperRequests',
   'shopperExport',
 ]);
@@ -455,6 +456,12 @@ async function run(c: Ctx, x: ErpCommand) {
       return privacyRules.privacy(c);
     case 'privacySave':
       return privacyRules.privacySave(c, x);
+    case 'breaches':
+      return privacyRules.breaches(c, x);
+    case 'breach':
+      return privacyRules.breach(c, x);
+    case 'breachUpdate':
+      return privacyRules.breachUpdate(c, x);
     case 'shopperRequest':
       return privacyRules.shopperRequest(c, x);
     case 'shopperRequestClose':
