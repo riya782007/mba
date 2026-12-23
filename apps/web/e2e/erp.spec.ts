@@ -1672,13 +1672,18 @@ test('bins: put stock away, move it and pick it out', async ({
   ).toBeVisible();
 
   const move = async (from: string, to: string, qty: string) => {
-    await card.getByLabel('Item', { exact: true }).selectOption({
-      label: 'TEE101-M-BLACK',
-    });
+    // By role: a label's text also takes in the options of the dropdown it wraps.
     await card
-      .getByLabel('From', { exact: true })
+      .getByRole('combobox', { name: 'Item', exact: true })
+      .selectOption({
+        label: 'TEE101-M-BLACK',
+      });
+    await card
+      .getByRole('combobox', { name: 'From', exact: true })
       .selectOption({ label: from });
-    await card.getByLabel('To', { exact: true }).selectOption({ label: to });
+    await card
+      .getByRole('combobox', { name: 'To', exact: true })
+      .selectOption({ label: to });
     await card.getByLabel('Pieces', { exact: true }).fill(qty);
     await card.getByRole('button', { name: 'Move', exact: true }).click();
   };
