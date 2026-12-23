@@ -90,7 +90,7 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0031 on Neon main (run 23 December 2026 with the owner's approval). 0032 is on `feat/erp-einvoice-json`; the next free number is 0033.
+Verified through 0032 on Neon main (0028–0032 run 23 December 2026 with the owner's approval). The next free number is 0033.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 
