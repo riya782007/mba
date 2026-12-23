@@ -42,6 +42,14 @@ const {
   checkStepTime,
 } = createRequire(import.meta.url)('@mba/erp-core');
 
+const SALESPEOPLE = [
+  {
+    id: '99999999-9999-4999-8999-999999999901',
+    code: 'RK',
+    name: 'Ravi Kumar',
+    active: true,
+  },
+];
 function json(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(value));
@@ -2202,6 +2210,61 @@ async function route(req, res) {
             retentionMonths: x.retentionMonths,
           };
           return json(res, 200, { ok: true, ...actor.erpPrivacy });
+        case 'salespeople': {
+          const list = (actor.erpSalespeople ??= structuredClone(SALESPEOPLE));
+          return json(res, 200, {
+            salespeople: list.filter((p) => x.all || p.active),
+          });
+        }
+        case 'salesperson': {
+          const list = (actor.erpSalespeople ??= structuredClone(SALESPEOPLE));
+          if (x.id) {
+            const p = list.find((q) => q.id === x.id);
+            if (!p) return json(res, 404, { code: 'NOT_FOUND' });
+            if (p.code !== x.code)
+              return json(res, 422, { code: 'SALESPERSON_CODE_FIXED' });
+            Object.assign(p, { name: x.name, active: x.active });
+            return json(res, 200, { id: p.id });
+          }
+          if (list.some((q) => q.code === x.code))
+            return json(res, 409, { code: 'DUPLICATE' });
+          const p = {
+            id: randomUUID(),
+            code: x.code,
+            name: x.name,
+            active: true,
+          };
+          list.push(p);
+          return json(res, 200, { id: p.id });
+        }
+        case 'salespersonSales':
+          if (x.to < x.from) return json(res, 422, { code: 'DATE_RANGE' });
+          return json(res, 200, {
+            from: x.from,
+            to: x.to,
+            rows: [
+              {
+                id: SALESPEOPLE[0].id,
+                code: 'RK',
+                name: 'Ravi Kumar',
+                bills: 3,
+                pieces: 5000,
+                returned: 1000,
+                taxable: 249000,
+                net: 278880,
+              },
+              {
+                id: null,
+                code: null,
+                name: null,
+                bills: 1,
+                pieces: 1000,
+                returned: 0,
+                taxable: 49500,
+                net: 55440,
+              },
+            ],
+          });
         case 'breaches': {
           const now = new Date().toISOString();
           return json(res, 200, {
@@ -2393,8 +2456,19 @@ async function route(req, res) {
               rsp: i.rsp,
             })),
             promotions: [],
+            salespeople: actor.erpSalespeople ?? SALESPEOPLE,
           });
         case 'bill':
+          if (
+            (x.lines ?? []).some(
+              (l) =>
+                l.salesperson &&
+                !(actor.erpSalespeople ?? SALESPEOPLE).some(
+                  (p) => p.id === l.salesperson,
+                ),
+            )
+          )
+            return json(res, 404, { code: 'SALESPERSON_NOT_FOUND' });
           if (x.offline) {
             (actor.erpOfflineBills ??= []).push(x.clientRef);
             return json(res, 200, {

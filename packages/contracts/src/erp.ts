@@ -524,7 +524,15 @@ export const erpCommand = z.discriminatedUnion('action', [
     date,
     clientRef: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
     lines: z
-      .array(z.strictObject({ item: id, qty, parityOf: id.optional() }))
+      .array(
+        z.strictObject({
+          item: id,
+          qty,
+          parityOf: id.optional(),
+          /** Who helped the shopper with this item. */
+          salesperson: id.optional(),
+        }),
+      )
       .max(200)
       .default([]),
     returns: z
@@ -1010,6 +1018,30 @@ export const erpCommand = z.discriminatedUnion('action', [
     action: z.literal('shopperRetention'),
     /** Preview only; erase nothing. */
     dryRun: z.boolean().default(true),
+  }),
+  // ---- Salespeople ----
+  z.strictObject({
+    action: z.literal('salespeople'),
+    /** Switched-off salespeople too. */
+    all: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('salesperson'),
+    /** Leave out to add a new salesperson. */
+    id: id.optional(),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{1,12}$/),
+    name: z.string().trim().min(2).max(80),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({
+    action: z.literal('salespersonSales'),
+    from: date,
+    to: date,
+    site: id.optional(),
   }),
   // ---- Personal data breaches (DPDP Rules, rule 7) ----
   z.strictObject({

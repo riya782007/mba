@@ -42,6 +42,7 @@ import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
+import * as salespeopleRules from './erp-salespeople';
 import * as settle from './erp-settlements';
 import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
@@ -111,6 +112,8 @@ const READS = new Set([
   'settlementMatch',
   'privacy',
   'breaches',
+  'salespeople',
+  'salespersonSales',
   'shopperRequests',
   'shopperExport',
 ]);
@@ -158,6 +161,7 @@ const COUNTER_READS = new Set([
   'counterSnapshot',
   'counterIssues',
   'labelCounters',
+  'salespeople',
 ]);
 const PERSONAL_READS = new Set(['shoppers', 'shopper', 'shopperExport']);
 function mayRead(role: string, action: string) {
@@ -458,6 +462,12 @@ async function run(c: Ctx, x: ErpCommand) {
       return privacyRules.privacySave(c, x);
     case 'breaches':
       return privacyRules.breaches(c, x);
+    case 'salespeople':
+      return salespeopleRules.salespeople(c, x);
+    case 'salesperson':
+      return salespeopleRules.salesperson(c, x);
+    case 'salespersonSales':
+      return salespeopleRules.salespersonSales(c, x);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':

@@ -37,6 +37,7 @@ import {
   waiting,
 } from './erp-offline';
 import { printInvoice } from './erp-receipt';
+import { type Salesperson } from './erp-salespeople';
 
 // ERP E3 store screens: the billing counter (sale, return, same-article exchange,
 // promotions, manual discount within the store's limit, split tenders), the
@@ -121,6 +122,7 @@ type CartLine = {
   name: string;
   qty: number;
   parityOf?: string;
+  salesperson?: string;
 };
 type BillLine = {
   id: string;
@@ -283,6 +285,8 @@ export function CounterTab({
   const [parity, setParity] = useState('');
   const [findQ, setFindQ] = useState('');
   const [manual, setManual] = useState('');
+  const [staff, setStaff] = useState<Salesperson[]>([]);
+  const [seller, setSeller] = useState('');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [problem, setProblem] = useState('');
   const [tenders, setTenders] = useState<Record<string, string>>({});
@@ -342,6 +346,20 @@ export function CounterTab({
   useEffect(() => {
     void loadLocal();
   }, [loadLocal]);
+  // Who can be named on a bill: from the server, or the saved copy offline.
+  useEffect(() => {
+    let live = true;
+    call({ action: 'salespeople' })
+      .then((r) => {
+        if (live) setStaff((r as { salespeople: Salesperson[] }).salespeople);
+      })
+      .catch(() => {
+        if (live) setStaff(snap?.salespeople ?? []);
+      });
+    return () => {
+      live = false;
+    };
+  }, [call, site, snap]);
   useEffect(() => {
     const up = () => setOnline(navigator.onLine);
     window.addEventListener('online', up);
@@ -536,7 +554,16 @@ export function CounterTab({
       const i = c.findIndex((l) => l.item === f.id && !l.parityOf);
       if (i >= 0)
         return c.map((l, j) => (j === i ? { ...l, qty: l.qty + qty } : l));
-      return [...c, { item: f.id, sku: f.sku, name: f.style, qty }];
+      return [
+        ...c,
+        {
+          item: f.id,
+          sku: f.sku,
+          name: f.style,
+          qty,
+          ...(seller ? { salesperson: seller } : {}),
+        },
+      ];
     });
     setQ('');
     setHits([]);
@@ -557,6 +584,7 @@ export function CounterTab({
   }
   function reset() {
     setCart([]);
+    setSeller('');
     setReturns({});
     setRef(null);
     setManual('');
@@ -642,7 +670,11 @@ export function CounterTab({
       site,
       date,
       clientRef: clientRef.current,
-      lines: cart.map((l) => ({ item: l.item, qty: l.qty })),
+      lines: cart.map((l) => ({
+        item: l.item,
+        qty: l.qty,
+        ...(l.salesperson ? { salesperson: l.salesperson } : {}),
+      })),
       manualBp,
       tenders: payTenders,
       ...(given && payable > 0 ? { cashGiven: paise(given) } : {}),
@@ -755,6 +787,7 @@ export function CounterTab({
           item: l.item,
           qty: l.qty,
           ...(l.parityOf ? { parityOf: l.parityOf } : {}),
+          ...(l.salesperson ? { salesperson: l.salesperson } : {}),
         })),
         returns: returnLines,
         manualBp: Math.round(Number(manual || 0) * 100),
@@ -900,6 +933,34 @@ export function CounterTab({
         )}
 
         <h3>{bi('Bill', 'बिल')}</h3>
+        {staff.some((p) => p.active) && (
+          <label className="posSeller">
+            {bi('Salesperson', 'सेल्सपर्सन')}
+            <select
+              value={seller}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSeller(v);
+                setCart((c) =>
+                  c.map((l) => {
+                    const rest = { ...l };
+                    delete rest.salesperson;
+                    return v ? { ...rest, salesperson: v } : rest;
+                  }),
+                );
+              }}
+            >
+              <option value="">{bi('None', 'कोई नहीं')}</option>
+              {staff
+                .filter((p) => p.active)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} · {p.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         {!cart.length && !returnLines.length && (
           <p className="erpEmpty">
             {bi('Nothing on the bill yet.', 'बिल में अभी कुछ नहीं।')}
@@ -918,6 +979,9 @@ export function CounterTab({
                       ' · ' +
                         bi('exchange at paid price', 'चुकाई गई कीमत पर बदलाव')}
                     {priced?.promotionCode && ' · ' + priced.promotionCode}
+                    {l.salesperson &&
+                      ' · ' +
+                        (staff.find((p) => p.id === l.salesperson)?.code ?? '')}
                   </small>
                 </b>
                 <input
@@ -1059,6 +1123,7 @@ export function CounterTab({
                         name: f.style,
                         qty: returns[parity] ?? 1000,
                         parityOf: parity,
+                        ...(seller ? { salesperson: seller } : {}),
                       },
                     ]);
                   setParity('');

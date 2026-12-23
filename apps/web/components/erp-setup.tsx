@@ -46,6 +46,7 @@ import { ReportsTab } from './erp-reports';
 import { RestockCard } from './erp-restock';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
+import { SalespeopleCard, SalespersonSalesCard } from './erp-salespeople';
 import { SettlementsCard } from './erp-settlements';
 import { ShoppersCard } from './erp-shoppers';
 import {
@@ -683,6 +684,7 @@ export function ErpSetup({ org }: { org: string }) {
                 {bi('Save', 'सहेजें')}
               </button>
             </form>
+            {manages && <SalespeopleCard bi={bi} call={call} />}
           </div>
         )}
 
@@ -852,6 +854,7 @@ export function ErpSetup({ org }: { org: string }) {
             />
             <RestockCard bi={bi} sites={v.sites} call={call} />
             <ShoppersCard bi={bi} sites={v.sites} call={call} />
+            <SalespersonSalesCard bi={bi} sites={v.sites} call={call} />
             {manages && <PrivacyCard bi={bi} call={call} />}
             {manages && <BreachCard bi={bi} call={call} />}
             {manages && (

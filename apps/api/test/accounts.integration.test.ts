@@ -5271,6 +5271,11 @@ describe('authenticated account API', () => {
       [{ action: 'shopperRequests' }, 403],
       [{ action: 'shopperExport', phone: '9876543210' }, 403],
       [{ action: 'breaches' }, 403],
+      [
+        { action: 'salespersonSales', from: '2026-12-01', to: '2026-12-31' },
+        403,
+      ],
+      [{ action: 'salespeople' }, 200],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
       [{ action: 'lookup', q: 'TEE' }, 200],
@@ -6575,6 +6580,111 @@ describe('authenticated account API', () => {
           impact: 'Nothing here',
         },
         'BREACH_NOT_FOUND',
+      );
+    }
+
+    // Salespeople: named on bill lines, switched off but never deleted; an
+    // exchange's return line comes off the salesperson who sold it.
+    {
+      freshMinute();
+      const rk = await ok({
+        action: 'salesperson',
+        code: 'rk',
+        name: 'Ravi Kumar',
+      });
+      expect(rk).toMatchObject({
+        code: 'RK',
+        name: 'Ravi Kumar',
+        active: true,
+      });
+      await refused(
+        { action: 'salesperson', code: 'RK', name: 'Ravi again' },
+        'DUPLICATE',
+      );
+      const ms = await ok({
+        action: 'salesperson',
+        code: 'MS',
+        name: 'Meena Shah',
+      });
+      const sold = await ok({
+        action: 'bill',
+        site: pun,
+        date,
+        lines: [{ ...lines[0], salesperson: rk.id }],
+        clientRef: 'salesperson-rk-0001',
+        tenders: [{ mode: 'card', amount: price.payable }],
+      });
+      await ok({
+        action: 'salesperson',
+        id: ms.id,
+        code: 'MS',
+        name: 'Meena Shah',
+        active: false,
+      });
+      await refused(
+        {
+          action: 'bill',
+          site: pun,
+          date,
+          lines: [{ ...lines[0], salesperson: ms.id }],
+          clientRef: 'salesperson-off-0001',
+          tenders: [{ mode: 'card', amount: price.payable }],
+        },
+        'SALESPERSON_INACTIVE',
+      );
+      await refused(
+        {
+          action: 'bill',
+          site: pun,
+          date,
+          lines: [{ ...lines[0], salesperson: randomUUID() }],
+          clientRef: 'salesperson-none-0001',
+          tenders: [{ mode: 'card', amount: price.payable }],
+        },
+        'SALESPERSON_NOT_FOUND',
+      );
+      await refused(
+        { action: 'salesperson', id: ms.id, code: 'MX', name: 'Meena Shah' },
+        'SALESPERSON_CODE_FIXED',
+      );
+      expect((await ok({ action: 'salespeople' })).salespeople).toMatchObject([
+        { code: 'RK' },
+      ]);
+      expect(
+        (await ok({ action: 'salespeople', all: true })).salespeople.map(
+          (p: { code: string }) => p.code,
+        ),
+      ).toEqual(['RK', 'MS']);
+      const soldLine = (await ok({ action: 'findBill', q: sold.no })).bills[0]
+        .lines[0].id;
+      await ok({
+        action: 'bill',
+        site: pun,
+        date,
+        clientRef: 'salesperson-swap-0001',
+        reason: 'Size exchange',
+        returns: [{ line: soldLine, qty: 1000 }],
+        lines: [{ item: teeL, qty: 1000, parityOf: soldLine }],
+      });
+      const report = await ok({
+        action: 'salespersonSales',
+        from: date,
+        to: date,
+        site: pun,
+      });
+      expect(report.rows[0]).toMatchObject({
+        code: 'RK',
+        name: 'Ravi Kumar',
+        bills: 1,
+        pieces: 1000,
+        returned: 1000,
+        taxable: 0,
+        net: 0,
+      });
+      expect(report.rows.at(-1)).toMatchObject({ code: null });
+      await refused(
+        { action: 'salespersonSales', from: date, to: '2027-01-01' },
+        'DATE_RANGE',
       );
     }
     nextMinute.mockRestore();

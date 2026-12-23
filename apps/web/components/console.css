@@ -1572,3 +1572,17 @@
   align-items: end;
   gap: 0.5rem;
 }
+
+.posSeller {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.posSeller select {
+  min-width: 0;
+  flex: 1;
+  max-width: 260px;
+}
