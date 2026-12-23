@@ -1104,6 +1104,43 @@ export const erpCommand = z.discriminatedUnion('action', [
     site: id,
     item: id,
   }),
+  // ---- Connections: the shop's own keys for outside services ----
+  z.strictObject({ action: z.literal('connections') }),
+  z.strictObject({
+    action: z.literal('connectionSave'),
+    credentials: z.discriminatedUnion('provider', [
+      z.strictObject({
+        provider: z.literal('razorpay'),
+        keyId: z
+          .string()
+          .trim()
+          .regex(/^rzp_(live|test)_[A-Za-z0-9]{6,30}$/),
+        keySecret: z.string().trim().min(8).max(100),
+      }),
+      z.strictObject({
+        provider: z.literal('shiprocket'),
+        /** The API user made under Settings > API in Shiprocket. */
+        email: z.email().max(120),
+        password: z.string().min(6).max(100),
+      }),
+      z.strictObject({
+        provider: z.literal('whatsapp'),
+        phoneNumberId: z
+          .string()
+          .trim()
+          .regex(/^[0-9]{8,20}$/),
+        accessToken: z.string().trim().min(20).max(600),
+      }),
+    ]),
+  }),
+  z.strictObject({
+    action: z.literal('connectionTest'),
+    provider: z.enum(['razorpay', 'shiprocket', 'whatsapp']),
+  }),
+  z.strictObject({
+    action: z.literal('connectionRemove'),
+    provider: z.enum(['razorpay', 'shiprocket', 'whatsapp']),
+  }),
   // ---- Personal data breaches (DPDP Rules, rule 7) ----
   z.strictObject({
     action: z.literal('breaches'),

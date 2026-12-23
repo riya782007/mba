@@ -1647,6 +1647,54 @@ test('salespeople: keep the list and see what each one sold', async ({
   });
 });
 
+test('connections: paste keys, test them and never see them again', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Connections', exact: true }),
+  });
+  const razorpay = card.getByRole('group', { name: 'Razorpay' });
+  await expect(razorpay.getByText('Not connected')).toBeVisible();
+  await razorpay.getByRole('button', { name: 'Connect' }).click();
+  const keys = razorpay.getByRole('form', { name: 'Razorpay keys' });
+  await keys.getByLabel('Key ID').fill('rzp_test_ABCDEF1234');
+  await keys.getByLabel('Key secret').fill('wrong-secret');
+  await expect(keys.getByLabel('Key secret')).toHaveAttribute(
+    'type',
+    'password',
+  );
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(razorpay.getByRole('status')).toHaveText(
+    'The service refused these keys. Check them and save again.',
+  );
+  await keys.getByLabel('Key secret').fill('right-secret');
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(razorpay.getByRole('status')).toHaveText('Connected and tested');
+  await expect(razorpay.getByText('Connected · rzp_test_…1234')).toBeVisible();
+  await expect(card.getByText('right-secret')).toHaveCount(0);
+  await razorpay.getByRole('button', { name: 'Test again' }).click();
+  await expect(razorpay.getByRole('status')).toHaveText('Connected and tested');
+  page.once('dialog', (d) => void d.accept());
+  await razorpay.getByRole('button', { name: 'Remove' }).click();
+  await expect(razorpay.getByText('Not connected')).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
 test('bins: put stock away, move it and pick it out', async ({
   page,
 }, info) => {

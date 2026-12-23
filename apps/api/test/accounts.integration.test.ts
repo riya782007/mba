@@ -3964,6 +3964,190 @@ describe('authenticated account API', () => {
     });
     vi.unstubAllEnvs();
   }, 90000);
+  it('ERP connections: keys sealed, tested on save, never returned', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    vi.stubEnv(
+      'WEBSITE_ENCRYPTION_KEY',
+      Buffer.alloc(32, 9).toString('base64'),
+    );
+    const owner = identity,
+      headers = bearer(owner.sub);
+    await bootstrap(headers);
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Blythe',
+          kind: 'retailer',
+          city: 'Delhi',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const outside: string[] = [];
+    const realFetch = globalThis.fetch;
+    let shiprocketOk = false;
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.startsWith('https://api.razorpay.com/')) {
+          outside.push(url);
+          const auth = new Headers(init?.headers).get('authorization') ?? '';
+          const good =
+            auth ===
+            'Basic ' +
+              Buffer.from('rzp_test_ABCDEF1234:right-secret').toString(
+                'base64',
+              );
+          return new Response('{}', { status: good ? 200 : 401 });
+        }
+        if (url.startsWith('https://apiv2.shiprocket.in/')) {
+          outside.push(url);
+          return shiprocketOk
+            ? Response.json({ token: 't' })
+            : new Response('{}', { status: 503 });
+        }
+        if (url.startsWith('https://graph.facebook.com/')) {
+          outside.push(url);
+          return Response.json({
+            display_phone_number: '+91 96436 25904',
+            verified_name: 'Blythe Diva',
+          });
+        }
+        return realFetch(input, init);
+      },
+    );
+    try {
+      expect((await erp({ action: 'connections' })).body).toEqual({
+        connections: [],
+      });
+      // Wrong secret: saved, but the test says the keys were refused.
+      const wrong = await erp({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'razorpay',
+          keyId: 'rzp_test_ABCDEF1234',
+          keySecret: 'wrong-secret',
+        },
+      });
+      expect(wrong.body).toMatchObject({
+        status: 'failed',
+        problem: 'KEYS_REFUSED',
+      });
+      const right = await erp({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'razorpay',
+          keyId: 'rzp_test_ABCDEF1234',
+          keySecret: 'right-secret',
+        },
+      });
+      expect(right.body).toMatchObject({ status: 'ok', problem: null });
+      // Shiprocket down: the keys stay, and a later test passes.
+      const ship = await erp({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'shiprocket',
+          email: 'api@blythe.example',
+          password: 'secret-pass',
+        },
+      });
+      expect(ship.body).toMatchObject({
+        status: 'failed',
+        problem: 'UNREACHABLE',
+      });
+      shiprocketOk = true;
+      expect(
+        (await erp({ action: 'connectionTest', provider: 'shiprocket' })).body,
+      ).toMatchObject({ status: 'ok' });
+      const wa = await erp({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'whatsapp',
+          phoneNumberId: '123456789012345',
+          accessToken: 'EAAG' + 'x'.repeat(40),
+        },
+      });
+      expect(wa.body).toMatchObject({ status: 'ok' });
+      const list = (await erp({ action: 'connections' })).body as {
+        connections: { provider: string; hint: string; status: string }[];
+      };
+      expect(
+        list.connections.map((c) => [c.provider, c.status, c.hint]),
+      ).toEqual([
+        ['razorpay', 'ok', 'rzp_test_…1234'],
+        ['shiprocket', 'ok', 'api@blythe.example'],
+        ['whatsapp', 'ok', '+91 96436 25904 · Blythe Diva'],
+      ]);
+      // Secrets never come back, and are sealed at rest.
+      expect(JSON.stringify(list)).not.toContain('right-secret');
+      expect(JSON.stringify(list)).not.toContain('secret-pass');
+      expect(
+        outside.some((u) => u.includes('graph.facebook.com/123456789012345')),
+      ).toBe(true);
+      // Remove, then test again: nothing left to test.
+      expect(
+        (await erp({ action: 'connectionRemove', provider: 'shiprocket' }))
+          .status,
+      ).toBe(200);
+      expect(
+        (await erp({ action: 'connectionTest', provider: 'shiprocket' }))
+          .status,
+      ).toBe(404);
+      // A bad key ID is refused before anything is stored.
+      expect(
+        (
+          await erp({
+            action: 'connectionSave',
+            credentials: {
+              provider: 'razorpay',
+              keyId: 'nope',
+              keySecret: 'right-secret',
+            },
+          })
+        ).status,
+      ).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }, 60000);
   it('ERP sales: price list, credit hold, challans, GST invoice, credit note, receipts and service invoice', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
