@@ -9,7 +9,7 @@ import {
   resume,
 } from '../components/erp-held';
 
-const line = { item: 'i1', sku: 'TEE-M', name: 'Tee', qty: 2 };
+const line = { item: 'i1', sku: 'TEE-M', name: 'Tee', qty: 2000 };
 const bill = { lines: [line], phone: '9876543210', manual: '', offers: false };
 const hour = 3_600_000;
 

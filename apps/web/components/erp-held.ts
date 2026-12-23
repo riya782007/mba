@@ -81,8 +81,9 @@ export function resume(list: HeldBill[], id: string) {
 }
 
 /** Pieces in a held bill. */
+/** Quantities are kept in thousandths, as on the bill. */
 export const heldPieces = (b: HeldBill) =>
-  b.lines.reduce((n, l) => n + l.qty, 0);
+  b.lines.reduce((n, l) => n + l.qty, 0) / 1000;
 
 export function loadHeld(site: string, now = Date.now()): HeldBill[] {
   try {
