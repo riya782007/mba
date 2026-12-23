@@ -239,6 +239,13 @@
       "when": 1799600000000,
       "tag": "0033_erp_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1799700000000,
+      "tag": "0034_erp_payment_links",
+      "breakpoints": true
     }
   ]
 }

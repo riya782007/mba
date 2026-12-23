@@ -2244,6 +2244,58 @@ async function route(req, res) {
             problem: list[provider].problem,
           });
         }
+        // Payment links: the first check finds it unpaid, the next one paid.
+        case 'paymentLinks':
+          return json(res, 200, {
+            links: (actor.erpLinks ?? []).filter(
+              (l) => l.invoice === x.invoice,
+            ),
+          });
+        case 'paymentLink': {
+          if (actor.erpConnections?.razorpay?.status !== 'ok')
+            return json(res, 409, { code: 'RAZORPAY_NOT_CONNECTED' });
+          const list = (actor.erpLinks ??= []);
+          if (
+            list.some((l) => l.invoice === x.invoice && l.status === 'created')
+          )
+            return json(res, 409, { code: 'LINK_ALREADY_OPEN' });
+          const link = {
+            id: randomUUID(),
+            invoice: x.invoice,
+            url: 'https://rzp.io/rzp/AbCd1234',
+            amount: x.amount ?? 1259370,
+            status: 'created',
+            receiptNo: null,
+            createdAt: new Date().toISOString(),
+            checks: 0,
+          };
+          list.push(link);
+          return json(res, 200, {
+            id: link.id,
+            url: link.url,
+            amount: link.amount,
+            status: 'created',
+          });
+        }
+        case 'paymentLinkCheck': {
+          const link = (actor.erpLinks ?? []).find((l) => l.id === x.id);
+          if (!link) return json(res, 404, { code: 'LINK_NOT_FOUND' });
+          if (link.status === 'created' && ++link.checks > 1) {
+            link.status = 'paid';
+            link.receiptNo = 'RC/00006';
+          }
+          return json(res, 200, {
+            id: link.id,
+            status: link.status,
+            receiptNo: link.receiptNo,
+          });
+        }
+        case 'paymentLinkCancel': {
+          const link = (actor.erpLinks ?? []).find((l) => l.id === x.id);
+          if (!link) return json(res, 404, { code: 'LINK_NOT_FOUND' });
+          link.status = 'cancelled';
+          return json(res, 200, { id: link.id, status: 'cancelled' });
+        }
         case 'connectionRemove':
           delete actor.erpConnections?.[x.provider];
           return json(res, 200, { id: randomUUID() });

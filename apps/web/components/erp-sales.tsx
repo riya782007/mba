@@ -3,6 +3,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import { LineEntry } from './erp-line-entry';
+import { PaymentLinks } from './erp-payment-links';
 import { FranchiseTab, SisTab } from './erp-sis';
 
 // ERP E4 sales and distribution screens: customers with credit limits, B2B
@@ -225,6 +226,7 @@ export function SalesTab({
           bi={bi}
           units={units}
           customers={customers}
+          accounts={accounts}
           call={call}
           run={run}
         />
@@ -911,12 +913,14 @@ function Invoices({
   bi,
   units,
   customers,
+  accounts,
   call,
   run,
 }: {
   bi: Bi;
   units: Named[];
   customers: Customer[];
+  accounts: Account[];
   call: Call;
   run: Run;
 }) {
@@ -944,6 +948,7 @@ function Invoices({
   const [ret, setRet] = useState('');
   const [back, setBack] = useState<Record<string, string>>({});
   const [ein, setEin] = useState<{ docNo: string; problems: Problem[] }>();
+  const [pay, setPay] = useState('');
   const einvoice = async (id: string, docNo: string) => {
     try {
       const r = (await call({ action: 'einvoice', invoice: id })) as {
@@ -1065,6 +1070,9 @@ function Invoices({
               >
                 {bi('E-invoice JSON', 'ई-इनवॉइस JSON')}
               </button>
+              <button type="button" onClick={() => setPay(i.id)}>
+                {bi('Payment link', 'भुगतान लिंक')}
+              </button>
             </span>
           </div>
         ))}
@@ -1086,6 +1094,19 @@ function Invoices({
           </div>
         )}
       </section>
+
+      {invoices
+        .filter((i) => i.id === pay)
+        .map((i) => (
+          <PaymentLinks
+            key={i.id}
+            bi={bi}
+            call={call}
+            invoice={i}
+            accounts={accounts}
+            close={() => setPay('')}
+          />
+        ))}
 
       {inv && (
         <form
