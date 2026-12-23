@@ -1572,3 +1572,8 @@
   align-items: end;
   gap: 0.5rem;
 }
+
+/* Bills on hold at the counter */
+.posHeld .posLine {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}

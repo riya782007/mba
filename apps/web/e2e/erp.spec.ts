@@ -460,6 +460,17 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await page.getByRole('button', { name: /TEE101-M-BLACK/ }).click();
   await page.getByRole('spinbutton', { name: 'Quantity' }).fill('2');
   await expect(page.getByText('Offer TEE2')).toBeVisible();
+  // The bill can wait while the next shopper pays, then come back.
+  await page.getByRole('button', { name: 'Hold bill' }).click();
+  const onHold = page.getByRole('region', { name: 'Bills on hold' });
+  await expect(onHold.getByText(/^2 pieces · held at /)).toBeVisible();
+  await expect(page.getByText('Nothing on the bill yet.')).toBeVisible();
+  await onHold.getByRole('button', { name: 'Resume' }).click();
+  await expect(onHold).toBeHidden();
+  await expect(page.getByRole('spinbutton', { name: 'Quantity' })).toHaveValue(
+    '2',
+  );
+  await expect(page.getByText('Offer TEE2')).toBeVisible();
   // The customer pays ₹120 of it with points.
   await page.getByLabel('Customer mobile (optional)').fill('9876543210');
   // The privacy notice shows before the number is used.
