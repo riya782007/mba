@@ -10,6 +10,14 @@ import {
 } from 'react';
 
 import {
+  type HeldBill,
+  heldPieces,
+  hold,
+  loadHeld,
+  resume,
+  saveHeld,
+} from './erp-held';
+import {
   colsFor,
   InvoicePaper,
   PrinterPicker,
@@ -305,6 +313,7 @@ export function CounterTab({
   const notice = privacy?.notice ?? snap?.privacy?.notice ?? '';
   const contact = privacy?.contact ?? snap?.privacy?.contact ?? '';
   const [queue, setQueue] = useState<Waiting[]>([]);
+  const [held, setHeld] = useState<HeldBill[]>([]);
   const offline = !online && !!counter && !!snap;
   const lost = (e: unknown) => {
     if (!isNetworkError(e)) return false;
@@ -554,6 +563,47 @@ export function CounterTab({
     } catch (e) {
       setProblem(errText(e));
     }
+  }
+  // Bills put aside on this device for this store.
+  useEffect(() => {
+    if (site) setHeld(loadHeld(site));
+  }, [site]);
+  function keep(list: HeldBill[]) {
+    setHeld(list);
+    saveHeld(site, list);
+  }
+  function putAside() {
+    try {
+      keep(
+        hold(
+          loadHeld(site),
+          { lines: cart, phone, manual, offers },
+          Date.now(),
+          newRef(),
+        ),
+      );
+      reset();
+      setProblem('');
+    } catch (e) {
+      setProblem(
+        e instanceof Error && e.message === 'HOLD_FULL'
+          ? bi(
+              'Ten bills are already on hold. Finish or drop one first.',
+              'दस बिल पहले से रुके हैं। पहले एक पूरा करें या हटाएँ।',
+            )
+          : bi('Nothing to hold.', 'रोकने के लिए कुछ नहीं।'),
+      );
+    }
+  }
+  function takeBack(id: string) {
+    const { bill, rest } = resume(loadHeld(site), id);
+    keep(rest);
+    if (!bill) return;
+    setCart(bill.lines);
+    setPhone(bill.phone);
+    setManual(bill.manual);
+    setOffers(bill.offers);
+    setProblem('');
   }
   function reset() {
     setCart([]);
@@ -895,6 +945,60 @@ export function CounterTab({
                 <span>{h.style}</span>
                 <span>{rupees(h.rsp)}</span>
               </button>
+            ))}
+          </div>
+        )}
+
+        {held.length > 0 && (
+          <div
+            className="posHeld"
+            role="region"
+            aria-label={bi('Bills on hold', 'रुके हुए बिल')}
+          >
+            <h3>{bi('Bills on hold', 'रुके हुए बिल')}</h3>
+            {held.map((b) => (
+              <div className="posLine" key={b.id}>
+                <b>
+                  {b.lines[0]?.sku}
+                  {b.lines.length > 1 &&
+                    bi(
+                      ` and ${b.lines.length - 1} more`,
+                      ` और ${b.lines.length - 1}`,
+                    )}
+                  <small>
+                    {bi(
+                      `${heldPieces(b)} pieces · held at ${new Date(b.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`,
+                      `${heldPieces(b)} पीस · ${new Date(b.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} पर रोका`,
+                    )}
+                    {b.phone && ` · ${b.phone}`}
+                  </small>
+                </b>
+                <button
+                  type="button"
+                  disabled={busy || cart.length > 0 || returnLines.length > 0}
+                  title={
+                    cart.length || returnLines.length
+                      ? bi(
+                          'Hold or finish the bill on screen first',
+                          'पहले स्क्रीन वाला बिल रोकें या पूरा करें',
+                        )
+                      : undefined
+                  }
+                  onClick={() => takeBack(b.id)}
+                >
+                  {bi('Resume', 'फिर खोलें')}
+                </button>
+                <button
+                  type="button"
+                  aria-label={bi(
+                    `Drop held bill ${b.lines[0]?.sku ?? ''}`,
+                    `रुका बिल हटाएँ ${b.lines[0]?.sku ?? ''}`,
+                  )}
+                  onClick={() => keep(resume(held, b.id).rest)}
+                >
+                  ✕
+                </button>
+              </div>
             ))}
           </div>
         )}
@@ -1279,6 +1383,15 @@ export function CounterTab({
           {payable < 0
             ? bi('Save refund', 'रिफ़ंड सहेजें')
             : bi('Save bill', 'बिल सहेजें')}
+        </button>
+        <button
+          type="button"
+          disabled={
+            busy || !cart.length || returnLines.length > 0 || Boolean(refBill)
+          }
+          onClick={putAside}
+        >
+          {bi('Hold bill', 'बिल रोकें')}
         </button>
         {!day && !offline && (
           <p className="erpEmpty">
