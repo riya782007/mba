@@ -238,7 +238,7 @@ export function SalespersonSalesCard({
       <h3>{bi('Sales by salesperson', 'सेल्सपर्सन के अनुसार बिक्री')}</h3>
       <div className="erpRow">
         <label>
-          {bi('From', 'से')}
+          {bi('Start date', 'शुरू की तारीख')}
           <input
             type="date"
             value={from}
@@ -246,7 +246,7 @@ export function SalespersonSalesCard({
           />
         </label>
         <label>
-          {bi('To', 'तक')}
+          {bi('End date', 'आखिरी तारीख')}
           <input
             type="date"
             value={to}

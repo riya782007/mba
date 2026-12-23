@@ -1595,8 +1595,8 @@ test('salespeople: keep the list and see what each one sold', async ({
   await expect(
     table.getByRole('row', { name: /No salesperson/ }),
   ).toContainText('₹495.00');
-  await report.getByLabel('From').fill('2026-12-31');
-  await report.getByLabel('To').fill('2026-12-01');
+  await report.getByLabel('Start date').fill('2026-12-31');
+  await report.getByLabel('End date').fill('2026-12-01');
   await report.getByRole('button', { name: 'Show sales' }).click();
   await expect(
     report.getByText('The end date is before the start date.'),
