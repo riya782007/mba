@@ -19,6 +19,18 @@ const buyer = {
   pin: '560001',
 };
 // Two shirts at ₹1,000 each less 10%, 12% IGST, Mumbai to Bengaluru.
+const shirt = {
+  lineNo: 1,
+  description: 'Linen shirt',
+  hsn: '620520',
+  qty: 2000,
+  rate: 100000,
+  taxable: 180000,
+  taxBp: 1200,
+  cgst: 0,
+  sgst: 0,
+  igst: 21600,
+};
 const base: EinvoiceIn = {
   kind: 'goods',
   docNo: 'INV/26/0007',
@@ -26,20 +38,7 @@ const base: EinvoiceIn = {
   placeOfSupply: '29',
   seller,
   buyer,
-  lines: [
-    {
-      lineNo: 1,
-      description: 'Linen shirt',
-      hsn: '620520',
-      qty: 2000,
-      rate: 100000,
-      taxable: 180000,
-      taxBp: 1200,
-      cgst: 0,
-      sgst: 0,
-      igst: 21600,
-    },
-  ],
+  lines: [shirt],
   taxable: 180000,
   cgst: 0,
   sgst: 0,
@@ -109,7 +108,7 @@ describe('e-invoice JSON', () => {
     const { payload } = buildEinvoice({
       ...base,
       kind: 'service',
-      lines: [{ ...base.lines[0], hsn: '998599', qty: 1000 }],
+      lines: [{ ...shirt, hsn: '998599', qty: 1000 }],
     });
     expect(payload.ItemList[0]).toMatchObject({
       IsServc: 'Y',
