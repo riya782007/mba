@@ -42,6 +42,8 @@ const {
   checkStepTime,
 } = createRequire(import.meta.url)('@mba/erp-core');
 
+/** Pieces (in thousandths) of each item at a site, for the bins card. */
+const BIN_ON_HAND = 12000;
 const SALESPEOPLE = [
   {
     id: '99999999-9999-4999-8999-999999999901',
@@ -2265,6 +2267,95 @@ async function route(req, res) {
               },
             ],
           });
+        case 'bins': {
+          const list = (actor.erpBins ??= []);
+          const held = (actor.erpBinStock ??= {});
+          return json(res, 200, {
+            bins: list
+              .filter((b) => x.all || b.active)
+              .map((b) => ({
+                ...b,
+                pieces: String(
+                  Object.values(held[b.id] ?? {}).reduce((a, q) => a + q, 0),
+                ),
+              })),
+          });
+        }
+        case 'bin': {
+          const list = (actor.erpBins ??= []);
+          const held = (actor.erpBinStock ??= {});
+          if (x.id) {
+            const b = list.find((q) => q.id === x.id);
+            if (!b) return json(res, 404, { code: 'BIN_NOT_FOUND' });
+            if (b.code !== x.code)
+              return json(res, 422, { code: 'BIN_CODE_FIXED' });
+            const pieces = Object.values(held[b.id] ?? {}).reduce(
+              (a, q) => a + q,
+              0,
+            );
+            if (x.active === false && pieces > 0)
+              return json(res, 422, { code: 'BIN_NOT_EMPTY' });
+            Object.assign(b, {
+              zone: x.zone ?? null,
+              active: x.active ?? true,
+            });
+            return json(res, 200, { id: b.id });
+          }
+          if (list.some((q) => q.code === x.code))
+            return json(res, 409, { code: 'DUPLICATE' });
+          const b = {
+            id: randomUUID(),
+            code: x.code,
+            zone: x.zone ?? null,
+            active: true,
+          };
+          list.push(b);
+          return json(res, 200, { id: b.id });
+        }
+        case 'binMove': {
+          const held = (actor.erpBinStock ??= {});
+          const binned = (item) =>
+            Object.values(held).reduce((a, m) => a + (m[item] ?? 0), 0);
+          if (x.from) {
+            const have = held[x.from]?.[x.item] ?? 0;
+            if (have < x.qty) return json(res, 422, { code: 'BIN_SHORT' });
+            held[x.from][x.item] = have - x.qty;
+          } else if (BIN_ON_HAND - binned(x.item) < x.qty)
+            return json(res, 422, { code: 'NOT_ENOUGH_UNBINNED' });
+          if (x.to) {
+            held[x.to] ??= {};
+            held[x.to][x.item] = (held[x.to][x.item] ?? 0) + x.qty;
+          }
+          return json(res, 200, {
+            id: randomUUID(),
+            onHand: String(BIN_ON_HAND),
+            binned: String(binned(x.item)),
+          });
+        }
+        case 'binStock': {
+          const list = actor.erpBins ?? [];
+          const held = actor.erpBinStock ?? {};
+          return json(res, 200, {
+            stock: items.slice(0, 2).map((i) => {
+              const bins = list
+                .map((b) => ({ code: b.code, qty: held[b.id]?.[i.id] ?? 0 }))
+                .filter((b) => b.qty > 0);
+              const total = bins.reduce((a, b) => a + b.qty, 0);
+              return {
+                item: i.id,
+                sku: i.sku,
+                style: i.style,
+                onHand: String(BIN_ON_HAND),
+                binned: String(total),
+                unbinned: String(Math.max(0, BIN_ON_HAND - total)),
+                over: null,
+                bins: bins.map((b) => ({ code: b.code, qty: String(b.qty) })),
+              };
+            }),
+          });
+        }
+        case 'binFind':
+          return json(res, 200, { bins: [], onHand: String(BIN_ON_HAND) });
         case 'breaches': {
           const now = new Date().toISOString();
           return json(res, 200, {

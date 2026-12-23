@@ -1625,3 +1625,69 @@ test('salespeople: keep the list and see what each one sold', async ({
     fullPage: true,
   });
 });
+
+test('bins: put stock away, move it and pick it out', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Stock', exact: true }).click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Bins', exact: true }),
+  });
+  await expect(card.getByText('No bins here yet.')).toBeVisible();
+  await card.getByLabel('Bin code').fill('a-01');
+  await expect(card.getByLabel('Bin code')).toHaveValue('A-01');
+  await card.getByLabel('Zone (optional)').fill('Rack A');
+  await card.getByRole('button', { name: 'Add bin' }).click();
+  await expect(card.getByText('Bin added')).toBeVisible();
+  await card.getByLabel('Bin code').fill('A-01');
+  await card.getByRole('button', { name: 'Add bin' }).click();
+  await expect(
+    card.getByText('This bin code is already used here.'),
+  ).toBeVisible();
+
+  const move = async (from: string, to: string, qty: string) => {
+    await card.getByLabel('Item', { exact: true }).selectOption({
+      label: 'TEE101-M-BLACK',
+    });
+    await card
+      .getByLabel('From', { exact: true })
+      .selectOption({ label: from });
+    await card.getByLabel('To', { exact: true }).selectOption({ label: to });
+    await card.getByLabel('Pieces', { exact: true }).fill(qty);
+    await card.getByRole('button', { name: 'Move', exact: true }).click();
+  };
+  await move('Not in a bin (12)', 'A-01', '20');
+  await expect(
+    card.getByText('Not that many pieces are waiting to be put away.'),
+  ).toBeVisible();
+  await move('Not in a bin (12)', 'A-01', '3');
+  await expect(card.getByText('Stock moved')).toBeVisible();
+  const where = card.getByRole('region', { name: 'Stock by bin' });
+  await expect(
+    where.getByRole('row', { name: /TEE101-M-BLACK/ }),
+  ).toContainText('A-01: 3');
+  await card.getByRole('button', { name: 'Switch off bin A-01' }).click();
+  await expect(
+    card.getByText('Empty the bin before switching it off.'),
+  ).toBeVisible();
+  await move('A-01 (3)', 'Pick out of the bin', '3');
+  await expect(card.getByText('Stock moved')).toBeVisible();
+  await card.getByRole('button', { name: 'Switch off bin A-01' }).click();
+  await expect(
+    card.getByRole('button', { name: 'Switch on bin A-01' }),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({ path: info.outputPath('bins.png'), fullPage: true });
+});

@@ -41,7 +41,8 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 | 0028   | One item list        | merged; waiting on the owner to run it                |
 | 0029   | Data breach register | merged; waiting on the owner to run it                |
 | 0030   | Salespeople          | waiting on the owner (Claude, `feat/erp-salesperson`) |
-| 0031   | next free            |                                                       |
+| 0031   | Warehouse bins       | waiting on the owner (Claude, `feat/erp-bins`)        |
+| 0032   | next free            |                                                       |
 
 ## Scheduled reports
 
@@ -88,7 +89,7 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0027 on Neon main. 0028 and 0029 (merged) and 0030 still need to run; the next free number is 0031.
+Verified through 0027 on Neon main. 0028 and 0029 (merged), 0030 and 0031 still need to run; the next free number is 0032.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 

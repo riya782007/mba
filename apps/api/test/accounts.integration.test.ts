@@ -2490,6 +2490,77 @@ describe('authenticated account API', () => {
       lines: [{ item: A, qty: 6000, poLine: lineA }],
     });
     expect(g1).toMatchObject({ docNo: 'GR/00001', value: 60000 });
+    // Bins: shelf locations inside the warehouse.
+    const r1 = (
+      await ok({ action: 'bin', site: wh, code: 'a-01', zone: 'Rack A' })
+    ).id as string;
+    const r2 = (await ok({ action: 'bin', site: wh, code: 'A-02' }))
+      .id as string;
+    expect(
+      (await erp({ action: 'bin', site: wh, code: 'A-01' })).body,
+    ).toMatchObject({ code: 'DUPLICATE' });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, to: r1, qty: 7000 }))
+        .body,
+    ).toMatchObject({ code: 'NOT_ENOUGH_UNBINNED' });
+    expect(
+      await ok({ action: 'binMove', site: wh, item: A, to: r1, qty: 4000 }),
+    ).toMatchObject({ onHand: '6000', binned: '4000' });
+    await ok({
+      action: 'binMove',
+      site: wh,
+      item: A,
+      from: r1,
+      to: r2,
+      qty: 1000,
+      note: 'Fast seller to front rack',
+    });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, from: r2, qty: 2000 }))
+        .body,
+    ).toMatchObject({ code: 'BIN_SHORT' });
+    expect(
+      (await ok({ action: 'binFind', site: wh, item: A })).bins.map(
+        (b: { code: string; qty: string }) => [b.code, b.qty],
+      ),
+    ).toEqual([
+      ['A-01', '3000'],
+      ['A-02', '1000'],
+    ]);
+    const held = (await ok({ action: 'binStock', site: wh, q: 'TEE' }))
+      .stock as { sku: string; unbinned: string; over: string | null }[];
+    expect(held.find((h) => h.sku === 'TEE-M-BLACK')).toMatchObject({
+      onHand: '6000',
+      binned: '4000',
+      unbinned: '2000',
+      over: null,
+    });
+    expect(
+      (
+        await erp({
+          action: 'bin',
+          id: r2,
+          site: wh,
+          code: 'A-02',
+          active: false,
+        })
+      ).body,
+    ).toMatchObject({ code: 'BIN_NOT_EMPTY' });
+    expect(
+      (await erp({ action: 'bin', id: r2, site: wh, code: 'B-02' })).body,
+    ).toMatchObject({ code: 'BIN_CODE_FIXED' });
+    // Picked out of the bin, back to unbinned, then the bin is switched off.
+    await ok({ action: 'binMove', site: wh, item: A, from: r2, qty: 1000 });
+    await ok({ action: 'bin', id: r2, site: wh, code: 'A-02', active: false });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, to: r2, qty: 1000 }))
+        .body,
+    ).toMatchObject({ code: 'BIN_INACTIVE' });
+    expect(
+      ((await ok({ action: 'bins', site: wh })).bins as { code: string }[]).map(
+        (b) => b.code,
+      ),
+    ).toEqual(['A-01']);
     // Labels for the receipt go to a label counter's print queue.
     expect(
       (await erp({ action: 'labelPrint', counter: 'Main', grc: g1.id })).body,

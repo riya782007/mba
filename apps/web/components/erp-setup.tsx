@@ -17,6 +17,7 @@ import {
 } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { BinsCard } from './erp-bins';
 import { BooksTab } from './erp-books';
 import { CostSheetCard } from './erp-cost-sheet';
 import { StockCountCard } from './erp-count';
@@ -801,6 +802,7 @@ export function ErpSetup({ org }: { org: string }) {
             <StockTab bi={bi} sites={v.sites} call={call} />
             <OpeningStockCard bi={bi} sites={v.sites} call={call} />
             <StockCountCard bi={bi} sites={v.sites} call={call} />
+            <BinsCard bi={bi} sites={v.sites} call={call} />
           </>
         )}
         {tab === 'sales' && (
