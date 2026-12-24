@@ -201,7 +201,7 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
               : bi('Saved, not tested', 'सेव, टेस्ट नहीं');
         return (
           <div className="erpRow" key={p.id} role="group" aria-label={p.name}>
-            <span>
+            <span className="erpConnInfo">
               <b>{p.name}</b> {bi(p.forEn, p.forHi)}
               <br />
               <small>

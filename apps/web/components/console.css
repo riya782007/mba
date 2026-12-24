@@ -806,6 +806,12 @@
   gap: 0.4em;
   color: inherit;
 }
+/* A connection's description wraps on a phone, so its buttons stay on screen. */
+.erpRow > span.erpConnInfo {
+  flex: 1 1 16em;
+  min-width: 0;
+  white-space: normal;
+}
 .nej .erpRow button {
   min-height: 36px;
   padding: 0.3em 0.8em;
