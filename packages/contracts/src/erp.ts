@@ -1137,6 +1137,18 @@ export const erpCommand = z.discriminatedUnion('action', [
     action: z.literal('connectionTest'),
     provider: z.enum(['razorpay', 'shiprocket', 'whatsapp']),
   }),
+  // ---- Payment links on GST invoices (the shop's own Razorpay) ----
+  z.strictObject({
+    action: z.literal('paymentLink'),
+    invoice: id,
+    /** The bank account the receipt goes into once the link is paid. */
+    account: id,
+    /** Paise; the invoice total when left out. */
+    amount: z.int().min(100).max(100_000_000_000).optional(),
+  }),
+  z.strictObject({ action: z.literal('paymentLinks'), invoice: id }),
+  z.strictObject({ action: z.literal('paymentLinkCheck'), id }),
+  z.strictObject({ action: z.literal('paymentLinkCancel'), id }),
   z.strictObject({
     action: z.literal('connectionRemove'),
     provider: z.enum(['razorpay', 'shiprocket', 'whatsapp']),

@@ -1695,6 +1695,78 @@ test('connections: paste keys, test them and never see them again', async ({
   ).toEqual([]);
 });
 
+test("payment links: make one with the shop's Razorpay and book the receipt", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch on finance' }).click();
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page
+    .getByRole('button', { name: 'Payment link', exact: true })
+    .first()
+    .click();
+  const card = page.getByRole('region', { name: /^Payment link for / });
+  await expect(card.getByLabel('Paid into')).toHaveValue(/7777/);
+  await card.getByRole('button', { name: 'Make payment link' }).click();
+  await expect(card.getByRole('status')).toHaveText(
+    'Connect Razorpay first, on Setup › Stores & warehouses › Connections.',
+  );
+
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const razorpay = page.getByRole('group', { name: 'Razorpay' });
+  await razorpay.getByRole('button', { name: 'Connect' }).click();
+  const keys = razorpay.getByRole('form', { name: 'Razorpay keys' });
+  await keys.getByLabel('Key ID').fill('rzp_test_ABCDEF1234');
+  await keys.getByLabel('Key secret').fill('right-secret');
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(razorpay.getByRole('status')).toHaveText('Connected and tested');
+
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page
+    .getByRole('button', { name: 'Payment link', exact: true })
+    .first()
+    .click();
+  await card.getByRole('button', { name: 'Make payment link' }).click();
+  await expect(card.getByRole('status')).toHaveText(
+    'Link made. Copy it and send it to the customer.',
+  );
+  await expect(card.getByLabel('Link')).toHaveValue(
+    'https://rzp.io/rzp/AbCd1234',
+  );
+  await expect(card.getByText('Waiting for payment')).toBeVisible();
+  await card.getByRole('button', { name: 'Check payment' }).click();
+  await expect(card.getByRole('status')).toHaveText('Not paid yet.');
+  await card.getByRole('button', { name: 'Check payment' }).click();
+  await expect(card.getByRole('status')).toHaveText(
+    'Paid. Receipt RC/00006 is in the books.',
+  );
+  await expect(card.getByText('Paid, receipt RC/00006')).toBeVisible();
+  await expect(
+    card.getByRole('button', { name: 'Make payment link' }),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
 test('bins: put stock away, move it and pick it out', async ({
   page,
 }, info) => {

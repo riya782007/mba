@@ -172,17 +172,27 @@ export async function connectionSave(c: Ctx, x: Cmd<'connectionSave'>) {
   return record(c, p, await check(x.credentials));
 }
 
-export async function connectionTest(c: Ctx, x: Cmd<'connectionTest'>) {
+/** The shop's saved keys for one provider, unsealed for one call. */
+export async function credentialsFor<P extends Provider>(
+  c: Ctx,
+  provider: P,
+): Promise<Extract<Credentials, { provider: P }> | null> {
   const row = (
     await rows<{ sealed: Buffer }>(
       c.tx,
-      sql`select encrypted_credentials sealed from erp_connection where provider=${x.provider}`,
+      sql`select encrypted_credentials sealed from erp_connection where provider=${provider}`,
     )
   )[0];
-  if (!row) return fail('CONNECTION_NOT_FOUND', 404);
-  const credentials = JSON.parse(
-    unseal(row.sealed, context(c, x.provider)),
-  ) as Credentials;
+  if (!row) return null;
+  return JSON.parse(unseal(row.sealed, context(c, provider))) as Extract<
+    Credentials,
+    { provider: P }
+  >;
+}
+
+export async function connectionTest(c: Ctx, x: Cmd<'connectionTest'>) {
+  const credentials = await credentialsFor(c, x.provider);
+  if (!credentials) return fail('CONNECTION_NOT_FOUND', 404);
   return record(c, x.provider, await check(credentials));
 }
 

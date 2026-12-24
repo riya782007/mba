@@ -4702,6 +4702,140 @@ describe('authenticated account API', () => {
       },
       'SYSTEM_ACCOUNT_LOCKED',
     );
+    // Payment link through the shop's own Razorpay: paid once, booked once.
+    vi.stubEnv(
+      'WEBSITE_ENCRYPTION_KEY',
+      Buffer.alloc(32, 7).toString('base64'),
+    );
+    const sent: { url: string; body: unknown }[] = [];
+    let remote = 'created';
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.startsWith('https://api.razorpay.com/'))
+          return realFetch(input, init);
+        sent.push({
+          url,
+          body: init?.body ? JSON.parse(String(init.body)) : null,
+        });
+        if (url.endsWith('/v1/payments?count=1')) return Response.json({});
+        if (url.endsWith('/v1/payment_links'))
+          return Response.json({
+            id: 'plink_TestLink000' + sent.length,
+            short_url: 'https://rzp.io/rzp/AbCd1234',
+            status: 'created',
+          });
+        if (url.endsWith('/cancel'))
+          return Response.json({ status: 'cancelled' });
+        return Response.json({
+          status: remote,
+          amount_paid: remote === 'paid' ? 100000 : 0,
+          payments:
+            remote === 'paid'
+              ? [{ payment_id: 'pay_TestPay0001', status: 'captured' }]
+              : [],
+        });
+      },
+    );
+    try {
+      await refused(
+        { action: 'paymentLink', invoice: inv.id, account: bank },
+        'RAZORPAY_NOT_CONNECTED',
+      );
+      await ok({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'razorpay',
+          keyId: 'rzp_test_ABCDEF1234',
+          keySecret: 'right-secret',
+        },
+      });
+      const cash = (
+        (await ok({ action: 'view' })).accounts as {
+          id: string;
+          systemKey: string;
+        }[]
+      ).find((a) => a.systemKey === 'CASH')?.id;
+      await refused(
+        { action: 'paymentLink', invoice: inv.id, account: cash },
+        'NOT_A_BANK_ACCOUNT',
+      );
+      await refused(
+        {
+          action: 'paymentLink',
+          invoice: inv.id,
+          account: bank,
+          amount: 99_000_000,
+        },
+        'MORE_THAN_INVOICE',
+      );
+      const link = await ok({
+        action: 'paymentLink',
+        invoice: inv.id,
+        account: bank,
+        amount: 100000,
+      });
+      expect(link).toMatchObject({
+        url: 'https://rzp.io/rzp/AbCd1234',
+        amount: 100000,
+        status: 'created',
+      });
+      expect(sent.at(-1)?.body).toMatchObject({
+        amount: 100000,
+        currency: 'INR',
+        notify: { sms: false, email: false },
+        customer: { name: 'Bengaluru Traders' },
+      });
+      await refused(
+        { action: 'paymentLink', invoice: inv.id, account: bank },
+        'LINK_ALREADY_OPEN',
+      );
+      expect(
+        await ok({ action: 'paymentLinkCheck', id: link.id }),
+      ).toMatchObject({ status: 'created' });
+      const before = (await ok({ action: 'customers' })).customers.find(
+        (x: { id: string }) => x.id === dealer,
+      ).outstanding;
+      remote = 'paid';
+      const paid = await ok({ action: 'paymentLinkCheck', id: link.id });
+      expect(paid).toMatchObject({ status: 'paid' });
+      // A second check books nothing more.
+      expect(
+        await ok({ action: 'paymentLinkCheck', id: link.id }),
+      ).toMatchObject({ status: 'paid' });
+      const after = (await ok({ action: 'customers' })).customers.find(
+        (x: { id: string }) => x.id === dealer,
+      ).outstanding;
+      expect(before - after).toBe(100000);
+      expect(
+        (await ok({ action: 'paymentLinks', invoice: inv.id })).links,
+      ).toEqual([
+        expect.objectContaining({
+          status: 'paid',
+          receiptNo: paid.receiptNo,
+        }),
+      ]);
+      // A fresh link can be made and cancelled.
+      remote = 'created';
+      const again = await ok({
+        action: 'paymentLink',
+        invoice: inv.id,
+        account: bank,
+        amount: 5000,
+      });
+      expect(
+        await ok({ action: 'paymentLinkCancel', id: again.id }),
+      ).toMatchObject({ status: 'cancelled' });
+      await refused(
+        { action: 'paymentLinkCancel', id: again.id },
+        'LINK_NOT_OPEN',
+      );
+    } finally {
+      vi.stubGlobal('fetch', realFetch);
+    }
+
     const tb = await ok({ action: 'trial' });
     expect(tb.debit).toBe(tb.credit);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {

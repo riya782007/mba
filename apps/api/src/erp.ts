@@ -39,6 +39,7 @@ import * as itemImport from './erp-import';
 import * as labels from './erp-labels';
 import * as loyaltyPoints from './erp-loyalty';
 import * as opening from './erp-opening';
+import * as paymentLinkRules from './erp-payment-links';
 import * as privacyRules from './erp-privacy';
 import * as production from './erp-production';
 import * as reports from './erp-reports';
@@ -61,6 +62,7 @@ import { platformId } from './shop';
 const READS = new Set([
   'view',
   'connections',
+  'paymentLinks',
   'labelCounters',
   'setupGuide',
   'styles',
@@ -497,6 +499,14 @@ async function run(c: Ctx, x: ErpCommand) {
       return connectionRules.connectionTest(c, x);
     case 'connectionRemove':
       return connectionRules.connectionRemove(c, x);
+    case 'paymentLink':
+      return paymentLinkRules.paymentLink(c, x);
+    case 'paymentLinks':
+      return paymentLinkRules.paymentLinks(c, x);
+    case 'paymentLinkCheck':
+      return paymentLinkRules.paymentLinkCheck(c, x);
+    case 'paymentLinkCancel':
+      return paymentLinkRules.paymentLinkCancel(c, x);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':
