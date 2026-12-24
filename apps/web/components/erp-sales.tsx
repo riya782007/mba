@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { LineEntry } from './erp-line-entry';
 import { PaymentLinks } from './erp-payment-links';
 import { FranchiseTab, SisTab } from './erp-sis';
+import { WhatsAppButton } from './erp-whatsapp';
 
 // ERP E4 sales and distribution screens: customers with credit limits, B2B
 // price lists, sales orders (credit hold and release, pick list), delivery
@@ -1073,6 +1074,7 @@ function Invoices({
               <button type="button" onClick={() => setPay(i.id)}>
                 {bi('Payment link', 'भुगतान लिंक')}
               </button>
+              <WhatsAppButton bi={bi} call={call} kind="invoice" id={i.id} />
             </span>
           </div>
         ))}

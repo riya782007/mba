@@ -16,7 +16,14 @@ type Connection = {
   problem: string | null;
   checkedAt: string | null;
 };
-type Field = { key: string; en: string; hi: string; secret?: boolean };
+type Field = {
+  key: string;
+  en: string;
+  hi: string;
+  secret?: boolean;
+  /** Left empty, the service's default is used. */
+  hint?: string;
+};
 
 const errorCode = (e: unknown) =>
   e && typeof e === 'object' && 'code' in e ? String(e.code) : '';
@@ -64,11 +71,25 @@ const PROVIDERS: {
     name: 'WhatsApp',
     forEn: 'Send bills and order updates from your own number.',
     forHi: 'अपने नंबर से बिल और ऑर्डर अपडेट भेजें।',
-    whereEn: 'Meta WhatsApp Manager > Phone numbers, and a system user token.',
-    whereHi: 'Meta WhatsApp Manager > Phone numbers, और सिस्टम यूज़र टोकन।',
+    whereEn:
+      'Meta WhatsApp Manager > Phone numbers, and a system user token. Bills go out with an approved Utility template whose body has four values: customer, shop, bill number and amount.',
+    whereHi:
+      'Meta WhatsApp Manager > Phone numbers, और सिस्टम यूज़र टोकन। बिल एक मंज़ूर Utility टेम्पलेट से जाते हैं, जिसमें चार मान हों: ग्राहक, दुकान, बिल नंबर और राशि।',
     fields: [
       { key: 'phoneNumberId', en: 'Phone number ID', hi: 'फ़ोन नंबर ID' },
       { key: 'accessToken', en: 'Access token', hi: 'एक्सेस टोकन', secret: true },
+      {
+        key: 'billTemplate',
+        en: 'Bill message template',
+        hi: 'बिल मैसेज टेम्पलेट',
+        hint: 'bill_ready',
+      },
+      {
+        key: 'language',
+        en: 'Template language',
+        hi: 'टेम्पलेट की भाषा',
+        hint: 'en',
+      },
     ],
   },
 ];
@@ -236,7 +257,14 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
                   e.preventDefault();
                   void act(p.id, {
                     action: 'connectionSave',
-                    credentials: { provider: p.id, ...form },
+                    credentials: {
+                      provider: p.id,
+                      ...Object.fromEntries(
+                        Object.entries(form)
+                          .map(([k, v]) => [k, v.trim()])
+                          .filter(([, v]) => v),
+                      ),
+                    },
                   });
                 }}
               >
@@ -247,7 +275,8 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
                     <input
                       type={f.secret ? 'password' : 'text'}
                       autoComplete="off"
-                      required
+                      required={!f.hint}
+                      placeholder={f.hint}
                       value={form[f.key] ?? ''}
                       onChange={(e) =>
                         setForm({ ...form, [f.key]: e.target.value })

@@ -46,6 +46,7 @@ import {
 } from './erp-offline';
 import { printInvoice } from './erp-receipt';
 import { type Salesperson } from './erp-salespeople';
+import { WhatsAppButton } from './erp-whatsapp';
 
 // ERP E3 store screens: the billing counter (sale, return, same-article exchange,
 // promotions, manual discount within the store's limit, split tenders), the
@@ -2269,6 +2270,7 @@ export function DayTab({
                 >
                   {bi('Print copy', 'कॉपी प्रिंट करें')}
                 </button>
+                <WhatsAppButton bi={bi} call={call} kind="bill" id={b.id} />
               </span>
             </div>
           ))}

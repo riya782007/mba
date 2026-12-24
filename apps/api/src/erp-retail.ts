@@ -761,7 +761,7 @@ export const billLines = (
  from erp_bill b join erp_site st on st.id=b.site_id where ${where}`;
 
 // Staff given particular stores see only those stores' bills.
-function billScope(c: Ctx) {
+export function billScope(c: Ctx) {
   if (c.role === 'owner' || c.role === 'admin') return sql`true`;
   return sql`(not exists(select 1 from erp_site_user u where u.user_id=${c.user}) or b.site_id in (select site_id from erp_site_user u where u.user_id=${c.user}))`;
 }

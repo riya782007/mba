@@ -52,6 +52,7 @@ import * as sis from './erp-sis';
 import * as stock from './erp-stock';
 import * as tdsReport from './erp-tds';
 import * as vendorPrices from './erp-vendor-prices';
+import * as whatsappRules from './erp-whatsapp';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { platformId } from './shop';
@@ -63,6 +64,7 @@ const READS = new Set([
   'view',
   'connections',
   'paymentLinks',
+  'whatsappSent',
   'labelCounters',
   'setupGuide',
   'styles',
@@ -130,6 +132,8 @@ const READS = new Set([
 // close the day; everything else is owner/admin.
 const COUNTER = new Set([
   'bill',
+  // Invoices are checked again inside: owner and admin only.
+  'whatsappSend',
   'dayOpen',
   'pettyCash',
   'voucherSell',
@@ -175,6 +179,7 @@ const COUNTER_READS = new Set([
   'bins',
   'binStock',
   'binFind',
+  'whatsappSent',
 ]);
 const PERSONAL_READS = new Set(['shoppers', 'shopper', 'shopperExport']);
 function mayRead(role: string, action: string) {
@@ -507,6 +512,10 @@ async function run(c: Ctx, x: ErpCommand) {
       return paymentLinkRules.paymentLinkCheck(c, x);
     case 'paymentLinkCancel':
       return paymentLinkRules.paymentLinkCancel(c, x);
+    case 'whatsappSend':
+      return whatsappRules.whatsappSend(c, x);
+    case 'whatsappSent':
+      return whatsappRules.whatsappSent(c, x);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':

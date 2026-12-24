@@ -2224,15 +2224,20 @@ async function route(req, res) {
             return json(res, 404, { code: 'CONNECTION_NOT_FOUND' });
           const good =
             x.action === 'connectionTest' ||
-            x.credentials.keySecret !== 'wrong-secret';
+            (x.credentials.keySecret ?? x.credentials.accessToken) !==
+              'wrong-secret';
           list[provider] = {
             provider,
             hint:
-              x.action === 'connectionSave'
-                ? x.credentials.keyId.slice(0, 9) +
-                  '…' +
-                  x.credentials.keyId.slice(-4)
-                : list[provider].hint,
+              x.action !== 'connectionSave'
+                ? list[provider].hint
+                : provider === 'razorpay'
+                  ? x.credentials.keyId.slice(0, 9) +
+                    '…' +
+                    x.credentials.keyId.slice(-4)
+                  : provider === 'whatsapp'
+                    ? '+91 96436 25904 · Blythe Diva'
+                    : x.credentials.email,
             status: good ? 'ok' : 'failed',
             problem: good ? null : 'KEYS_REFUSED',
             checkedAt: new Date().toISOString(),
@@ -2244,6 +2249,17 @@ async function route(req, res) {
             problem: list[provider].problem,
           });
         }
+        case 'whatsappSend':
+          if (actor.erpConnections?.whatsapp?.status !== 'ok')
+            return json(res, 409, { code: 'WHATSAPP_NOT_CONNECTED' });
+          return json(res, 200, {
+            id: randomUUID(),
+            status: 'sent',
+            problem: null,
+            to: '…3210',
+          });
+        case 'whatsappSent':
+          return json(res, 200, { messages: [] });
         // Payment links: the first check finds it unpaid, the next one paid.
         case 'paymentLinks':
           return json(res, 200, {
