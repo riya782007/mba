@@ -19,6 +19,7 @@ import {
 import { accountRequest, AccountRequestError } from './account/client';
 import { BinsCard } from './erp-bins';
 import { BooksTab } from './erp-books';
+import { ChannelSalesCard } from './erp-channels';
 import { ConnectionsCard } from './erp-connections';
 import { CostSheetCard } from './erp-cost-sheet';
 import { StockCountCard } from './erp-count';
@@ -760,6 +761,9 @@ export function ErpSetup({ org }: { org: string }) {
             </form>
             {manages && <SalespeopleCard bi={bi} call={call} />}
             {manages && <ConnectionsCard bi={bi} call={call} />}
+            {manages && (
+              <ChannelSalesCard bi={bi} call={call} sites={v.sites} />
+            )}
           </div>
         )}
 

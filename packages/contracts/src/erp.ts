@@ -1166,6 +1166,20 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('shipmentTrack'), id }),
   z.strictObject({ action: z.literal('shipmentLabel'), id }),
   z.strictObject({ action: z.literal('shipmentCancel'), id }),
+  // ---- Channel sales: website orders posted as ERP sales ----
+  z.strictObject({
+    action: z.literal('channel'),
+    channel: z.literal('website'),
+    /** The store or warehouse whose stock and books take website sales. */
+    site: id,
+    active: z.boolean(),
+    version: z.number().int().min(0),
+  }),
+  z.strictObject({
+    action: z.literal('channelSales'),
+    status: z.enum(['failed']).optional(),
+  }),
+  z.strictObject({ action: z.literal('channelRetry'), id }),
   // ---- Bills and invoices on WhatsApp (the shop's own number) ----
   z.strictObject({
     action: z.literal('whatsappSend'),

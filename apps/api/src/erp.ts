@@ -29,6 +29,7 @@ import { fail } from './billing-book';
 import { databaseToken } from './console';
 import * as binRules from './erp-bins';
 import * as books from './erp-books';
+import * as channelRules from './erp-channels';
 import * as connectionRules from './erp-connections';
 import * as count from './erp-count';
 import * as counters from './erp-counters';
@@ -67,6 +68,7 @@ const READS = new Set([
   'paymentLinks',
   'whatsappSent',
   'shipments',
+  'channelSales',
   'labelCounters',
   'setupGuide',
   'styles',
@@ -528,6 +530,12 @@ async function run(c: Ctx, x: ErpCommand) {
       return shiprocketRules.shipmentLabel(c, x);
     case 'shipmentCancel':
       return shiprocketRules.shipmentCancel(c, x);
+    case 'channel':
+      return channelRules.channel(c, x);
+    case 'channelSales':
+      return channelRules.channelSales(c, x);
+    case 'channelRetry':
+      return channelRules.channelRetry(c, x);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':

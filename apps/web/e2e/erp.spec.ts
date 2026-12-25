@@ -1881,6 +1881,55 @@ test("Shiprocket: book a challan with the shop's own account and track it", asyn
   ).toEqual([]);
 });
 
+test('website sales: pick the warehouse and record a waiting order', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const card = page.getByRole('region', { name: 'Website sales' });
+  await expect(card.getByText('0 recorded, 1 waiting.')).toBeVisible();
+  const waiting = card.getByRole('list', { name: 'Sales not recorded' });
+  await expect(waiting.getByText('CM/26-27/Website/0007')).toBeVisible();
+  await expect(
+    waiting.getByText(/An item on this order is not in the ERP yet/),
+  ).toBeVisible();
+  await waiting.getByRole('button', { name: 'Try again' }).click();
+  await expect(card.getByRole('status')).toHaveText(
+    'Website sales are switched off. Switch them on above.',
+  );
+  const setting = card.getByRole('form', { name: 'Website sales setting' });
+  // Only places that hold stock are offered.
+  await expect(
+    setting.getByRole('option', { name: 'NSK1 · Nashik Franchise' }),
+  ).toHaveCount(0);
+  await setting
+    .getByLabel('Store or warehouse')
+    .selectOption({ label: 'WH1 · Bhiwandi Warehouse' });
+  await setting.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByRole('status')).toHaveText('Saved.');
+  await waiting.getByRole('button', { name: 'Try again' }).click();
+  await expect(card.getByRole('status')).toHaveText('Recorded.');
+  await expect(card.getByText('1 recorded, 0 waiting.')).toBeVisible();
+  await card.getByText('Recent website sales').click();
+  await expect(
+    card.getByText('WB/0001 · CM/26-27/Website/0007 · ₹1,899'),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
 test('bins: put stock away, move it and pick it out', async ({
   page,
 }, info) => {

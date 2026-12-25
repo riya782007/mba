@@ -280,7 +280,7 @@ describe('authenticated account API', () => {
     const product = (await catalogue({ action: 'view' })).items[0].product;
     await db.withTenant(scope, async (tx) => {
       await tx.execute(sql`update shop_entitlement set revoked_at=now()`);
-      for (const feature of ['website_retail', 'website_trade'])
+      for (const feature of ['website_retail', 'website_trade', 'erp'])
         await tx.execute(
           sql`insert into shop_entitlement(org_id,id,feature,source,ends_at) values(${shop},${randomUUID()},${feature},'grant',now()+interval '1 day')`,
         );
@@ -382,6 +382,69 @@ describe('authenticated account API', () => {
             ).rows[0],
         );
       expect(await counts()).toEqual({ pieces: 1, bills: 0, entries: 0 });
+      // The ERP takes website sales at the store the shop picks.
+      const erp = async (x: Record<string, unknown>, expected = 200) => {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/me/erp/' + shop,
+          headers,
+          payload: x,
+        });
+        expect(r.statusCode, String(x.action) + r.body.slice(0, 160)).toBe(
+          expected,
+        );
+        return r.json();
+      };
+      const ist = new Date(Date.now() + 19800000);
+      const fy = ist.getUTCFullYear() - (ist.getUTCMonth() < 3 ? 1 : 0);
+      const unit = (
+        await erp({
+          action: 'unit',
+          code: 'DL',
+          legalName: 'Pearl Studio',
+          stateCode: '07',
+        })
+      ).id;
+      const godown = (
+        await erp({
+          action: 'site',
+          unit,
+          code: 'WEB1',
+          name: 'Online godown',
+          kind: 'warehouse',
+          stateCode: '07',
+        })
+      ).id;
+      const office = (
+        await erp({
+          action: 'site',
+          unit,
+          code: 'HO',
+          name: 'Head office',
+          kind: 'head_office',
+          stateCode: '07',
+        })
+      ).id;
+      await erp({
+        action: 'series',
+        unit,
+        docType: 'pos_bill',
+        fiscalYear: fy + '-' + String(fy + 1).slice(-2),
+        prefix: 'WB/',
+        width: 4,
+      });
+      const web = {
+        action: 'channel',
+        channel: 'website',
+        site: godown,
+        active: true,
+        version: 0,
+      };
+      expect((await erp({ ...web, site: office }, 422)).code).toBe(
+        'NOT_A_STOCK_SITE',
+      );
+      expect((await erp(web)).version).toBe(1);
+      expect((await erp(web, 409)).code).toBe('VERSION_CONFLICT');
       const decisions = await Promise.all(
         [first, second].map((x) => manage({ action: 'accept', id: x.order })),
       );
@@ -394,6 +457,65 @@ describe('authenticated account API', () => {
         'refund_due',
       );
       expect(await counts()).toEqual({ pieces: 0, bills: 1, entries: 2 });
+      // The item isn't in the ERP yet: the website sale still went through,
+      // and the ERP lists it with its reason until it's tried again.
+      const winner = loser === first ? second : first;
+      expect(decisions.find((d) => d.state === 'accepted')?.erp).toBe('failed');
+      let sync = await erp({ action: 'channelSales' });
+      expect(sync.counts).toEqual({ posted: 0, failed: 1 });
+      expect(sync.channels).toMatchObject([
+        { channel: 'website', siteCode: 'WEB1', active: true },
+      ]);
+      expect(sync.sales).toMatchObject([
+        { order: winner.order, status: 'failed', problem: 'ITEM_NOT_IN_ERP' },
+      ]);
+      expect(sync.sales[0].reference).toMatch(/^CM\//);
+      // Books on: the retried sale posts its journal straight away.
+      await erp({ action: 'financeSetup' });
+      await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' });
+      const retried = await erp({
+        action: 'channelRetry',
+        id: sync.sales[0].id,
+      });
+      expect(retried.status).toBe('posted');
+      expect(
+        (await erp({ action: 'channelRetry', id: sync.sales[0].id }, 409)).code,
+      ).toBe('ALREADY_POSTED');
+      sync = await erp({ action: 'channelSales', status: 'failed' });
+      expect(sync.counts).toEqual({ posted: 1, failed: 0 });
+      expect(sync.sales).toEqual([]);
+      const posted = await db.withTenant(
+        scope,
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select b.doc_no no,b.channel,b.payable::int payable,b.client_ref ref,b.day_id "dayId",(select sum(qty)::int from erp_bill_line where bill_id=b.id) qty,(select string_agg(mode||':'||amount,',') from erp_bill_tender where bill_id=b.id) tenders,(select count(*)::int from erp_stock_deficit where bill_id=b.id) deficits,(select count(*)::int from erp_outbox where doc_id=b.id and event='bill.posted' and processed_at is not null) events,(select count(*)::int from erp_journal where source_type='pos_bill' and source_id=b.id) journals from erp_bill b`,
+            )
+          ).rows,
+      );
+      expect(posted).toEqual([
+        {
+          no: expect.stringMatching(/^WB\/0001$/),
+          channel: 'website',
+          payable: 18000,
+          ref: 'web-' + winner.order,
+          dayId: null,
+          qty: 1,
+          tenders: 'upi:18000',
+          // The ERP had no stock for it yet: the shortfall is listed.
+          deficits: 1,
+          events: 1,
+          journals: 1,
+        },
+      ]);
+      // Accepting the same order again changes nothing.
+      expect((await manage({ action: 'accept', id: winner.order })).state).toBe(
+        'accepted',
+      );
+      expect((await erp({ action: 'channelSales' })).counts).toEqual({
+        posted: 1,
+        failed: 0,
+      });
       await visit({ ...payload, key: randomUUID() }, 409);
       await db.withTenant(scope, (tx) =>
         tx.execute(sql`update shop_entitlement set revoked_at=now()`),
