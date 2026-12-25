@@ -29,27 +29,28 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 
 ## Migrations
 
-| Number | Feature                | Status                           |
-| ------ | ---------------------- | -------------------------------- |
-| 0021   | Franchise sales        | live verified                    |
-| 0022   | Stock count            | live verified                    |
-| 0023   | Loyalty points         | live verified                    |
-| 0024   | Shopper consent        | live verified                    |
-| 0025   | Offline counter        | live verified                    |
-| 0026   | Card and UPI payouts   | live verified                    |
-| 0027   | Shopper privacy        | live verified                    |
-| 0028   | One item list          | live verified                    |
-| 0029   | Data breach register   | live verified                    |
-| 0030   | Salespeople            | live verified                    |
-| 0031   | Warehouse bins         | live verified                    |
-| 0032   | E-invoice addresses    | Claude, `feat/erp-einvoice-json` |
-| 0033   | Connections            | Claude, `feat/erp-connections`   |
-| 0034   | Payment links          | Claude, `feat/erp-payment-links` |
-| 0035   | WhatsApp messages      | Claude, `feat/erp-whatsapp-send` |
-| 0036   | Shipments              | Claude, `feat/erp-shiprocket`    |
-| 0037   | Website sales in ERP   | Claude, `feat/erp-channel-sales` |
-| 0038   | Billing counter in ERP | Claude, `feat/erp-billing-sales` |
-| 0039   | next free              |                                  |
+| Number | Feature                | Status                       |
+| ------ | ---------------------- | ---------------------------- |
+| 0021   | Franchise sales        | live verified                |
+| 0022   | Stock count            | live verified                |
+| 0023   | Loyalty points         | live verified                |
+| 0024   | Shopper consent        | live verified                |
+| 0025   | Offline counter        | live verified                |
+| 0026   | Card and UPI payouts   | live verified                |
+| 0027   | Shopper privacy        | live verified                |
+| 0028   | One item list          | live verified                |
+| 0029   | Data breach register   | live verified                |
+| 0030   | Salespeople            | live verified                |
+| 0031   | Warehouse bins         | live verified                |
+| 0032   | E-invoice addresses    | live verified                |
+| 0033   | Connections            | live verified                |
+| 0034   | Payment links          | live verified                |
+| 0035   | WhatsApp messages      | live verified                |
+| 0036   | Shipments              | live verified                |
+| 0037   | Website sales in ERP   | live verified                |
+| 0038   | Billing counter in ERP | live verified                |
+| 0039   | Shared workspace       | Claude, `feat/erp-workspace` |
+| 0040   | next free              |                              |
 
 ## Scheduled reports
 

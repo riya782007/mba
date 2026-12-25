@@ -56,6 +56,7 @@ import * as stock from './erp-stock';
 import * as tdsReport from './erp-tds';
 import * as vendorPrices from './erp-vendor-prices';
 import * as whatsappRules from './erp-whatsapp';
+import * as workspaceRules from './erp-workspace';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { platformId } from './shop';
@@ -64,6 +65,7 @@ import { platformId } from './shop';
 // period locks and the style x size x colour item master.
 
 const READS = new Set([
+  'workspace',
   'view',
   'connections',
   'paymentLinks',
@@ -148,6 +150,10 @@ const COUNTER = new Set([
 ]);
 function mayWrite(role: string, action: string) {
   if (role === 'owner' || role === 'admin') return true;
+  // Everyone in the shop uses the workspace; viewers only read it.
+  if (action === 'workspaceSeen') return true;
+  if (action === 'workspacePost' || action === 'workspaceTask')
+    return role !== 'viewer';
   if (COUNTER.has(action)) return retail.POS_ROLES.has(role);
   if (
     action === 'dayClose' ||
@@ -163,6 +169,7 @@ function mayWrite(role: string, action: string) {
 // screens need. Books, GST, TDS, purchase costs, reports and the staff list
 // stay with back-office roles (owner, admin, accountant, viewer).
 const COUNTER_READS = new Set([
+  'workspace',
   'view',
   'styles',
   'items',
@@ -538,6 +545,14 @@ async function run(c: Ctx, x: ErpCommand) {
       return channelRules.channelSales(c, x);
     case 'channelRetry':
       return channelRules.channelRetry(c, x);
+    case 'workspace':
+      return workspaceRules.workspace(c, x);
+    case 'workspacePost':
+      return workspaceRules.workspacePost(c, x);
+    case 'workspaceTask':
+      return workspaceRules.workspaceTask(c, x);
+    case 'workspaceSeen':
+      return workspaceRules.workspaceSeen(c);
     case 'dashboardBrief':
       return briefRules.dashboardBrief(c, x);
     case 'breach':

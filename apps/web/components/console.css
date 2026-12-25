@@ -1597,3 +1597,73 @@
 .posHeld .posLine {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
+
+/* Team workspace */
+.erpWorkspace textarea {
+  width: 100%;
+}
+.erpWsCompose {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.8rem 0 1rem;
+}
+.erpWsRow,
+.erpWsFilters,
+.erpWsPeople,
+.erpWsKind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: flex-end;
+}
+.erpWsPeople,
+.erpWsKind {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.erpWsPeople label,
+.erpWsKind label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.erpWsFilters button[aria-pressed='true'] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.erpWsList {
+  list-style: none;
+  padding: 0;
+  margin: 0.8rem 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.erpWsPost {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.7rem 0.9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.erpWsPost p {
+  margin: 0.35rem 0;
+  white-space: pre-wrap;
+}
+.erpWsNew {
+  border-left: 4px solid #b45309;
+}
+.erpWsDone p {
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+.erpWsHead,
+.erpWsTask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.7rem;
+  align-items: center;
+}
+.erpWsBadge {
+  font-weight: 700;
+}

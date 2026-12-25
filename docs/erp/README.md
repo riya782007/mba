@@ -217,3 +217,13 @@ The management dashboard opens with **What changed**: facts worked out from the 
 - **Checked before it is shown:** the note is dropped if any figure in it isn't in the facts (`keepsToFacts`), and the screen says so.
 - **Limits:** 40 notes a shop a day, each counted as usage metric `ai_brief` with its provider. A slow model is cut off at 12 seconds.
 - Back-office roles only (owner, admin, accountant, viewer); counter staff don't see it.
+
+## Team workspace
+
+The **Team** tab is where the shop's people leave each other notes and tasks (migration 0039: `erp_post`, `erp_post_mention`).
+
+- **About something:** a post can be general or about a bill, GST invoice, purchase bill, item, customer or supplier, found by its number or code. The number is kept on the post so it still reads right later.
+- **Who hears about it:** ticking people, or assigning a task, puts the post under **For me** for them with a **New** mark until they open the tab.
+- **Tasks:** an optional person and due date. Anyone who can write can mark a task done or reopen it; the list shows who finished it.
+- **Who sees what:** every role uses the tab; viewers only read. Counter staff (managers and cashiers) never see, write or get sent posts about invoices, purchases or suppliers, and see bill posts only for the stores they may use. Colleagues see each other's name, or the first part of the email address when no name is set, never the full address.
+- Actions: `workspace` (read, with `filter` all, mine or open, an optional `subject`, and `before` for older posts), `workspacePost`, `workspaceTask` (with the version you saw) and `workspaceSeen`.

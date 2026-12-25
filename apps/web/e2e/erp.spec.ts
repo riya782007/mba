@@ -2035,3 +2035,58 @@ test('bins: put stock away, move it and pick it out', async ({
   ).toEqual([]);
   await page.screenshot({ path: info.outputPath('bins.png'), fullPage: true });
 });
+
+test('team workspace: read a mention, add a task about an item and mark it done', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Team', exact: true }).click();
+  const space = page.getByRole('region', { name: 'Team workspace' });
+  await expect(
+    space.getByText('Customer asked for a GST copy of this bill.'),
+  ).toBeVisible();
+  await expect(space.getByText('New', { exact: true })).toBeVisible();
+  await expect(space.getByRole('button', { name: 'For me (1)' })).toBeVisible();
+  await space.getByRole('radio', { name: 'Task' }).check();
+  await space.getByLabel('Message').fill('Count the TEE stock before Friday.');
+  await space.getByLabel('About').selectOption({ label: 'Item' });
+  await space.getByLabel('Number or code').fill('NOPE');
+  await space.getByLabel('Assign to').selectOption({ label: 'Asha' });
+  await space.getByLabel('Due').fill('2026-12-27');
+  await space.getByRole('button', { name: 'Add task' }).click();
+  await expect(space.getByRole('alert')).toHaveText(
+    'No document with that number or code was found.',
+  );
+  await space.getByLabel('Number or code').fill('TEE');
+  await space.getByRole('button', { name: 'Add task' }).click();
+  const task = space
+    .getByRole('listitem')
+    .filter({ hasText: 'Count the TEE stock before Friday.' });
+  await expect(task).toContainText('Assigned to Asha');
+  await expect(task).toContainText('Due 2026-12-27');
+  await expect(space.getByText('New', { exact: true })).toHaveCount(0);
+  await task.getByRole('button', { name: 'Mark done' }).click();
+  await expect(task).toContainText('Done by You');
+  await space.getByRole('button', { name: 'Open tasks' }).click();
+  await expect(task).toHaveCount(0);
+  await space.getByRole('button', { name: 'Everything' }).click();
+  await space.getByRole('button', { name: 'Bill MB/00001' }).click();
+  await expect(space.getByRole('listitem')).toHaveCount(1);
+  await space.getByRole('button', { name: 'Show all' }).click();
+  await expect(space.getByRole('listitem')).toHaveCount(2);
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await space.screenshot({ path: info.outputPath('workspace.png') });
+});

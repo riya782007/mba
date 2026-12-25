@@ -7711,6 +7711,294 @@ describe('authenticated account API', () => {
     }
     nextMinute.mockRestore();
   }, 90000);
+
+  it('ERP workspace: notes, tasks, mentions and who can see them', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Team Shop',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Team Shop LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const site = (code: string) =>
+      ok({
+        action: 'site',
+        unit,
+        code,
+        name: code,
+        kind: 'store_coco',
+        stateCode: '27',
+        policy: { negativeStock: true, paymentModes: ['cash'] },
+      }).then((r) => r.id as string);
+    const mum = await site('MUM1');
+    const pun = await site('PUN1');
+    await ok({
+      action: 'series',
+      unit,
+      docType: 'pos_bill',
+      fiscalYear: '2026-27',
+      prefix: 'MB/',
+      width: 5,
+    });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'TEE',
+        name: 'Tee',
+        hsn: '6109',
+        sizes: ['M'],
+        colours: ['Blue'],
+        mrp: 99900,
+        rsp: 99900,
+        wsp: 50000,
+      },
+    });
+    const teeM = (
+      (await ok({ action: 'lookup', q: 'TEE' })).items as { id: string }[]
+    )[0]?.id;
+    await ok({
+      action: 'dayOpen',
+      site: mum,
+      date: '2026-12-10',
+      openingFloat: 0,
+    });
+    const cart = {
+      site: mum,
+      date: '2026-12-10',
+      lines: [{ item: teeM, qty: 1000 }],
+    };
+    const q = await ok({ action: 'price', ...cart });
+    await ok({
+      action: 'bill',
+      ...cart,
+      clientRef: 'workspace-0001',
+      tenders: [{ mode: 'cash', amount: q.payable }],
+    });
+    const cashier = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = cashier;
+    const cashierView = accountViewSchema.parse(
+      (await bootstrap(bearer(cashier.sub))).json(),
+    );
+    identity = owner;
+    await postgres.addShopMember(shop, cashierView.id, 'member');
+    await ok({ action: 'siteAccess', user: cashierView.id, sites: [pun] });
+
+    // Shared workspace: notes and tasks, mentions in the inbox, and counter
+    // staff kept out of back-office documents and other stores' bills.
+    const asCashierErp = async (payload: Record<string, unknown>) => {
+      identity = cashier;
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers: bearer(cashier.sub),
+        payload,
+      });
+      identity = owner;
+      return { status: r.statusCode, body: r.json() };
+    };
+    const mumBill = await db.withTenant(
+      { userId: me.id, orgId: shop },
+      async (tx) =>
+        (
+          await tx.execute(
+            sql`select b.doc_no no from erp_bill b join erp_site s on s.id=b.site_id where s.code='MUM1' order by b.doc_no limit 1`,
+          )
+        ).rows[0] as { no: string },
+    );
+    const space = await ok({ action: 'workspace' });
+    expect(space).toMatchObject({ posts: [], unread: 0, canWrite: true });
+    expect(
+      (space.people as { id: string; backOffice: boolean }[]).find(
+        (p) => p.id === cashierView.id,
+      ),
+    ).toMatchObject({ backOffice: false });
+    expect(JSON.stringify(space.people)).not.toContain('@example.invalid');
+    const task = await ok({
+      action: 'workspacePost',
+      kind: 'task',
+      subject: { type: 'style', ref: 'tee' },
+      body: 'Count the TEE stock in Pune before Friday.',
+      assignee: cashierView.id,
+      due: '2026-12-20',
+    });
+    await ok({
+      action: 'workspacePost',
+      kind: 'note',
+      body: 'New price labels arrive on Monday.',
+      mentions: [cashierView.id, me.id],
+    });
+    await refused(
+      {
+        action: 'workspacePost',
+        kind: 'note',
+        subject: { type: 'bill', ref: mumBill.no },
+        body: 'Customer asked for a GST copy.',
+        mentions: [cashierView.id],
+      },
+      'MENTION_CANNOT_SEE',
+    );
+    await ok({
+      action: 'workspacePost',
+      kind: 'note',
+      subject: { type: 'bill', ref: mumBill.no },
+      body: 'Customer asked for a GST copy.',
+    });
+    await refused(
+      {
+        action: 'workspacePost',
+        kind: 'note',
+        body: 'x',
+        assignee: cashierView.id,
+      },
+      'TASK_FIELDS_ON_NOTE',
+    );
+    await refused(
+      {
+        action: 'workspacePost',
+        kind: 'note',
+        body: 'x',
+        mentions: [randomUUID()],
+      },
+      'NOT_A_MEMBER',
+    );
+    await refused(
+      {
+        action: 'workspacePost',
+        kind: 'note',
+        subject: { type: 'style', ref: 'NOPE' },
+        body: 'x',
+      },
+      'SUBJECT_NOT_FOUND',
+    );
+    const myPosts = await asCashierErp({ action: 'workspace', filter: 'mine' });
+    expect(myPosts.status).toBe(200);
+    expect(myPosts.body).toMatchObject({
+      unread: 2,
+      posts: [
+        { kind: 'note', body: 'New price labels arrive on Monday.' },
+        {
+          kind: 'task',
+          status: 'open',
+          due: '2026-12-20',
+          assignee: cashierView.id,
+          subject: { type: 'style', label: 'TEE' },
+          unread: true,
+        },
+      ],
+    });
+    // The Mumbai bill's note stays with those who can open Mumbai bills.
+    const cashierPosts = await asCashierErp({ action: 'workspace' });
+    expect((cashierPosts.body.posts as unknown[]).length).toBe(2);
+    expect((await ok({ action: 'workspace' })).posts).toHaveLength(3);
+    expect(
+      (
+        await asCashierErp({
+          action: 'workspacePost',
+          kind: 'note',
+          subject: { type: 'invoice', ref: 'SI/00001' },
+          body: 'x',
+        })
+      ).status,
+    ).toBe(403);
+    expect((await asCashierErp({ action: 'workspaceSeen' })).body).toEqual({
+      seen: 2,
+    });
+    expect((await asCashierErp({ action: 'workspace' })).body).toMatchObject({
+      unread: 0,
+    });
+    expect(
+      (
+        await asCashierErp({
+          action: 'workspaceTask',
+          post: task.id,
+          done: true,
+          version: 1,
+        })
+      ).body,
+    ).toEqual({ id: task.id, version: 2 });
+    expect(
+      (
+        await asCashierErp({
+          action: 'workspaceTask',
+          post: task.id,
+          done: false,
+          version: 1,
+        })
+      ).body,
+    ).toMatchObject({ code: 'VERSION_CONFLICT' });
+    const onStyle = await ok({
+      action: 'workspace',
+      subject: { type: 'style', ref: 'TEE' },
+    });
+    expect(onStyle.posts).toMatchObject([
+      { id: task.id, status: 'done', doneBy: cashierView.id },
+    ]);
+    expect((await ok({ action: 'workspace', filter: 'open' })).posts).toEqual(
+      [],
+    );
+  });
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
