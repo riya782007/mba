@@ -204,3 +204,16 @@ Bills from the older billing counter (the billing book) also reach the ERP (migr
 - **Waiting and by hand:** if the sale didn't post, its credit note and cancellation wait with `SALE_NOT_IN_ERP` and follow by themselves once **Try again** posts the sale. A return made without its original bill can't be an ERP return; it is listed under **Record these by hand**.
 - **Not carried over:** payments received later against a billing counter bill, and write-offs, stay in the billing book's own ledger; they don't change the ERP sale.
 - `erp_channel_sale` now has `kind` (sale, return, void), `detail` (the payments at the time) and the status `skipped`; it is unique per channel, kind and source document. `erp_bill.channel` adds `billing`.
+
+## Plain-words summary on the dashboard
+
+The management dashboard opens with **What changed**: facts worked out from the same figures (`briefFacts` in `@mba/erp-core`). They cover sales against the period before, the margin and any move of a point or more, the store that sold the most, stores selling below cost, stock held over 90 days when it is a fifth or more of stock, what customers owe, stock deficits, stock below zero, website or billing counter sales waiting to be recorded, and journals still posting. Each comes in English and Hindi and is marked Good, Needs a look or Note.
+
+**Write a summary with AI** asks a model to turn those facts into two to four sentences, in the screen's language (`dashboardBrief` with `ai: true`).
+
+- **What the model sees:** only the fact sentences: totals, percentages and store codes, never customers or bills.
+- **Which model:** Bedrock in India when `AI_PROVIDER=bedrock`. Otherwise Gemini, then OpenAI, only when `AI_ALLOW_CROSS_REGION=true` and that provider's key is set. With none, the screen says AI isn't available and the facts stay.
+- **Shop's setting:** nothing is sent when the shop's AI access level is not `full`.
+- **Checked before it is shown:** the note is dropped if any figure in it isn't in the facts (`keepsToFacts`), and the screen says so.
+- **Limits:** 40 notes a shop a day, each counted as usage metric `ai_brief` with its provider. A slow model is cut off at 12 seconds.
+- Back-office roles only (owner, admin, accountant, viewer); counter staff don't see it.

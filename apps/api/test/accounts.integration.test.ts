@@ -4943,6 +4943,56 @@ describe('authenticated account API', () => {
       gap: 0,
       net: 720000 + owed + 59000 - 1200000,
     });
+    // The dashboard's plain-words summary: facts always, an AI note on request.
+    const brief = {
+      action: 'dashboardBrief',
+      unit,
+      from: '2026-12-01',
+      to: '2026-12-31',
+    };
+    const facts = (await ok(brief)).facts as { key: string; en: string }[];
+    expect(facts.map((f) => f.key)).toEqual(
+      expect.arrayContaining(['sales', 'margin', 'owed']),
+    );
+    expect(facts.find((f) => f.key === 'margin')?.en).toBe(
+      'The margin was 50.0% of sales.',
+    );
+    expect(await ok({ ...brief, ai: true })).toMatchObject({
+      summary: null,
+      problem: 'AI_UNAVAILABLE',
+    });
+    vi.stubEnv('AI_PROVIDER', 'fake');
+    vi.stubEnv('AI_ALLOW_CROSS_REGION', 'true');
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    const reply = (text: string) =>
+      Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+    const note = facts
+      .slice(0, 2)
+      .map((f) => f.en)
+      .join(' ');
+    const model = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply(note))
+      .mockResolvedValueOnce(reply('Sales grew 37% thanks to the festival.'));
+    try {
+      expect(await ok({ ...brief, ai: true })).toMatchObject({
+        summary: note,
+        by: 'gemini',
+      });
+      const sent = JSON.parse(
+        String((model.mock.calls[0]?.[1] as RequestInit).body),
+      ) as { contents: { parts: { text: string }[] }[] };
+      expect(sent.contents[0]?.parts[0]?.text).toContain(facts[0]?.en);
+      // A note with figures of its own is not shown.
+      expect(await ok({ ...brief, ai: true })).toMatchObject({
+        summary: null,
+        problem: 'AI_OFF_FACTS',
+      });
+    } finally {
+      model.mockRestore();
+      vi.stubEnv('AI_ALLOW_CROSS_REGION', 'false');
+      vi.stubEnv('GEMINI_API_KEY', '');
+    }
     expect(dash.inventory.bands).toEqual([720000, 0, 0, 0, 0]);
     const before = await ok({ ...overview, to: '2026-12-02' });
     expect(before.inventory.total).toBe(1200000);

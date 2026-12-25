@@ -893,6 +893,15 @@ export const erpCommand = z.discriminatedUnion('action', [
       .enum(['day', 'month', 'store', 'style', 'brand', 'category'])
       .default('day'),
   }),
+  // Plain-words dashboard summary; ai asks a model to write it up.
+  z.strictObject({
+    action: z.literal('dashboardBrief'),
+    unit: id.optional(),
+    from: date,
+    to: date,
+    ai: z.boolean().default(false),
+    language: z.enum(['en', 'hi']).default('en'),
+  }),
   // ---- Books (E8) ----
   z.strictObject({
     action: z.literal('purchaseReturn'),
