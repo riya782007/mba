@@ -2373,6 +2373,14 @@ async function route(req, res) {
             next: null,
           });
         }
+        case 'workspaceUnread':
+          // One note for this person waits until the workspace is opened.
+          return json(res, 200, {
+            unread: actor.erpSeen
+              ? 0
+              : (actor.erpPosts ?? [{ unread: true }]).filter((p) => p.unread)
+                  .length,
+          });
         case 'workspaceSeen': {
           const posts = actor.erpPosts ?? [];
           const seen = posts.filter((p) => p.unread).length;

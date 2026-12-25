@@ -931,6 +931,7 @@ export const erpCommand = z.discriminatedUnion('action', [
     version: z.number().int().positive(),
   }),
   z.strictObject({ action: z.literal('workspaceSeen') }),
+  z.strictObject({ action: z.literal('workspaceUnread') }),
   // ---- Books (E8) ----
   z.strictObject({
     action: z.literal('purchaseReturn'),

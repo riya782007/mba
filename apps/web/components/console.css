@@ -1674,3 +1674,7 @@
 .erpDocNotes h4 {
   margin: 0 0 0.4rem;
 }
+.erpTabCount {
+  font-weight: 700;
+  margin-left: 0.25rem;
+}

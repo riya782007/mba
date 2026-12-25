@@ -7962,8 +7962,14 @@ describe('authenticated account API', () => {
         })
       ).status,
     ).toBe(403);
+    expect((await asCashierErp({ action: 'workspaceUnread' })).body).toEqual({
+      unread: 2,
+    });
     expect((await asCashierErp({ action: 'workspaceSeen' })).body).toEqual({
       seen: 2,
+    });
+    expect((await asCashierErp({ action: 'workspaceUnread' })).body).toEqual({
+      unread: 0,
     });
     expect((await asCashierErp({ action: 'workspace' })).body).toMatchObject({
       unread: 0,
