@@ -26,6 +26,7 @@ import { StockCountCard } from './erp-count';
 import { ManagementTab } from './erp-dashboard';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
+import { GstRatesCard } from './erp-gst-rates';
 import { SetupGuide } from './erp-guide';
 import { CatalogueCard, ImportCard } from './erp-import';
 import { ItemLabels } from './erp-labels';
@@ -44,6 +45,7 @@ import {
 } from './erp-offline';
 import { OpeningStockCard } from './erp-opening';
 import { BreachCard, PrivacyCard } from './erp-privacy';
+import { isCode, problemWords } from './erp-problems';
 import { ProductionTab } from './erp-production';
 import { ReportsTab } from './erp-reports';
 import { RestockCard } from './erp-restock';
@@ -70,6 +72,7 @@ type Unit = {
   code: string;
   legalName: string;
   gstin: string | null;
+  gstScheme?: 'regular' | 'composition' | 'none';
   stateCode: string;
   address: string | null;
   city?: string | null;
@@ -156,6 +159,41 @@ const split = (v: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+const todayIst = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+    new Date(),
+  );
+
+function SchemePick({
+  bi,
+  value,
+}: {
+  bi: (en: string, hi: string) => string;
+  value: string;
+}) {
+  return (
+    <Labelled label={bi('GST registration', 'GST पंजीकरण')}>
+      <select name="gstScheme" defaultValue={value}>
+        <option value="regular">
+          {bi(
+            'Regular (charges GST, needs GSTIN)',
+            'नियमित (GST लेता है, GSTIN चाहिए)',
+          )}
+        </option>
+        <option value="composition">
+          {bi(
+            'Composition scheme (no GST on bills)',
+            'कंपोज़िशन योजना (बिल पर GST नहीं)',
+          )}
+        </option>
+        <option value="none">
+          {bi('Not registered for GST', 'GST में पंजीकृत नहीं')}
+        </option>
+      </select>
+    </Labelled>
+  );
+}
+
 function Labelled({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label>
@@ -169,6 +207,12 @@ export function ErpSetup({ org }: { org: string }) {
   const hi = useLocale() === 'hi';
   const [showLab, setShowLab] = useState(false);
   const bi = (en: string, h: string) => (hi ? h : en);
+  const schemeName = (k: string) =>
+    k === 'composition'
+      ? bi('Composition', 'कंपोज़िशन')
+      : k === 'none'
+        ? bi('No GST', 'GST नहीं')
+        : bi('Charges GST', 'GST लेता है');
   const [v, setView] = useState<View>(),
     [tab, go] = useState<(typeof TABS)[number]>('units'),
     [notice, say] = useState(''),
@@ -441,7 +485,7 @@ export function ErpSetup({ org }: { org: string }) {
         ))}
       </nav>
       <div className="nejNotice" role="status">
-        {notice}
+        {isCode(notice) ? problemWords(notice, bi) : notice}
       </div>
       {offline && (
         <p className="erpWarn" role="alert">
@@ -501,8 +545,8 @@ export function ErpSetup({ org }: { org: string }) {
               <h3>{tabName.units}</h3>
               <p>
                 {bi(
-                  'One per GSTIN. Code and GSTIN cannot change after creation.',
-                  'हर GSTIN के लिए एक। बनने के बाद कोड और GSTIN नहीं बदलते।',
+                  'One per GSTIN. Code and GSTIN cannot change after creation. A shop not registered for GST, or on the composition scheme, prints a bill of supply with no GST.',
+                  'हर GSTIN के लिए एक। बनने के बाद कोड और GSTIN नहीं बदलते। GST में पंजीकृत न हो या कंपोज़िशन योजना में हो, तो बिना GST का बिल ऑफ़ सप्लाई छपता है।',
                 )}
               </p>
               <div className="nejList">
@@ -510,7 +554,8 @@ export function ErpSetup({ org }: { org: string }) {
                   <div className="erpRow" key={u.id}>
                     <b>{u.code}</b>
                     <span>{u.legalName}</span>
-                    <span>{u.gstin ?? bi('Unregistered', 'अपंजीकृत')}</span>
+                    <span>{u.gstin ?? bi('No GSTIN', 'GSTIN नहीं')}</span>
+                    <span>{schemeName(u.gstScheme ?? 'regular')}</span>
                     <span>
                       {bi('State', 'राज्य')} {u.stateCode}
                     </span>
@@ -571,6 +616,35 @@ export function ErpSetup({ org }: { org: string }) {
                         <button>{bi('Save address', 'पता सहेजें')}</button>
                       </form>
                     </details>
+                    <details>
+                      <summary>{bi('GST registration', 'GST पंजीकरण')}</summary>
+                      <form
+                        aria-label={bi('GST registration', 'GST पंजीकरण')}
+                        onSubmit={(e) => {
+                          const { get } = form(e);
+                          void send(
+                            {
+                              action: 'unit',
+                              id: u.id,
+                              version: u.version,
+                              code: u.code,
+                              legalName: u.legalName,
+                              ...(u.gstin
+                                ? { gstin: u.gstin }
+                                : { stateCode: u.stateCode }),
+                              ...(u.address ? { address: u.address } : {}),
+                              ...(u.city ? { city: u.city } : {}),
+                              ...(u.pin ? { pin: u.pin } : {}),
+                              gstScheme: get('gstScheme'),
+                            },
+                            bi('GST registration saved', 'GST पंजीकरण सहेजा गया'),
+                          );
+                        }}
+                      >
+                        <SchemePick bi={bi} value={u.gstScheme ?? 'regular'} />
+                        <button>{bi('Save', 'सहेजें')}</button>
+                      </form>
+                    </details>
                   </div>
                 ))}
               </div>
@@ -590,6 +664,7 @@ export function ErpSetup({ org }: { org: string }) {
                     ...(get('address') ? { address: get('address') } : {}),
                     ...(get('city') ? { city: get('city') } : {}),
                     ...(get('pin') ? { pin: get('pin') } : {}),
+                    gstScheme: get('gstScheme'),
                   },
                   bi('Legal entity saved', 'इकाई सहेजी गई'),
                 ).then((ok) => ok && el.reset());
@@ -617,6 +692,7 @@ export function ErpSetup({ org }: { org: string }) {
               >
                 <input name="stateCode" maxLength={2} inputMode="numeric" />
               </Labelled>
+              <SchemePick bi={bi} value="regular" />
               <Labelled label={bi('Address', 'पता')}>
                 <input name="address" maxLength={300} />
               </Labelled>
@@ -633,6 +709,7 @@ export function ErpSetup({ org }: { org: string }) {
               </Labelled>
               <button className="primary">{bi('Save', 'सहेजें')}</button>
             </form>
+            <GstRatesCard bi={bi} call={call} today={todayIst()} />
           </div>
         )}
 

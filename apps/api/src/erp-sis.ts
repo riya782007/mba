@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { salesRules } from './erp-gst-rates';
 import { writeInvoice } from './erp-sales';
 import { type Ctx, issue, outbox, periodOpen, rows } from './erp-stock';
 
@@ -108,15 +109,22 @@ export async function sisSale(c: Ctx, x: Cmd<'sisSale'>) {
       )
     ).map((r) => [r.item, Number(r.qty)]),
   );
+  const taxRules = await salesRules(c, s.ou);
   let plan;
   try {
-    plan = planSisSale(x.rows as SisRow[], items, onHand, {
-      marginBp: terms.margin,
-      date: x.to,
-      supplierState: s.state,
-      placeOfSupply: terms.state,
-      allowNegative: s.policy.negativeStock,
-    });
+    plan = planSisSale(
+      x.rows as SisRow[],
+      items,
+      onHand,
+      {
+        marginBp: terms.margin,
+        date: x.to,
+        supplierState: s.state,
+        placeOfSupply: terms.state,
+        allowNegative: s.policy.negativeStock,
+      },
+      taxRules,
+    );
   } catch (e) {
     if (e instanceof ErpError) fail(e.code);
     throw e;

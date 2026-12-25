@@ -191,3 +191,87 @@ export function ewbCanGenerate(documentDate: string, today: string) {
 export function ewbCanExtend(firstGenerated: string, newExpiry: string) {
   return daysBetween(firstGenerated, newExpiry) <= 360;
 }
+
+// ---- The shop's own rates and shops that do not charge GST -----------------
+
+/** A rate the shop added for an HSN code or prefix, from a date. */
+export interface OwnRate {
+  hsn: string;
+  from: string;
+  rate: number; // basis points
+  /** With `rateAbove`: the lower rate applies up to this value per piece. */
+  upTo?: number | null;
+  rateAbove?: number | null;
+}
+
+/** How a company unit is registered for GST. */
+export type GstScheme = 'regular' | 'composition' | 'none';
+
+/**
+ * Bills of a unit that may not collect GST (composition, or not registered):
+ * every HSN at nil, so each line's value is all taxable and no tax is split.
+ */
+export const NO_TAX_RULES: readonly RateRule[] = [
+  { hsn: '', from: '2017-07-01', bands: [{ rate: 0 }] },
+];
+
+const dayBefore = (d: string) =>
+  new Date(Date.parse(d + 'T00:00:00Z') - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+/**
+ * The rate master a bill is priced with: the shop's own rates, each in force
+ * until its next rate for the same HSN, laid over the built-in ones. A
+ * built-in rule for the same HSN stops the day before the shop's first rate,
+ * so older documents keep the rate they were made with.
+ */
+export function shopRates(
+  own: readonly OwnRate[],
+  builtIn: readonly RateRule[] = APPAREL_RATES,
+): RateRule[] {
+  const byHsn = new Map<string, OwnRate[]>();
+  for (const r of own) {
+    if (!/^\d{2}(\d{2}){0,3}$/.test(r.hsn))
+      throw new ErpError('INVALID_HSN', { hsn: r.hsn });
+    isoDate(r.from);
+    int(r.rate, 'rate');
+    if (r.rate > 4000) throw new ErpError('INVALID_RATE');
+    byHsn.set(r.hsn, [...(byHsn.get(r.hsn) ?? []), r]);
+  }
+  const out: RateRule[] = [];
+  for (const b of builtIn) {
+    const first = byHsn
+      .get(b.hsn)
+      ?.map((r) => r.from)
+      .sort()[0];
+    if (!first) out.push(b);
+    else if (b.from < first)
+      out.push({
+        ...b,
+        to: b.to && b.to < first ? b.to : dayBefore(first),
+      });
+  }
+  for (const [hsn, list] of byHsn) {
+    const sorted = [...list].sort((a, b) => (a.from < b.from ? -1 : 1));
+    sorted.forEach((r, i) => {
+      const next = sorted[i + 1];
+      const bands: RateBand[] =
+        r.upTo != null && r.rateAbove != null
+          ? [{ upTo: r.upTo, rate: r.rate }, { rate: r.rateAbove }]
+          : [{ rate: r.rate }];
+      out.push({
+        hsn,
+        from: r.from,
+        ...(next ? { to: dayBefore(next.from) } : {}),
+        bands,
+      });
+    });
+  }
+  return out;
+}
+
+/** Whether a unit may charge GST on its bills. */
+export function chargesGst(scheme: GstScheme) {
+  return scheme === 'regular';
+}

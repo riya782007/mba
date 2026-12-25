@@ -60,7 +60,9 @@ export function columns(left: string, right: string, cols: number): string {
 
 export function invoiceSlip(v: InvoiceView, cols: Cols): Line[] {
   const credit = v.title === 'credit_note';
+  const supply = v.title === 'bill_of_supply';
   const s = v.seller;
+  const noTax = v.taxFree;
   const hr = { t: '-'.repeat(cols) };
   const out: Line[] = [];
   const centre = (t: string | null | undefined, bold = false) => {
@@ -81,11 +83,11 @@ export function invoiceSlip(v: InvoiceView, cols: Cols): Line[] {
   if (s.stateCode) centre('State code ' + s.stateCode);
   out.push(hr);
   centre(
-    (credit ? 'CREDIT NOTE' : 'TAX INVOICE') +
+    (credit ? 'CREDIT NOTE' : supply ? 'BILL OF SUPPLY' : 'TAX INVOICE') +
       (v.duplicate ? ' - DUPLICATE' : ''),
     true,
   );
-  pair(credit ? 'Note no.' : 'Invoice no.', v.no);
+  pair(credit ? 'Note no.' : supply ? 'Bill no.' : 'Invoice no.', v.no);
   pair('Date', v.date + (v.time ? ' ' + v.time : ''));
   if (v.refNo) pair(credit ? 'Against invoice' : 'Refers to', v.refNo);
   const customer = [v.customer.name, v.customer.phone]
@@ -96,26 +98,29 @@ export function invoiceSlip(v: InvoiceView, cols: Cols): Line[] {
   for (const l of v.lines) {
     for (const p of wrap(l.name, cols)) out.push({ t: p, bold: true });
     pair(
-      `  HSN ${l.hsn} GST ${l.ratePct}%`,
+      `  HSN ${l.hsn}` + (noTax ? '' : ` GST ${l.ratePct}%`),
       l.discount ? 'less ' + money(l.discount) : '',
     );
     pair(`  ${l.qty} x ${money(l.price)}`, money(l.amount));
   }
   out.push(hr);
   const interstate = v.totals.igst !== 0;
-  for (const t of v.taxes) {
-    pair(`GST ${t.ratePct}% on`, money(t.taxable));
-    if (interstate) pair('  IGST', money(t.igst));
-    else {
-      pair('  CGST', money(t.cgst));
-      pair('  SGST', money(t.sgst));
+  if (!noTax)
+    for (const t of v.taxes) {
+      pair(`GST ${t.ratePct}% on`, money(t.taxable));
+      if (interstate) pair('  IGST', money(t.igst));
+      else {
+        pair('  CGST', money(t.cgst));
+        pair('  SGST', money(t.sgst));
+      }
     }
-  }
   out.push(hr);
   pair('Pieces', v.totals.pieces);
   if (v.totals.discount) pair('Discount', money(v.totals.discount));
-  pair('Taxable value', money(v.totals.taxable));
-  if (interstate) pair('IGST', money(v.totals.igst));
+  if (!noTax) pair('Taxable value', money(v.totals.taxable));
+  if (noTax) {
+    /* no tax lines on a bill of supply */
+  } else if (interstate) pair('IGST', money(v.totals.igst));
   else {
     pair('CGST', money(v.totals.cgst));
     pair('SGST', money(v.totals.sgst));
@@ -132,10 +137,12 @@ export function invoiceSlip(v: InvoiceView, cols: Cols): Line[] {
   if (v.offline) text('Billed with no internet on this counter.');
   if (v.contact)
     text('To see, correct or erase your mobile number, contact: ' + v.contact);
+  if (v.declaration) text(v.declaration);
   out.push(hr);
   centre(
-    'Prices include GST. This is a computer-generated ' +
-      (credit ? 'credit note.' : 'invoice.'),
+    (noTax ? '' : 'Prices include GST. ') +
+      'This is a computer-generated ' +
+      (credit ? 'credit note.' : supply ? 'bill.' : 'invoice.'),
   );
   return out;
 }
@@ -168,7 +175,12 @@ export async function printInvoice(
     return;
   }
   const bytes = invoiceBytes(v, cols);
-  const job = (v.title === 'credit_note' ? 'Credit note ' : 'Invoice ') + v.no;
+  const job =
+    (v.title === 'credit_note'
+      ? 'Credit note '
+      : v.title === 'bill_of_supply'
+        ? 'Bill '
+        : 'Invoice ') + v.no;
   if (p.to === 'qz') await printQzRaw(p.printer, bytes, job);
   else await printWebSerialRaw(bytes);
 }

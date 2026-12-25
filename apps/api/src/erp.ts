@@ -36,6 +36,7 @@ import * as count from './erp-count';
 import * as counters from './erp-counters';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
+import * as gstRates from './erp-gst-rates';
 import * as guide from './erp-guide';
 import * as itemImport from './erp-import';
 import * as labels from './erp-labels';
@@ -110,6 +111,7 @@ const READS = new Set([
   'brs',
   'voucher',
   'staff',
+  'gstRates',
   'vendorPrices',
   'purchaseRates',
   'sisTerms',
@@ -245,7 +247,7 @@ export function matrix(style: StyleInput) {
 async function view({ tx, role }: Ctx) {
   const units = await rows(
     tx,
-    sql`select id,code,legal_name "legalName",gstin,state_code "stateCode",address,city,pin,version from erp_org_unit order by code`,
+    sql`select id,code,legal_name "legalName",gstin,gst_scheme "gstScheme",state_code "stateCode",address,city,pin,version from erp_org_unit order by code`,
   );
   const sites = await rows(
     tx,
@@ -296,10 +298,13 @@ async function unit(c: Ctx, x: Extract<ErpCommand, { action: 'unit' }>) {
     if (x.stateCode && x.stateCode !== state) fail('GSTIN_STATE_MISMATCH');
   }
   if (!state) fail('STATE_REQUIRED');
+  // A regular taxpayer needs its GSTIN on every tax invoice.
+  const scheme = x.gstScheme ?? (x.id ? undefined : gstin ? 'regular' : 'none');
+  if (scheme === 'regular' && !gstin) fail('GSTIN_REQUIRED');
   if (!x.id) {
     const id = v7();
     await c.tx.execute(
-      sql`insert into erp_org_unit(id,org_id,created_by,updated_by,code,legal_name,gstin,state_code,address,city,pin)values(${id},${c.org},${c.user},${c.user},${x.code},${x.legalName},${gstin},${state},${x.address ?? null},${x.city ?? null},${x.pin ?? null})`,
+      sql`insert into erp_org_unit(id,org_id,created_by,updated_by,code,legal_name,gstin,state_code,address,city,pin,gst_scheme)values(${id},${c.org},${c.user},${c.user},${x.code},${x.legalName},${gstin},${state},${x.address ?? null},${x.city ?? null},${x.pin ?? null},${scheme ?? 'regular'})`,
     );
     return { id };
   }
@@ -313,7 +318,7 @@ async function unit(c: Ctx, x: Extract<ErpCommand, { action: 'unit' }>) {
   // Code and GSTIN are identities on issued documents; they never change.
   if (now.code !== x.code || now.gstin !== gstin) fail('IMMUTABLE_FIELD');
   const done = await c.tx.execute(
-    sql`update erp_org_unit set legal_name=${x.legalName},address=${x.address ?? null},city=${x.city ?? null},pin=${x.pin ?? null},version=version+1,updated_at=now(),updated_by=${c.user} where id=${x.id} and version=${x.version ?? 0}`,
+    sql`update erp_org_unit set legal_name=${x.legalName},address=${x.address ?? null},city=${x.city ?? null},pin=${x.pin ?? null},gst_scheme=coalesce(${scheme ?? null},gst_scheme),version=version+1,updated_at=now(),updated_by=${c.user} where id=${x.id} and version=${x.version ?? 0}`,
   );
   if (!done.rowCount) conflict();
   return { id: x.id };
@@ -693,6 +698,10 @@ async function run(c: Ctx, x: ErpCommand) {
       return retail.dayReport(c, x);
     case 'vendor':
       return stock.vendor(c, x);
+    case 'gstRate':
+      return gstRates.gstRate(c, x);
+    case 'gstRates':
+      return gstRates.gstRates(c);
     case 'vendorPrice':
       return vendorPrices.vendorPrice(c, x);
     case 'vendorPrices':

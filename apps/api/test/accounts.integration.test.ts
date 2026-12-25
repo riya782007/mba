@@ -8005,6 +8005,373 @@ describe('authenticated account API', () => {
       [],
     );
   });
+  it('ERP GST set-up: own rates for any goods, and bills of supply', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Asha Jewels',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    // A regular taxpayer needs a GSTIN; a unit without one defaults to no GST.
+    await refused(
+      {
+        action: 'unit',
+        code: 'PN',
+        legalName: 'Asha Jewels',
+        stateCode: '27',
+        gstScheme: 'regular',
+      },
+      'GSTIN_REQUIRED',
+    );
+    const reg = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Asha Jewels LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id as string;
+    const small = (
+      await ok({
+        action: 'unit',
+        code: 'PN',
+        legalName: 'Asha Small',
+        stateCode: '27',
+      })
+    ).id as string;
+    const units = (await ok({ action: 'view' })).units as {
+      id: string;
+      gstScheme: string;
+    }[];
+    expect(units.find((u) => u.id === reg)?.gstScheme).toBe('regular');
+    expect(units.find((u) => u.id === small)?.gstScheme).toBe('none');
+
+    const store = async (unit: string, code: string) =>
+      (
+        await ok({
+          action: 'site',
+          unit,
+          code,
+          name: code,
+          kind: 'store_coco',
+          stateCode: '27',
+          policy: { negativeStock: true, paymentModes: ['cash'] },
+        })
+      ).id as string;
+    const big = await store(reg, 'PUN1');
+    const tiny = await store(small, 'PUN2');
+    for (const unit of [reg, small])
+      await ok({
+        action: 'series',
+        unit,
+        docType: 'pos_bill',
+        fiscalYear: '2026-27',
+        prefix: unit === reg ? 'AJ/' : 'AS/',
+        width: 5,
+      });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'RING',
+        name: 'Silver ring',
+        hsn: '711311',
+        sizes: ['7'],
+        colours: ['Silver'],
+        mrp: 103000,
+        rsp: 103000,
+        wsp: 80000,
+      },
+    });
+    const ring = (
+      (await ok({ action: 'lookup', q: 'RING' })).items as { id: string }[]
+    )[0]?.id;
+    const cart = (site: string) => ({
+      site,
+      date: '2026-12-10',
+      lines: [{ item: ring, qty: 1000 }],
+    });
+
+    // Jewellery is not in the built-in rates until the shop adds its HSN.
+    await refused({ action: 'price', ...cart(big) }, 'NO_GST_RATE');
+    await ok({
+      action: 'gstRate',
+      hsn: '7113',
+      from: '2026-04-01',
+      rateBp: 300,
+    });
+    await refused(
+      { action: 'gstRate', hsn: '7113', from: '2026-04-01', rateBp: 500 },
+      'GST_RATE_EXISTS',
+    );
+    await refused(
+      {
+        action: 'gstRate',
+        hsn: '4202',
+        from: '2026-04-01',
+        rateBp: 1200,
+        upTo: 100000,
+      },
+      'GST_BAND_INCOMPLETE',
+    );
+    expect((await ok({ action: 'gstRates' })).rates).toEqual([
+      {
+        hsn: '7113',
+        from: '2026-04-01',
+        rate: 300,
+        upTo: null,
+        rateAbove: null,
+      },
+    ]);
+    const taxed = await ok({ action: 'price', ...cart(big) });
+    expect(taxed.lines[0]).toMatchObject({ rate: 300 });
+
+    for (const site of [big, tiny])
+      await ok({
+        action: 'dayOpen',
+        site,
+        date: '2026-12-10',
+        openingFloat: 0,
+      });
+    const sell = async (site: string, ref: string) => {
+      const q = await ok({ action: 'price', ...cart(site) });
+      return (await ok({
+        action: 'bill',
+        ...cart(site),
+        clientRef: ref,
+        tenders: [{ mode: 'cash', amount: q.payable }],
+      })) as { id: string };
+    };
+    const regular = await sell(big, 'gst-setup-0001');
+    const paperA = await ok({ action: 'billPrint', bill: regular.id });
+    expect(paperA).toMatchObject({ title: 'tax_invoice', taxFree: false });
+    expect(paperA.totals.cgst).toBe(1500);
+
+    // The unit with no GST registration bills the full price with no tax.
+    const plain = await sell(tiny, 'gst-setup-0002');
+    const paperB = await ok({ action: 'billPrint', bill: plain.id });
+    expect(paperB).toMatchObject({
+      title: 'bill_of_supply',
+      taxFree: true,
+      declaration: null,
+    });
+    expect(paperB.totals).toMatchObject({
+      taxable: 103000,
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+      payable: 103000,
+    });
+
+    // The counter's saved copy carries the rates and the unit's scheme.
+    const snap = await ok({ action: 'counterSnapshot', site: tiny });
+    expect(snap.store.scheme).toBe('none');
+    expect(snap.gstRates).toHaveLength(1);
+  });
+  it('staff: invite by email, join, change role, remove', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Staff Shop',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const as = async (
+      who: typeof owner,
+      url: string,
+      payload: Record<string, unknown>,
+    ) => {
+      const before = identity;
+      identity = who;
+      const r = await app.inject({
+        method: 'POST',
+        url,
+        headers: bearer(who.sub),
+        payload,
+      });
+      identity = before;
+      return { status: r.statusCode, body: r.json() };
+    };
+    const team = (who: typeof owner, payload: Record<string, unknown>) =>
+      as(who, `/v1/me/team/${shop}`, payload);
+    const person = () => ({
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    });
+    const cashier = person(),
+      stranger = person();
+    for (const p of [cashier, stranger]) {
+      identity = p;
+      await bootstrap(bearer(p.sub));
+    }
+    identity = owner;
+
+    expect(
+      (
+        await team(owner, {
+          action: 'invite',
+          email: cashier.email.toUpperCase(),
+          role: 'member',
+        })
+      ).status,
+    ).toBe(200);
+    // Only the invited email sees it; a stranger can neither see nor take it.
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'list' })).body,
+    ).toEqual({
+      invites: [],
+    });
+    const mine = (await as(cashier, '/v1/me/invites', { action: 'list' })).body
+      .invites as { id: string; shop: string; role: string }[];
+    expect(mine).toMatchObject([{ shop: 'Staff Shop', role: 'member' }]);
+    const id = mine[0]?.id as string;
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toMatchObject({ code: 'INVITE_NOT_FOUND' });
+    expect(
+      (await as(cashier, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toEqual({ org: shop });
+    expect(
+      (await as(cashier, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toMatchObject({ code: 'INVITE_NOT_FOUND' });
+
+    const view = (await team(owner, { action: 'view' })).body as {
+      members: { id: string; email: string; role: string }[];
+      invites: unknown[];
+    };
+    expect(view.invites).toEqual([]);
+    const joined = view.members.find((m) => m.email === cashier.email);
+    expect(joined?.role).toBe('member');
+    // Staff see the list but cannot manage it; nobody outside sees it.
+    expect((await team(cashier, { action: 'view' })).status).toBe(200);
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'viewer',
+        })
+      ).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect((await team(stranger, { action: 'view' })).body).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(
+      (
+        await team(owner, {
+          action: 'invite',
+          email: cashier.email,
+          role: 'viewer',
+        })
+      ).body,
+    ).toMatchObject({ code: 'ALREADY_A_MEMBER' });
+
+    // An admin manages staff below admin, never other admins or the owner.
+    await team(owner, { action: 'role', user: joined?.id, role: 'admin' });
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'admin',
+        })
+      ).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(200);
+    const ownerId = view.members.find((m) => m.role === 'owner')?.id;
+    expect(
+      (await team(cashier, { action: 'remove', user: ownerId })).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    const open = (await team(owner, { action: 'view' })).body.invites as {
+      id: string;
+    }[];
+    expect(open).toHaveLength(1);
+    await team(owner, { action: 'revoke', id: open[0]?.id });
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'list' })).body,
+    ).toEqual({
+      invites: [],
+    });
+
+    expect(
+      (await team(owner, { action: 'remove', user: joined?.id })).status,
+    ).toBe(200);
+    expect((await team(cashier, { action: 'view' })).body).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

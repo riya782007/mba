@@ -50,7 +50,8 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 | 0037   | Website sales in ERP   | live verified |
 | 0038   | Billing counter in ERP | live verified |
 | 0039   | Shared workspace       | live verified |
-| 0040   | next free              |               |
+| 0040   | GST set-up and staff   | live verified |
+| 0041   | next free              |               |
 
 ## Scheduled reports
 
@@ -97,7 +98,7 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0039 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0039 on 25 December, each with the owner's approval). The next free number is 0040.
+Verified through 0040 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0040 on 25 December, each with the owner's approval). The next free number is 0041.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 

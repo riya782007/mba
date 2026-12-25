@@ -2373,6 +2373,17 @@ async function route(req, res) {
             next: null,
           });
         }
+        case 'gstRates':
+          return json(res, 200, { rates: actor.erpGstRates ?? [] });
+        case 'gstRate':
+          (actor.erpGstRates ??= []).push({
+            hsn: x.hsn,
+            from: x.from,
+            rate: x.rateBp,
+            upTo: x.upTo ?? null,
+            rateAbove: x.rateAboveBp ?? null,
+          });
+          return json(res, 200, { id: randomUUID() });
         case 'workspaceUnread':
           // One note for this person waits until the workspace is opened.
           return json(res, 200, {
@@ -3341,6 +3352,39 @@ async function route(req, res) {
         owner: true,
       });
       return json(res, 201, { organization: org, account: actor.profile });
+    }
+    if (path === '/v1/me/invites' && req.method === 'POST') {
+      const x = JSON.parse((await body(req)) || '{}');
+      if (x.action === 'list') return json(res, 200, { invites: [] });
+      return json(res, 404, { code: 'INVITE_NOT_FOUND' });
+    }
+    if (path.startsWith('/v1/me/team/') && req.method === 'POST') {
+      const x = JSON.parse((await body(req)) || '{}');
+      const team = (actor.team ??= {
+        members: [
+          {
+            id: actor.profile.id ?? '00000000-0000-7000-8000-000000000001',
+            name: actor.profile.fullName ?? null,
+            email: actor.profile.email,
+            role: 'owner',
+          },
+        ],
+        invites: [],
+      });
+      if (x.action === 'invite') {
+        team.invites.push({
+          id: randomUUID(),
+          email: x.email,
+          role: x.role,
+          expires: new Date(Date.now() + 7 * 86400000).toISOString(),
+        });
+        return json(res, 200, { id: randomUUID() });
+      }
+      if (x.action === 'revoke') {
+        team.invites = team.invites.filter((i) => i.id !== x.id);
+        return json(res, 200, { id: x.id });
+      }
+      return json(res, 200, team);
     }
     if (path === '/v1/me/access' && req.method === 'GET') {
       const shops = actor.shops ?? [];

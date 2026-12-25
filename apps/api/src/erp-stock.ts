@@ -14,6 +14,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { purchaseRules } from './erp-gst-rates';
 import { listRates } from './erp-vendor-prices';
 
 // ERP E1: vendors, purchase orders, goods receipts, stock transfers and the
@@ -322,13 +323,14 @@ export async function po(c: Ctx, x: Cmd<'po'>) {
     sql`insert into erp_po(id,org_id,created_by,updated_by,ou_id,site_id,vendor_id,doc_no,doc_date)values(${id},${c.org},${c.user},${c.user},${x.unit},${x.site},${x.vendor},${no},${x.date})`,
   );
   let n = 0;
+  const taxRules = await purchaseRules(c);
   for (const l of x.lines) {
     const listed = list.get(l.item)?.rate ?? null;
     const rate = l.rate ?? listed;
     if (rate === null) fail('RATE_REQUIRED');
     let tax: number | null = null;
     try {
-      tax = rateFor(meta.get(l.item)?.hsn as string, rate, x.date);
+      tax = rateFor(meta.get(l.item)?.hsn as string, rate, x.date, taxRules);
     } catch {
       tax = null; // HSN outside the seeded rate master: taken from the vendor invoice
     }

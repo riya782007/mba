@@ -32,6 +32,14 @@ jobs:
       - run: pnpm --filter @mba/infra synth
       - run: pnpm --filter @mba/web exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      # Screens from the browser tests, kept a week for reviewing the look.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: apps/web/test-results/**/*.png
+          retention-days: 7
+          if-no-files-found: ignore
       - run: cp .env.example .env && docker compose up --wait -d && pnpm db:migrate
       - if: always()
         run: docker compose down --volumes

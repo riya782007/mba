@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { purchaseRules } from './erp-gst-rates';
 import {
   type Ctx,
   docNo,
@@ -406,6 +407,7 @@ export async function costSheet(c: Ctx, x: Cmd<'costSheet'>) {
     ids.map((id) => [id, byId.get(id)?.unitCost ?? null]),
   );
   const rsp = Number(item.rsp);
+  const taxRules = await purchaseRules(c);
   const out = guard(() =>
     sheet({
       bom: b.lines,
@@ -413,9 +415,9 @@ export async function costSheet(c: Ctx, x: Cmd<'costSheet'>) {
       chargePerPiece: Number(b.charge),
       overheadPerPiece: x.overheadPerPiece,
       pricing: x.pricing,
-      gstRateFor: (t) => rateFor(item.hsn, t, date),
+      gstRateFor: (t) => rateFor(item.hsn, t, date, taxRules),
       currentRsp: rsp,
-      currentRate: fromInclusive(item.hsn, rsp, date).rate,
+      currentRate: fromInclusive(item.hsn, rsp, date, taxRules).rate,
     }),
   );
   return {

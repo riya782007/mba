@@ -21,10 +21,10 @@ const HIDE_KEY = 'mba.erp.guide.hidden';
 export function guideText(bi: Bi, key: string): [string, string] {
   const t: Record<string, [string, string]> = {
     company: [
-      bi('Add your company with its GSTIN', 'अपनी कंपनी GSTIN के साथ जोड़ें'),
+      bi('Add your company', 'अपनी कंपनी जोड़ें'),
       bi(
-        'The legal name, GSTIN and state print on every invoice.',
-        'कानूनी नाम, GSTIN और राज्य हर इनवॉइस पर छपते हैं।',
+        'The legal name, state and GSTIN (if you have one) print on every bill. Then add the GST rate of anything that is not clothing or footwear.',
+        'कानूनी नाम, राज्य और GSTIN (अगर है) हर बिल पर छपते हैं। फिर कपड़ों और जूतों के अलावा हर चीज़ की GST दर जोड़ें।',
       ),
     ],
     store: [

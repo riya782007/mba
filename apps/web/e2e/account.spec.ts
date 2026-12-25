@@ -237,4 +237,19 @@ test('a new user sets up one shop in one step and lands in the 14-day trial work
 
   await page.reload();
   await expect(page.getByRole('link', { name: /AI Labels/ })).toBeVisible();
+
+  // The owner invites staff from the shop's page.
+  const me = (await (await page.request.get('/api/me')).json()) as {
+    memberships: { slug: string }[];
+  };
+  await page.goto('/orgs/' + me.memberships[0]?.slug);
+  const staff = page.getByRole('region', { name: 'Staff' });
+  await staff.getByLabel('Their email').fill('cashier@example.com');
+  await staff.getByRole('button', { name: 'Invite' }).click();
+  await expect(staff.getByText(/cashier@example\.com · invited/)).toBeVisible();
+  const axeStaff = await new AxeBuilder({ page })
+    .include('.teamPanel')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(axeStaff.violations).toEqual([]);
 });
