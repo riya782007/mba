@@ -131,7 +131,7 @@ export async function trial(c: Context, id: string) {
   const added = await c.tx
     .execute(sql`insert into shop_entitlement(id,org_id,feature,source,starts_at,ends_at,origin,created_by)
  select v.id,o.id,v.f::feature,'trial',o.created_at,o.created_at+interval '14 days',o.id,${c.user}
- from organization o cross join (values (${v7()}::uuid,'ai_labels'),(${v7()}::uuid,'billing'),(${v7()}::uuid,'catalogue_stock')) v(id,f)
+ from organization o cross join (values (${v7()}::uuid,'ai_labels'),(${v7()}::uuid,'billing'),(${v7()}::uuid,'catalogue_stock'),(${v7()}::uuid,'website_retail')) v(id,f)
  where o.id=${id} and not exists(select 1 from shop_entitlement where source='trial') on conflict do nothing`);
   if (added.rowCount) await audit(c, 'trial.start', id, { days: 14 }, id);
 }
@@ -335,8 +335,9 @@ export async function local(
         query = sql`update shop_entitlement set ends_at=greatest(now(),ends_at)+make_interval(days=>${x.days}),updated_by=${user},updated_at=now(),version=version+1 where source='trial' and version=${x.version}`;
       else
         query = sql`update shop_entitlement set revoked_at=now(),updated_by=${user},updated_at=now(),version=version+1 where source='grant' and id=${x.id} and version=${x.version} and revoked_at is null`;
-      if ((await tx.execute(query)).rowCount !== (x.action === 'trial' ? 3 : 1))
-        conflict();
+      // A trial covers three or four features, depending on when the shop began.
+      const changed = (await tx.execute(query)).rowCount ?? 0;
+      if (x.action === 'trial' ? changed < 1 : changed !== 1) conflict();
       return { ok: true };
     });
   return { ok: true };

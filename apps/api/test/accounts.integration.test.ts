@@ -8372,6 +8372,229 @@ describe('authenticated account API', () => {
     });
   });
 
+  it('every new shop gets a live website on its own address, with products listed by themselves', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const service = randomUUID(),
+      cron = randomUUID();
+    vi.stubEnv('STOREFRONT_SERVICE_SECRET', service);
+    vi.stubEnv('STOREFRONT_BASE_DOMAIN', 'example.in');
+    vi.stubEnv('STOREFRONT_VERCEL_TEAM', 'fixture-team');
+    vi.stubEnv('STOREFRONT_VERCEL_PROJECT', 'fixture-project');
+    vi.stubEnv('STOREFRONT_VERCEL_TOKEN', 'test-only');
+    vi.stubEnv('CRON_SECRET', cron);
+    vi.stubEnv(
+      'WEBSITE_ENCRYPTION_KEY',
+      Buffer.alloc(32, 7).toString('base64'),
+    );
+    const added: string[] = [],
+      removed: string[] = [];
+    let vercelDown = true;
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input, init) => {
+        const url = new URL(String(input));
+        if (url.hostname !== 'api.vercel.com')
+          throw new Error('Unexpected request');
+        if (vercelDown) return new Response('', { status: 500 });
+        const last = url.pathname.split('/').pop() ?? '';
+        if (init?.method === 'DELETE') {
+          removed.push(last);
+          return new Response(null, { status: 204 });
+        }
+        if (init?.method === 'POST') {
+          const name = (JSON.parse(String(init.body)) as { name: string }).name;
+          added.push(name);
+          return Response.json({ name, verified: true });
+        }
+        return Response.json({ name: last, verified: true });
+      });
+    try {
+      const owner = identity,
+        headers = bearer(owner.sub);
+      accountViewSchema.parse((await bootstrap(headers)).json());
+      const start = async (h: Record<string, string>) =>
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/me/shop',
+            headers: h,
+            payload: {
+              name: 'Pearl House',
+              kind: 'retailer',
+              city: 'Jaipur',
+              phone: '9876543210',
+            },
+          })
+        ).json().id as string;
+      const shop = await start(headers);
+      const manage = async (
+        payload: Record<string, unknown>,
+        path = 'website',
+        expected = 200,
+      ) => {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/me/' + path + '/' + shop,
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload,
+        });
+        expect(
+          r.statusCode,
+          String(payload.action) + r.body.slice(0, 130),
+        ).toBe(expected);
+        return r.json();
+      };
+      const visit = async (domain: string, expected = 200) => {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/storefront',
+          headers: { 'x-site-host': domain, 'x-site-service': service },
+          payload: { action: 'catalogue', channel: 'retail' },
+        });
+        expect(r.statusCode, domain + r.body.slice(0, 130)).toBe(expected);
+        return r.json();
+      };
+      // The shop is live at once, on its name, in preview until a plan is bought.
+      const first = await manage({ action: 'view' });
+      expect(first.settings).toMatchObject({
+        slug: 'pearl-house',
+        name: 'Pearl House',
+        retail: true,
+        autoList: true,
+      });
+      expect(first.preview).toBe(true);
+      expect(first.active).toContain('website_retail');
+      expect(first.hosts).toEqual([
+        expect.objectContaining({
+          hostname: 'pearl-house.example.in',
+          managed: true,
+          state: 'live',
+        }),
+      ]);
+      expect((await visit('pearl-house.example.in')).items).toHaveLength(0);
+      // A new product shows up on the site with no publish step.
+      const rack = (await manage({ action: 'rack', code: 'A' }, 'catalogue'))
+        .id;
+      const variant = (
+        await manage(
+          {
+            action: 'create',
+            sku: 'PH01',
+            name: 'Pearl drop',
+            article: '1',
+            supplier: 'Studio',
+            pack: 1,
+            colour: 'White',
+            polish: 'Gold',
+            size: 'S',
+            details: {
+              style: 'Classic',
+              category: 'Earrings',
+              subcategory: 'Drop',
+              tags: 'Pearl',
+            },
+            rate: 25000,
+            aliases: [],
+          },
+          'catalogue',
+        )
+      ).id;
+      await manage(
+        {
+          action: 'adjust',
+          variant,
+          rack,
+          mode: 'opening',
+          pieces: 2,
+          version: 0,
+          reason: 'Opening',
+        },
+        'catalogue',
+      );
+      const listed = (await visit('pearl-house.example.in')).items;
+      expect(listed).toHaveLength(1);
+      expect(listed[0].price).toBe(25000);
+      // The trader can still hide one product.
+      const product = (await manage({ action: 'view' }, 'catalogue')).items[0]
+        .product;
+      await manage({
+        action: 'publish',
+        products: [product],
+        retail: false,
+        trade: false,
+      });
+      expect((await visit('pearl-house.example.in')).items).toHaveLength(0);
+      await manage({
+        action: 'publish',
+        products: [product],
+        retail: true,
+        trade: false,
+      });
+      // Vercel was down at sign-up, so the daily job adds the address later.
+      expect(added).toEqual([]);
+      await db.withTenant(
+        { orgId: platform.orgId, userId: platform.orgId },
+        (tx) =>
+          tx.execute(
+            sql`update website_host set check_at=now() where hostname='pearl-house.example.in'`,
+          ),
+      );
+      vercelDown = false;
+      const job = (auth?: string) =>
+        app.inject({
+          method: 'GET',
+          url: '/v1/jobs/website-domains',
+          headers: auth ? { authorization: auth } : {},
+        });
+      expect((await job()).statusCode).toBe(403);
+      expect((await job('Bearer ' + randomUUID())).statusCode).toBe(403);
+      const ran = await job('Bearer ' + cron);
+      expect(ran.statusCode).toBe(200);
+      expect(ran.json().processed).toBeGreaterThanOrEqual(1);
+      expect(added).toContain('pearl-house.example.in');
+      expect((await job('Bearer ' + cron)).json().processed).toBe(0);
+      // A new free address replaces the old one straight away.
+      const before = await manage({ action: 'view' });
+      await manage({
+        action: 'settings',
+        version: before.settings.version,
+        settings: {
+          ...before.settings,
+          slug: 'pearl-jewels',
+          version: undefined,
+          revision: undefined,
+        },
+      });
+      expect(added).toContain('pearl-jewels.example.in');
+      expect(removed).toContain('pearl-house.example.in');
+      await visit('pearl-house.example.in', 404);
+      expect((await visit('pearl-jewels.example.in')).items).toHaveLength(1);
+      // A second shop with the same name gets its own address.
+      const other = {
+        sub: randomUUID(),
+        email: randomUUID() + '@example.invalid',
+        verified: true,
+      };
+      identity = other;
+      accountViewSchema.parse((await bootstrap(bearer(other.sub))).json());
+      const second = await start(bearer(other.sub));
+      identity = owner;
+      const rows = await db.withTenant(
+        { orgId: platform.orgId, userId: platform.orgId },
+        (tx) =>
+          tx.execute<{ hostname: string }>(
+            sql`select hostname from website_host where shop_id=${second}`,
+          ),
+      );
+      expect(rows.rows.map((r) => r.hostname)).toEqual([
+        expect.stringMatching(/^pearl-house-[0-9a-f]{4}\.example\.in$/),
+      ]);
+    } finally {
+      fetchMock.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  }, 60000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
@@ -8428,6 +8651,7 @@ describe('authenticated account API', () => {
       'ai_labels',
       'billing',
       'catalogue_stock',
+      'website_retail',
     ]);
     const gate = () =>
       app.inject({
@@ -9092,6 +9316,7 @@ describe('authenticated account API', () => {
       'ai_labels',
       'billing',
       'catalogue_stock',
+      'website_retail',
     ]);
   });
 });

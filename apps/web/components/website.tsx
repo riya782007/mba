@@ -161,8 +161,8 @@ function message(t: Text, e: unknown) {
     );
   if (code === 'WEBSITE_BUILD_REQUIRED')
     return t(
-      'Website is in 7-day preview mode. Pay the one-time website setup in Plans to unlock custom domains and live Razorpay checkout.',
-      'वेबसाइट 7-दिन के प्रीव्यू मोड में है। कस्टम डोमेन और ऑनलाइन भुगतान चालू करने के लिए प्लान में वेबसाइट सेटअप पूरा करें।',
+      'Website is in free preview mode. Pay the one-time website setup in Plans to unlock custom domains and live Razorpay checkout.',
+      'वेबसाइट मुफ़्त प्रीव्यू मोड में है। कस्टम डोमेन और ऑनलाइन भुगतान चालू करने के लिए प्लान में वेबसाइट सेटअप पूरा करें।',
     );
   if (code === 'FORBIDDEN')
     return t(
@@ -579,8 +579,8 @@ export function Website({ org, api }: { org: string; api: string }) {
             <div className="box">
               <strong>
                 {t(
-                  '7-day store-visit preview active on your Newvora subdomain',
-                  'आपके Newvora सबडोमेन पर 7-दिन का प्रीव्यू चालू है',
+                  'Free store-visit preview active on your Newvora address',
+                  'आपके Newvora पते पर मुफ़्त प्रीव्यू चालू है',
                 )}
               </strong>
               <p>
@@ -1717,6 +1717,7 @@ export function Website({ org, api }: { org: string; api: string }) {
                         slug: g('slug'),
                         retail: !!g('retail'),
                         trade: !!g('trade'),
+                        autoList: !!g('autoList'),
                         accent: g('accent'),
                         shipping: paise(g('shipping')),
                         minimum: paise(g('minimum')),
@@ -1769,15 +1770,22 @@ export function Website({ org, api }: { org: string; api: string }) {
                   />
                 </label>
                 <label>
-                  {t('Free address · permanent', 'मुफ़्त पता · स्थायी')}
+                  {t('Free website address', 'मुफ़्त वेबसाइट पता')}
                   <input
                     name="slug"
                     defaultValue={s?.slug}
                     placeholder="pearl-house"
-                    readOnly={!!s}
                     pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]"
                     required
                   />
+                  {s && (
+                    <small>
+                      {t(
+                        'If you change this, the old address stops working. Update any links you have shared.',
+                        'इसे बदलने पर पुराना पता काम करना बंद कर देगा। जो लिंक आपने भेजे हैं, उन्हें बदल दें।',
+                      )}
+                    </small>
+                  )}
                 </label>
                 <div className="tools">
                   <label>
@@ -1797,6 +1805,17 @@ export function Website({ org, api }: { org: string; api: string }) {
                     {t('Trade portal', 'थोक पोर्टल')}
                   </label>
                 </div>
+                <label>
+                  <input
+                    name="autoList"
+                    type="checkbox"
+                    defaultChecked={s?.autoList ?? false}
+                  />{' '}
+                  {t(
+                    'Show new products on the shop website by themselves',
+                    'नए प्रोडक्ट अपने आप वेबसाइट पर दिखाएँ',
+                  )}
+                </label>
                 <label>
                   {t('Brand colour', 'ब्रांड का रंग')}
                   <input
