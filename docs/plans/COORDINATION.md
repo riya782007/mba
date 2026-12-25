@@ -51,7 +51,7 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 | 0038   | Billing counter in ERP | live verified |
 | 0039   | Shared workspace       | live verified |
 | 0040   | GST set-up and staff   | live verified |
-| 0040   | next free              |               |
+| 0041   | next free              |               |
 
 ## Scheduled reports
 
