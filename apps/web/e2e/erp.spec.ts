@@ -315,6 +315,8 @@ test('offline counter: bills with no internet and sends them later', async ({
   page,
   context,
 }, info) => {
+  // Many steps with the network on and off; it has run past 30 s on CI.
+  test.slow();
   await signIn(page);
   await page.request.post('http://127.0.0.1:3101/test/erp', {
     headers: { 'x-playwright-fixture': '1' },
