@@ -59,7 +59,7 @@ import {
   type Vendor,
   VendorsTab,
 } from './erp-stock';
-import { WorkspaceTab } from './erp-workspace';
+import { DocNotes, WorkspaceTab } from './erp-workspace';
 
 const ProviderLab = dynamic(() =>
   import('./erp-integration-lab').then((m) => m.IntegrationLab),
@@ -1320,6 +1320,15 @@ function ItemsTab({
             call={call}
             items={items}
             style={current?.styles.find((s) => s.id === open)?.code ?? ''}
+          />
+        )}
+        {open && current?.styles.find((s) => s.id === open) && (
+          <DocNotes
+            key={'notes' + open}
+            bi={bi}
+            call={call}
+            type="style"
+            docRef={current.styles.find((s) => s.id === open)?.code ?? ''}
           />
         )}
       </section>

@@ -47,6 +47,7 @@ import {
 import { printInvoice } from './erp-receipt';
 import { type Salesperson } from './erp-salespeople';
 import { WhatsAppButton } from './erp-whatsapp';
+import { DocNotes } from './erp-workspace';
 
 // ERP E3 store screens: the billing counter (sale, return, same-article exchange,
 // promotions, manual discount within the store's limit, split tenders), the
@@ -1153,6 +1154,16 @@ export function CounterTab({
                   <b>{refBill.no}</b> · {refBill.date} · {refBill.siteName} ·{' '}
                   {rupees(refBill.payable)}
                 </p>
+                <details className="erpDocNotesToggle">
+                  <summary>{bi('Team notes', 'टीम नोट')}</summary>
+                  <DocNotes
+                    key={refBill.no}
+                    bi={bi}
+                    call={call}
+                    type="bill"
+                    docRef={refBill.no}
+                  />
+                </details>
                 {refBill.lines
                   .filter((l) => l.qty > 0)
                   .map((l) => {
@@ -1935,6 +1946,7 @@ export function DayTab({
   const [bills, setBills] = useState<Bill[]>([]);
   // A reprint of a saved bill: the paper says DUPLICATE.
   const [copy, setCopy] = useState<InvoiceView | null>(null);
+  const [notesOn, setNotesOn] = useState('');
   const [width, setWidth] = usePaperWidth();
   const [printer, setPrinter] = useCounterPrinter();
   const [printNote, setPrintNote] = useState('');
@@ -2271,9 +2283,25 @@ export function DayTab({
                   {bi('Print copy', 'कॉपी प्रिंट करें')}
                 </button>
                 <WhatsAppButton bi={bi} call={call} kind="bill" id={b.id} />
+                <button
+                  type="button"
+                  aria-expanded={notesOn === b.no}
+                  onClick={() => setNotesOn(notesOn === b.no ? '' : b.no)}
+                >
+                  {bi('Team notes', 'टीम नोट')}
+                </button>
               </span>
             </div>
           ))}
+          {notesOn && (
+            <DocNotes
+              key={notesOn}
+              bi={bi}
+              call={call}
+              type="bill"
+              docRef={notesOn}
+            />
+          )}
         </section>
       )}
       {copy && (
