@@ -1122,6 +1122,8 @@ export const erpCommand = z.discriminatedUnion('action', [
         /** The API user made under Settings > API in Shiprocket. */
         email: z.email().max(120),
         password: z.string().min(6).max(100),
+        /** The pickup address's name in Shiprocket; Primary if left out. */
+        pickupLocation: z.string().trim().min(1).max(36).optional(),
       }),
       z.strictObject({
         provider: z.literal('whatsapp'),
@@ -1149,6 +1151,21 @@ export const erpCommand = z.discriminatedUnion('action', [
     action: z.literal('connectionTest'),
     provider: z.enum(['razorpay', 'shiprocket', 'whatsapp']),
   }),
+  // ---- Shipments through the shop's own Shiprocket account ----
+  z.strictObject({
+    action: z.literal('shipmentBook'),
+    challan: id,
+    weightGrams: z.int().min(10).max(100000),
+    lengthCm: z.int().min(1).max(300),
+    breadthCm: z.int().min(1).max(300),
+    heightCm: z.int().min(1).max(300),
+    /** Cash on delivery; prepaid when false. */
+    cod: z.boolean(),
+  }),
+  z.strictObject({ action: z.literal('shipments'), challan: id }),
+  z.strictObject({ action: z.literal('shipmentTrack'), id }),
+  z.strictObject({ action: z.literal('shipmentLabel'), id }),
+  z.strictObject({ action: z.literal('shipmentCancel'), id }),
   // ---- Bills and invoices on WhatsApp (the shop's own number) ----
   z.strictObject({
     action: z.literal('whatsappSend'),

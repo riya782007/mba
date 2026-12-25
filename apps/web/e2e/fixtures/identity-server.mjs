@@ -2249,6 +2249,44 @@ async function route(req, res) {
             problem: list[provider].problem,
           });
         }
+        case 'shipments':
+          return json(res, 200, {
+            shipments: (actor.erpShipments ?? []).filter(
+              (r) => r.challan === x.challan,
+            ),
+          });
+        case 'shipmentBook': {
+          if (actor.erpConnections?.shiprocket?.status !== 'ok')
+            return json(res, 409, { code: 'SHIPROCKET_NOT_CONNECTED' });
+          const list = (actor.erpShipments ??= []);
+          const row = {
+            id: randomUUID(),
+            challan: x.challan,
+            awb: 'AWB77001',
+            courier: 'Delhivery',
+            status: 'booked',
+            tracking: null,
+            cod: x.cod,
+          };
+          list.unshift(row);
+          return json(res, 200, {
+            id: row.id,
+            awb: row.awb,
+            courier: row.courier,
+            problem: null,
+          });
+        }
+        case 'shipmentTrack': {
+          const row = (actor.erpShipments ?? []).find((r) => r.id === x.id);
+          if (!row) return json(res, 404, { code: 'SHIPMENT_NOT_FOUND' });
+          row.status = 'in_transit';
+          row.tracking = 'IN TRANSIT';
+          return json(res, 200, {
+            id: row.id,
+            status: row.status,
+            tracking: row.tracking,
+          });
+        }
         case 'whatsappSend':
           if (actor.erpConnections?.whatsapp?.status !== 'ok')
             return json(res, 409, { code: 'WHATSAPP_NOT_CONNECTED' });

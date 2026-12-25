@@ -46,7 +46,8 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 | 0033   | Connections          | Claude, `feat/erp-connections`   |
 | 0034   | Payment links        | Claude, `feat/erp-payment-links` |
 | 0035   | WhatsApp messages    | Claude, `feat/erp-whatsapp-send` |
-| 0036   | next free            |                                  |
+| 0036   | Shipments            | Claude, `feat/erp-shiprocket`    |
+| 0037   | next free            |                                  |
 
 ## Scheduled reports
 
@@ -93,7 +94,7 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0034 on Neon main (0028–0033 run 23 December 2026 and 0034 on 24 December, each with the owner's approval). 0035 is on `feat/erp-whatsapp-send`; the next free number is 0036.
+Verified through 0035 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December and 0035 on 25 December, each with the owner's approval). 0036 is on `feat/erp-shiprocket`; the next free number is 0037.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 

@@ -253,6 +253,13 @@
       "when": 1799800000000,
       "tag": "0035_erp_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1799900000000,
+      "tag": "0036_erp_shipments",
+      "breakpoints": true
     }
   ]
 }
