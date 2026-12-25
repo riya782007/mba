@@ -1655,7 +1655,6 @@
 }
 .erpWsDone p {
   text-decoration: line-through;
-  opacity: 0.75;
 }
 .erpWsHead,
 .erpWsTask {

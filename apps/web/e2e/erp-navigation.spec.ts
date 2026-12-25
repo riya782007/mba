@@ -19,7 +19,8 @@ test('Find a report, restore filters and return through browser history', async 
   await page.keyboard.press('Control+k');
   const search = page.getByRole('combobox', { name: 'Find a screen' });
   await search.fill('dues');
-  await expect(page.getByRole('dialog').getByRole('option')).toHaveCount(2);
+  // Counter staff get the team workspace, the counter and the store day.
+  await expect(page.getByRole('dialog').getByRole('option')).toHaveCount(3);
   await search.press('ArrowDown');
   await search.press('Enter');
   await expect(
