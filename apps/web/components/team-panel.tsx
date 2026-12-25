@@ -152,8 +152,8 @@ export function ShopTeam({ shop, role }: { shop: string; role: string }) {
       <h2>{bi('Staff', 'स्टाफ़')}</h2>
       <p>
         {bi(
-          'Each person signs in with their own email. Give them a role here, then choose their stores in ERP → Stores & warehouses.',
-          'हर व्यक्ति अपने ईमेल से साइन इन करता है। यहाँ भूमिका दें, फिर ERP → स्टोर और गोदाम में उनके स्टोर चुनें।',
+          'Each person signs in with their own email. Give them a role here, then choose their stores in ERP → Store day → Who can bill where.',
+          'हर व्यक्ति अपने ईमेल से साइन इन करता है। यहाँ भूमिका दें, फिर ERP → स्टोर का दिन → कौन कहाँ बिल कर सकता है में उनके स्टोर चुनें।',
         )}
       </p>
       <ul className="record-list">
