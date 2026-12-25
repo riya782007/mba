@@ -24,6 +24,7 @@ import { Catalogue } from './catalogue';
 import { Erp } from './erp';
 import { DatabaseUnavailable, ProblemFilter } from './errors';
 import { Purchases } from './purchases';
+import { Team } from './team';
 import { Storefront, Website } from './website';
 
 export interface DatabaseProbe {
@@ -73,6 +74,7 @@ class ApiModule {
         Billing,
         Catalogue,
         Erp,
+        Team,
         Storefront,
         Website,
         Webhooks,

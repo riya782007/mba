@@ -50,7 +50,7 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 | 0037   | Website sales in ERP   | live verified |
 | 0038   | Billing counter in ERP | live verified |
 | 0039   | Shared workspace       | live verified |
-| 0040   | GST rates and scheme   | in PR #84     |
+| 0040   | GST set-up and staff   | in PR #84     |
 | 0040   | next free              |               |
 
 ## Scheduled reports

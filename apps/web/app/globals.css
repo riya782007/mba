@@ -893,3 +893,40 @@ summary:focus-visible {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Shop staff and invitations. */
+.teamPanel {
+  margin-top: 2rem;
+  display: grid;
+  gap: 0.8rem;
+}
+.teamPanel .record-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: center;
+}
+.teamActions,
+.teamInvite {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+}
+.teamInvite label {
+  display: grid;
+  gap: 0.25rem;
+}
+.teamInvite input,
+.teamPanel select {
+  min-height: 2.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--foreground);
+}
+.teamInvites p {
+  margin: 0.3rem 0;
+}

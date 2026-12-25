@@ -219,10 +219,15 @@ export async function logout(req: NextRequest) {
   }
 }
 function supported(method: string, path: string) {
-  if (/^\/(?:labels|billing|catalogue|website|erp)\/[0-9a-f-]{36}$/i.test(path))
+  if (
+    /^\/(?:labels|billing|catalogue|website|erp|team)\/[0-9a-f-]{36}$/i.test(
+      path,
+    )
+  )
     return method === 'POST';
   if (path === '/console') return method === 'GET' || method === 'POST';
-  if (['/website-tickets', '/dealer'].includes(path)) return method === 'POST';
+  if (['/website-tickets', '/dealer', '/invites'].includes(path))
+    return method === 'POST';
   if (path === '/checkout') return method === 'POST';
   if (path === '/organizations') return method === 'POST';
   if (path === '/access') return method === 'GET';

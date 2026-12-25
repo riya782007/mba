@@ -8219,6 +8219,159 @@ describe('authenticated account API', () => {
     expect(snap.store.scheme).toBe('none');
     expect(snap.gstRates).toHaveLength(1);
   });
+  it('staff: invite by email, join, change role, remove', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Staff Shop',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const as = async (
+      who: typeof owner,
+      url: string,
+      payload: Record<string, unknown>,
+    ) => {
+      const before = identity;
+      identity = who;
+      const r = await app.inject({
+        method: 'POST',
+        url,
+        headers: bearer(who.sub),
+        payload,
+      });
+      identity = before;
+      return { status: r.statusCode, body: r.json() };
+    };
+    const team = (who: typeof owner, payload: Record<string, unknown>) =>
+      as(who, `/v1/me/team/${shop}`, payload);
+    const person = () => ({
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    });
+    const cashier = person(),
+      stranger = person();
+    for (const p of [cashier, stranger]) {
+      identity = p;
+      await bootstrap(bearer(p.sub));
+    }
+    identity = owner;
+
+    expect(
+      (
+        await team(owner, {
+          action: 'invite',
+          email: cashier.email.toUpperCase(),
+          role: 'member',
+        })
+      ).status,
+    ).toBe(200);
+    // Only the invited email sees it; a stranger can neither see nor take it.
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'list' })).body,
+    ).toEqual({
+      invites: [],
+    });
+    const mine = (await as(cashier, '/v1/me/invites', { action: 'list' })).body
+      .invites as { id: string; shop: string; role: string }[];
+    expect(mine).toMatchObject([{ shop: 'Staff Shop', role: 'member' }]);
+    const id = mine[0]?.id as string;
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toMatchObject({ code: 'INVITE_NOT_FOUND' });
+    expect(
+      (await as(cashier, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toEqual({ org: shop });
+    expect(
+      (await as(cashier, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toMatchObject({ code: 'INVITE_NOT_FOUND' });
+
+    const view = (await team(owner, { action: 'view' })).body as {
+      members: { id: string; email: string; role: string }[];
+      invites: unknown[];
+    };
+    expect(view.invites).toEqual([]);
+    const joined = view.members.find((m) => m.email === cashier.email);
+    expect(joined?.role).toBe('member');
+    // Staff see the list but cannot manage it; nobody outside sees it.
+    expect((await team(cashier, { action: 'view' })).status).toBe(200);
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'viewer',
+        })
+      ).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect((await team(stranger, { action: 'view' })).body).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(
+      (
+        await team(owner, {
+          action: 'invite',
+          email: cashier.email,
+          role: 'viewer',
+        })
+      ).body,
+    ).toMatchObject({ code: 'ALREADY_A_MEMBER' });
+
+    // An admin manages staff below admin, never other admins or the owner.
+    await team(owner, { action: 'role', user: joined?.id, role: 'admin' });
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'admin',
+        })
+      ).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(200);
+    const ownerId = view.members.find((m) => m.role === 'owner')?.id;
+    expect(
+      (await team(cashier, { action: 'remove', user: ownerId })).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    const open = (await team(owner, { action: 'view' })).body.invites as {
+      id: string;
+    }[];
+    expect(open).toHaveLength(1);
+    await team(owner, { action: 'revoke', id: open[0]?.id });
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'list' })).body,
+    ).toEqual({
+      invites: [],
+    });
+
+    expect(
+      (await team(owner, { action: 'remove', user: joined?.id })).status,
+    ).toBe(200);
+    expect((await team(cashier, { action: 'view' })).body).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
