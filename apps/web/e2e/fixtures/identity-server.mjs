@@ -2249,6 +2249,76 @@ async function route(req, res) {
             problem: list[provider].problem,
           });
         }
+        // Website sales: one accepted order waits until it is tried again.
+        case 'channelSales': {
+          const sales = (actor.erpChannelSales ??= [
+            {
+              id: randomUUID(),
+              channel: 'website',
+              order: randomUUID(),
+              reference: 'CM/26-27/Website/0007',
+              status: 'failed',
+              problem: 'ITEM_NOT_IN_ERP',
+              attempts: 1,
+              billNo: null,
+              payable: null,
+            },
+          ]);
+          const ch = actor.erpChannel;
+          const site = ch && sites.find((s) => s.id === ch.site);
+          return json(res, 200, {
+            channels: ch
+              ? [
+                  {
+                    channel: 'website',
+                    site: ch.site,
+                    siteCode: site.code,
+                    siteName: site.name,
+                    active: ch.active,
+                    version: ch.version,
+                  },
+                ]
+              : [],
+            sales,
+            counts: {
+              posted: sales.filter((r) => r.status === 'posted').length,
+              failed: sales.filter((r) => r.status === 'failed').length,
+            },
+          });
+        }
+        case 'channel': {
+          const site = sites.find((s) => s.id === x.site);
+          if (!site) return json(res, 404, { code: 'SITE_NOT_FOUND' });
+          if (site.kind === 'unmanaged')
+            return json(res, 422, { code: 'NOT_A_STOCK_SITE' });
+          if ((actor.erpChannel?.version ?? 0) !== x.version)
+            return json(res, 409, { code: 'VERSION_CONFLICT' });
+          actor.erpChannel = {
+            site: x.site,
+            active: x.active,
+            version: x.version + 1,
+          };
+          return json(res, 200, { id: randomUUID(), version: x.version + 1 });
+        }
+        case 'channelRetry': {
+          const row = (actor.erpChannelSales ?? []).find((r) => r.id === x.id);
+          if (!row) return json(res, 404, { code: 'NOT_FOUND' });
+          if (!actor.erpChannel)
+            return json(res, 200, {
+              id: x.id,
+              status: 'failed',
+              bill: null,
+              problem: 'CHANNEL_OFF',
+            });
+          Object.assign(row, {
+            status: 'posted',
+            problem: null,
+            attempts: row.attempts + 1,
+            billNo: 'WB/0001',
+            payable: '189900',
+          });
+          return json(res, 200, { id: x.id, status: 'posted', bill: x.id });
+        }
         case 'shipments':
           return json(res, 200, {
             shipments: (actor.erpShipments ?? []).filter(
