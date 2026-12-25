@@ -47,6 +47,7 @@ import * as retail from './erp-retail';
 import * as sales from './erp-sales';
 import * as salespeopleRules from './erp-salespeople';
 import * as settle from './erp-settlements';
+import * as shiprocketRules from './erp-shiprocket';
 import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
 import * as stock from './erp-stock';
@@ -65,6 +66,7 @@ const READS = new Set([
   'connections',
   'paymentLinks',
   'whatsappSent',
+  'shipments',
   'labelCounters',
   'setupGuide',
   'styles',
@@ -516,6 +518,16 @@ async function run(c: Ctx, x: ErpCommand) {
       return whatsappRules.whatsappSend(c, x);
     case 'whatsappSent':
       return whatsappRules.whatsappSent(c, x);
+    case 'shipmentBook':
+      return shiprocketRules.shipmentBook(c, x);
+    case 'shipments':
+      return shiprocketRules.shipments(c, x);
+    case 'shipmentTrack':
+      return shiprocketRules.shipmentTrack(c, x);
+    case 'shipmentLabel':
+      return shiprocketRules.shipmentLabel(c, x);
+    case 'shipmentCancel':
+      return shiprocketRules.shipmentCancel(c, x);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':

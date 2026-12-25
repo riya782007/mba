@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import { LineEntry } from './erp-line-entry';
 import { PaymentLinks } from './erp-payment-links';
+import { Shipments } from './erp-shipments';
 import { FranchiseTab, SisTab } from './erp-sis';
 import { WhatsAppButton } from './erp-whatsapp';
 
@@ -1176,6 +1177,8 @@ function Invoices({
           </button>
         </form>
       )}
+
+      <Shipments bi={bi} call={call} challans={challans} />
 
       <ServiceInvoice
         bi={bi}

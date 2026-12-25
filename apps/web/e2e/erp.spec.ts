@@ -1813,6 +1813,74 @@ test("WhatsApp: send a GST invoice from the shop's own number", async ({
   ).toEqual([]);
 });
 
+test("Shiprocket: book a challan with the shop's own account and track it", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const toInvoices = async () => {
+    await page
+      .getByRole('button', { name: 'Sales & distribution', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+    await page
+      .getByRole('button', { name: 'Ship', exact: true })
+      .first()
+      .click();
+  };
+  const fill = async () => {
+    const parcel = page.getByRole('form', { name: 'Parcel details' });
+    await parcel.getByLabel('Weight (grams)').fill('800');
+    await parcel.getByLabel('Length (cm)').fill('30');
+    await parcel.getByLabel('Breadth (cm)').fill('20');
+    await parcel.getByLabel('Height (cm)').fill('10');
+    await parcel.getByRole('button', { name: 'Book with Shiprocket' }).click();
+  };
+  await toInvoices();
+  const panel = page.getByRole('group', { name: 'Shipping DC/00011' });
+  await fill();
+  await expect(panel.getByRole('status')).toHaveText(
+    'Connect Shiprocket first, on Setup › Stores & warehouses › Connections.',
+  );
+
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const shiprocket = page.getByRole('group', { name: 'Shiprocket' });
+  await shiprocket.getByRole('button', { name: 'Connect' }).click();
+  const keys = shiprocket.getByRole('form', { name: 'Shiprocket keys' });
+  await expect(keys.getByLabel('Pickup address name')).toHaveAttribute(
+    'placeholder',
+    'Primary',
+  );
+  await keys.getByLabel('API user email').fill('api@example.com');
+  await keys.getByLabel('API user password').fill('secret-pass');
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(shiprocket.getByRole('status')).toHaveText(
+    'Connected and tested',
+  );
+
+  await toInvoices();
+  await fill();
+  await expect(panel.getByRole('status')).toHaveText(
+    'Booked with Delhivery, AWB AWB77001. Pickup requested.',
+  );
+  await expect(panel.getByText(/Booked, waiting for pickup/)).toBeVisible();
+  await panel.getByRole('button', { name: 'Check status' }).click();
+  await expect(panel.getByText(/On the way/)).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
 test('bins: put stock away, move it and pick it out', async ({
   page,
 }, info) => {

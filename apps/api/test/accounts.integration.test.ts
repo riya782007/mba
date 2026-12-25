@@ -4941,6 +4941,144 @@ describe('authenticated account API', () => {
       vi.stubGlobal('fetch', realFetch);
     }
 
+    // Shiprocket: book a challan, wait out a low wallet, track, label, cancel.
+    const orders: Record<string, unknown>[] = [];
+    let walletLow = true;
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.startsWith('https://apiv2.shiprocket.in/'))
+          return realFetch(input, init);
+        const path = url.replace('https://apiv2.shiprocket.in/v1/external', '');
+        if (path === '/auth/login') return Response.json({ token: 'srtoken' });
+        if (
+          new Headers(init?.headers).get('authorization') !== 'Bearer srtoken'
+        )
+          return new Response('{}', { status: 401 });
+        if (path === '/orders/create/adhoc') {
+          orders.push(JSON.parse(String(init?.body)));
+          return Response.json({
+            order_id: 100 + orders.length,
+            shipment_id: 200 + orders.length,
+            status: 'NEW',
+          });
+        }
+        if (path === '/courier/assign/awb')
+          return walletLow
+            ? Response.json(
+                { message: 'Insufficient wallet balance' },
+                { status: 400 },
+              )
+            : Response.json({
+                awb_assign_status: 1,
+                response: {
+                  data: {
+                    awb_code:
+                      'AWB' + JSON.parse(String(init?.body)).shipment_id,
+                    courier_name: 'Delhivery',
+                  },
+                },
+              });
+        if (path === '/courier/generate/pickup') return Response.json({});
+        if (path.startsWith('/courier/track/awb/'))
+          return Response.json({
+            tracking_data: {
+              shipment_track: [{ current_status: 'IN TRANSIT' }],
+            },
+          });
+        if (path === '/courier/generate/label')
+          return Response.json({
+            label_created: 1,
+            label_url: 'https://labels.example.com/label.pdf',
+          });
+        if (path === '/orders/cancel') return Response.json({});
+        return new Response('{}', { status: 404 });
+      },
+    );
+    try {
+      const box = {
+        weightGrams: 800,
+        lengthCm: 30,
+        breadthCm: 20,
+        heightCm: 10,
+        cod: false,
+      };
+      await refused(
+        { action: 'shipmentBook', challan: c1.id, ...box },
+        'SHIPROCKET_NOT_CONNECTED',
+      );
+      await ok({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'shiprocket',
+          email: 'api@example.com',
+          password: 'secret-pass',
+          pickupLocation: 'Bhiwandi',
+        },
+      });
+      const first = await ok({
+        action: 'shipmentBook',
+        challan: c1.id,
+        ...box,
+      });
+      expect(first).toMatchObject({ awb: null, problem: 'WALLET_LOW' });
+      expect(orders[0]).toMatchObject({
+        order_id: c1.docNo,
+        pickup_location: 'Bhiwandi',
+        billing_city: 'Bengaluru',
+        billing_pincode: '560001',
+        billing_state: 'Karnataka',
+        billing_phone: '9876543210',
+        payment_method: 'Prepaid',
+        weight: 0.8,
+        order_items: [expect.objectContaining({ units: 6 })],
+      });
+      await refused(
+        { action: 'shipmentBook', challan: c1.id, ...box },
+        'SHIPMENT_EXISTS',
+      );
+      await refused(
+        { action: 'shipmentLabel', id: first.id },
+        'NO_COURIER_YET',
+      );
+      walletLow = false;
+      expect(await ok({ action: 'shipmentTrack', id: first.id })).toMatchObject(
+        { awb: 'AWB201', courier: 'Delhivery' },
+      );
+      expect(await ok({ action: 'shipmentTrack', id: first.id })).toMatchObject(
+        { status: 'in_transit', tracking: 'IN TRANSIT' },
+      );
+      await refused(
+        { action: 'shipmentCancel', id: first.id },
+        'NOT_CANCELLABLE',
+      );
+      expect(await ok({ action: 'shipmentLabel', id: first.id })).toEqual({
+        url: 'https://labels.example.com/label.pdf',
+      });
+      // Cancel before pickup, then book the same challan again.
+      const second = await ok({
+        action: 'shipmentBook',
+        challan: c2.id,
+        ...box,
+        cod: true,
+      });
+      expect(second).toMatchObject({ awb: 'AWB202', problem: null });
+      expect(orders[1]).toMatchObject({ payment_method: 'COD' });
+      expect(
+        await ok({ action: 'shipmentCancel', id: second.id }),
+      ).toMatchObject({ status: 'cancelled' });
+      await ok({ action: 'shipmentBook', challan: c2.id, ...box });
+      expect(orders[2]).toMatchObject({ order_id: c2.docNo + '-2' });
+      expect(
+        (await ok({ action: 'shipments', challan: c2.id })).shipments.map(
+          (x: { status: string }) => x.status,
+        ),
+      ).toEqual(['booked', 'cancelled']);
+    } finally {
+      vi.stubGlobal('fetch', realFetch);
+    }
+
     const tb = await ok({ action: 'trial' });
     expect(tb.debit).toBe(tb.credit);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {

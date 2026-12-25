@@ -64,6 +64,12 @@ const PROVIDERS: {
         hi: 'API यूज़र पासवर्ड',
         secret: true,
       },
+      {
+        key: 'pickupLocation',
+        en: 'Pickup address name',
+        hi: 'पिकअप पते का नाम',
+        hint: 'Primary',
+      },
     ],
   },
   {
