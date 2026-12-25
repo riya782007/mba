@@ -267,6 +267,13 @@
       "when": 1800000000000,
       "tag": "0037_erp_channel_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1800100000000,
+      "tag": "0038_erp_billing_sales",
+      "breakpoints": true
     }
   ]
 }

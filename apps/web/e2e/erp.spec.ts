@@ -1881,7 +1881,7 @@ test("Shiprocket: book a challan with the shop's own account and track it", asyn
   ).toEqual([]);
 });
 
-test('website sales: pick the warehouse and record a waiting order', async ({
+test('sales from other counters: pick where each one lands and record a waiting order', async ({
   page,
 }) => {
   await signIn(page);
@@ -1892,13 +1892,19 @@ test('website sales: pick the warehouse and record a waiting order', async ({
   await page
     .getByRole('button', { name: 'Stores & warehouses', exact: true })
     .click();
-  const card = page.getByRole('region', { name: 'Website sales' });
+  const card = page.getByRole('region', { name: 'Sales from other counters' });
   await expect(card.getByText('0 recorded, 1 waiting.')).toBeVisible();
   const waiting = card.getByRole('list', { name: 'Sales not recorded' });
   await expect(waiting.getByText('CM/26-27/Website/0007')).toBeVisible();
   await expect(
     waiting.getByText(/An item on this order is not in the ERP yet/),
   ).toBeVisible();
+  // A return without its bill can't be retried: it is listed to do by hand.
+  const byHand = card.getByRole('list', { name: 'Record these by hand' });
+  await expect(
+    byHand.getByText('Credit note OR/26-27/Main/0002'),
+  ).toBeVisible();
+  await expect(byHand.getByRole('button')).toHaveCount(0);
   await waiting.getByRole('button', { name: 'Try again' }).click();
   await expect(card.getByRole('status')).toHaveText(
     'Website sales are switched off. Switch them on above.',
@@ -1913,10 +1919,21 @@ test('website sales: pick the warehouse and record a waiting order', async ({
     .selectOption({ label: 'WH1 · Bhiwandi Warehouse' });
   await setting.getByRole('button', { name: 'Save' }).click();
   await expect(card.getByRole('status')).toHaveText('Saved.');
+  const counter = card.getByRole('form', {
+    name: 'Billing counter sales setting',
+  });
+  await counter
+    .getByLabel('Store or warehouse')
+    .selectOption({ label: 'MUM1 · Andheri West' });
+  await counter.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByRole('status')).toHaveText('Saved.');
+  await expect(counter.getByLabel('Store or warehouse')).toHaveValue(
+    '22222222-2222-4222-8222-222222222222',
+  );
   await waiting.getByRole('button', { name: 'Try again' }).click();
   await expect(card.getByRole('status')).toHaveText('Recorded.');
   await expect(card.getByText('1 recorded, 0 waiting.')).toBeVisible();
-  await card.getByText('Recent website sales').click();
+  await card.getByText('Recently recorded').click();
   await expect(
     card.getByText('WB/0001 · CM/26-27/Website/0007 · ₹1,899'),
   ).toBeVisible();

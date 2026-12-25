@@ -193,3 +193,14 @@ Each website order the shop accepts also becomes an ERP sale (migration 0037), s
 - **The sale:** the ERP bill copies the website invoice line for line (price, taxable value, GST split, shipping spread into the lines), takes its number from the site's POS bill series, carries `channel = 'website'` and one UPI tender for the amount paid through Razorpay. It has no POS day, so counter day-end totals leave it out. Stock leaves the chosen site even if the ERP shows none there; the shortfall is listed as a stock deficit, as for offline counter bills. Finance posts its journal at once when the books are switched on.
 - **When it can't post:** the website order is still accepted. The ERP lists the order with its reason (an item not brought in from the catalogue yet, no POS bill series for the year, a locked period, the site switched off) and a Try again button. An order is recorded once, however often it is accepted or retried.
 - **GST:** the website invoice from the billing book keeps its own number; the ERP bill keeps it as the reference. A shop that files GST from the ERP should file website sales from there and not from the billing book as well.
+
+## Billing counter sales in the ERP
+
+Bills from the older billing counter (the billing book) also reach the ERP (migration 0038), set up on the same card, now called **Sales from other counters**, under Setup › Stores & warehouses.
+
+- **Sale:** a final cash or GST bill, including one made by converting an estimate or confirming an order, becomes an ERP bill at the chosen store, copied line for line. Payments taken with the bill become tenders by payment method kind (cash, UPI, bank as wallet); anything not paid then, or carried over from an advance, is on the customer's account (`credit`).
+- **Credit note:** a return against a bill becomes an ERP return referencing the ERP sale's line, with stock back at the store at its share of the original cost. A refund paid out becomes a negative tender in its method; the rest reduces the customer's account.
+- **Cancelled bill:** reverses whatever hasn't already come back (a cancelled bill that was fully returned is listed as nothing left to reverse). Replacing a bill cancels the old one and records the new sale.
+- **Waiting and by hand:** if the sale didn't post, its credit note and cancellation wait with `SALE_NOT_IN_ERP` and follow by themselves once **Try again** posts the sale. A return made without its original bill can't be an ERP return; it is listed under **Record these by hand**.
+- **Not carried over:** payments received later against a billing counter bill, and write-offs, stay in the billing book's own ledger; they don't change the ERP sale.
+- `erp_channel_sale` now has `kind` (sale, return, void), `detail` (the payments at the time) and the status `skipped`; it is unique per channel, kind and source document. `erp_bill.channel` adds `billing`.
