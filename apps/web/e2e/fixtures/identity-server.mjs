@@ -2320,6 +2320,103 @@ async function route(req, res) {
             },
           });
         }
+        // Shared workspace: a teammate, a note for this person and a task.
+        case 'workspace': {
+          const me = '00000000-0000-4000-8000-0000000000a1';
+          const people = [
+            { id: me, name: 'You', role: 'owner', backOffice: true },
+            {
+              id: '00000000-0000-4000-8000-0000000000b2',
+              name: 'Asha',
+              role: 'member',
+              backOffice: false,
+            },
+          ];
+          const posts = (actor.erpPosts ??= [
+            {
+              id: '00000000-0000-7000-8000-000000000001',
+              kind: 'note',
+              subject: { type: 'bill', label: 'MB/00001' },
+              body: 'Customer asked for a GST copy of this bill.',
+              by: people[1].id,
+              at: '2026-12-24T09:30:00Z',
+              assignee: null,
+              due: null,
+              status: null,
+              doneBy: null,
+              version: 1,
+              mentions: [me],
+              unread: true,
+            },
+          ]);
+          let list = posts;
+          if (x.filter === 'open')
+            list = posts.filter((p) => p.status === 'open');
+          if (x.filter === 'mine')
+            list = posts.filter(
+              (p) =>
+                p.mentions.includes(me) ||
+                (p.assignee === me && p.status === 'open'),
+            );
+          if (x.subject)
+            list = list.filter(
+              (p) =>
+                p.subject?.type === x.subject.type &&
+                p.subject.label === x.subject.ref,
+            );
+          return json(res, 200, {
+            posts: list,
+            people,
+            me,
+            canWrite: true,
+            unread: posts.filter((p) => p.unread).length,
+            next: null,
+          });
+        }
+        case 'workspaceSeen': {
+          const posts = actor.erpPosts ?? [];
+          const seen = posts.filter((p) => p.unread).length;
+          // The list keeps its New marks until it is loaded again.
+          actor.erpSeen = true;
+          return json(res, 200, { seen });
+        }
+        case 'workspacePost': {
+          if (x.subject && x.subject.ref !== 'TEE')
+            return json(res, 404, { code: 'SUBJECT_NOT_FOUND' });
+          const posts = (actor.erpPosts ??= []);
+          if (actor.erpSeen) for (const p of posts) p.unread = false;
+          const id =
+            '00000000-0000-7000-8000-' +
+            String(posts.length + 1).padStart(12, '0');
+          posts.unshift({
+            id,
+            kind: x.kind,
+            subject: x.subject
+              ? { type: x.subject.type, label: x.subject.ref }
+              : null,
+            body: x.body,
+            by: '00000000-0000-4000-8000-0000000000a1',
+            at: '2026-12-25T08:00:00Z',
+            assignee: x.assignee ?? null,
+            due: x.due ?? null,
+            status: x.kind === 'task' ? 'open' : null,
+            doneBy: null,
+            version: 1,
+            mentions: x.mentions ?? [],
+            unread: false,
+          });
+          return json(res, 200, { id });
+        }
+        case 'workspaceTask': {
+          const p = (actor.erpPosts ?? []).find((r) => r.id === x.post);
+          if (!p) return json(res, 404, { code: 'TASK_NOT_FOUND' });
+          if (p.version !== x.version)
+            return json(res, 409, { code: 'VERSION_CONFLICT' });
+          p.status = x.done ? 'done' : 'open';
+          p.doneBy = x.done ? '00000000-0000-4000-8000-0000000000a1' : null;
+          p.version++;
+          return json(res, 200, { id: p.id, version: p.version });
+        }
         case 'channel': {
           const site = sites.find((s) => s.id === x.site);
           if (!site) return json(res, 404, { code: 'SITE_NOT_FOUND' });

@@ -86,6 +86,12 @@ const qty = z.int().min(1).max(1_000_000_000);
 const lines = <T extends z.ZodRawShape>(shape: T) =>
   z.array(z.strictObject(shape)).min(1).max(200);
 
+// What a workspace note or task is about, found by its document number or code.
+export const workspaceSubject = z.strictObject({
+  type: z.enum(['bill', 'invoice', 'purchase', 'style', 'customer', 'vendor']),
+  ref: z.string().trim().min(1).max(24),
+});
+
 export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('view') }),
   z.strictObject({
@@ -902,6 +908,29 @@ export const erpCommand = z.discriminatedUnion('action', [
     ai: z.boolean().default(false),
     language: z.enum(['en', 'hi']).default('en'),
   }),
+  // ---- Shared workspace: notes, tasks and mentions ----
+  z.strictObject({
+    action: z.literal('workspace'),
+    subject: workspaceSubject.optional(),
+    filter: z.enum(['all', 'mine', 'open']).default('all'),
+    before: id.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('workspacePost'),
+    kind: z.enum(['note', 'task']),
+    subject: workspaceSubject.optional(),
+    body: z.string().trim().min(1).max(2000),
+    mentions: z.array(id).max(10).default([]),
+    assignee: id.optional(),
+    due: date.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('workspaceTask'),
+    post: id,
+    done: z.boolean(),
+    version: z.number().int().positive(),
+  }),
+  z.strictObject({ action: z.literal('workspaceSeen') }),
   // ---- Books (E8) ----
   z.strictObject({
     action: z.literal('purchaseReturn'),

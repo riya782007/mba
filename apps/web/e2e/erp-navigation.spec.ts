@@ -68,7 +68,8 @@ test('Counter role cannot navigate to reports via commands or a copied link', as
     'Billing counter',
   );
   await page.getByRole('button', { name: /Find a screen/ }).click();
-  await expect(page.getByRole('dialog').getByRole('option')).toHaveCount(2);
+  // Counter staff get the team workspace, the counter and the store day.
+  await expect(page.getByRole('dialog').getByRole('option')).toHaveCount(3);
   await page.getByRole('combobox', { name: 'Find a screen' }).fill('report');
   await expect(page.getByText('No matching screens or reports')).toBeVisible();
 });

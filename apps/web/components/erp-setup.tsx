@@ -59,6 +59,7 @@ import {
   type Vendor,
   VendorsTab,
 } from './erp-stock';
+import { WorkspaceTab } from './erp-workspace';
 
 const ProviderLab = dynamic(() =>
   import('./erp-integration-lab').then((m) => m.IntegrationLab),
@@ -121,6 +122,7 @@ type View = {
 
 const TABS = [
   'dashboard',
+  'team',
   'planning',
   'units',
   'sites',
@@ -142,7 +144,7 @@ const TABS = [
   'reports',
 ] as const;
 type Tab = (typeof TABS)[number];
-const COUNTER_TABS = new Set(['counter', 'day']);
+const COUNTER_TABS = new Set(['team', 'counter', 'day']);
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
 const fy = (d = new Date()) => {
   const y = d.getMonth() < 3 ? d.getFullYear() - 1 : d.getFullYear();
@@ -364,6 +366,7 @@ export function ErpSetup({ org }: { org: string }) {
   const tabName: Record<(typeof TABS)[number], string> = {
     planning: bi('Purchase planning', 'खरीद योजना'),
     dashboard: bi('Dashboard', 'डैशबोर्ड'),
+    team: bi('Team', 'टीम'),
     units: bi('Legal entities', 'कानूनी इकाइयाँ'),
     sites: bi('Stores & warehouses', 'स्टोर व गोदाम'),
     series: bi('Document numbers', 'दस्तावेज़ नंबर'),
@@ -433,7 +436,7 @@ export function ErpSetup({ org }: { org: string }) {
           stamp={v}
         />
       )}
-      {tab !== 'dashboard' && tab !== 'planning' && (
+      {tab !== 'dashboard' && tab !== 'planning' && tab !== 'team' && (
         <div className="nejStats">
           {[
             [tabName.units, v.units.length],
@@ -456,6 +459,14 @@ export function ErpSetup({ org }: { org: string }) {
             units={v.units}
             sites={v.sites}
             call={call}
+          />
+        )}
+        {tab === 'team' && (
+          <WorkspaceTab
+            key={revision}
+            bi={bi}
+            call={call}
+            backOffice={role !== 'manager' && role !== 'member'}
           />
         )}
         {manages && tab === 'planning' && (
