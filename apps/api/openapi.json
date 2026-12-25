@@ -4524,6 +4524,9 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "autoList": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
