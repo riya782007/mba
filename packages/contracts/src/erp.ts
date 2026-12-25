@@ -1130,12 +1130,35 @@ export const erpCommand = z.discriminatedUnion('action', [
           .trim()
           .regex(/^[0-9]{8,20}$/),
         accessToken: z.string().trim().min(20).max(600),
+        /** The approved Meta message template for bills; bill_ready if left out. */
+        billTemplate: z
+          .string()
+          .trim()
+          .regex(/^[a-z0-9_]{1,60}$/)
+          .optional(),
+        /** The template's language code; en if left out. */
+        language: z
+          .string()
+          .trim()
+          .regex(/^[a-z]{2,3}(_[A-Z]{2})?$/)
+          .optional(),
       }),
     ]),
   }),
   z.strictObject({
     action: z.literal('connectionTest'),
     provider: z.enum(['razorpay', 'shiprocket', 'whatsapp']),
+  }),
+  // ---- Bills and invoices on WhatsApp (the shop's own number) ----
+  z.strictObject({
+    action: z.literal('whatsappSend'),
+    kind: z.enum(['bill', 'invoice']),
+    id,
+  }),
+  z.strictObject({
+    action: z.literal('whatsappSent'),
+    kind: z.enum(['bill', 'invoice']),
+    id,
   }),
   // ---- Payment links on GST invoices (the shop's own Razorpay) ----
   z.strictObject({

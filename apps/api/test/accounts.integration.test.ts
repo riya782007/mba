@@ -4836,6 +4836,111 @@ describe('authenticated account API', () => {
       vi.stubGlobal('fetch', realFetch);
     }
 
+    // WhatsApp: the invoice goes from the shop's own number with its template.
+    const posted: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.startsWith('https://graph.facebook.com/'))
+          return realFetch(input, init);
+        if (!init?.body)
+          return Response.json({
+            display_phone_number: '+91 96436 25904',
+            verified_name: 'Kapda Wholesale',
+          });
+        const sentBody = JSON.parse(String(init.body)) as {
+          template: { name: string };
+        };
+        posted.push(sentBody);
+        return sentBody.template.name === 'bill_ready'
+          ? Response.json({ messages: [{ id: 'wamid.TEST' + posted.length }] })
+          : Response.json({ error: { code: 132001 } }, { status: 404 });
+      },
+    );
+    try {
+      await refused(
+        { action: 'whatsappSend', kind: 'invoice', id: inv.id },
+        'NO_PHONE',
+      );
+      await ok({
+        action: 'customer',
+        id: dealer,
+        version: 2,
+        code: 'BLR1',
+        name: 'Bengaluru Traders',
+        gstin: ka,
+        creditLimit: 1000000,
+        creditDays: 45,
+        priceList: list,
+        address: '12 MG Road',
+        city: 'Bengaluru',
+        pin: '560001',
+        phone: '9876543210',
+      });
+      await refused(
+        { action: 'whatsappSend', kind: 'invoice', id: inv.id },
+        'WHATSAPP_NOT_CONNECTED',
+      );
+      const token = 'EAAG' + 'x'.repeat(40);
+      await ok({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'whatsapp',
+          phoneNumberId: '123456789012345',
+          accessToken: token,
+          billTemplate: 'missing_tpl',
+        },
+      });
+      expect(
+        await ok({ action: 'whatsappSend', kind: 'invoice', id: inv.id }),
+      ).toMatchObject({ status: 'failed', problem: 'TEMPLATE_REFUSED' });
+      await ok({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'whatsapp',
+          phoneNumberId: '123456789012345',
+          accessToken: token,
+        },
+      });
+      expect(
+        await ok({ action: 'whatsappSend', kind: 'invoice', id: inv.id }),
+      ).toMatchObject({ status: 'sent', problem: null, to: '…3210' });
+      expect(posted.at(-1)).toEqual({
+        messaging_product: 'whatsapp',
+        to: '919876543210',
+        type: 'template',
+        template: {
+          name: 'bill_ready',
+          language: { code: 'en' },
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: 'Bengaluru Traders' },
+                { type: 'text', text: 'Kapda Wholesale LLP' },
+                { type: 'text', text: inv.docNo },
+                { type: 'text', text: '₹12,594.00' },
+              ],
+            },
+          ],
+        },
+      });
+      await refused(
+        { action: 'whatsappSend', kind: 'invoice', id: inv.id },
+        'ALREADY_SENT',
+      );
+      const log = (
+        await ok({ action: 'whatsappSent', kind: 'invoice', id: inv.id })
+      ).messages as { status: string; problem: string | null }[];
+      expect(log.map((m) => [m.status, m.problem])).toEqual([
+        ['sent', null],
+        ['failed', 'TEMPLATE_REFUSED'],
+      ]);
+    } finally {
+      vi.stubGlobal('fetch', realFetch);
+    }
+
     const tb = await ok({ action: 'trial' });
     expect(tb.debit).toBe(tb.credit);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {

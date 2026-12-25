@@ -1767,6 +1767,52 @@ test("payment links: make one with the shop's Razorpay and book the receipt", as
   ).toEqual([]);
 });
 
+test("WhatsApp: send a GST invoice from the shop's own number", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page.getByRole('button', { name: 'Send on WhatsApp' }).first().click();
+  await expect(page.getByText('Connect WhatsApp first').first()).toBeVisible();
+
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const whatsapp = page.getByRole('group', { name: 'WhatsApp' });
+  await whatsapp.getByRole('button', { name: 'Connect' }).click();
+  const keys = whatsapp.getByRole('form', { name: 'WhatsApp keys' });
+  await expect(keys.getByLabel('Bill message template')).toHaveAttribute(
+    'placeholder',
+    'bill_ready',
+  );
+  await keys.getByLabel('Phone number ID').fill('123456789012345');
+  await keys.getByLabel('Access token').fill('EAAG' + 'x'.repeat(40));
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(whatsapp.getByRole('status')).toHaveText('Connected and tested');
+
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page.getByRole('button', { name: 'Send on WhatsApp' }).first().click();
+  await expect(page.getByText('Sent on WhatsApp to …3210')).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
 test('bins: put stock away, move it and pick it out', async ({
   page,
 }, info) => {
