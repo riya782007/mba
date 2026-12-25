@@ -1185,6 +1185,28 @@ async function route(req, res) {
             profit: 4201181,
             lockedThrough: '2027-03-31',
           });
+        // The dashboard's plain-words facts, and an AI note on request.
+        case 'dashboardBrief':
+          return json(res, 200, {
+            facts: [
+              {
+                key: 'sales',
+                tone: 'good',
+                en: 'Sales were ₹6,700, 12% up on ₹6,000 in the period before.',
+                hi: 'बिक्री ₹6,700 रही, पिछली अवधि के ₹6,000 से 12% ज़्यादा।',
+              },
+              {
+                key: 'waiting',
+                tone: 'watch',
+                en: '1 sale from the website or billing counter is not recorded yet. They are listed under Setup › Stores & warehouses.',
+                hi: 'वेबसाइट या बिलिंग काउंटर की 1 बिक्री अभी दर्ज नहीं हुई। सूची सेटअप › स्टोर व गोदाम में है।',
+              },
+            ],
+            summary: x.ai
+              ? 'Sales were ₹6,700, 12% up on the period before. 1 sale from the website or billing counter still needs recording.'
+              : null,
+            by: x.ai ? 'gemini' : null,
+          });
         case 'report': {
           if (x.kind === 'dashboard') {
             const period = dashboardPeriod(x.from, x.to);
