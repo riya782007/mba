@@ -1,3 +1,4 @@
+import type { GstScheme } from './gst';
 import { ErpError, int } from './units';
 
 // The printed store bill. Under GST Rule 46 a tax invoice carries the
@@ -32,6 +33,8 @@ export interface InvoiceIn {
     stateCode: string | null;
     store: string;
     city: string | null;
+    /** How the seller is registered; a unit that may not collect GST issues a bill of supply. */
+    scheme?: GstScheme;
   };
   no: string;
   date: string;
@@ -163,8 +166,26 @@ export function invoiceView(x: InvoiceIn) {
     });
   // A bill that only gives money back corrects an earlier invoice.
   const credit = x.payable < 0 && x.lines.every((l) => l.qty < 0);
+  const scheme = x.seller.scheme ?? 'regular';
+  // A bill made with no tax by a unit that may not collect GST is a bill of
+  // supply (Rule 49). Bills made before a change of scheme keep their title.
+  const taxFree =
+    scheme !== 'regular' &&
+    sum('cgst') === 0 &&
+    sum('sgst') === 0 &&
+    sum('igst') === 0;
   return {
-    title: credit ? ('credit_note' as const) : ('tax_invoice' as const),
+    title: credit
+      ? ('credit_note' as const)
+      : taxFree
+        ? ('bill_of_supply' as const)
+        : ('tax_invoice' as const),
+    taxFree,
+    // Section 10(5): a composition dealer says so on every bill.
+    declaration:
+      taxFree && scheme === 'composition'
+        ? 'Composition taxable person, not eligible to collect tax on supplies'
+        : null,
     duplicate: Boolean(x.duplicate),
     offline: Boolean(x.offline),
     seller: x.seller,

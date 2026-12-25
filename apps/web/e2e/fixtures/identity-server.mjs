@@ -2373,6 +2373,17 @@ async function route(req, res) {
             next: null,
           });
         }
+        case 'gstRates':
+          return json(res, 200, { rates: actor.erpGstRates ?? [] });
+        case 'gstRate':
+          (actor.erpGstRates ??= []).push({
+            hsn: x.hsn,
+            from: x.from,
+            rate: x.rateBp,
+            upTo: x.upTo ?? null,
+            rateAbove: x.rateAboveBp ?? null,
+          });
+          return json(res, 200, { id: randomUUID() });
         case 'workspaceUnread':
           // One note for this person waits until the workspace is opened.
           return json(res, 200, {

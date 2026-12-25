@@ -1,9 +1,13 @@
 import { scan } from '@mba/billing';
 import {
   counterDocNo,
+  type GstScheme,
   nextCounterSeq,
+  NO_TAX_RULES,
+  type OwnRate,
   priceCounterBill,
   promotionsOn,
+  shopRates,
   type StoredPromotion,
 } from '@mba/erp-core';
 
@@ -37,7 +41,11 @@ export type Snapshot = {
     address?: string | null;
     stateCode?: string | null;
     city?: string | null;
+    /** How the unit is registered for GST; missing on older copies (regular). */
+    scheme?: GstScheme;
   };
+  /** The shop's own GST rates; missing on older copies. */
+  gstRates?: OwnRate[];
   /** The company's privacy notice and who answers requests. */
   privacy?: { notice: string; contact: string };
   policy: {
@@ -259,6 +267,10 @@ export function localQuote(
     manualBp: x.manualBp,
     maxManualBp: snap.policy.maxManualDiscountBp,
     roundTo: snap.policy.roundTo,
+    rules:
+      (snap.store.scheme ?? 'regular') === 'regular'
+        ? shopRates(snap.gstRates ?? [])
+        : NO_TAX_RULES,
   });
   const code = new Map(snap.promotions.map((p) => [p.id, p.code]));
   return {

@@ -8005,6 +8005,220 @@ describe('authenticated account API', () => {
       [],
     );
   });
+  it('ERP GST set-up: own rates for any goods, and bills of supply', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Asha Jewels',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    // A regular taxpayer needs a GSTIN; a unit without one defaults to no GST.
+    await refused(
+      {
+        action: 'unit',
+        code: 'PN',
+        legalName: 'Asha Jewels',
+        stateCode: '27',
+        gstScheme: 'regular',
+      },
+      'GSTIN_REQUIRED',
+    );
+    const reg = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Asha Jewels LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id as string;
+    const small = (
+      await ok({
+        action: 'unit',
+        code: 'PN',
+        legalName: 'Asha Small',
+        stateCode: '27',
+      })
+    ).id as string;
+    const units = (await ok({ action: 'view' })).units as {
+      id: string;
+      gstScheme: string;
+    }[];
+    expect(units.find((u) => u.id === reg)?.gstScheme).toBe('regular');
+    expect(units.find((u) => u.id === small)?.gstScheme).toBe('none');
+
+    const store = async (unit: string, code: string) =>
+      (
+        await ok({
+          action: 'site',
+          unit,
+          code,
+          name: code,
+          kind: 'store_coco',
+          stateCode: '27',
+          policy: { negativeStock: true, paymentModes: ['cash'] },
+        })
+      ).id as string;
+    const big = await store(reg, 'PUN1');
+    const tiny = await store(small, 'PUN2');
+    for (const unit of [reg, small])
+      await ok({
+        action: 'series',
+        unit,
+        docType: 'pos_bill',
+        fiscalYear: '2026-27',
+        prefix: unit === reg ? 'AJ/' : 'AS/',
+        width: 5,
+      });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'RING',
+        name: 'Silver ring',
+        hsn: '711311',
+        sizes: ['7'],
+        colours: ['Silver'],
+        mrp: 103000,
+        rsp: 103000,
+        wsp: 80000,
+      },
+    });
+    const ring = (
+      (await ok({ action: 'lookup', q: 'RING' })).items as { id: string }[]
+    )[0]?.id;
+    const cart = (site: string) => ({
+      site,
+      date: '2026-12-10',
+      lines: [{ item: ring, qty: 1000 }],
+    });
+
+    // Jewellery is not in the built-in rates until the shop adds its HSN.
+    await refused({ action: 'price', ...cart(big) }, 'NO_GST_RATE');
+    await ok({
+      action: 'gstRate',
+      hsn: '7113',
+      from: '2026-04-01',
+      rateBp: 300,
+    });
+    await refused(
+      { action: 'gstRate', hsn: '7113', from: '2026-04-01', rateBp: 500 },
+      'GST_RATE_EXISTS',
+    );
+    await refused(
+      {
+        action: 'gstRate',
+        hsn: '4202',
+        from: '2026-04-01',
+        rateBp: 1200,
+        upTo: 100000,
+      },
+      'GST_BAND_INCOMPLETE',
+    );
+    expect((await ok({ action: 'gstRates' })).rates).toEqual([
+      {
+        hsn: '7113',
+        from: '2026-04-01',
+        rate: 300,
+        upTo: null,
+        rateAbove: null,
+      },
+    ]);
+    const taxed = await ok({ action: 'price', ...cart(big) });
+    expect(taxed.lines[0]).toMatchObject({ rate: 300 });
+
+    for (const site of [big, tiny])
+      await ok({
+        action: 'dayOpen',
+        site,
+        date: '2026-12-10',
+        openingFloat: 0,
+      });
+    const sell = async (site: string, ref: string) => {
+      const q = await ok({ action: 'price', ...cart(site) });
+      return (await ok({
+        action: 'bill',
+        ...cart(site),
+        clientRef: ref,
+        tenders: [{ mode: 'cash', amount: q.payable }],
+      })) as { id: string };
+    };
+    const regular = await sell(big, 'gst-setup-0001');
+    const paperA = await ok({ action: 'billPrint', bill: regular.id });
+    expect(paperA).toMatchObject({ title: 'tax_invoice', taxFree: false });
+    expect(paperA.totals.cgst).toBe(1500);
+
+    // The unit with no GST registration bills the full price with no tax.
+    const plain = await sell(tiny, 'gst-setup-0002');
+    const paperB = await ok({ action: 'billPrint', bill: plain.id });
+    expect(paperB).toMatchObject({
+      title: 'bill_of_supply',
+      taxFree: true,
+      declaration: null,
+    });
+    expect(paperB.totals).toMatchObject({
+      taxable: 103000,
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+      payable: 103000,
+    });
+
+    // The counter's saved copy carries the rates and the unit's scheme.
+    const snap = await ok({ action: 'counterSnapshot', site: tiny });
+    expect(snap.store.scheme).toBe('none');
+    expect(snap.gstRates).toHaveLength(1);
+  });
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

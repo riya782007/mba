@@ -44,6 +44,7 @@ import {
   type Waiting,
   waiting,
 } from './erp-offline';
+import { problemWords } from './erp-problems';
 import { printInvoice } from './erp-receipt';
 import { type Salesperson } from './erp-salespeople';
 import { WhatsAppButton } from './erp-whatsapp';
@@ -674,7 +675,7 @@ export function CounterTab({
   ];
   const problemText = POINT_PROBLEM[problem]
     ? bi(...(POINT_PROBLEM[problem] as [string, string]))
-    : problem;
+    : problemWords(problem, bi);
 
   // The customer's points at this store's company, and the most this bill
   // can take in whole points.
@@ -771,6 +772,7 @@ export function CounterTab({
           stateCode: snap.store.stateCode ?? null,
           store: snap.store.name,
           city: snap.store.city ?? null,
+          scheme: snap.store.scheme ?? 'regular',
         },
         no,
         date,

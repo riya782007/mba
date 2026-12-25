@@ -2102,8 +2102,8 @@ export function Website({ org, api }: { org: string; api: string }) {
                 </form>
                 <p>
                   {t(
-                    'Add the records at your registrar. Never share your password. We check every 10 minutes for 48 hours.',
-                    'अपने रजिस्ट्रार पर रिकॉर्ड जोड़ें। पासवर्ड न दें। 48 घंटे तक हर 10 मिनट पर जाँच होगी।',
+                    'Add the records at your registrar, then press Check now. Never share your password. You have 48 hours before the request ends.',
+                    'अपने रजिस्ट्रार पर रिकॉर्ड जोड़ें, फिर अभी जाँचें दबाएँ। पासवर्ड न दें। अनुरोध 48 घंटे तक खुला रहेगा।',
                   )}
                 </p>
                 {[

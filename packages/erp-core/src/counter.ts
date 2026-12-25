@@ -1,3 +1,4 @@
+import type { RateRule } from './gst';
 import { type BillLineIn, priceBill, roundBill } from './pos';
 import type { SlabPromotion } from './promotions';
 import { ErpError, int, isoDate } from './units';
@@ -88,6 +89,8 @@ export function priceCounterBill(
     manualBp: number;
     maxManualBp: number;
     roundTo: 'paise' | 'rupee';
+    /** The unit's GST rates; the built-in clothing and footwear rates if left out. */
+    rules?: readonly RateRule[];
   },
 ) {
   const priced = priceBill(lines, {
@@ -95,6 +98,7 @@ export function priceCounterBill(
     promotions: opts.promotions,
     manualBp: opts.manualBp,
     maxManualBp: opts.maxManualBp,
+    ...(opts.rules ? { rules: opts.rules } : {}),
   });
   const payable = roundBill(priced.net, opts.roundTo);
   return { ...priced, roundOff: payable - priced.net, payable };

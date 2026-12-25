@@ -3,12 +3,14 @@ import {
   checkCounterPrefix,
   counterGaps,
   financialYearShort,
+  type GstScheme,
   suggestCounterPrefix,
 } from '@mba/erp-core';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { ownRates } from './erp-gst-rates';
 import { privacySettings } from './erp-privacy';
 import { MANAGERS, store } from './erp-retail';
 import { salespeople } from './erp-salespeople';
@@ -201,9 +203,10 @@ export async function counterSnapshot(c: Ctx, x: Cmd<'counterSnapshot'>) {
       address: string | null;
       stateCode: string | null;
       city: string | null;
+      scheme: GstScheme;
     }>(
       c.tx,
-      sql`select st.name,st.code,u.legal_name unit,u.gstin,u.address,u.state_code "stateCode",st.city from erp_site st join erp_org_unit u on u.id=st.ou_id where st.id=${x.site}`,
+      sql`select st.name,st.code,u.legal_name unit,u.gstin,u.address,u.state_code "stateCode",st.city,u.gst_scheme scheme from erp_site st join erp_org_unit u on u.id=st.ou_id where st.id=${x.site}`,
     )
   )[0];
   return {
@@ -220,6 +223,8 @@ export async function counterSnapshot(c: Ctx, x: Cmd<'counterSnapshot'>) {
       rsp: Number(i.rsp),
     })),
     promotions,
+    // The shop's own GST rates, so bills made offline are taxed as online.
+    gstRates: await ownRates(c),
     // Who can be named on a bill line while the internet is down.
     salespeople: (await salespeople(c, {})).salespeople,
   };

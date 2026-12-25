@@ -281,6 +281,13 @@
       "when": 1800200000000,
       "tag": "0039_erp_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1800300000000,
+      "tag": "0040_erp_gst_setup",
+      "breakpoints": true
     }
   ]
 }

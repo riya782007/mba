@@ -12,6 +12,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { purchaseRules } from './erp-gst-rates';
 import type { Ctx } from './erp-stock';
 
 // ERP E2 finance. Every posting goes through post(): balanced (checked here and
@@ -788,6 +789,7 @@ export async function invoice(c: Ctx, x: Cmd<'invoice'>) {
     sgst: number;
     igst: number;
   }[] = [];
+  const taxRules = await purchaseRules(c);
   for (const l of lines) {
     const o = overrides.get(l.id);
     const rate = o?.rate ?? Number(l.rate);
@@ -797,7 +799,7 @@ export async function invoice(c: Ctx, x: Cmd<'invoice'>) {
       if (!vendor.gstin) bp = 0;
       else
         try {
-          bp = rateFor(l.hsn, rate, x.vendorInvoiceDate);
+          bp = rateFor(l.hsn, rate, x.vendorInvoiceDate, taxRules);
         } catch {
           fail('TAX_RATE_REQUIRED');
         }

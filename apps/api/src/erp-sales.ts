@@ -16,6 +16,7 @@ import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
 import { cr, financeReady, post } from './erp-finance';
+import { salesRules, unitScheme } from './erp-gst-rates';
 import {
   type Ctx,
   docNo,
@@ -165,6 +166,7 @@ export async function so(c: Ctx, x: Cmd<'so'>) {
   await siteIn(c, x.site, x.unit);
   const cust = await customerRow(c, x.customer);
   const supplier = await unitState(c, x.unit);
+  const taxRules = await salesRules(c, x.unit);
   const items = await rows<{
     id: string;
     hsn: string;
@@ -210,15 +212,18 @@ export async function so(c: Ctx, x: Cmd<'so'>) {
     );
     const rate = l.rate ?? auto.rate;
     const line = guard(() =>
-      exclusiveLine({
-        hsn: it.hsn,
-        rate,
-        qty: l.qty,
-        discountBp: l.discountBp,
-        date: x.date,
-        supplierState: supplier,
-        placeOfSupply: cust.state,
-      }),
+      exclusiveLine(
+        {
+          hsn: it.hsn,
+          rate,
+          qty: l.qty,
+          discountBp: l.discountBp,
+          date: x.date,
+          supplierState: supplier,
+          placeOfSupply: cust.state,
+        },
+        taxRules,
+      ),
     );
     return {
       ...l,
@@ -480,6 +485,7 @@ export async function salesInvoice(c: Ctx, x: Cmd<'salesInvoice'>) {
   if (found.some((f) => f.date > x.date)) fail('INVOICE_BEFORE_CHALLAN');
   const cust = await customerRow(c, first.customer);
   const supplier = await unitState(c, first.ou);
+  const taxRules = await salesRules(c, first.ou);
   const lines = await rows<{
     id: string;
     item: string;
@@ -494,15 +500,18 @@ export async function salesInvoice(c: Ctx, x: Cmd<'salesInvoice'>) {
   );
   const inv: InvLine[] = lines.map((l) => {
     const t = guard(() =>
-      exclusiveLine({
-        hsn: l.hsn,
-        rate: Number(l.rate),
-        qty: Number(l.qty),
-        discountBp: l.disc,
-        date: x.date,
-        supplierState: supplier,
-        placeOfSupply: cust.state,
-      }),
+      exclusiveLine(
+        {
+          hsn: l.hsn,
+          rate: Number(l.rate),
+          qty: Number(l.qty),
+          discountBp: l.disc,
+          date: x.date,
+          supplierState: supplier,
+          placeOfSupply: cust.state,
+        },
+        taxRules,
+      ),
     );
     return {
       challanLine: l.id,
@@ -529,13 +538,15 @@ export async function salesInvoice(c: Ctx, x: Cmd<'salesInvoice'>) {
 export async function serviceInvoice(c: Ctx, x: Cmd<'serviceInvoice'>) {
   const cust = await customerRow(c, x.customer);
   const supplier = await unitState(c, x.unit);
+  // A unit that may not collect GST bills services with no tax too.
+  const charges = (await unitScheme(c, x.unit)) === 'regular';
   const lines: InvLine[] = x.lines.map((l) => {
     const t = guard(() =>
       exclusiveLine({
         hsn: l.sac,
         rate: l.rate,
         qty: l.qty,
-        taxBp: l.taxBp,
+        taxBp: charges ? l.taxBp : 0,
         date: x.date,
         supplierState: supplier,
         placeOfSupply: cust.state,

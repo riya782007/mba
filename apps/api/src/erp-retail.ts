@@ -2,6 +2,7 @@ import { type ErpCommand, sitePolicy } from '@mba/contracts';
 import {
   type BillLineIn,
   counterDocNo,
+  type GstScheme,
   invoiceView,
   mulDiv,
   priceBill,
@@ -17,6 +18,7 @@ import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
 import { counterById, istToday } from './erp-counters';
+import { salesRules } from './erp-gst-rates';
 import * as loyalty from './erp-loyalty';
 import { checkSalespeople } from './erp-salespeople';
 import {
@@ -356,12 +358,14 @@ async function quote(
     return { ...base, price: mulDiv(o.net, UNIT, o.qty), fixed: true };
   });
   const promos = await activePromotions(c, x.site, x.date, x.includeTest);
+  const rules = await salesRules(c, s.ou);
   const priced = guard(() =>
     priceBill(input, {
       date: x.date,
       promotions: promos,
       manualBp: x.manualBp,
       maxManualBp: s.policy.maxManualDiscountBp,
+      rules,
     }),
   );
   return { priced, items, input };
@@ -495,6 +499,7 @@ async function offlineQuote(
   if (x.manualBp > s.policy.maxManualDiscountBp)
     flags.add('DISCOUNT_ABOVE_CAP');
   if (off.roundTo !== s.policy.roundTo) flags.add('ROUNDING_CHANGED');
+  const rules = await salesRules(c, s.ou);
   const priced = guard(() =>
     priceCounterBill(input, {
       date: x.date,
@@ -502,6 +507,7 @@ async function offlineQuote(
       manualBp: x.manualBp,
       maxManualBp: Math.max(off.maxManualBp, s.policy.maxManualDiscountBp),
       roundTo: off.roundTo,
+      rules,
     }),
   );
   if (priced.payable !== off.printedPayable)
@@ -775,6 +781,7 @@ export async function billPrint(c: Ctx, x: Cmd<'billPrint'>) {
       legalName: string;
       address: string | null;
       gstin: string | null;
+      scheme: GstScheme;
       stateCode: string | null;
       store: string;
       city: string | null;
@@ -790,7 +797,7 @@ export async function billPrint(c: Ctx, x: Cmd<'billPrint'>) {
       contact: string | null;
     }>(
       c.tx,
-      sql`select u.legal_name "legalName",u.address,u.gstin,u.state_code "stateCode",st.name store,st.city,
+      sql`select u.legal_name "legalName",u.address,u.gstin,u.gst_scheme scheme,u.state_code "stateCode",st.name store,st.city,
         b.doc_no no,b.bill_date::text date,b.created_at::text at,b.customer_phone phone,b.customer_name name,
         b.round_off "roundOff",b.payable,(select doc_no from erp_bill r where r.id=b.ref_bill_id) "refNo",
         b.offline_at is not null offline,(select contact from erp_privacy) contact
@@ -817,6 +824,7 @@ export async function billPrint(c: Ctx, x: Cmd<'billPrint'>) {
         stateCode: b.stateCode,
         store: b.store,
         city: b.city,
+        scheme: b.scheme,
       },
       no: b.no,
       date: b.date,

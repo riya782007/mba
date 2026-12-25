@@ -53,6 +53,27 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     .analyze();
   expect(axe.violations).toEqual([]);
 
+  // Goods beyond clothing get their own GST rate, and a unit can say it is
+  // not registered for GST.
+  await page
+    .getByRole('button', { name: 'Legal entities', exact: true })
+    .click();
+  const rates = page.getByRole('region', { name: 'GST rates' });
+  await rates.getByLabel('HSN').fill('7113');
+  await rates.getByLabel('GST rate %').fill('3');
+  await rates.getByRole('button', { name: 'Add rate' }).click();
+  await expect(rates.getByText('HSN 7113')).toBeVisible();
+  await expect(rates.getByText('GST rate saved')).toBeVisible();
+  await expect(
+    page
+      .locator('form', { hasText: 'Add legal entity' })
+      .getByLabel('GST registration'),
+  ).toHaveValue('regular');
+  await page.screenshot({
+    path: info.outputPath('gst-rates.png'),
+    fullPage: true,
+  });
+
   // GST Rule 46: the numbering form refuses numbers longer than 16 characters.
   await page
     .getByRole('button', { name: 'Document numbers', exact: true })

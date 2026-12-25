@@ -101,6 +101,9 @@ export const erpCommand = z.discriminatedUnion('action', [
     code,
     legalName: z.string().trim().min(2).max(100),
     gstin: z.string().trim().toUpperCase().optional(),
+    // Regular taxpayers charge GST; composition and unregistered units issue
+    // a bill of supply with no GST. Left out on an edit: unchanged.
+    gstScheme: z.enum(['regular', 'composition', 'none']).optional(),
     stateCode: stateCode.optional(),
     address: z.string().trim().max(300).optional(),
     // E-invoice address (IRP schema): town and PIN code.
@@ -1311,6 +1314,17 @@ export const erpCommand = z.discriminatedUnion('action', [
     force: z.boolean().default(false),
   }),
   z.strictObject({ action: z.literal('counterSnapshot'), site: id }),
+  // The shop's own GST rates, for goods beyond clothing and footwear.
+  z.strictObject({ action: z.literal('gstRates') }),
+  z.strictObject({
+    action: z.literal('gstRate'),
+    hsn: z.string().regex(/^[0-9]{2}([0-9]{2}){0,3}$/),
+    from: date,
+    rateBp: z.int().min(0).max(4000),
+    // A lower rate up to this value per piece (paise, before GST), then rateAboveBp.
+    upTo: z.int().positive().max(100_000_000).optional(),
+    rateAboveBp: z.int().min(0).max(4000).optional(),
+  }),
   z.strictObject({
     action: z.literal('counterIssues'),
     site: id,

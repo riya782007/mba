@@ -244,13 +244,18 @@ export function InvoicePaper({
   width: PaperWidth;
 }) {
   const credit = v.title === 'credit_note';
+  // A shop that may not collect GST prints a bill of supply with no tax.
+  const supply = v.title === 'bill_of_supply';
   const s = v.seller;
   const interstate = v.totals.igst !== 0;
+  const noTax = v.taxFree;
   return (
     <article
       className="invoicePaper printArea"
       data-width={width}
-      aria-label={credit ? 'Credit note' : 'Tax invoice'}
+      aria-label={
+        credit ? 'Credit note' : supply ? 'Bill of supply' : 'Tax invoice'
+      }
     >
       <header>
         <strong>{s.legalName}</strong>
@@ -261,11 +266,11 @@ export function InvoicePaper({
         {s.stateCode && <span>State code {s.stateCode}</span>}
       </header>
       <h4>
-        {credit ? 'CREDIT NOTE' : 'TAX INVOICE'}
+        {credit ? 'CREDIT NOTE' : supply ? 'BILL OF SUPPLY' : 'TAX INVOICE'}
         {v.duplicate && <em> · DUPLICATE</em>}
       </h4>
       <dl className="invoiceMeta">
-        <dt>{credit ? 'Note no.' : 'Invoice no.'}</dt>
+        <dt>{credit ? 'Note no.' : supply ? 'Bill no.' : 'Invoice no.'}</dt>
         <dd>{v.no}</dd>
         <dt>Date</dt>
         <dd>
@@ -302,7 +307,8 @@ export function InvoicePaper({
               <td>
                 {l.name}
                 <small>
-                  HSN {l.hsn} · GST {l.ratePct}%
+                  HSN {l.hsn}
+                  {!noTax && ` · GST ${l.ratePct}%`}
                   {l.discount !== 0 && ` · less ${rupees(l.discount)}`}
                 </small>
               </td>
@@ -313,38 +319,40 @@ export function InvoicePaper({
           ))}
         </tbody>
       </table>
-      <table className="invoiceTax">
-        <thead>
-          <tr>
-            <th>GST</th>
-            <th>Taxable</th>
-            {interstate ? (
-              <th>IGST</th>
-            ) : (
-              <>
-                <th>CGST</th>
-                <th>SGST</th>
-              </>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {v.taxes.map((t) => (
-            <tr key={t.ratePct}>
-              <td>{t.ratePct}%</td>
-              <td>{rupees(t.taxable)}</td>
+      {!noTax && (
+        <table className="invoiceTax">
+          <thead>
+            <tr>
+              <th>GST</th>
+              <th>Taxable</th>
               {interstate ? (
-                <td>{rupees(t.igst)}</td>
+                <th>IGST</th>
               ) : (
                 <>
-                  <td>{rupees(t.cgst)}</td>
-                  <td>{rupees(t.sgst)}</td>
+                  <th>CGST</th>
+                  <th>SGST</th>
                 </>
               )}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {v.taxes.map((t) => (
+              <tr key={t.ratePct}>
+                <td>{t.ratePct}%</td>
+                <td>{rupees(t.taxable)}</td>
+                {interstate ? (
+                  <td>{rupees(t.igst)}</td>
+                ) : (
+                  <>
+                    <td>{rupees(t.cgst)}</td>
+                    <td>{rupees(t.sgst)}</td>
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <dl className="invoiceTotals">
         <dt>Pieces</dt>
         <dd>{v.totals.pieces}</dd>
@@ -354,9 +362,13 @@ export function InvoicePaper({
             <dd>{rupees(v.totals.discount)}</dd>
           </>
         )}
-        <dt>Taxable value</dt>
-        <dd>{rupees(v.totals.taxable)}</dd>
-        {interstate ? (
+        {!noTax && (
+          <>
+            <dt>Taxable value</dt>
+            <dd>{rupees(v.totals.taxable)}</dd>
+          </>
+        )}
+        {noTax ? null : interstate ? (
           <>
             <dt>IGST</dt>
             <dd>{rupees(v.totals.igst)}</dd>
@@ -390,9 +402,10 @@ export function InvoicePaper({
       {v.contact && (
         <p>To see, correct or erase your mobile number, contact: {v.contact}</p>
       )}
+      {v.declaration && <p>{v.declaration}</p>}
       <footer>
-        Prices include GST. This is a computer-generated{' '}
-        {credit ? 'credit note' : 'invoice'}.
+        {noTax ? '' : 'Prices include GST. '}This is a computer-generated{' '}
+        {credit ? 'credit note' : supply ? 'bill' : 'invoice'}.
       </footer>
     </article>
   );
