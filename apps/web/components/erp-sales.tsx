@@ -7,6 +7,7 @@ import { PaymentLinks } from './erp-payment-links';
 import { Shipments } from './erp-shipments';
 import { FranchiseTab, SisTab } from './erp-sis';
 import { WhatsAppButton } from './erp-whatsapp';
+import { DocNotes } from './erp-workspace';
 
 // ERP E4 sales and distribution screens: customers with credit limits, B2B
 // price lists, sales orders (credit hold and release, pick list), delivery
@@ -948,6 +949,7 @@ function Invoices({
   const [pickedCustomer, setCust] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [ret, setRet] = useState('');
+  const [notesOn, setNotesOn] = useState('');
   const [back, setBack] = useState<Record<string, string>>({});
   const [ein, setEin] = useState<{ docNo: string; problems: Problem[] }>();
   const [pay, setPay] = useState('');
@@ -1076,9 +1078,25 @@ function Invoices({
                 {bi('Payment link', 'भुगतान लिंक')}
               </button>
               <WhatsAppButton bi={bi} call={call} kind="invoice" id={i.id} />
+              <button
+                type="button"
+                aria-expanded={notesOn === i.docNo}
+                onClick={() => setNotesOn(notesOn === i.docNo ? '' : i.docNo)}
+              >
+                {bi('Team notes', 'टीम नोट')}
+              </button>
             </span>
           </div>
         ))}
+        {notesOn && (
+          <DocNotes
+            key={notesOn}
+            bi={bi}
+            call={call}
+            type="invoice"
+            docRef={notesOn}
+          />
+        )}
         {ein && (
           <div className="nejCard" role="alert">
             <h3>

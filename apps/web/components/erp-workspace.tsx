@@ -484,3 +484,161 @@ function Composer({
     </form>
   );
 }
+
+// Team notes on one document, shown on the screen where it is used: the
+// notes already written about it, and a short form to add one and tell
+// people about it.
+export function DocNotes({
+  call,
+  bi,
+  type,
+  docRef,
+}: {
+  call: Call;
+  bi: Bi;
+  type: Kind;
+  docRef: string;
+}) {
+  const [v, show] = useState<View | null>(null);
+  const [body, setBody] = useState('');
+  const [tell, setTell] = useState<string[]>([]);
+  const [msg, say] = useState('');
+  const [busy, wait] = useState(false);
+  const subject = { type, ref: docRef };
+  const load = useCallback(async () => {
+    try {
+      show(
+        (await call({
+          action: 'workspace',
+          subject: { type, ref: docRef },
+        })) as View,
+      );
+    } catch {
+      say(
+        bi(
+          "Team notes couldn't be loaded. Please try again.",
+          'टीम नोट लोड नहीं हुए। फिर कोशिश करें।',
+        ),
+      );
+    }
+    // bi only picks a label.
+  }, [call, type, docRef]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const name = (id: string | null) =>
+    v?.people.find((p) => p.id === id)?.name ??
+    bi('Former team member', 'पूर्व सदस्य');
+  const people = (v?.people ?? []).filter(
+    (p) => p.id !== v?.me && (p.backOffice || !BACK_OFFICE.has(type)),
+  );
+  const title = bi('Team notes on ', 'टीम नोट: ') + docRef;
+  return (
+    <section className="erpDocNotes" aria-label={title}>
+      <h4>{title}</h4>
+      {!v && !msg && <p role="status">{bi('Loading…', 'लोड हो रहा है…')}</p>}
+      {v && !v.posts.length && <p>{bi('No notes yet.', 'अभी कोई नोट नहीं।')}</p>}
+      {v && v.posts.length > 0 && (
+        <ul className="erpWsList">
+          {v.posts.map((p) => (
+            <li
+              key={p.id}
+              className={
+                'erpWsPost' + (p.status === 'done' ? ' erpWsDone' : '')
+              }
+            >
+              <div className="erpWsHead">
+                <strong>{name(p.by)}</strong>
+                <span>
+                  {new Date(p.at).toLocaleString('en-IN', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                </span>
+                {p.kind === 'task' && (
+                  <span>
+                    {p.status === 'done'
+                      ? bi('Task done', 'काम पूरा')
+                      : bi('Open task', 'बाकी काम')}
+                  </span>
+                )}
+              </div>
+              <p>{p.body}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {v?.canWrite && (
+        <form
+          className="erpWsCompose"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!body.trim()) return;
+            wait(true);
+            say('');
+            try {
+              await call({
+                action: 'workspacePost',
+                kind: 'note',
+                subject,
+                body,
+                mentions: tell.filter((t) => people.some((p) => p.id === t)),
+              });
+              setBody('');
+              setTell([]);
+              await load();
+            } catch {
+              say(
+                bi(
+                  "The note wasn't saved. Please try again.",
+                  'नोट सेव नहीं हुआ। फिर कोशिश करें।',
+                ),
+              );
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          <label>
+            {bi('Add a note', 'नोट जोड़ें')}
+            <textarea
+              value={body}
+              rows={2}
+              maxLength={2000}
+              onChange={(e) => setBody(e.target.value)}
+            />
+          </label>
+          {people.length > 0 && (
+            <fieldset className="erpWsPeople">
+              <legend>{bi('Let them know', 'इन्हें बताएँ')}</legend>
+              {people.map((p) => (
+                <label key={p.id}>
+                  <input
+                    type="checkbox"
+                    checked={tell.includes(p.id)}
+                    onChange={(e) =>
+                      setTell(
+                        e.target.checked
+                          ? [...tell, p.id]
+                          : tell.filter((t) => t !== p.id),
+                      )
+                    }
+                  />
+                  {p.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <button type="submit" disabled={busy || !body.trim()}>
+            {bi('Save note', 'नोट सेव करें')}
+          </button>
+        </form>
+      )}
+      {msg && (
+        <p className="erpWarn" role="alert">
+          {msg}
+        </p>
+      )}
+    </section>
+  );
+}

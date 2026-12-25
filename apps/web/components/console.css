@@ -1666,3 +1666,11 @@
 .erpWsBadge {
   font-weight: 700;
 }
+.erpDocNotes {
+  border-top: 1px solid var(--line);
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+}
+.erpDocNotes h4 {
+  margin: 0 0 0.4rem;
+}

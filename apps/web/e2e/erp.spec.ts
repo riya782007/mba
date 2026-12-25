@@ -2090,3 +2090,36 @@ test('team workspace: read a mention, add a task about an item and mark it done'
   ).toEqual([]);
   await space.screenshot({ path: info.outputPath('workspace.png') });
 });
+
+test('team notes on an item: read none, add one and tell a teammate', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Items', exact: true }).click();
+  await page.getByRole('button', { name: /TEE101 Crew Neck Tee/ }).click();
+  const notes = page.getByRole('region', { name: 'Team notes on TEE101' });
+  await expect(notes.getByText('No notes yet.')).toBeVisible();
+  await notes.getByLabel('Add a note').fill('Restock the black tees in M.');
+  await notes.getByRole('checkbox', { name: 'Asha' }).check();
+  await notes.getByRole('button', { name: 'Save note' }).click();
+  await expect(notes.getByText('Restock the black tees in M.')).toBeVisible();
+  await expect(notes.getByLabel('Add a note')).toHaveValue('');
+  // The note also shows in the team workspace, linked to the item.
+  await page.getByRole('button', { name: 'Team', exact: true }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Team workspace' })
+      .getByRole('button', { name: 'Item TEE101' }),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});

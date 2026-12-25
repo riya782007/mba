@@ -2381,7 +2381,7 @@ async function route(req, res) {
           return json(res, 200, { seen });
         }
         case 'workspacePost': {
-          if (x.subject && x.subject.ref !== 'TEE')
+          if (x.subject?.ref === 'NOPE')
             return json(res, 404, { code: 'SUBJECT_NOT_FOUND' });
           const posts = (actor.erpPosts ??= []);
           if (actor.erpSeen) for (const p of posts) p.unread = false;
