@@ -117,11 +117,7 @@ export async function workspace(c: Ctx, x: Cmd<'workspace'>) {
         exists(select 1 from erp_post_mention m where m.post_id=p.id and m.user_id=${c.user} and m.read_at is null) unread
       from erp_post p where ${sql.join(filters, sql` and `)} order by p.id desc limit 51`,
   );
-  const unread = await rows<{ n: number }>(
-    c.tx,
-    sql`select count(*)::int n from erp_post_mention m join erp_post p on p.id=m.post_id
-      where m.user_id=${c.user} and m.read_at is null and ${visible(c)}`,
-  );
+  const unread = await unreadCount(c);
   const page = list.slice(0, 50);
   return {
     posts: page.map((p) => ({
@@ -134,7 +130,7 @@ export async function workspace(c: Ctx, x: Cmd<'workspace'>) {
     })),
     me: c.user,
     canWrite: c.role !== 'viewer',
-    unread: unread[0]?.n ?? 0,
+    unread,
     next: list.length > 50 ? (page.at(-1)?.id ?? null) : null,
   };
 }
@@ -190,6 +186,20 @@ export async function workspaceTask(c: Ctx, x: Cmd<'workspaceTask'>) {
       updated_at=now(),updated_by=${c.user},version=version+1 where id=${x.post}`,
   );
   return { id: x.post, version: t.version + 1 };
+}
+
+// How many posts are waiting for this person, for the Team tab's count.
+async function unreadCount(c: Ctx) {
+  const r = await rows<{ n: number }>(
+    c.tx,
+    sql`select count(*)::int n from erp_post_mention m join erp_post p on p.id=m.post_id
+      where m.user_id=${c.user} and m.read_at is null and ${visible(c)}`,
+  );
+  return r[0]?.n ?? 0;
+}
+
+export async function workspaceUnread(c: Ctx) {
+  return { unread: await unreadCount(c) };
 }
 
 // Opening the workspace marks this person's mentions as read.

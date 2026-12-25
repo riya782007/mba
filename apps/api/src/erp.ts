@@ -66,6 +66,7 @@ import { platformId } from './shop';
 
 const READS = new Set([
   'workspace',
+  'workspaceUnread',
   'view',
   'connections',
   'paymentLinks',
@@ -170,6 +171,7 @@ function mayWrite(role: string, action: string) {
 // stay with back-office roles (owner, admin, accountant, viewer).
 const COUNTER_READS = new Set([
   'workspace',
+  'workspaceUnread',
   'view',
   'styles',
   'items',
@@ -551,6 +553,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return workspaceRules.workspacePost(c, x);
     case 'workspaceTask':
       return workspaceRules.workspaceTask(c, x);
+    case 'workspaceUnread':
+      return workspaceRules.workspaceUnread(c);
     case 'workspaceSeen':
       return workspaceRules.workspaceSeen(c);
     case 'dashboardBrief':

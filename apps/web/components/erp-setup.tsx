@@ -258,6 +258,23 @@ export function ErpSetup({ org }: { org: string }) {
       ? TABS
       : TABS.filter((t) => COUNTER_TABS.has(t));
   const [revision, remount] = useState(0);
+  // How many team posts wait for this person, shown on the Team tab and
+  // checked again every minute and on each change of tab.
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    if (!role || offline) return;
+    let live = true;
+    const check = () =>
+      call({ action: 'workspaceUnread' })
+        .then((r) => live && setUnread((r as { unread: number }).unread))
+        .catch(() => {});
+    void check();
+    const timer = setInterval(() => void check(), 60000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [call, role, offline, tab]);
   useEffect(() => {
     if (!role) return;
     function restore() {
@@ -414,6 +431,12 @@ export function ErpSetup({ org }: { org: string }) {
             onClick={() => navigate(name)}
           >
             {tabName[name]}
+            {name === 'team' && unread > 0 && tab !== 'team' && (
+              <span className="erpTabCount">
+                {' '}
+                {bi(`${unread} new`, `${unread} नए`)}
+              </span>
+            )}
           </button>
         ))}
       </nav>

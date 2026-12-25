@@ -2044,7 +2044,11 @@ test('team workspace: read a mention, add a task about an item and mark it done'
     headers: { 'x-playwright-fixture': '1' },
   });
   await page.goto('/erp?shop=' + shop);
-  await page.getByRole('button', { name: 'Team', exact: true }).click();
+  // The tab shows the waiting note from any screen.
+  await expect(
+    page.getByRole('button', { name: 'Team 1 new', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Team 1 new', exact: true }).click();
   const space = page.getByRole('region', { name: 'Team workspace' });
   await expect(
     space.getByText('Customer asked for a GST copy of this bill.'),
@@ -2109,7 +2113,7 @@ test('team notes on an item: read none, add one and tell a teammate', async ({
   await expect(notes.getByText('Restock the black tees in M.')).toBeVisible();
   await expect(notes.getByLabel('Add a note')).toHaveValue('');
   // The note also shows in the team workspace, linked to the item.
-  await page.getByRole('button', { name: 'Team', exact: true }).click();
+  await page.getByRole('button', { name: /^Team/ }).click();
   await expect(
     page
       .getByRole('region', { name: 'Team workspace' })
