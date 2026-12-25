@@ -202,11 +202,19 @@ export async function manageDomain(
       x.host.endsWith('.vercel.app')
     )
       return fail('INVALID_DOMAIN');
-    const id = v7();
+    let id = v7();
     const claim = await tx.execute(
       sql`insert into website_host(id,org_id,shop_id,hostname,channel,state,deadline) values(${id},${platform},${org},${x.host},${x.channel},'waiting',now()+interval '48 hours') on conflict do nothing`,
     );
-    if (!claim.rowCount) return fail('DOMAIN_TAKEN', 409);
+    if (!claim.rowCount) {
+      // A shop may add back a domain it removed earlier.
+      const back = await first<{ id: string }>(
+        tx,
+        sql`update website_host set state='waiting',channel=${x.channel},deadline=now()+interval '48 hours',check_at=null,updated_at=now() where hostname=${x.host} and shop_id=${org} and not managed and state='removed' returning id`,
+      );
+      if (!back) return fail('DOMAIN_TAKEN', 409);
+      id = back.id;
+    }
     return checkDomain(
       tx,
       platform,
@@ -231,11 +239,38 @@ export async function manageDomain(
     return { ok: true };
   }
   if (x.action === 'remove') {
-    await domainApi('remove', h.hostname);
-    await tx.execute(
-      sql`update website_host set state='removed',check_at=null,hostname=id::text||'.removed.invalid' where id=${h.id}`,
-    );
+    await retireHost(tx, h.id, h.hostname);
     return { ok: true };
   }
   return checkDomain(tx, platform, h);
+}
+// A shop's own newvora.in address. A wildcard DNS record already points every
+// such address at the storefront project, so adding it there is all it takes:
+// Vercel then issues the certificate itself. Retries come from the domain job.
+export async function registerManaged(tx: Tx, id: string, host: string) {
+  const call = async (op: 'add' | 'get' | 'verify') => {
+    try {
+      const d = domain.safeParse(await domainApi(op, host));
+      return d.success && d.data.name === host ? d.data : null;
+    } catch {
+      return null;
+    }
+  };
+  // Added already (by an earlier try) reads as taken, so look it up then.
+  const added = (await call('add')) ?? (await call('get'));
+  // Vercel asks for proof only if newvora.in itself is not yet proven to it.
+  const ok =
+    !!added && (added.verified || (await call('verify'))?.verified === true);
+  await tx.execute(
+    ok
+      ? sql`update website_host set check_at=null,updated_at=now() where id=${id}`
+      : sql`update website_host set check_at=now()+interval '10 minutes',updated_at=now() where id=${id}`,
+  );
+  return ok;
+}
+export async function retireHost(tx: Tx, id: string, host: string) {
+  await domainApi('remove', host).catch(() => undefined);
+  await tx.execute(
+    sql`update website_host set state='removed',check_at=null,updated_at=now() where id=${id}`,
+  );
 }

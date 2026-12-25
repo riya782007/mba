@@ -103,6 +103,8 @@ export const siteSettings = z.strictObject({
   logo: id.optional(),
   account: text.default('Razorpay'),
   social: socialProfile.optional(),
+  // Shows every visible product unless the trader hides it from the website.
+  autoList: z.boolean().optional(),
 });
 export type SiteSettings = z.infer<typeof siteSettings>;
 export const pageSort = z.enum([

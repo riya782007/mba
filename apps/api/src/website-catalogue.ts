@@ -30,7 +30,7 @@ export const lock = async (tx: Tx, org: string) => {
 export async function isPreviewMode(tx: Tx): Promise<boolean> {
   const grants = await rows<{ preview: boolean }>(
     tx,
-    sql`select (source='grant' and lower(coalesce(note,'')) like 'preview%') preview
+    sql`select (source='trial' or (source='grant' and lower(coalesce(note,'')) like 'preview%')) preview
       from shop_entitlement
       where feature in ('website_retail','website_trade')
         and starts_at<=now() and ends_at>now() and revoked_at is null`,
@@ -57,12 +57,13 @@ export async function live(tx: Tx, variants?: string[]) {
     sql`select v.id variant,p.id product,v.sku,p.name,v.colour,coalesce(p.details->>'category','') category,
  coalesce(p.details->>'subcategory','') subcategory,coalesce(p.details->>'style','') style,
  coalesce(p.details->>'tags','') tags,coalesce(v.polish,'') polish,coalesce(v.size,'') size,
- coalesce(p.details->>'style','') description,v.photo,l.trade,l.retail,
+ coalesce(p.details->>'style','') description,v.photo,coalesce(l.trade,false) trade,coalesce(l.retail,w.auto) retail,
  coalesce((v.pricing->>'rate')::int,v.rate_paise::int) rate,
  coalesce((b.config->'prices'->>v.id::text)::bigint,(v.pricing->>'wholesale')::bigint)::float8 wholesale,
  (v.pricing->>'mrp')::int mrp,coalesce((select sum(pieces) from stock where variant_id=v.id),0)::float8 available
- from variant v join product p on v.product_id=p.id join website_listing l on l.product_id=p.id
- left join billing_settings b on b.org_id=v.org_id where p.visible and (l.retail or l.trade)
+ from variant v join product p on v.product_id=p.id left join website_listing l on l.product_id=p.id
+ cross join (select coalesce((theme->>'autoList')::boolean,false) auto from website) w
+ left join billing_settings b on b.org_id=v.org_id where p.visible and (coalesce(l.retail,w.auto) or coalesce(l.trade,false))
  ${variants ? sql`and v.id=any(${sql.param(variants)}::uuid[])` : sql``} order by p.created_at desc,v.sku`,
   );
 }
