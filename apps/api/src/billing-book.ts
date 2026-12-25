@@ -22,6 +22,7 @@ import { fifo } from '@mba/ledger';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
+import { type Mode, type Paid, postBillingDoc } from './erp-channels';
 import { AccountProblem } from './errors';
 import { assertFeature } from './plans';
 
@@ -105,6 +106,20 @@ export class BillingBook {
       documents,
       entries,
     };
+  }
+  // ERP channel sales: the ERP copies final bills, credit notes and
+  // cancellations when the shop has picked a store for billing counter sales.
+  private erp(
+    kind: Parameters<typeof postBillingDoc>[1],
+    id: string,
+    paid: Paid,
+  ) {
+    const { tx, org, user } = this.s;
+    return postBillingDoc({ tx, org, user, role: 'billing' }, kind, id, paid);
+  }
+  private mode(name: string): Mode {
+    const kind = this.method(name).kind;
+    return kind === 'bank' ? 'wallet' : kind;
   }
   private method(name: string) {
     return (
@@ -381,6 +396,12 @@ export class BillingBook {
         r.id,
         customer,
       );
+    if (state === 'final' && (kind === 'cash' || kind === 'gst'))
+      await this.erp(
+        'sale',
+        r.id,
+        payments.map((p) => ({ mode: this.mode(p.method), amount: p.amount })),
+      );
     return r;
   }
   // A customer can have a general debit, an advance, or a credit left on
@@ -513,6 +534,14 @@ export class BillingBook {
     await tx.execute(
       sql`update bill set state='void',reason=${reason},version=version+1,updated_at=now(),updated_by=${user} where id=${d.id}`,
     );
+    if (active && (d.kind === 'cash' || d.kind === 'gst'))
+      await this.erp(
+        'void',
+        d.id,
+        refund && credit > 0
+          ? [{ mode: this.mode(refund), amount: -credit }]
+          : [],
+      );
     return credit;
   }
   private async credit(
@@ -603,7 +632,15 @@ export class BillingBook {
       sql`update bill set returned=${JSON.stringify(returned)}::jsonb,updated_by=${this.s.user},updated_at=now(),version=version+1 where id=${d.id}`,
     );
     await this.post('return', -credit, 'returns', d.id, a.customer, x.reason);
-    await this.payout(credit - Math.max(0, d.due), a.customer, x.refund, d.id);
+    const refunded = credit - Math.max(0, d.due);
+    await this.payout(refunded, a.customer, x.refund, d.id);
+    await this.erp(
+      'return',
+      note.id,
+      x.refund && refunded > 0
+        ? [{ mode: this.mode(x.refund), amount: -refunded }]
+        : [],
+    );
     return note;
   }
   async execute(x: Exclude<BillingCommand, { action: 'view' }>) {
@@ -708,6 +745,7 @@ export class BillingBook {
             x.refund,
             r.id,
           );
+          await this.erp('openReturn', r.id, []);
           return r;
         }
         if (x.kind === 'order') this.need('hold');

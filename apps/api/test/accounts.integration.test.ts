@@ -462,7 +462,7 @@ describe('authenticated account API', () => {
       const winner = loser === first ? second : first;
       expect(decisions.find((d) => d.state === 'accepted')?.erp).toBe('failed');
       let sync = await erp({ action: 'channelSales' });
-      expect(sync.counts).toEqual({ posted: 0, failed: 1 });
+      expect(sync.counts).toEqual({ posted: 0, failed: 1, skipped: 0 });
       expect(sync.channels).toMatchObject([
         { channel: 'website', siteCode: 'WEB1', active: true },
       ]);
@@ -482,7 +482,7 @@ describe('authenticated account API', () => {
         (await erp({ action: 'channelRetry', id: sync.sales[0].id }, 409)).code,
       ).toBe('ALREADY_POSTED');
       sync = await erp({ action: 'channelSales', status: 'failed' });
-      expect(sync.counts).toEqual({ posted: 1, failed: 0 });
+      expect(sync.counts).toEqual({ posted: 1, failed: 0, skipped: 0 });
       expect(sync.sales).toEqual([]);
       const posted = await db.withTenant(
         scope,
@@ -515,6 +515,7 @@ describe('authenticated account API', () => {
       expect((await erp({ action: 'channelSales' })).counts).toEqual({
         posted: 1,
         failed: 0,
+        skipped: 0,
       });
       await visit({ ...payload, key: randomUUID() }, 409);
       await db.withTenant(scope, (tx) =>
@@ -1228,6 +1229,68 @@ describe('authenticated account API', () => {
     const ring = line('Ring', 50),
       stud = line('Stud', 1);
     const customer = (await call({ action: 'customer', name: 'Sample' })).id;
+    // The ERP copies billing counter bills at the store the shop picks.
+    await db.withTenant({ orgId: shop, userId: actor.id }, (tx) =>
+      tx.execute(
+        sql`insert into shop_entitlement(org_id,id,feature,source,ends_at,note) values(${shop},${randomUUID()},'erp','grant',now()+interval '1 day','Test')`,
+      ),
+    );
+    const erp = async (x: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/me/erp/' + shop,
+        headers,
+        payload: x,
+      });
+      expect(r.statusCode, String(x.action) + r.body.slice(0, 160)).toBe(200);
+      return r.json();
+    };
+    const ist = new Date(Date.now() + 19800000);
+    const fy = ist.getUTCFullYear() - (ist.getUTCMonth() < 3 ? 1 : 0);
+    const unit = (
+      await erp({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Sample Jewels',
+        stateCode: '27',
+      })
+    ).id;
+    const counterStore = (
+      await erp({
+        action: 'site',
+        unit,
+        code: 'CTR1',
+        name: 'Counter store',
+        kind: 'store_coco',
+        stateCode: '27',
+      })
+    ).id;
+    await erp({
+      action: 'series',
+      unit,
+      docType: 'pos_bill',
+      fiscalYear: fy + '-' + String(fy + 1).slice(-2),
+      prefix: 'BK/',
+      width: 4,
+    });
+    await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' });
+    await erp({
+      action: 'channel',
+      channel: 'billing',
+      site: counterStore,
+      active: true,
+      version: 0,
+    });
+    const erpBills = () =>
+      db.withTenant(
+        { orgId: shop, userId: actor.id },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select b.doc_no no,b.channel,b.payable::int payable,b.round_off::int "roundOff",(select sum(qty)::int from erp_bill_line where bill_id=b.id) qty,(select string_agg(mode||':'||amount,',' order by mode) from erp_bill_tender where bill_id=b.id) tenders,(select doc_no from erp_bill r where r.id=b.ref_bill_id) ref from erp_bill b order by b.doc_no`,
+            )
+          ).rows,
+      );
     const input = {
       customer,
       counter: 'Main',
@@ -1272,6 +1335,54 @@ describe('authenticated account API', () => {
     );
     await call({ action: 'void', ...sale, version: 2, reason: 'Cancelled' });
     expect(await qty('Ring')).toBe(50);
+    // Sale on account, a 3-piece credit note, then the rest reversed.
+    expect(await erpBills()).toEqual([
+      {
+        no: 'BK/0001',
+        channel: 'billing',
+        payable: 200000,
+        roundOff: 0,
+        qty: 20,
+        tenders: 'credit:200000',
+        ref: null,
+      },
+      {
+        no: 'BK/0002',
+        channel: 'billing',
+        payable: -30000,
+        roundOff: 0,
+        qty: -3,
+        tenders: 'credit:-30000',
+        ref: 'BK/0001',
+      },
+      {
+        no: 'BK/0003',
+        channel: 'billing',
+        payable: -170000,
+        roundOff: 0,
+        qty: -17,
+        tenders: 'credit:-170000',
+        ref: 'BK/0001',
+      },
+    ]);
+    const erpStock = () =>
+      db.withTenant(
+        { orgId: shop, userId: actor.id },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select coalesce(sum(qty_left),0)::int layers,(select coalesce(sum(qty_left),0)::int from erp_stock_deficit) short from erp_stock_layer`,
+            )
+          ).rows[0],
+      );
+    // The ERP had no stock: the 20 sold were short, and the 20 that came
+    // back settled the shortfall, leaving nothing over.
+    expect(await erpStock()).toEqual({ layers: 0, short: 0 });
+    expect((await erp({ action: 'channelSales' })).counts).toEqual({
+      posted: 3,
+      failed: 0,
+      skipped: 0,
+    });
     const order = await call({
       action: 'save',
       kind: 'order',
@@ -1498,6 +1609,70 @@ describe('authenticated account API', () => {
     ]) {
       expect((await delegated(attempt)).statusCode).toBe(403);
     }
+    const before = (await erp({ action: 'channelSales' })).counts;
+    // A return with no original bill can't be an ERP return: it is listed.
+    await call({
+      action: 'save',
+      kind: 'openReturn',
+      reason: 'Old stock',
+      input: { ...input, lines: [line('Ring', 1)] },
+    });
+    // Recording switched off: the sale and its credit note wait, and posting
+    // the sale again brings its credit note along.
+    await erp({
+      action: 'channel',
+      channel: 'billing',
+      site: counterStore,
+      active: false,
+      version: 1,
+    });
+    const late = await call({
+      action: 'save',
+      kind: 'cash',
+      input: { ...input, lines: [line('Ring', 1)] },
+    });
+    await call({
+      action: 'return',
+      ...late,
+      index: 0,
+      pieces: 1,
+      reason: 'Size',
+    });
+    let synced = await erp({ action: 'channelSales', status: 'failed' });
+    expect(synced.counts).toEqual({
+      posted: before.posted,
+      failed: 2,
+      skipped: 1,
+    });
+    expect(
+      synced.sales.map((x: { kind: string; problem: string }) => [
+        x.kind,
+        x.problem,
+      ]),
+    ).toEqual([
+      ['return', 'SALE_NOT_IN_ERP'],
+      ['sale', 'CHANNEL_OFF'],
+      ['return', 'NO_ORIGINAL_BILL'],
+    ]);
+    await erp({
+      action: 'channel',
+      channel: 'billing',
+      site: counterStore,
+      active: true,
+      version: 2,
+    });
+    const waitingSale = synced.sales.find(
+      (x: { kind: string }) => x.kind === 'sale',
+    );
+    expect(
+      (await erp({ action: 'channelRetry', id: waitingSale.id })).status,
+    ).toBe('posted');
+    synced = await erp({ action: 'channelSales', status: 'failed' });
+    expect(synced.counts).toEqual({
+      posted: before.posted + 2,
+      failed: 0,
+      skipped: 1,
+    });
   }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),

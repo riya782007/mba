@@ -2254,7 +2254,20 @@ async function route(req, res) {
           const sales = (actor.erpChannelSales ??= [
             {
               id: randomUUID(),
+              channel: 'billing',
+              kind: 'return',
+              order: randomUUID(),
+              reference: 'OR/26-27/Main/0002',
+              status: 'skipped',
+              problem: 'NO_ORIGINAL_BILL',
+              attempts: 1,
+              billNo: null,
+              payable: null,
+            },
+            {
+              id: randomUUID(),
               channel: 'website',
+              kind: 'sale',
               order: randomUUID(),
               reference: 'CM/26-27/Website/0007',
               status: 'failed',
@@ -2264,25 +2277,24 @@ async function route(req, res) {
               payable: null,
             },
           ]);
-          const ch = actor.erpChannel;
-          const site = ch && sites.find((s) => s.id === ch.site);
+          const set = actor.erpChannels ?? {};
           return json(res, 200, {
-            channels: ch
-              ? [
-                  {
-                    channel: 'website',
-                    site: ch.site,
-                    siteCode: site.code,
-                    siteName: site.name,
-                    active: ch.active,
-                    version: ch.version,
-                  },
-                ]
-              : [],
+            channels: Object.entries(set).map(([channel, ch]) => {
+              const site = sites.find((s) => s.id === ch.site);
+              return {
+                channel,
+                site: ch.site,
+                siteCode: site.code,
+                siteName: site.name,
+                active: ch.active,
+                version: ch.version,
+              };
+            }),
             sales,
             counts: {
               posted: sales.filter((r) => r.status === 'posted').length,
               failed: sales.filter((r) => r.status === 'failed').length,
+              skipped: sales.filter((r) => r.status === 'skipped').length,
             },
           });
         }
@@ -2291,9 +2303,10 @@ async function route(req, res) {
           if (!site) return json(res, 404, { code: 'SITE_NOT_FOUND' });
           if (site.kind === 'unmanaged')
             return json(res, 422, { code: 'NOT_A_STOCK_SITE' });
-          if ((actor.erpChannel?.version ?? 0) !== x.version)
+          const set = (actor.erpChannels ??= {});
+          if ((set[x.channel]?.version ?? 0) !== x.version)
             return json(res, 409, { code: 'VERSION_CONFLICT' });
-          actor.erpChannel = {
+          set[x.channel] = {
             site: x.site,
             active: x.active,
             version: x.version + 1,
@@ -2303,7 +2316,7 @@ async function route(req, res) {
         case 'channelRetry': {
           const row = (actor.erpChannelSales ?? []).find((r) => r.id === x.id);
           if (!row) return json(res, 404, { code: 'NOT_FOUND' });
-          if (!actor.erpChannel)
+          if (!actor.erpChannels?.[row.channel])
             return json(res, 200, {
               id: x.id,
               status: 'failed',

@@ -1169,7 +1169,7 @@ export const erpCommand = z.discriminatedUnion('action', [
   // ---- Channel sales: website orders posted as ERP sales ----
   z.strictObject({
     action: z.literal('channel'),
-    channel: z.literal('website'),
+    channel: z.enum(['website', 'billing']),
     /** The store or warehouse whose stock and books take website sales. */
     site: id,
     active: z.boolean(),

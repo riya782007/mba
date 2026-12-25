@@ -29,26 +29,27 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 
 ## Migrations
 
-| Number | Feature              | Status                           |
-| ------ | -------------------- | -------------------------------- |
-| 0021   | Franchise sales      | live verified                    |
-| 0022   | Stock count          | live verified                    |
-| 0023   | Loyalty points       | live verified                    |
-| 0024   | Shopper consent      | live verified                    |
-| 0025   | Offline counter      | live verified                    |
-| 0026   | Card and UPI payouts | live verified                    |
-| 0027   | Shopper privacy      | live verified                    |
-| 0028   | One item list        | live verified                    |
-| 0029   | Data breach register | live verified                    |
-| 0030   | Salespeople          | live verified                    |
-| 0031   | Warehouse bins       | live verified                    |
-| 0032   | E-invoice addresses  | Claude, `feat/erp-einvoice-json` |
-| 0033   | Connections          | Claude, `feat/erp-connections`   |
-| 0034   | Payment links        | Claude, `feat/erp-payment-links` |
-| 0035   | WhatsApp messages    | Claude, `feat/erp-whatsapp-send` |
-| 0036   | Shipments            | Claude, `feat/erp-shiprocket`    |
-| 0037   | Website sales in ERP | Claude, `feat/erp-channel-sales` |
-| 0038   | next free            |                                  |
+| Number | Feature                | Status                           |
+| ------ | ---------------------- | -------------------------------- |
+| 0021   | Franchise sales        | live verified                    |
+| 0022   | Stock count            | live verified                    |
+| 0023   | Loyalty points         | live verified                    |
+| 0024   | Shopper consent        | live verified                    |
+| 0025   | Offline counter        | live verified                    |
+| 0026   | Card and UPI payouts   | live verified                    |
+| 0027   | Shopper privacy        | live verified                    |
+| 0028   | One item list          | live verified                    |
+| 0029   | Data breach register   | live verified                    |
+| 0030   | Salespeople            | live verified                    |
+| 0031   | Warehouse bins         | live verified                    |
+| 0032   | E-invoice addresses    | Claude, `feat/erp-einvoice-json` |
+| 0033   | Connections            | Claude, `feat/erp-connections`   |
+| 0034   | Payment links          | Claude, `feat/erp-payment-links` |
+| 0035   | WhatsApp messages      | Claude, `feat/erp-whatsapp-send` |
+| 0036   | Shipments              | Claude, `feat/erp-shiprocket`    |
+| 0037   | Website sales in ERP   | Claude, `feat/erp-channel-sales` |
+| 0038   | Billing counter in ERP | Claude, `feat/erp-billing-sales` |
+| 0039   | next free              |                                  |
 
 ## Scheduled reports
 
@@ -95,7 +96,7 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0036 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 and 0036 on 25 December, each with the owner's approval). 0037 is on `feat/erp-channel-sales`; the next free number is 0038.
+Verified through 0037 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035, 0036 and 0037 on 25 December, each with the owner's approval). 0038 is on `feat/erp-billing-sales`; the next free number is 0039.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 
