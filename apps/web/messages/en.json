@@ -383,7 +383,10 @@
     "why_network_error": "could not connect",
     "why_unreadable_reply": "reply could not be read",
     "why_wrong_answer": "read the sample wrongly",
-    "why_other": "failed"
+    "why_other": "failed",
+    "noKeys": "Bill reading is not set up yet: no AI key has been added for Newvora. Enter the bill by hand for now.",
+    "allowNow": "Allow AI to read my bills",
+    "consentOn": "Bill reading is on. Tap Read bill photo again."
   },
   "pos": {
     "counter": "Counter",

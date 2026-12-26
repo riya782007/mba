@@ -383,7 +383,10 @@
     "why_network_error": "कनेक्ट नहीं हुआ",
     "why_unreadable_reply": "जवाब पढ़ा नहीं जा सका",
     "why_wrong_answer": "नमूना गलत पढ़ा",
-    "why_other": "विफल"
+    "why_other": "विफल",
+    "noKeys": "बिल पढ़ना अभी चालू नहीं है: Newvora के लिए कोई AI key नहीं जोड़ी गई है। अभी बिल हाथ से भरें।",
+    "allowNow": "AI को मेरे बिल पढ़ने दें",
+    "consentOn": "बिल पढ़ना चालू है। Read bill photo फिर से दबाएँ।"
   },
   "pos": {
     "counter": "काउंटर",

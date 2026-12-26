@@ -69,7 +69,8 @@ export function Workspace({ org }: { org: string }) {
       jobs: Job[];
     }>(),
     [receipt, book] = useState<{ pieces: number; stickers: number }>(),
-    [quickKind, pickKind] = useState('quick');
+    [quickKind, pickKind] = useState('quick'),
+    [consentAsked, askConsent] = useState(false);
   const api = useCallback(
     (input: LabelCommand) =>
       accountRequest('/api/me/labels/' + org, 'POST', input),
@@ -113,6 +114,14 @@ export function Workspace({ org }: { org: string }) {
         AI_ALLOWANCE_EXHAUSTED: 'aiAllowance',
         AI_CONSENT_REQUIRED: 'aiConsent',
       };
+      if (code === 'AI_CONSENT_REQUIRED' && state?.can.owner) {
+        askConsent(true);
+        return;
+      }
+      if (code === 'AI_UNAVAILABLE' && !state?.providers?.length) {
+        say(t('noKeys'));
+        return;
+      }
       if (specific[code]) {
         say(t(specific[code]));
         return;
@@ -329,20 +338,36 @@ export function Workspace({ org }: { org: string }) {
                       disabled={!photo && !data.photo}
                       onClick={() =>
                         void work(async () => {
-                          const ref =
-                            data.photo ??
-                            id.parse(
-                              await api({
-                                action: 'upload',
-                                data: photo.split(',')[1] ?? '',
-                              }),
-                            ).id;
-                          edit({ ...data, photo: ref });
-                          const response = await api({
-                            action: 'read',
-                            id: ref,
-                            expected: Number(expected),
-                          });
+                          const raw = photo.split(',')[1] ?? '';
+                          // Without photo storage the photo is read as it
+                          // is and not kept, as in rungnna.
+                          let ref = data.photo;
+                          if (!ref)
+                            ref = await api({ action: 'upload', data: raw })
+                              .then((r) => id.parse(r).id)
+                              .catch((e: unknown) => {
+                                if (
+                                  e instanceof AccountRequestError &&
+                                  e.code === 'STORAGE_UNAVAILABLE' &&
+                                  raw
+                                )
+                                  return undefined;
+                                throw e;
+                              });
+                          if (ref) edit({ ...data, photo: ref });
+                          const response = await api(
+                            ref
+                              ? {
+                                  action: 'read',
+                                  id: ref,
+                                  expected: Number(expected),
+                                }
+                              : {
+                                  action: 'read',
+                                  data: raw,
+                                  expected: Number(expected),
+                                },
+                          );
                           const bill = fromRead(response, ref, data.rack);
                           edit(bill);
                           const lineCount = z
@@ -359,6 +384,30 @@ export function Workspace({ org }: { org: string }) {
                     </button>
                   </div>
                   <p>{t('policy')}</p>
+                  {consentAsked && can.owner && config && !config.consent && (
+                    <div className="notice" role="alert">
+                      <p>{t('consent')}</p>
+                      <button
+                        className="strong"
+                        onClick={() =>
+                          void work(async () => {
+                            await act({
+                              action: 'settings',
+                              version,
+                              config: settings.parse({
+                                ...config,
+                                consent: true,
+                              }),
+                            });
+                            askConsent(false);
+                            say(t('consentOn'));
+                          })
+                        }
+                      >
+                        {t('allowNow')}
+                      </button>
+                    </div>
+                  )}
                   {can.owner && data.photo && (
                     <label className="check">
                       <input
