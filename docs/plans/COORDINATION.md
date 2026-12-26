@@ -68,6 +68,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
+Codex is improving the purchase reader and printer setup on `feat/purchase-review-desk`. No migration.
+
 Claude linked the shop's billing and label items to the ERP item master (#62, merged). Migration 0028 (one unique index) still needs to run on production.
 
 Claude is adding label printing from ERP items and goods receipts on `feat/erp-print-labels`. It uses the Labels print queue (`print_job`, `counter_printer`). No migration.
