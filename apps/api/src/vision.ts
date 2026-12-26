@@ -98,10 +98,15 @@ export function configuration(p: Vision): Config | undefined {
     if (!Number.isSafeInteger(price) || price < 1 || price > 1000000000) return;
     return { key: 'oidc', model, price };
   }
+  // As in rungnna, a provider's key is enough to switch it on. The owner's
+  // consent in Labels settings still decides whether a shop's bills are sent.
+  // Any of these set to false switches every outside provider off at once.
+  const off = (name: string) =>
+    process.env[name]?.trim().toLowerCase() === 'false';
   if (
-    process.env.AI_ALLOW_CROSS_REGION !== 'true' ||
-    process.env.LABEL_EXTERNAL_AI !== 'true' ||
-    process.env.LABEL_PROCESSING_APPROVED !== 'true'
+    off('LABEL_EXTERNAL_AI') ||
+    off('AI_ALLOW_CROSS_REGION') ||
+    off('LABEL_PROCESSING_APPROVED')
   )
     return;
   const prefix = 'LABEL_' + p.toUpperCase() + '_';
@@ -516,12 +521,19 @@ export async function photos(
   ) {
     const bucket =
       process.env.LABEL_PRIVATE_BUCKET ?? process.env.MBA_FILES_BUCKET;
-    const id = x.action === 'upload' || x.action === 'probe' ? v7() : x.id;
+    const inline = x.action === 'read' && !x.id ? x.data : undefined;
+    if (x.action === 'read' && !x.id && !x.data)
+      return fail('INVALID_PHOTO', 422);
+    const id =
+      x.action === 'upload' || x.action === 'probe' || inline
+        ? v7()
+        : (x.id as string);
     let kept = false;
     const ref = await run(async (s) => {
       const { org, user, tx } = s;
       if (x.action === 'read' || x.action === 'probe') consent(s);
-      if (x.action !== 'probe' && !bucket) return fail('STORAGE_UNAVAILABLE');
+      if (x.action !== 'probe' && !inline && !bucket)
+        return fail('STORAGE_UNAVAILABLE');
       const object = 'org/' + org.toLowerCase() + '/bills/' + id + '.jpg';
       if (x.action !== 'photo') {
         if (
@@ -538,7 +550,7 @@ export async function photos(
         await tx.execute(
           sql`insert into purchase_photo(id,org_id,created_by,object_key,expires_at,keep,ready)values(${id},${org},${user},${object},now()+interval '90 days',false,false)`,
         );
-      else if (x.action !== 'probe') {
+      else if (x.action !== 'probe' && !inline) {
         const current = (
           await tx.execute<{ keep: boolean }>(
             sql`select keep from purchase_photo where id=${id} and object_key=${object} and ready and (keep or expires_at>now()) for update`,
@@ -554,6 +566,13 @@ export async function photos(
       return { Bucket: bucket, Key: object };
     });
     if (x.action === 'keep') return { ok: true };
+    if (inline)
+      return vision(
+        run,
+        await cleanPhoto(inline).catch(() => fail('INVALID_PHOTO', 422)),
+        x.action === 'read' ? x.expected : 0,
+        false,
+      );
     if (x.action === 'probe') {
       const sample = await sharp(
         Buffer.from(

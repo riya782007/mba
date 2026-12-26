@@ -304,7 +304,14 @@ export const labelCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...action('photo'), id }),
   z.strictObject({ ...action('keep'), id, keep: z.boolean() }),
   z.strictObject({ ...action('probe') }),
-  z.strictObject({ ...action('read'), id, expected: z.int().min(0).max(250) }),
+  // A stored photo by id, or the photo itself when the shop keeps no copies
+  // (no storage bucket): read once, keep nothing, as rungnna does.
+  z.strictObject({
+    ...action('read'),
+    id: id.optional(),
+    data: z.base64().max(950000).optional(),
+    expected: z.int().min(0).max(250),
+  }),
 ]);
 export type LabelCommand = z.infer<typeof labelCommand>;
 export function permissions(owner: boolean, granted: Permission[]) {
