@@ -301,7 +301,7 @@ export function Counter({ org }: { org: string }) {
     return (
       <main className="pos">
         <p role="status">{notice || t('working')}</p>
-        <a href="/plans">New Era Jewels</a>
+        <a href="/plans">Newvora</a>
       </main>
     );
   const v = view,

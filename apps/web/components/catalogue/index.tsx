@@ -118,7 +118,7 @@ export function Catalogue({ org }: { org: string }) {
   if (!v)
     return (
       <main className="pos">
-        <h1>New Era Jewels</h1>
+        <h1>Newvora</h1>
         <p role="status">{t(error || 'loading')}</p>
         {error && <button onClick={() => refresh()}>{t('retry')}</button>}
       </main>
@@ -165,7 +165,7 @@ export function Catalogue({ org }: { org: string }) {
               d="M0 12h28M7 3l7 22 7-22M7 12l7-9 7 9"
             />
           </svg>
-          New Era Jewels
+          Newvora
         </a>
         <div className="tools">
           <span>{v.shop}</span>
