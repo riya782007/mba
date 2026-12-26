@@ -8,13 +8,13 @@ import { signIn } from './sign-in';
 
 const shop = '66666666-6666-4666-8666-666666666666';
 
-test('ERP is a paid add-on and every setup and stock screen fits phones and desktops', async ({
+test('ERP locks after its trial and every setup and stock screen fits phones and desktops', async ({
   page,
 }, info) => {
   await signIn(page);
   await page.goto('/erp?shop=' + shop);
   await expect(
-    page.getByRole('heading', { name: 'Multi-store ERP is a paid add-on' }),
+    page.getByRole('heading', { name: 'Your free ERP trial has ended' }),
   ).toBeVisible();
   await page.request.post('http://127.0.0.1:3101/test/erp', {
     headers: { 'x-playwright-fixture': '1' },

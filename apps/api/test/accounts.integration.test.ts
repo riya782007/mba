@@ -2165,13 +2165,8 @@ describe('authenticated account API', () => {
         headers,
         payload,
       });
-    // ERP is a paid add-on: the trial does not include it.
-    const locked = await erp({ action: 'view' });
-    expect(locked.statusCode).toBe(402);
-    expect(locked.json()).toMatchObject({
-      code: 'feature_locked',
-      plan: 'erp',
-    });
+    // ERP is part of the free trial, so a new shop can try it at once.
+    expect((await erp({ action: 'view' })).statusCode).toBe(200);
 
     const admin = {
       sub: randomUUID(),
@@ -8703,6 +8698,7 @@ describe('authenticated account API', () => {
       'ai_labels',
       'billing',
       'catalogue_stock',
+      'erp',
       'website_retail',
     ]);
     const gate = () =>
@@ -8813,6 +8809,7 @@ describe('authenticated account API', () => {
     const first = billingView.parse((await page()).json());
     expect(first.shop.name).toBe('Plan Test Jewels');
     expect(first.shop.status).toBe('trial');
+    expect(first.shop.features).toContain('erp');
     expect(first.subscriptions).toEqual([]);
     expect(first.terms).toEqual({
       current: TERMS_VERSION,
@@ -8876,6 +8873,15 @@ describe('authenticated account API', () => {
     await bootstrap(bearer(stranger.sub));
     expect((await page(bearer(stranger.sub))).statusCode).toBe(403);
     identity = owner;
+    // When the trial ends without a paid ERP plan, ERP locks with a plan hint.
+    await postgres.ageShop(shop, 15);
+    const ended = await app.inject({
+      method: 'GET',
+      url: '/v1/me/access/' + shop + '/erp',
+      headers,
+    });
+    expect(ended.statusCode).toBe(402);
+    expect(ended.json()).toMatchObject({ code: 'feature_locked', plan: 'erp' });
     vi.unstubAllEnvs();
   }, 30000);
   it('binds signed test payments, rejects mismatch, deduplicates replay and applies grace', async () => {
@@ -9466,6 +9472,7 @@ describe('authenticated account API', () => {
       'ai_labels',
       'billing',
       'catalogue_stock',
+      'erp',
       'website_retail',
     ]);
   });

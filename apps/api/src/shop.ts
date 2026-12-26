@@ -135,9 +135,20 @@ export async function trial(c: Context, id: string) {
   const added = await c.tx
     .execute(sql`insert into shop_entitlement(id,org_id,feature,source,starts_at,ends_at,origin,created_by)
  select v.id,o.id,v.f::feature,'trial',o.created_at,o.created_at+interval '14 days',o.id,${c.user}
- from organization o cross join (values (${v7()}::uuid,'ai_labels'),(${v7()}::uuid,'billing'),(${v7()}::uuid,'catalogue_stock'),(${v7()}::uuid,'website_retail')) v(id,f)
+ from organization o cross join (values (${v7()}::uuid,'ai_labels'),(${v7()}::uuid,'billing'),(${v7()}::uuid,'catalogue_stock'),(${v7()}::uuid,'website_retail'),(${v7()}::uuid,'erp')) v(id,f)
  where o.id=${id} and not exists(select 1 from shop_entitlement where source='trial') on conflict do nothing`);
-  if (added.rowCount) await audit(c, 'trial.start', id, { days: 14 }, id);
+  if (added.rowCount) {
+    await audit(c, 'trial.start', id, { days: 14 }, id);
+    return;
+  }
+  // Shops whose trial began before ERP joined it get ERP for the rest of that same trial.
+  const erp = await c.tx
+    .execute(sql`insert into shop_entitlement(id,org_id,feature,source,starts_at,ends_at,origin,created_by,version)
+ select ${v7()},t.org_id,'erp','trial',t.starts_at,t.ends_at,t.origin,${c.user},t.version from shop_entitlement t
+ where t.source='trial' and t.revoked_at is null and t.ends_at>now()
+ and not exists(select 1 from shop_entitlement where source='trial' and feature='erp')
+ order by t.ends_at desc limit 1 on conflict do nothing`);
+  if (erp.rowCount) await audit(c, 'trial.erp', id, {}, id);
 }
 export async function summary(c: Context, id: string, owner = false) {
   await trial(c, id);
