@@ -70,7 +70,7 @@ Codex stabilized supplier product identity across catalogue imports on `fix/cata
 | Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
 | Data breach register (DPDP rule 7)  | Claude | `feat/erp-breach-register`   |
 
-Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
+Codex has implemented keyboard line entry on `feat/erp-entry-keys`. The `fix/erp-line-focus` follow-up moves focus to quantity as soon as the selected row appears. No migration.
 
 Codex implemented purchase review, packet barcodes and printer calibration on `feat/purchase-review-desk`. No migration.
 
