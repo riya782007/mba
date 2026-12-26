@@ -87,6 +87,8 @@ Claude is adding label printing from ERP items and goods receipts on `feat/erp-p
 
 ## Lanes for what's next
 
+Codex implemented marketplace stock simulation (test orders and spreadsheet snapshots) in `feat/erp-channel-stock`. No migration.
+
 Codex implemented a synthetic provider test lab in `feat/erp-integration-lab`. It has no live connections or migrations.
 
 Proposed split, so the two agents rarely touch the same screens. The owner
