@@ -928,7 +928,7 @@
     font-variant-numeric: tabular-nums;
   }
 }
-.posHits .erpRow[aria-selected='true'] {
+.posHits .erpRow[data-active] {
   background: var(--tint);
   box-shadow: inset 3px 0 0 var(--gem);
 }

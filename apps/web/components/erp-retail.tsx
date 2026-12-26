@@ -1051,7 +1051,6 @@ export function CounterTab({
           value={q}
           onChange={(e) => void search(e.target.value)}
           aria-controls="pos-hits"
-          aria-activedescendant={hitAt >= 0 ? 'pos-hit-' + hitAt : undefined}
           onKeyDown={(e) => {
             // Arrow keys walk the suggestions; Enter takes the one chosen,
             // or looks the typed code up exactly (barcode guns end in Enter).
@@ -1077,15 +1076,13 @@ export function CounterTab({
           }}
         />
         {hits.length > 0 && (
-          <div className="nejList posHits" id="pos-hits" role="listbox">
+          <div className="nejList posHits" id="pos-hits">
             {hits.map((h, i) => (
               <button
                 type="button"
                 className="erpRow"
                 key={h.id}
-                id={'pos-hit-' + i}
-                role="option"
-                aria-selected={i === hitAt}
+                data-active={i === hitAt || undefined}
                 onMouseEnter={() => setHitAt(i)}
                 onClick={() => add(h)}
               >
