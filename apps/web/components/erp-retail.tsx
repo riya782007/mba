@@ -28,6 +28,7 @@ import {
 import {
   type DeviceCounter,
   deviceId,
+  enqueueBill,
   isBusy,
   isNetworkError,
   keepWaiting,
@@ -35,7 +36,6 @@ import {
   loadCounter,
   loadSnapshot,
   localQuote,
-  nextNumber,
   saveCounter,
   saveSnapshot,
   searchItems,
@@ -227,6 +227,10 @@ const POINT_PROBLEM: Record<string, [string, string]> = {
   NO_INTERNET: [
     'No internet. Set up this counter for offline billing while online.',
     'इंटरनेट नहीं है। ऑफ़लाइन बिलिंग के लिए यह काउंटर इंटरनेट रहते सेट करें।',
+  ],
+  OFFLINE_COUNTER_CHANGED: [
+    'The active counter changed. Reload and check the counter before saving.',
+    'काउंटर बदल गया है। पेज फिर से खोलें और सहेजने से पहले काउंटर जाँचें।',
   ],
   OFFLINE_SAVE_AGAIN: [
     'The internet dropped. Tap Save bill again to keep it on this device.',
@@ -482,17 +486,7 @@ export function CounterTab({
         device,
         force,
       })) as DeviceCounter;
-      // Numbers this device used that have not reached the server yet.
-      const local = (await waiting(site)).flatMap((w) => {
-        const o = w.body.offline as
-          { counter: string; seq: number } | undefined;
-        return o && o.counter === r.id
-          ? [{ date: String(w.body.date), seq: o.seq }]
-          : [];
-      });
-      const c = { ...r, site, used: [...r.used, ...local] };
-      await saveCounter(c);
-      setCounter(c);
+      setCounter(await saveCounter({ ...r, site }));
       await refreshCopy();
       setProblem('');
     } catch (e) {
@@ -796,7 +790,8 @@ export function CounterTab({
       lines: cart.map((l) => ({ item: l.item, qty: l.qty })),
       manualBp,
     });
-    const { seq, no } = nextNumber(counter, date);
+    if (snap.site !== site || !device)
+      throw Object.assign(new Error(), { code: 'OFFLINE_COUNTER_CHANGED' });
     const payTenders = Object.entries(tenders)
       .filter(([, v]) => paise(v) !== 0)
       .map(([mode, v]) => ({ mode, amount: paise(v) }));
@@ -818,7 +813,6 @@ export function CounterTab({
       offline: {
         counter: counter.id,
         device,
-        seq,
         at: new Date().toISOString(),
         printedPayable: local.priced.payable,
         roundTo: snap.policy.roundTo,
@@ -827,18 +821,15 @@ export function CounterTab({
         lines: local.input.map((l) => ({ price: l.price, mrp: l.mrp })),
       },
     };
-    await keepWaiting({
-      clientRef: clientRef.current,
+    const { no, next, queue } = await enqueueBill(counter, {
+      clientRef: body.clientRef,
       site,
       created: Date.now(),
-      no,
       payable: local.priced.payable,
       body,
     });
-    const next = { ...counter, used: [...counter.used, { date, seq }] };
-    await saveCounter(next);
     setCounter(next);
-    setQueue(await waiting(site));
+    setQueue(queue);
     const p = local.priced;
     const names = new Map(snap.items.map((i) => [i.id, i.name]));
     // The bill is already kept: a paper that can't be built must not stop

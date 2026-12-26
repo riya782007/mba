@@ -60,6 +60,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
+Codex implemented atomic offline receipts across browser tabs on `fix/erp-offline-queue`. No migration.
+
 | Item                                | Agent  | Branch                       |
 | ----------------------------------- | ------ | ---------------------------- |
 | Billing POS workspace implemented   | Codex  | `feat/pos-workspace`         |

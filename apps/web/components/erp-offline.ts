@@ -1,6 +1,7 @@
 import { scan } from '@mba/billing';
 import {
   counterDocNo,
+  financialYearShort,
   type GstScheme,
   nextCounterSeq,
   NO_TAX_RULES,
@@ -119,12 +120,25 @@ const put = (key: string, value: unknown) =>
     return undefined;
   });
 
+// Generate the device identity only after obtaining the read/write lock.
 export async function deviceId(): Promise<string> {
-  const have = await get<string>('device');
-  if (have) return have;
-  const id = crypto.randomUUID();
-  await put('device', id);
-  return id;
+  const db = await open();
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const tx = db.transaction('kv', 'readwrite');
+      const store = tx.objectStore('kv'),
+        req = store.get('device');
+      let id: string;
+      req.onsuccess = () => {
+        id = req.result ?? crypto.randomUUID();
+        if (!req.result) store.add(id, 'device');
+      };
+      tx.oncomplete = () => resolve(id);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
 }
 
 export const loadSnapshot = (site: string) => get<Snapshot>('snap:' + site);
@@ -158,7 +172,119 @@ export async function keepPageOffline() {
 export const saveSnapshot = (s: Snapshot) => put('snap:' + s.site, s);
 export const loadCounter = (site: string) =>
   get<DeviceCounter>('counter:' + site);
-export const saveCounter = (c: DeviceCounter) => put('counter:' + c.site, c);
+
+// Serialise counter claims and receipts across tabs. Existing queues can
+// contain receipts written by a previous version before its counter update.
+function highWater(used: DeviceCounter['used']) {
+  const top = new Map<string, DeviceCounter['used'][number]>();
+  for (const n of used) {
+    const fy = financialYearShort(n.date);
+    if (n.seq > (top.get(fy)?.seq ?? 0)) top.set(fy, n);
+  }
+  return [...top.values()];
+}
+
+async function counterTransaction<T>(
+  site: string,
+  work: (
+    current: DeviceCounter | undefined,
+    pending: Waiting[],
+    store: IDBObjectStore,
+  ) => { next: DeviceCounter; result: T },
+) {
+  const db = await open();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(['kv', 'waiting'], 'readwrite', {
+        durability: 'strict',
+      });
+      const kv = tx.objectStore('kv'),
+        queue = tx.objectStore('waiting');
+      const key = 'counter:' + site;
+      const saved = kv.get(key),
+        rows = queue.index('site').getAll(site);
+      let result: T;
+      rows.onsuccess = () => {
+        try {
+          const update = work(
+            saved.result as DeviceCounter | undefined,
+            rows.result as Waiting[],
+            queue,
+          );
+          kv.put(update.next, key);
+          result = update.result;
+        } catch (e) {
+          tx.abort();
+          reject(e);
+        }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+function usedNumbers(counter: DeviceCounter, rows: Waiting[]) {
+  return rows.flatMap((w) => {
+    const o = w.body.offline as { counter: string; seq: number } | undefined;
+    return o?.counter === counter.id
+      ? [{ date: String(w.body.date), seq: o.seq }]
+      : [];
+  });
+}
+
+export const saveCounter = (claim: DeviceCounter) =>
+  counterTransaction(claim.site, (current, rows) => {
+    const used = highWater([
+      ...claim.used,
+      ...(current?.id === claim.id ? current.used : []),
+      ...usedNumbers(claim, rows),
+    ]);
+    const next = { ...claim, used };
+    return { next, result: next };
+  });
+
+export function enqueueBill(
+  counter: DeviceCounter,
+  bill: Omit<Waiting, 'no'> & {
+    body: { date: string; offline: { counter: string } };
+  },
+) {
+  return counterTransaction(bill.site, (current, rows, queue) => {
+    const { date, offline } = bill.body;
+    if (
+      !current ||
+      current.site !== bill.site ||
+      counter.site !== bill.site ||
+      counter.id !== current.id ||
+      current.id !== offline.counter ||
+      current.prefix !== counter.prefix
+    )
+      throw Object.assign(new Error(), { code: 'OFFLINE_COUNTER_CHANGED' });
+    const used = highWater([
+      ...current.used,
+      ...counter.used,
+      ...usedNumbers(current, rows),
+    ]);
+    const { no, seq } = nextNumber({ ...current, used }, date);
+    const row: Waiting = {
+      ...bill,
+      no,
+      body: { ...bill.body, offline: { ...offline, seq } },
+    };
+    queue.add(row);
+    const next = { ...current, used: highWater([...used, { date, seq }]) };
+    return {
+      next,
+      result: {
+        next,
+        no,
+        queue: [...rows, row].sort((a, b) => a.created - b.created),
+      },
+    };
+  });
+}
 
 export const waiting = (site: string) =>
   run<Waiting[]>('waiting', 'readonly', (s) =>
@@ -166,7 +292,11 @@ export const waiting = (site: string) =>
   ).then((list) => list.sort((a, b) => a.created - b.created));
 export const keepWaiting = (w: Waiting) =>
   run<undefined>('waiting', 'readwrite', (s) => {
-    s.put(w);
+    // An acknowledgement in another tab may already have removed it.
+    const existing = s.get(w.clientRef);
+    existing.onsuccess = () => {
+      if (existing.result?.site === w.site) s.put(w);
+    };
     return undefined;
   });
 export const sent = (clientRef: string) =>
