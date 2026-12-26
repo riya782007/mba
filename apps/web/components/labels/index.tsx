@@ -21,16 +21,25 @@ import {
   settings,
 } from '@mba/labels';
 import { useLocale, useTranslations } from 'next-intl';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { z } from 'zod';
 
+import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
 import { ThemeToggle } from '../theme-toggle';
 import { LabelStudio } from './label-studio';
 import {
   type Batch,
+  checkRow,
   compress,
   confirmed,
   empty,
@@ -39,6 +48,8 @@ import {
   fromRead,
   id,
   money,
+  nameMatches,
+  type Row,
   rupees,
   sampleDemoBill,
   type State,
@@ -72,6 +83,29 @@ export function Workspace({ org }: { org: string }) {
     [receipt, book] = useState<{ pieces: number; stickers: number }>(),
     [quickKind, pickKind] = useState('quick'),
     [consentAsked, askConsent] = useState(false);
+  const [selected, selectRow] = useState(0),
+    [sound, sounds] = useState(false),
+    [reading, readStatus] = useState(false),
+    [error, showError] = useState(false),
+    [zoom, resize] = useState(1);
+  const viewer = useRef<HTMLDialogElement>(null);
+  useEffect(() => sounds(isSfxEnabled()), []);
+  const checks = useMemo(
+    () => data.lines.map((l) => checkRow(l, state?.margin ?? null)),
+    [data.lines, state?.margin],
+  );
+  const issues = checks.flatMap((c, i) => (c.bad.size ? [i] : []));
+  const active = Math.min(selected, data.lines.length - 1);
+  const hasData = data.lines.some((l) => Object.values(l).some(Boolean));
+  const goTo = (i: number, key: keyof Row = 'name') => {
+    selectRow(i);
+    requestAnimationFrame(() => {
+      const cell = document.getElementById('purchase-' + i + '-' + key);
+      cell?.focus({ preventScroll: true });
+      cell?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      if (cell instanceof HTMLInputElement) cell.select();
+    });
+  };
   const api = useCallback(
     (input: LabelCommand) =>
       accountRequest('/api/me/labels/' + org, 'POST', input),
@@ -96,10 +130,13 @@ export function Workspace({ org }: { org: string }) {
   async function work(fn: () => Promise<void>) {
     if (busy) return;
     wait(true);
+    showError(false);
     say('');
     try {
       await fn();
     } catch (error) {
+      playSfx('warn');
+      showError(true);
       const code =
         error instanceof AccountRequestError
           ? error.code
@@ -148,12 +185,53 @@ export function Workspace({ org }: { org: string }) {
       );
     } finally {
       wait(false);
+      readStatus(false);
     }
   }
   const bar = (
     <header>
-      <a href="/plans">Newvora</a>
+      <a href="/plans">
+        <svg
+          aria-hidden="true"
+          width="25"
+          height="25"
+          viewBox="0 0 25 25"
+          fill="currentColor"
+        >
+          <path d="M1 13l6-1v11l-6 1zm8-6 6-1v16l-6 1zm8-5 6-1v20l-6 1z" />
+        </svg>
+        Newvora
+      </a>
       <span>{state?.shop}</span>
+      <button
+        className="audio-toggle"
+        aria-label={bi('Sound effects', 'ध्वनि संकेत')}
+        aria-pressed={sound}
+        onClick={() => {
+          sounds(!sound);
+          setSfxEnabled(!sound);
+          if (!sound) playSfx('tap');
+        }}
+      >
+        <svg
+          width="19"
+          height="19"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          fill="none"
+        >
+          <path d="M3 9h4l5-5v16l-5-5H3Z" />
+          <path
+            d={
+              sound
+                ? 'M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14'
+                : 'M16 10l5 5m0-5-5 5'
+            }
+          />
+        </svg>
+      </button>
       <a
         href={
           '/' +
@@ -188,6 +266,8 @@ export function Workspace({ org }: { org: string }) {
     await api(input);
     await refresh();
     say(t('saved'));
+    if (input.action === 'confirm' || input.action === 'printer')
+      playSfx('success');
   };
   async function send(job: Batch) {
     const answer = z
@@ -218,6 +298,8 @@ export function Workspace({ org }: { org: string }) {
     }
   }
   const reset = () => {
+    selectRow(0);
+    showError(false);
     edit(fresh());
     show('');
     count('');
@@ -283,46 +365,29 @@ export function Workspace({ org }: { org: string }) {
         </form>
       </div>
       {(busy || notice) && (
-        <p className="labelStatus" role="status">
-          {busy ? t('working') : notice}
+        <p className="labelStatus" data-error={error} role="status">
+          {reading
+            ? bi(
+                'Reading handwriting and checking rows…',
+                'लिखावट और पंक्तियाँ जाँची जा रही हैं…',
+              )
+            : busy
+              ? t('working')
+              : notice}
         </p>
       )}
       <fieldset disabled={busy}>
         {tab === 'purchase' && enabled.purchase && (
           <div className="billSplit">
             <aside>
-              <h1>{t('photo')}</h1>
+              <div className="desk-title">
+                <h1>{t('photo')}</h1>
+                <span>{bi('AI reader', 'AI रीडर')}</span>
+              </div>
               <p>{t('guide')}</p>
               {can.read && (
                 <>
-                  <label className="upload">
-                    {photo ? (
-                      <img
-                        alt={t('photo')}
-                        src={photo}
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      <span aria-hidden="true">＋</span>
-                    )}
-                    {t('upload')}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f)
-                          void work(async () => {
-                            const src = await compress(f);
-                            show(src);
-                            retain(false);
-                            edit({ ...data, photo: undefined });
-                            book(undefined);
-                          });
-                      }}
-                    />
-                  </label>
-                  <div className="flexLine">
+                  <div className="flexLine read-action">
                     <label>
                       {t('rows')}
                       <input
@@ -339,6 +404,17 @@ export function Workspace({ org }: { org: string }) {
                       disabled={!photo && !data.photo}
                       onClick={() =>
                         void work(async () => {
+                          if (
+                            hasData &&
+                            !window.confirm(
+                              bi(
+                                'Replace the current items with a fresh reading?',
+                                'मौजूदा सामान को दोबारा पढ़े गए विवरण से बदलें?',
+                              ),
+                            )
+                          )
+                            return;
+                          readStatus(true);
                           const raw = photo.split(',')[1] ?? '';
                           // Without photo storage the photo is read as it
                           // is and not kept, as in rungnna.
@@ -371,19 +447,119 @@ export function Workspace({ org }: { org: string }) {
                           );
                           const bill = fromRead(response, ref, data.rack);
                           edit(bill);
+                          const first = bill.lines.findIndex(
+                            (l) => checkRow(l, state.margin).bad.size > 0,
+                          );
+                          selectRow(Math.max(0, first));
                           const lineCount = z
                             .object({ lineCount: z.number().nullish() })
                             .parse(response).lineCount;
                           if (!expected && lineCount && lineCount <= 250)
                             count(String(lineCount));
-                          if (Number(expected) > bill.lines.length)
-                            say(t('incomplete'));
+                          const target = Number(expected) || lineCount;
+                          const mismatch =
+                            target && target !== bill.lines.length;
+                          const needsCheck =
+                            first >= 0 ||
+                            mismatch ||
+                            summary(bill, state.margin)?.mismatch;
+                          playSfx(needsCheck ? 'warn' : 'scan');
+                          say(
+                            bi(
+                              'Read ' +
+                                bill.lines.length +
+                                ' rows. Check against the photo before saving.',
+                              bill.lines.length +
+                                ' पंक्तियाँ पढ़ीं। सहेजने से पहले फ़ोटो से मिलाएँ।',
+                            ),
+                          );
+                          if (window.innerWidth <= 760)
+                            requestAnimationFrame(() =>
+                              document
+                                .querySelector('.billContent')
+                                ?.scrollIntoView({ behavior: 'instant' }),
+                            );
                         })
                       }
                     >
                       {t('read')}
                     </button>
                   </div>
+                  <label className="upload">
+                    {photo ? (
+                      <img
+                        alt={t('photo')}
+                        src={photo}
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span aria-hidden="true">＋</span>
+                    )}
+                    {t('upload')}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f)
+                          void work(async () => {
+                            const src = await compress(f);
+                            show(src);
+                            playSfx('tap');
+                            retain(false);
+                            edit({ ...data, photo: undefined });
+                            book(undefined);
+                          });
+                      }}
+                    />
+                  </label>
+
+                  {photo && (
+                    <>
+                      <button
+                        className="zoom-photo"
+                        type="button"
+                        onClick={() => {
+                          resize(1);
+                          viewer.current?.showModal();
+                        }}
+                      >
+                        {bi('Enlarge photo', 'फ़ोटो बड़ी करें')}
+                      </button>
+                      <dialog
+                        ref={viewer}
+                        className="photo-viewer"
+                        aria-label={t('photo')}
+                      >
+                        <div className="flexLine">
+                          <button
+                            disabled={zoom <= 1}
+                            onClick={() => resize(zoom - 0.5)}
+                          >
+                            −
+                          </button>
+                          <b>{zoom * 100}%</b>
+                          <button
+                            disabled={zoom >= 4}
+                            onClick={() => resize(zoom + 0.5)}
+                          >
+                            +
+                          </button>
+                          <button onClick={() => viewer.current?.close()}>
+                            {bi('Close', 'बंद करें')}
+                          </button>
+                        </div>
+                        <div className="photo-scroll">
+                          <img
+                            src={photo}
+                            alt={t('photo')}
+                            referrerPolicy="no-referrer"
+                            style={{ width: zoom * 100 + '%' }}
+                          />
+                        </div>
+                      </dialog>
+                    </>
+                  )}
                   <p>{t('policy')}</p>
                   {consentAsked && can.owner && config && !config.consent && (
                     <div className="notice" role="alert">
@@ -441,6 +617,7 @@ export function Workspace({ org }: { org: string }) {
                       resume(d);
                       const { expected: rows, ...saved } = d.payload;
                       edit(saved);
+                      selectRow(0);
                       show('');
                       retain(false);
                       count(rows ? String(rows) : '');
@@ -465,7 +642,7 @@ export function Workspace({ org }: { org: string }) {
                 </button>
               )}
               {state.stock.length > 0 && (
-                <section>
+                <section className="stock-list">
                   <h3>{t('stock')}</h3>
                   {state.stock.map((v) => (
                     <p key={v.sku + v.rack}>
@@ -477,10 +654,19 @@ export function Workspace({ org }: { org: string }) {
             </aside>
             <div className="billContent">
               <div className="flexLine">
-                <h2>{t('lines')}</h2>
+                <h2>
+                  {t('lines')} <span>{data.lines.length}</span>
+                </h2>
                 <button
                   type="button"
                   onClick={() => {
+                    if (
+                      (hasData || data.supplier || photo) &&
+                      !window.confirm(t('confirmNew'))
+                    )
+                      return;
+                    selectRow(0);
+                    resume(undefined);
                     const existingRack = state.racks[0]?.code;
                     if (existingRack) {
                       edit(sampleDemoBill(existingRack));
@@ -578,97 +764,237 @@ export function Workspace({ org }: { org: string }) {
               {!state.racks.length && can.design && (
                 <button onClick={() => go('settings')}>{t('addRack')}</button>
               )}
-              <p>{t('protect')}</p>
-              {data.lines.map((line, i) => {
-                const result = review?.lines[i];
-                const update = (k: string, v: string) =>
-                  edit({
-                    ...data,
-                    lines: data.lines.map((l, j) =>
-                      j === i ? { ...l, [k]: v } : l,
-                    ),
-                  });
-                const supplier = state.suppliers.find(
-                  (s) => normalize(s.name) === normalize(data.supplier),
-                );
-                const prior = supplier?.defaults[normalize(line.name)];
-                return (
-                  <section key={i} className="reviewRow">
-                    <div className="billGrid">
-                      {fields.map((k) => (
-                        <label key={k}>
-                          {t(k)}
-                          {k === 'unit' ? (
-                            <select
-                              value={line[k]}
-                              onChange={(e) => update(k, e.target.value)}
-                            >
-                              <option value="">{t('select')}</option>
-                              {(
-                                ['piece', 'packet', 'dozen', 'box'] as const
-                              ).map((u) => (
-                                <option value={u} key={u}>
-                                  {t(u)}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input
-                              value={line[k]}
-                              inputMode={
-                                ['sr', 'name', 'article', 'colour'].includes(k)
-                                  ? 'text'
-                                  : 'decimal'
-                              }
-                              placeholder={
-                                k === 'stickers'
-                                  ? String(result?.stickers ?? '')
-                                  : k === 'rate'
-                                    ? rupees(result?.rate)
-                                    : k === 'pack' && line.unit === 'dozen'
-                                      ? '12'
-                                      : ''
-                              }
-                              onChange={(e) => update(k, e.target.value)}
-                            />
-                          )}
-                        </label>
-                      ))}
+              <div className="match-strip">
+                {data.supplier &&
+                  nameMatches(
+                    state.suppliers.map((s) => s.name),
+                    data.supplier,
+                  )
+                    .filter((n) => n !== data.supplier)
+                    .map((n) => (
                       <button
-                        aria-label={t('remove')}
-                        disabled={data.lines.length === 1}
-                        onClick={() =>
-                          edit({
-                            ...data,
-                            lines: data.lines.filter((_, j) => i !== j),
-                          })
-                        }
+                        key={n}
+                        onClick={() => edit({ ...data, supplier: n })}
                       >
-                        ×
+                        {n}
                       </button>
-                    </div>
-                    {typeof prior === 'number' && !line.pack && (
-                      <button onClick={() => update('pack', String(prior))}>
-                        {t('pack')} · {prior}
+                    ))}
+              </div>
+              <p>{t('protect')}</p>
+              <div className="review-list">
+                {data.lines.map((line, i) => {
+                  const check = checks[i];
+                  const result = review?.lines[i] ?? check?.result;
+                  const problem = !!check?.bad.size && hasData;
+                  const update = (k: string, v: string) =>
+                    edit({
+                      ...data,
+                      lines: data.lines.map((l, j) =>
+                        j === i ? { ...l, [k]: v } : l,
+                      ),
+                    });
+                  const supplier = state.suppliers.find(
+                    (s) => normalize(s.name) === normalize(data.supplier),
+                  );
+                  const prior = supplier?.defaults[normalize(line.name)];
+                  return (
+                    <section
+                      key={i}
+                      className="reviewRow"
+                      data-active={active === i}
+                      data-problem={problem}
+                    >
+                      <button
+                        className="row-summary"
+                        type="button"
+                        aria-expanded={active === i}
+                        onClick={() => goTo(i)}
+                      >
+                        <b>{line.sr || String(i + 1).padStart(2, '0')}</b>
+                        <strong>
+                          {line.name || bi('Item details', 'सामान का विवरण')}
+                        </strong>
+                        <span>
+                          {line.quantity && line.cost
+                            ? line.quantity + ' × ₹' + line.cost
+                            : line.article}
+                        </span>
+                        <span>{result ? '₹' + rupees(result.goods) : ''}</span>
+                        <span>
+                          {problem
+                            ? bi('Check', 'जाँचें')
+                            : result
+                              ? bi('Checked', 'जाँचा')
+                              : bi('Edit', 'भरें')}
+                        </span>
                       </button>
-                    )}
-                    {result && (
-                      <p>
-                        {result.pieces} {t('pieces')} · ₹
-                        {rupees(result.unitCost)} / {t('piece')} ·{' '}
-                        {t(result.calculated ? 'auto' : 'explicit')} ₹
-                        {rupees(result.rate)} · {result.stickers}{' '}
-                        {t('stickers')} {result.mismatch && '⚠'}
-                      </p>
-                    )}
-                  </section>
-                );
-              })}
+                      {active === i && (
+                        <div className="row-editor">
+                          <div
+                            className="billGrid"
+                            onKeyDown={(e) => {
+                              if (
+                                e.key !== 'Enter' ||
+                                e.nativeEvent.isComposing ||
+                                !(e.target instanceof HTMLInputElement)
+                              )
+                                return;
+                              e.preventDefault();
+                              const next = i + (e.shiftKey ? -1 : 1);
+                              if (next < 0 || next >= 250) return;
+                              if (next === data.lines.length) {
+                                if (!Object.values(line).some(Boolean)) return;
+                                edit({
+                                  ...data,
+                                  lines: [...data.lines, empty],
+                                });
+                              }
+                              goTo(next, e.target.dataset.key as keyof Row);
+                            }}
+                          >
+                            {fields.map((k) => (
+                              <label key={k}>
+                                {t(k)}
+                                {k === 'unit' ? (
+                                  <select
+                                    id={'purchase-' + i + '-' + k}
+                                    aria-invalid={problem && check?.bad.has(k)}
+                                    value={line[k]}
+                                    onChange={(e) => update(k, e.target.value)}
+                                  >
+                                    <option value="">{t('select')}</option>
+                                    {(
+                                      [
+                                        'piece',
+                                        'packet',
+                                        'dozen',
+                                        'box',
+                                      ] as const
+                                    ).map((u) => (
+                                      <option value={u} key={u}>
+                                        {t(u)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    id={'purchase-' + i + '-' + k}
+                                    data-key={k}
+                                    aria-invalid={problem && check?.bad.has(k)}
+                                    value={line[k]}
+                                    inputMode={
+                                      [
+                                        'sr',
+                                        'name',
+                                        'article',
+                                        'colour',
+                                      ].includes(k)
+                                        ? 'text'
+                                        : 'decimal'
+                                    }
+                                    placeholder={
+                                      k === 'stickers'
+                                        ? String(result?.stickers ?? '')
+                                        : k === 'rate'
+                                          ? rupees(result?.rate)
+                                          : k === 'pack' &&
+                                              line.unit === 'dozen'
+                                            ? '12'
+                                            : ''
+                                    }
+                                    onChange={(e) => update(k, e.target.value)}
+                                  />
+                                )}
+                              </label>
+                            ))}
+                            <button
+                              aria-label={t('remove')}
+                              disabled={data.lines.length === 1}
+                              onClick={() => {
+                                edit({
+                                  ...data,
+                                  lines: data.lines.filter((_, j) => i !== j),
+                                });
+                                selectRow(Math.min(i, data.lines.length - 2));
+                              }}
+                            >
+                              ×
+                            </button>
+                          </div>
+                          {problem && check && (
+                            <p className="row-warning">
+                              {bi('Check', 'जाँचें')} ·{' '}
+                              {[...check.bad].map((k) => t(k)).join(' · ')}
+                            </p>
+                          )}
+                          <div className="match-strip">
+                            {check &&
+                              (['cost', 'quantity'] as const).map(
+                                (k) =>
+                                  check.hints[k] && (
+                                    <button
+                                      key={k}
+                                      onClick={() =>
+                                        update(k, check.hints[k] ?? '')
+                                      }
+                                    >
+                                      {bi('From line total', 'राशि से')} · {t(k)}{' '}
+                                      {check.hints[k]}
+                                    </button>
+                                  ),
+                              )}
+                            {nameMatches(
+                              state.stock.map((p) => p.name),
+                              line.name,
+                            )
+                              .filter((n) => n !== line.name)
+                              .map((n) => (
+                                <button
+                                  key={n}
+                                  onClick={() => update('name', n)}
+                                >
+                                  {n}
+                                </button>
+                              ))}
+                            {i > 0 && !line.name && data.lines[i - 1]?.name && (
+                              <button
+                                onClick={() =>
+                                  update('name', data.lines[i - 1]?.name ?? '')
+                                }
+                              >
+                                {bi('Same item as above', 'ऊपर वाला सामान')}
+                              </button>
+                            )}
+                          </div>
+                          {typeof prior === 'number' && !line.pack && (
+                            <button
+                              onClick={() => update('pack', String(prior))}
+                            >
+                              {t('pack')} · {prior}
+                            </button>
+                          )}
+                          {result && (
+                            <p>
+                              {result.pieces} {t('pieces')} · ₹
+                              {rupees(result.unitCost)} / {t('piece')} ·{' '}
+                              {t(result.calculated ? 'auto' : 'explicit')} ₹
+                              {rupees(result.rate)} · {result.stickers}{' '}
+                              {t('stickers')} {result.mismatch && '⚠'}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
               <div className="flexLine">
                 <button
-                  onClick={() =>
-                    edit({ ...data, lines: [...data.lines, empty] })
-                  }
+                  disabled={data.lines.length >= 250}
+                  onClick={() => {
+                    edit({ ...data, lines: [...data.lines, empty] });
+                    goTo(data.lines.length);
+                  }}
                 >
                   ＋ {t('add')}
                 </button>
@@ -777,7 +1103,37 @@ export function Workspace({ org }: { org: string }) {
               ) : !review && data.supplier ? (
                 <p role="alert">{t('incomplete')}</p>
               ) : null}
-              <div className="flexLine">
+              <div className="flexLine purchase-actions">
+                <div className="purchase-check">
+                  {hasData && issues.length ? (
+                    <button
+                      className="check-next"
+                      onClick={() => {
+                        const i =
+                          issues.find((n) => n > active) ?? issues[0] ?? 0;
+                        goTo(i, [...(checks[i]?.bad ?? [])][0]);
+                      }}
+                    >
+                      {bi('Check rows', 'पंक्तियाँ जाँचें')} · {issues.length} →
+                    </button>
+                  ) : (
+                    <strong>
+                      {t('payable')} ·{' '}
+                      {review ? '₹' + rupees(review.payable) : '—'}
+                    </strong>
+                  )}
+                  <small>
+                    {review
+                      ? t('result', {
+                          pieces: review.lines.reduce(
+                            (n, r) => n + r.pieces,
+                            0,
+                          ),
+                          stickers: review.stickers,
+                        })
+                      : bi('Review before saving', 'सहेजने से पहले जाँचें')}
+                  </small>
+                </div>
                 {can.read && (
                   <button
                     onClick={() =>
@@ -823,6 +1179,7 @@ export function Workspace({ org }: { org: string }) {
                           }),
                         );
                         book(saved);
+                        playSfx('success');
                         resume(undefined);
                         await refresh();
                         if (can.print && saved.stickers) go('queue');
@@ -1028,9 +1385,11 @@ export function Workspace({ org }: { org: string }) {
           </form>
         )}
         {tab === 'settings' && enabled.settings && (
-          <div className="single">
-            <h1>{t('settings')}</h1>
-            <ExpertHelp topic="labels" compact />
+          <div className="single label-preferences">
+            <div className="settings-head">
+              <h1>{t('settings')}</h1>
+              <ExpertHelp topic="labels" compact />
+            </div>
             <form
               className="flexLine"
               onSubmit={form((f) =>

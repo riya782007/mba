@@ -24,6 +24,10 @@ describe('offline counter resend', () => {
 
 describe('shop labels at the ERP counter', () => {
   it('reads the code and pieces from each label the shop prints', () => {
+    expect(labelScan('BOX:KND101G:12')).toEqual({
+      code: 'KND101G',
+      pieces: 12,
+    });
     expect(labelScan('RJ2-KND101G-6-29900')).toEqual({
       code: 'KND101G',
       pieces: 6,

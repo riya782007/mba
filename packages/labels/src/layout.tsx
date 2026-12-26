@@ -2,7 +2,7 @@ import { ownPayload } from '@mba/scan';
 import { memo } from 'react';
 
 import { type BagLabel, bagLabelCfg, bagPayload } from './bag-labels';
-import { renderLabelSvg } from './label-artwork';
+import { labelArtworkGeometry,renderLabelSvg } from './label-artwork';
 import { fakeLetterPool } from './label-cost-code';
 import {
   DEFAULT_LABEL_DENSITY,
@@ -541,6 +541,40 @@ export const PRESETS: { key: string; name: string; cfg: Partial<LabelCfg> }[] =
         pad: 1.6,
       },
     },
+    // Alternate die cuts can have the same label count but different pitch.
+    ...(
+      [
+        ['die-65', 37.8, 21.2, 5, 13, 2.5, 0, 4.5, 11.2],
+        ['die-48', 45.7, 22.5, 4, 12, 2.5, 0, 8, 13.5],
+        ['die-40', 45.7, 25.4, 4, 10, 2.5, 0, 8, 21.5],
+        ['die-24', 63.5, 33.9, 3, 8, 2.5, 0, 7.2, 12.7],
+        ['die-64', 23, 33, 8, 8, 2, 2, 6, 8],
+      ] as const
+    ).map(([key, w, h, cols, rows, gapX, gapY, left, top]) => ({
+      key,
+      name: 'A4 die-cut · ' + cols * rows + ' (' + w + ' × ' + h + ' mm)',
+      cfg: {
+        mode: 'sheet' as const,
+        driverPaper: false,
+        edgeR: undefined,
+        shape: 'rect' as const,
+        offX: 0,
+        offY: 0,
+        w,
+        h,
+        cols,
+        rows,
+        gapX,
+        gapY,
+        left,
+        top,
+        sheetW: 210,
+        sheetH: 297,
+        qr: w < 30 ? 10 : 15,
+        font: 5.5,
+        pad: 1,
+      },
+    })),
     {
       key: 'custom',
       name: 'Custom label size & layout',
@@ -730,11 +764,17 @@ export function validateLabelPrint(cfg: LabelCfg, jobs: Job[]) {
       cfg.rows > 100 ||
       ![cfg.sheetW, cfg.sheetH].every((n) => Number.isFinite(n) && n > 0) ||
       ![cfg.top, cfg.left].every((n) => Number.isFinite(n) && n >= 0) ||
-      cellBox(cfg, cfg.cols - 1, 0).w < cfg.qr + cfg.pad * 2 + 8 ||
+      (cfg.startCell ?? 0) >= cfg.rows * cfg.cols ||
+      cfg.left + cfg.offX < 0 ||
+      cfg.top + cfg.offY < 0 ||
+      cellBox(cfg, cfg.cols - 1, 0).w <
+        (cfg.symbology && cfg.symbology !== 'qr' ? 0 : cfg.qr) +
+          cfg.pad * 2 +
+          8 ||
       (cfg.edgeR === undefined &&
-        cfg.left + cfg.cols * cfg.w + (cfg.cols - 1) * cfg.gapX >
+        cfg.left + cfg.offX + cfg.cols * cfg.w + (cfg.cols - 1) * cfg.gapX >
           cfg.sheetW + 0.01) ||
-      cfg.top + cfg.rows * cfg.h + (cfg.rows - 1) * cfg.gapY >
+      cfg.top + cfg.offY + cfg.rows * cfg.h + (cfg.rows - 1) * cfg.gapY >
         cfg.sheetH + 0.01)
   )
     throw new Error('Labels do not fit the selected sheet');
@@ -784,6 +824,28 @@ export function validateLabelPrint(cfg: LabelCfg, jobs: Job[]) {
       j.bag ? bagPayload(j.bag) : j.tag || validateLegacyCopy(j),
     );
   }
+}
+// Describe the exact sample that goes to the printer, including the
+// narrowest column on a multi-column roll or sheet.
+export function stickerProof(cfg: LabelCfg, job: Job) {
+  validateLabelPrint(cfg, [job]);
+  const last = cfg.cols - 1;
+  const w =
+    cfg.mode === 'sheet'
+      ? cellBox(cfg, last, 0).w
+      : Math.min(
+          cfg.w,
+          (cfg.edgeR ?? Infinity) - cfg.offX - last * (cfg.w + cfg.gapX),
+        );
+  const g = labelArtworkGeometry({ ...cfg, w }, job.p, job.qtyOnLabel);
+  const moduleDots = g.barcode1d
+    ? Math.floor(
+        ((g.shape === 'dumbbell' ? g.wingW : g.printableW - g.brand) -
+          2 * g.pad) /
+          g.barcode1d.modules.length,
+      )
+    : g.qr.moduleDots;
+  return { payload: g.payload, moduleDots };
 }
 export const LabelView = memo(function LabelView({
   cfg,
@@ -877,7 +939,7 @@ export const printerSig = (c: LabelCfg) =>
     c.printableW ?? '',
     c.neckW ?? '',
     c.foldFlip ? 1 : 0,
-    c.symbology || 'qr',
+    c.symbology && c.symbology !== 'qr' ? c.symbology + '-whole-dots-v2' : 'qr',
     c.payloadMode || c.format || 'shop',
     c.disguise || 'cipher',
     c.disguisePrefix || '',

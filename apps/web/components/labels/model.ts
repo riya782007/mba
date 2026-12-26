@@ -150,6 +150,89 @@ export const money = (value: string) =>
   value.trim() ? Number(parse(value, 'INR').amountMinor) : undefined;
 export const rupees = (value?: number | null) =>
   value == null ? '' : (value / 100).toFixed(2);
+function parseRow(l: Row) {
+  return {
+    ...l,
+    quantity: Number(readCount(l.quantity)),
+    pack: l.pack ? Number(readPacketSize(l.pack)) : undefined,
+    cost: money(l.cost),
+    rate: money(l.rate),
+    amount: money(l.amount),
+    stickers: l.stickers ? Number(l.stickers) : undefined,
+  };
+}
+
+// Check each row independently. One unreadable digit should not hide the
+// checked pieces, prices and sticker counts of every other line on the bill.
+export function checkRow(line: Row, margin: number | null) {
+  const bad = new Set<keyof Row>();
+  const hints: Partial<Record<keyof Row, string>> = {};
+  const typed = { ...line };
+  for (const field of ['cost', 'amount', 'rate'] as const) {
+    try {
+      money(line[field]);
+    } catch {
+      bad.add(field);
+      typed[field] = '';
+    }
+  }
+  const raw = parseRow(typed);
+  const checked = purchase.shape.lines.element.safeParse(raw);
+  if (!checked.success)
+    for (const issue of checked.error.issues)
+      bad.add(issue.path[0] as keyof Row);
+  if (!line.rate && margin === null) bad.add('rate');
+  if (
+    ((line.unit === 'box' || line.unit === 'packet') && !line.pack) ||
+    (line.unit === 'dozen' && line.pack && raw.pack !== 12)
+  )
+    bad.add('pack');
+  if (raw.amount && raw.amount > 0) {
+    if (
+      !line.quantity &&
+      raw.cost &&
+      raw.cost > 0 &&
+      raw.amount % raw.cost === 0 &&
+      raw.amount / raw.cost <= 99999
+    )
+      hints.quantity = String(raw.amount / raw.cost);
+    if (!line.cost && raw.quantity > 0 && raw.amount % raw.quantity === 0)
+      hints.cost = rupees(raw.amount / raw.quantity);
+  }
+  const result = checked.success
+    ? summary({ ...fresh(), lines: [line] }, margin)?.lines[0]
+    : undefined;
+  if (
+    result?.mismatch ||
+    (raw.amount !== undefined &&
+      raw.cost &&
+      raw.quantity &&
+      raw.quantity * raw.cost !== raw.amount)
+  ) {
+    bad.add('amount');
+    bad.add('quantity');
+    bad.add('cost');
+  }
+  if (!result && !bad.size) bad.add('cost');
+  return { bad, hints, result };
+}
+export function nameMatches(values: string[], query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return [...new Set(values)]
+    .filter((name) => {
+      const s = name.toLowerCase();
+      return (
+        s.includes(q) ||
+        (s.match(/[\p{L}\p{N}][\p{M}\p{L}\p{N}]*/gu) ?? [])
+          .map((w) => w[0])
+          .join('')
+          .startsWith(q)
+      );
+    })
+    .slice(0, 6);
+}
+
 export function summary(data: Draft, margin: number | null) {
   try {
     const raw = {
@@ -157,15 +240,7 @@ export function summary(data: Draft, margin: number | null) {
       tax: money(data.tax) ?? 0,
       freight: money(data.freight) ?? 0,
       total: money(data.total),
-      lines: data.lines.map((l) => ({
-        ...l,
-        quantity: Number(readCount(l.quantity)),
-        pack: l.pack ? Number(readPacketSize(l.pack)) : undefined,
-        cost: money(l.cost),
-        rate: money(l.rate),
-        amount: money(l.amount),
-        stickers: l.stickers ? Number(l.stickers) : undefined,
-      })),
+      lines: data.lines.map(parseRow),
     };
     const input = purchase.safeParse(raw);
     const checked = billCheck(

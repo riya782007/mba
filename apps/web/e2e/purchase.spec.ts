@@ -172,3 +172,103 @@ test('recover a manual draft, book zero stickers and reprint a quick label witho
     0,
   );
 });
+
+test('keyboard review keeps exact suggestions optional and points to unresolved lines', async ({
+  page,
+}, info) => {
+  test.slow();
+  await signIn(page);
+  await page.goto('/en/labels?shop=' + randomUUID());
+  if (info.project.name === 'desktop')
+    await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByRole('button', { name: /Load sample bill/ }).click();
+  const save = page.getByRole('button', { name: 'Save purchase & print' });
+  await expect(save).toBeEnabled();
+  if (info.project.name === 'desktop') await expect(save).toBeInViewport();
+  const q = page.getByLabel('Quantity', { exact: true });
+  await q.fill('');
+  await expect(save).toBeDisabled();
+  await page
+    .getByRole('button', { name: /From line total.*Quantity 10/ })
+    .click();
+  await expect(save).toBeEnabled();
+  await q.press('Enter');
+  await expect(page.locator('#purchase-1-quantity')).toBeFocused();
+  await q.fill('7');
+  await expect(save).toBeDisabled();
+  await page.locator('.row-summary').nth(2).click();
+  await page.getByRole('button', { name: /Check rows/ }).click();
+  await expect(page.locator('.reviewRow[data-active=true]')).toContainText(
+    'Pearl Chandbali Drop',
+  );
+  await q.fill('10');
+  await expect(save).toBeEnabled();
+  await page.getByRole('button', { name: 'Sound effects' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Sound effects' }),
+  ).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test('choose a barcode sheet, compare a local photo, and scan back an exact test code', async ({
+  page,
+}, info) => {
+  test.slow();
+  await signIn(page);
+  await page.goto('/en/labels?shop=' + randomUUID());
+  if (info.project.name === 'desktop')
+    await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const studio = page.locator('.setupWizard');
+  const select = page.getByLabel('Sticker preset / roll size');
+  await studio.getByRole('button', { name: /Code 128/ }).click();
+  await select.selectOption('die-65');
+  await expect(studio).toContainText('37.8 × 21.2 mm');
+  await studio.locator('.scan-proof summary').click();
+  await page.getByLabel('Scan test sticker').fill('OTHER');
+  await expect(studio).toContainText('Mismatch.');
+  await page.getByLabel('Scan test sticker').fill('ABC123DEF456');
+  await expect(studio).toContainText('Code matches the sample');
+  await studio.getByRole('button', { name: /EAN-13/ }).click();
+  await page.getByLabel('Sample SKU or EAN').fill('8901234567891');
+  const save = studio.getByRole('button', {
+    name: 'Save printer & label profile',
+  });
+  await expect(save).toBeDisabled();
+  await expect(studio).toContainText('valid check digit');
+  await studio.getByRole('button', { name: /Code 128/ }).click();
+  await studio.locator('.reference summary').click();
+  const img = await page.evaluate(
+    () => document.createElement('canvas').toDataURL().split(',')[1] ?? '',
+  );
+  await page
+    .getByLabel('Sticker photo')
+    .setInputFiles({
+      name: 'sample.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(img, 'base64'),
+    });
+  await expect(page.getByAltText('Existing sticker')).toHaveAttribute(
+    'src',
+    /^blob:/,
+  );
+  await page.getByRole('button', { name: 'Remove photo' }).click();
+  await expect(page.getByAltText('Existing sticker')).toHaveCount(0);
+  await save.click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(select).toHaveValue('die-65');
+  await expect(
+    studio.getByRole('button', { name: /Code 128/ }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

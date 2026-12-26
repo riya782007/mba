@@ -128,14 +128,22 @@ function textSvg(
 }
 
 export function labelPayloadText(
-  cfg: Pick<LabelCfg, 'format' | 'payloadMode'>,
+  cfg: Pick<LabelCfg, 'format' | 'payloadMode' | 'symbology'>,
   pp: Product,
   qrText?: string,
 ): string {
   if (qrText) return qrText;
   const mode = cfg.payloadMode ?? cfg.format ?? 'shop';
   if (mode === 'sku') {
-    return (pp.code || pp.style || pp.id || 'SKU').trim().toUpperCase();
+    const sku = (pp.code || pp.style || pp.id || '').trim().toUpperCase();
+    if (cfg.symbology === 'code128' && (pp.pack ?? 1) > 1) {
+      if (!/^[^:\s]+$/.test(sku))
+        throw new Error(
+          'Use a short SKU without spaces or colons for packet barcodes.',
+        );
+      return 'BOX:' + sku + ':' + pp.pack;
+    }
+    return sku;
   }
   if (mode === 'rj2') {
     return JSON.stringify({
@@ -206,6 +214,10 @@ export function labelArtworkGeometry(
       ? Math.max(dot(8), Math.floor((width - neckW) / 2))
       : printableW;
 
+  if (shape === 'dumbbell' && (wingW * 2 + neckW > width || neckW <= 0))
+    throw new Error('Reduce the neck width or use a wider folded tag.');
+  if (shape === 'rat-tail' && cfg.printableW && cfg.printableW > cfg.w)
+    throw new Error('The printable head is wider than the tag.');
   const font = ((cfg.font * 25.4) / 72) * dpm;
   const brand =
     shape === 'rect' &&
@@ -255,12 +267,32 @@ export function labelArtworkGeometry(
   }
 
   const barcode1d = encodeBarcode1d(payload, symbology);
+  if (
+    symbology === 'ean13' &&
+    (barcode1d.symbology !== 'ean13' ||
+      payload !== barcode1d.text ||
+      qtyOnLabel !== 1)
+  )
+    throw new Error(
+      'EAN-13 needs a single item with its exact 13-digit code and valid check digit. Choose Code 128 for shop SKUs and packets.',
+    );
+  if (!payload || barcode1d.text !== payload)
+    throw new Error(
+      'Code 128 needs an exact printable ASCII code. Use a short SKU or QR for other text.',
+    );
   const activeRegion = shape === 'dumbbell' ? wingW : printableW;
   if (activeRegion < pad * 2 + dot(8) || height < pad * 2 + 12) {
     throw new Error(
       'Barcode details need more room. Increase the sticker width or shorten the SKU.',
     );
   }
+  // Coordinates in this SVG are already printer dots. Keep complete quiet
+  // zones and integral module widths. Never shrink a bar to part of a dot.
+  const barDots = activeRegion - 2 * pad - (shape === 'dumbbell' ? 0 : brand);
+  if (barDots < barcode1d.modules.length)
+    throw new Error(
+      'Barcode does not fit. Use a wider tag, a shorter SKU or a higher-resolution printer.',
+    );
   const placeholderQr = { modules: 0, moduleDots: 0, sizeDots: 0, path: '' };
   return {
     dpm,
@@ -511,7 +543,7 @@ export function renderLabelSvg(
     const barZoneW =
       shape === 'dumbbell'
         ? Math.max(dot(6), wingW - pad * 2)
-        : Math.max(dot(10), regionW - pad * 2 - brand);
+        : regionW - pad * 2 - brand;
     const barTextSize = Math.min(
       font * 0.72,
       Math.max(dot(1.3), barReserve * 0.28),
@@ -528,7 +560,7 @@ export function renderLabelSvg(
       barY,
       barZoneW,
       barH,
-      dpm,
+      1,
     );
     const barGroup = `<g shape-rendering="crispEdges"><rect x="${barZoneX}" y="${barY}" width="${barZoneW}" height="${barH}" fill="#fff"/><path d="${dPath}" fill="#000"/></g>${textSvg(barcode1d.text, barZoneX, barY + barH + barTextSize * 0.98, barTextSize, barZoneW, 700)}`;
     if (shape === 'dumbbell' && cfg.foldFlip !== false) {

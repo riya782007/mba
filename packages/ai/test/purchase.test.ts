@@ -112,3 +112,24 @@ it('deduplicates overlapping serial rows across strips without losing distinct l
   expect(result.lines).toHaveLength(3);
   expect(result.lines.map((l) => l.sr)).toEqual(['1', '2', '3']);
 });
+
+it('keeps faint rows and sends conflicting handwriting back for human review', async () => {
+  const first = { ...line, name: null, unit: 'piece' };
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({ total: 20000, lineCount: 1, lines: [first] })
+    .mockResolvedValueOnce({
+      lines: [
+        { ...first, unit: 'box', quantity: 7, cost: 18000, amount: 126000 },
+      ],
+    });
+  const result = await readBill(photo, ['openai'], send);
+  expect(result).toMatchObject({
+    total: 20000,
+    lineCount: 1,
+    lines: [
+      { name: '', quantity: null, cost: null, unit: null, amount: 20000 },
+    ],
+  });
+  expect(send).toHaveBeenCalledTimes(2);
+});
