@@ -78,6 +78,14 @@ const WORDS: Record<string, [string, string]> = {
     'इसे बनाने वाले के अलावा कोई और मंज़ूर करे।',
   ],
   ITEM_NOT_FOUND: ['That item was not found.', 'यह आइटम नहीं मिला।'],
+  PICK_ITEM: [
+    'More than one item matches. Pick the right one from the list.',
+    'एक से ज़्यादा आइटम मिलते हैं। सूची से सही आइटम चुनें।',
+  ],
+  FINANCE_NOT_SET_UP: [
+    'Switch on the books in the Finance tab to see this report.',
+    'यह रिपोर्ट देखने के लिए फ़ाइनेंस टैब में बही-खाता चालू करें।',
+  ],
   ITEM_INACTIVE: ['That item is switched off.', 'यह आइटम बंद है।'],
   STYLE_NOT_FOUND: ['That style was not found.', 'यह स्टाइल नहीं मिली।'],
   SITE_NOT_FOUND: ['That store was not found.', 'यह स्टोर नहीं मिला।'],
@@ -120,6 +128,10 @@ const WORDS: Record<string, [string, string]> = {
     'पहले इस स्टोर का दिन खोलें।',
   ],
   DAY_ALREADY_OPEN: ['The day is already open.', 'दिन पहले से खुला है।'],
+  DAY_DATE_IN_FUTURE: [
+    'A day can be opened for today or an earlier date, not a future one.',
+    'दिन आज या पिछली तारीख के लिए खुलता है, आगे की तारीख के लिए नहीं।',
+  ],
   DAY_ALREADY_CLOSED: [
     'The day is already closed at this store.',
     'इस स्टोर का दिन बंद हो चुका है।',

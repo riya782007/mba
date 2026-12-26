@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { AccountRequestError } from './account/client';
@@ -13,6 +14,13 @@ type Call = (body: Record<string, unknown>) => Promise<unknown>;
 
 export type LabelRequest =
   { grc: string } | { lines: { item: string; copies: number }[] };
+
+/** The Labels page for the shop this ERP screen is showing. Without the shop
+ * in the address, Labels can't tell which shop is meant. */
+export function useLabelsHref() {
+  const shop = useSearchParams().get('shop');
+  return shop ? '/labels?shop=' + encodeURIComponent(shop) : '/labels';
+}
 
 export function labelMessage(bi: Bi, code: string) {
   const m: Record<string, [string, string]> = {
@@ -80,6 +88,7 @@ export function LabelSend({
   name: string;
 }) {
   const counters = useLabelCounters(call);
+  const labelsHref = useLabelsHref();
   const [counter, setCounter] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, say] = useState('');
@@ -99,7 +108,7 @@ export function LabelSend({
     return (
       <p>
         {bi('Set up a label printer first on the ', 'पहले लेबल प्रिंटर सेट करें, ')}
-        <a href="/labels">{bi('Labels page', 'लेबल पेज पर')}</a>
+        <a href={labelsHref}>{bi('Labels page', 'लेबल पेज पर')}</a>
       </p>
     );
   return (
@@ -147,7 +156,7 @@ export function LabelSend({
           : bi(`Print ${count} labels`, `${count} लेबल छापें`)}
       </button>
       {note && <small role="status">{note}</small>}
-      {note && <a href="/labels">{bi('Open Labels', 'लेबल खोलें')}</a>}
+      {note && <a href={labelsHref}>{bi('Open Labels', 'लेबल खोलें')}</a>}
     </div>
   );
 }

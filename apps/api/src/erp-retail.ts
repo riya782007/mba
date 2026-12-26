@@ -659,7 +659,19 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
       sql`select id from erp_bill where ou_id=${s.ou} and doc_no=${no}`,
     );
     if (taken.length) fail('COUNTER_NUMBER_USED', 409);
-  } else no = await docNo(c, s.ou, 'pos_bill', x.date);
+  } else {
+    // A refund is a credit note. It takes the credit note series when the
+    // shop has one this year, so GSTR-1 never counts it as an invoice.
+    const creditNote =
+      payable < 0 &&
+      (
+        await rows<{ ok: number }>(
+          c.tx,
+          sql`select 1 ok from erp_number_series where ou_id=${s.ou} and doc_type='credit_note' and fiscal_year=erp_fiscal_year(${x.date}::date)`,
+        )
+      ).length > 0;
+    no = await docNo(c, s.ou, creditNote ? 'credit_note' : 'pos_bill', x.date);
+  }
   const costs: number[] = [];
   const short: { item: string; qty: number }[] = [];
   for (const l of x.lines) {
@@ -880,6 +892,8 @@ export async function bills(c: Ctx, x: Cmd<'bills'>) {
 
 export async function dayOpen(c: Ctx, x: Cmd<'dayOpen'>) {
   const s = await store(c, x.site);
+  // A day dated ahead would print bills that sync refuses later.
+  if (x.date > istToday()) fail('DAY_DATE_IN_FUTURE');
   await periodOpen(c, s.ou, x.date);
   if (await openDay(c, x.site)) fail('DAY_ALREADY_OPEN', 409);
   const last = (
@@ -893,6 +907,26 @@ export async function dayOpen(c: Ctx, x: Cmd<'dayOpen'>) {
   await c.tx.execute(
     sql`insert into erp_pos_day(id,org_id,created_by,site_id,business_date,opening_float)values(${id},${c.org},${c.user},${x.site},${x.date},${x.openingFloat})`,
   );
+  // The float the last close kept in the drawer is already cash in hand.
+  // Anything more (or less) moved between the bank and the drawer.
+  const kept = Number(
+    (
+      await rows<{ f: string | null }>(
+        c.tx,
+        sql`select float_retained f from erp_pos_day where site_id=${x.site} and status='closed' order by business_date desc limit 1`,
+      )
+    )[0]?.f ?? 0,
+  );
+  const moved = x.openingFloat - kept;
+  // Its own id: the day id is already the close's journal source.
+  if (moved)
+    await outbox(c, 'day.opened', v7(), {
+      unit: s.ou,
+      site: x.site,
+      date: x.date,
+      day: id,
+      moved,
+    });
   return { id };
 }
 

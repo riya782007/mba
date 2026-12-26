@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 
+import { useLabelsHref } from './erp-labels';
+
 // The first-day guide: what a new shop still has to set up, in order, with a
 // button to the screen for each step. It hides itself once every step is done,
 // and the owner can hide it sooner on this device.
@@ -93,6 +95,7 @@ export function SetupGuide({
   /** Changes whenever the shop's setup may have changed. */
   stamp: unknown;
 }) {
+  const labelsHref = useLabelsHref();
   const [guide, setGuide] = useState<Guide | null>(null);
   const [hidden, setHidden] = useState(true);
   useEffect(() => {
@@ -139,7 +142,10 @@ export function SetupGuide({
               </span>
               {!s.done &&
                 (s.tab === 'labels' ? (
-                  <a href="/labels" className={current ? 'primary' : undefined}>
+                  <a
+                    href={labelsHref}
+                    className={current ? 'primary' : undefined}
+                  >
                     {bi('Open Labels', 'लेबल खोलें')}
                   </a>
                 ) : (
