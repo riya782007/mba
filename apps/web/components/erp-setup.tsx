@@ -473,6 +473,22 @@ export function ErpSetup({ org }: { org: string }) {
     gst: bi('GST returns', 'GST रिटर्न'),
     reports: bi('Reports', 'रिपोर्ट'),
   };
+  // Plain words for store types; the trade term stays in brackets.
+  const kindName: Record<(typeof siteKind.options)[number], string> = {
+    head_office: bi('Head office', 'मुख्य कार्यालय'),
+    warehouse: bi('Warehouse', 'गोदाम'),
+    distribution_center: bi('Distribution centre', 'वितरण केंद्र'),
+    store_coco: bi('Own store (COCO)', 'अपना स्टोर (COCO)'),
+    store_fofo: bi(
+      'Franchise store, in your books (FOFO)',
+      'फ़्रैंचाइज़ स्टोर, आपके खाते में (FOFO)',
+    ),
+    shop_in_shop: bi('Counter in a department store', 'डिपार्टमेंट स्टोर में काउंटर'),
+    unmanaged: bi(
+      'Franchise store, not in your books',
+      'फ़्रैंचाइज़ स्टोर, आपके खाते से बाहर',
+    ),
+  };
   const groupName = {
     today: bi('Today', 'आज'),
     sell: bi('Sell', 'बिक्री'),
@@ -791,7 +807,9 @@ export function ErpSetup({ org }: { org: string }) {
                     <div className="erpRow" key={s.id}>
                       <b>{s.code}</b>
                       <span>{s.name}</span>
-                      <span>{s.kind.replace(/_/g, ' ')}</span>
+                      <span>
+                        {kindName[s.kind as keyof typeof kindName] ?? s.kind}
+                      </span>
                       <span>
                         {unitName(s.unit)} · {s.city ?? s.stateCode}
                       </span>
@@ -854,7 +872,7 @@ export function ErpSetup({ org }: { org: string }) {
                   <select name="kind">
                     {siteKind.options.map((k) => (
                       <option key={k} value={k}>
-                        {k.replace(/_/g, ' ')}
+                        {kindName[k]}
                       </option>
                     ))}
                   </select>

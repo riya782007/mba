@@ -324,3 +324,34 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Forms: fields as wide as what goes in them, not the whole card. */
+.erpShell :is(input[type='date'], input[type='month']) {
+  max-width: 13rem;
+}
+.erpShell input[type='number'] {
+  max-width: 14rem;
+}
+.erpShell textarea {
+  line-height: 1.5;
+}
+.erpShell :is(input, select, textarea) {
+  transition: border-color var(--erp-fast) var(--erp-ease);
+}
+.erpShell :is(input, select, textarea):hover {
+  border-color: color-mix(in srgb, var(--gem) 45%, var(--line));
+}
+
+/* Tables: a quiet highlight on the row under the pointer. */
+.erpShell .erpMain tbody tr:hover {
+  background: color-mix(in srgb, var(--tint) 55%, transparent);
+}
+@media print {
+  .erpShell > header.erpTop,
+  .erpShell > nav.erpSide {
+    display: none;
+  }
+  .erpShell {
+    display: block;
+  }
+}
