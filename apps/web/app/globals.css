@@ -940,13 +940,22 @@ summary:focus-visible {
   cursor: pointer;
   font: inherit;
 }
-.nav-install {
+/* It shares .utility with the round icon buttons, so undo their fixed 40px
+   circle: the pill grows to fit its icon and words. */
+.utility.nav-install {
+  width: auto;
+  height: 40px;
+  min-width: 40px;
+  flex-shrink: 0;
   border: 1px solid currentColor;
   border-radius: 999px;
-  padding: 0.3rem 0.7rem;
+  padding: 0 0.85rem;
   background: transparent;
   color: inherit;
   white-space: nowrap;
+}
+.utility.nav-install svg {
+  flex-shrink: 0;
 }
 .install-help {
   position: fixed;
@@ -975,8 +984,8 @@ summary:focus-visible {
   cursor: pointer;
 }
 @media (max-width: 640px) {
-  .nav-install {
-    padding: 0.3rem 0.5rem;
+  .utility.nav-install {
+    padding: 0 0.6rem;
     font-size: 0.85rem;
   }
 }
