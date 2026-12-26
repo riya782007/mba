@@ -1,12 +1,15 @@
 import type { ErpCommand } from '@mba/contracts';
 import type { ScopedTransaction } from '@mba/db';
 import {
+  type CatalogueBinding,
+  catalogueBindings,
   catalogueRows,
   type CatalogueVariant,
   ErpError,
   type ExistingMaster,
   type ExistingStyle,
   type ImportRow,
+  planCatalogue,
   planItemImport,
   skuFor,
 } from '@mba/erp-core';
@@ -26,7 +29,11 @@ type CatalogueCmd = Extract<ErpCommand, { action: 'catalogueImport' }>;
 const IMPORT_MAX = 1000;
 const json = (values: Iterable<string>) => JSON.stringify([...new Set(values)]);
 
-async function existing(tx: ScopedTransaction, rows: readonly ImportRow[]) {
+async function existing(
+  tx: ScopedTransaction,
+  rows: readonly ImportRow[],
+  shelf?: string[],
+) {
   const up = (v: string | undefined) => (v ?? '').trim().toUpperCase();
   const codes = json(rows.map((r) => up(r.styleCode)).filter(Boolean));
   const barcodes = json(rows.map((r) => up(r.barcode)).filter(Boolean));
@@ -46,12 +53,18 @@ async function existing(tx: ScopedTransaction, rows: readonly ImportRow[]) {
   ).rows;
   // Items of those styles, plus any item holding a SKU the file will generate
   // or a barcode in the file.
+  const identifiers = shelf ? json([...skus, ...shelf.map(up)]) : null;
   const items = (
-    await tx.execute<ExistingMaster['items'][number]>(
-      sql`select s.code "styleCode",i.size,i.colour,i.sku,i.barcode from erp_item i join erp_style s on s.id=i.style_id
+    await tx.execute<
+      ExistingMaster['items'][number] & {
+        variant: string | null;
+        active: boolean;
+      }
+    >(
+      sql`select s.code "styleCode",i.size,i.colour,i.sku,i.barcode,i.variant_id variant,(i.active and s.active) active from erp_item i join erp_style s on s.id=i.style_id
           where s.code = any(array(select jsonb_array_elements_text(${codes}::jsonb)))
-             or i.sku = any(array(select jsonb_array_elements_text(${json(skus)}::jsonb)))
-             or i.barcode = any(array(select jsonb_array_elements_text(${barcodes}::jsonb)))`,
+             or i.sku = any(array(select jsonb_array_elements_text(${identifiers ?? json(skus)}::jsonb)))
+             or i.barcode = any(array(select jsonb_array_elements_text(${identifiers ?? barcodes}::jsonb)))`,
     )
   ).rows;
   return { styles, items };
@@ -113,6 +126,11 @@ export async function catalogueImport(c: Ctx, x: CatalogueCmd) {
   const hsn = x.hsn ?? billingHsn ?? null;
   if (!hsn || !/^[0-9]{4}([0-9]{2}){0,2}$/.test(hsn))
     fail('DEFAULT_HSN_REQUIRED');
+  // Serialize with website publication and other catalogue imports for this shop.
+  if (!x.dryRun)
+    await c.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${c.org}::uuid::text,1))`,
+    );
   const waiting =
     (
       await c.tx.execute<{ n: number }>(
@@ -129,23 +147,43 @@ export async function catalogueImport(c: Ctx, x: CatalogueCmd) {
   ).rows;
   if (!variants.length)
     return { committed: false, waiting: 0, hsn, summary: null, results: [] };
-  const rows = catalogueRows(variants, hsn);
+  const bindings = catalogueBindings(
+    (
+      await c.tx.execute<CatalogueBinding>(
+        sql`select distinct v.product_id product, s.code "styleCode"
+          from erp_item i join variant v on v.org_id=i.org_id and v.id=i.variant_id
+          join erp_style s on s.org_id=i.org_id and s.id=i.style_id
+          where i.org_id=${c.org} and i.variant_id is not null`,
+      )
+    ).rows,
+  );
+  const rows = catalogueRows(variants, hsn, bindings);
   let plan;
   try {
-    plan = planItemImport(rows, await existing(c.tx, rows));
+    plan = planCatalogue(
+      variants,
+      rows,
+      await existing(
+        c.tx,
+        rows,
+        variants.map((v) => v.sku),
+      ),
+      bindings,
+    );
   } catch (e) {
     if (e instanceof ErpError) fail(e.code);
     throw e;
   }
   const variantAt = (line: number) => variants[line - 2]?.variant as string;
-  const failed = new Set(
-    plan.results.filter((r) => r.status === 'error').map((r) => r.styleCode),
-  );
-  const newItems = plan.newItems.filter((i) => !failed.has(i.styleCode));
+  const newItems = plan.newItems;
   // Cells already in the master: link the item to its variant if it has none.
   const links = plan.results
     .filter((r) => r.status === 'exists' && r.sku)
-    .map((r) => ({ sku: r.sku as string, variant: variantAt(r.line) }));
+    .map((r) => ({
+      sku: r.sku as string,
+      variant: variantAt(r.line),
+      barcode: rows[r.line - 2]?.barcode || null,
+    }));
   const results = plan.results
     .filter((r) => r.status === 'error' || r.warnings.length)
     .slice(0, 200)
@@ -191,15 +229,15 @@ export async function catalogueImport(c: Ctx, x: CatalogueCmd) {
     linked +=
       (
         await c.tx.execute(
-          sql`update erp_item set variant_id=${l.variant},version=version+1,updated_at=now(),updated_by=${c.user}
-            where sku=${l.sku} and variant_id is null`,
+          sql`update erp_item set variant_id=${l.variant},barcode=coalesce(barcode,${l.barcode}),version=version+1,updated_at=now(),updated_by=${c.user}
+            where sku=${l.sku} and variant_id is null and active and (barcode is null or barcode=${l.barcode} or sku=${l.barcode})`,
         )
       ).rowCount ?? 0;
+  if (linked !== links.length) fail('VERSION_CONFLICT', 409);
   return {
     committed: true,
     waiting: waiting - newItems.length - linked,
     hsn,
-    // A cell whose item already stands for another variant stays unlinked.
     summary: { ...summary, linked, notLinked: links.length - linked },
     results,
   };

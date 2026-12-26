@@ -102,6 +102,18 @@ export function importMessage(bi: Bi, code: string) {
       'Barcode: 4 to 32 letters or digits',
       'बारकोड: 4 से 32 अक्षर या अंक',
     ],
+    CATALOGUE_IDENTITY_CONFLICT: [
+      'Check the product, style, SKU and barcode. The link is ambiguous.',
+      'प्रोडक्ट, स्टाइल, SKU और बारकोड जाँचें। सही लिंक स्पष्ट नहीं है।',
+    ],
+    CATALOGUE_STYLE_HELD: [
+      'Another row of this style needs review.',
+      'इस स्टाइल की दूसरी पंक्ति जाँचें।',
+    ],
+    CATALOGUE_ADD_BARCODE: [
+      'The shelf code will fill the empty ERP barcode.',
+      'दुकान का कोड खाली ERP बारकोड में भरा जाएगा।',
+    ],
     BARCODE_NOT_UPDATED: [
       'Item exists; its barcode is not changed by an import',
       'आइटम पहले से है; इम्पोर्ट से बारकोड नहीं बदलेगा',

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  catalogueBindings,
   catalogueRows,
   catalogueStyleCode,
   type CatalogueVariant,
+  planCatalogue,
   planItemImport,
 } from '../src';
 
@@ -108,5 +110,129 @@ describe('catalogue items into the ERP item master', () => {
       [2, 'KND-101-FREE-GOLD', 'KND101G'],
       [3, 'KND-101-FREE-RUBY', 'KND101R'],
     ]);
+  });
+});
+
+describe('links across supplier deliveries', () => {
+  const item = {
+    styleCode: 'KND-101',
+    sku: 'KND-101-FREE-GOLD',
+    size: 'FREE',
+    colour: 'Gold',
+    barcode: null,
+  };
+  const style = {
+    code: 'KND-101',
+    name: 'Kundan Bridal Choker',
+    uom: 'PCS',
+    hsn: '7117',
+    brand: null,
+    category: null,
+    department: null,
+  };
+  it('reserves earlier mappings before considering a later delivery and suffix', () => {
+    const bindings = catalogueBindings([
+      { product: 'p1', styleCode: 'KND-101' },
+      { product: 'p2', styleCode: 'KND-101-2' },
+    ]);
+    const variants = [
+      v({ product: 'p3' }),
+      v({ product: 'p2', article: 'renamed' }),
+    ];
+    expect(
+      catalogueRows(variants, '7117', bindings).map((r) => r.styleCode),
+    ).toEqual(['KND-101-3', 'KND-101-2']);
+  });
+  it('holds an ambiguous product or style without reassigning any links', () => {
+    const bindings = catalogueBindings([
+      { product: 'p1', styleCode: 'A' },
+      { product: 'p1', styleCode: 'B' },
+      { product: 'p2', styleCode: 'A' },
+    ]);
+    expect(bindings.ambiguous).toEqual(new Set(['p1', 'p2']));
+    const rows = catalogueRows([v()], '7117', bindings);
+    const plan = planCatalogue(
+      [v()],
+      rows,
+      { styles: [], items: [] },
+      bindings,
+    );
+    expect(plan.summary).toMatchObject({
+      errors: 1,
+      newItems: 0,
+      newStyles: 0,
+    });
+  });
+  it('previews the missing shelf barcode and holds inactive, claimed or mismatched cells', () => {
+    const bindings = catalogueBindings([]);
+    const variants = [v(), v({ variant: 'v2', colour: 'Red', sku: 'KND101R' })];
+    const rows = catalogueRows(variants, '7117');
+    const withItem = (over: {
+      barcode?: string;
+      variant?: string;
+      active?: boolean;
+    }) =>
+      planCatalogue(
+        variants,
+        rows,
+        { styles: [style], items: [{ ...item, ...over }] },
+        bindings,
+      );
+    expect(withItem({}).results[0]?.warnings).toEqual([
+      'CATALOGUE_ADD_BARCODE',
+    ]);
+    expect(withItem({}).summary).toMatchObject({ existing: 1, newItems: 1 });
+    for (const over of [
+      { active: false },
+      { variant: 'v9' },
+      { barcode: 'OTHER' },
+    ]) {
+      const plan = withItem(over);
+      expect(plan.summary).toMatchObject({
+        errors: 2,
+        newItems: 0,
+        existing: 0,
+      });
+      expect(plan.results.map((r) => r.errors[0])).toEqual([
+        'CATALOGUE_IDENTITY_CONFLICT',
+        'CATALOGUE_STYLE_HELD',
+      ]);
+    }
+    expect(
+      planCatalogue(
+        variants,
+        rows,
+        { styles: [{ ...style, name: 'Other' }], items: [] },
+        bindings,
+      ).summary.errors,
+    ).toBe(2);
+  });
+  it('blocks collisions between scanned codes and generated SKUs, including across a file', () => {
+    const one = [v()];
+    const plan = planCatalogue(
+      one,
+      catalogueRows(one, '7117'),
+      { styles: [], items: [{ ...item, sku: 'KND101G', styleCode: 'A' }] },
+      catalogueBindings([]),
+    );
+    expect(plan.summary.errors).toBe(1);
+    const both = [v(), v({ product: 'p2', article: 'Other', sku: item.sku })];
+    expect(
+      planCatalogue(
+        both,
+        catalogueRows(both, '7117'),
+        { styles: [], items: [] },
+        catalogueBindings([]),
+      ).summary.errors,
+    ).toBe(2);
+    const bad = [v({ article: '*' })];
+    expect(
+      planCatalogue(
+        bad,
+        catalogueRows(bad, '7117'),
+        { styles: [], items: [] },
+        catalogueBindings([]),
+      ).summary.errors,
+    ).toBe(1);
   });
 });
