@@ -930,3 +930,52 @@ summary:focus-visible {
 .teamInvites p {
   margin: 0.3rem 0;
 }
+
+/* Install Newvora as an app (components/install-app.tsx). */
+.install-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  font: inherit;
+}
+.nav-install {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  background: transparent;
+  color: inherit;
+  white-space: nowrap;
+}
+.install-help {
+  position: fixed;
+  inset: auto 1rem 1rem 1rem;
+  z-index: 60;
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: 1rem 1.1rem;
+  border-radius: 14px;
+  background: #061a18;
+  color: #f4f2e7;
+  box-shadow: 0 12px 40px rgba(6, 26, 24, 0.35);
+}
+.install-help p {
+  margin: 0 0 0.75rem;
+  line-height: 1.5;
+}
+.install-help button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  border: 0;
+  background: #2dd4bf;
+  color: #061a18;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .nav-install {
+    padding: 0.3rem 0.5rem;
+    font-size: 0.85rem;
+  }
+}
