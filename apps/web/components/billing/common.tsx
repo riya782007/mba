@@ -146,18 +146,29 @@ export function details(f: FormData) {
 }
 export function PartyFields({
   party,
+  identityOnly = false,
 }: {
+  identityOnly?: boolean;
   party?: BillingView['config']['seller'];
 }) {
   const t = useTranslations('pos');
   return (
     <>
-      {(['name', 'phone', 'address', 'state', 'gstin'] as const).map((k) => (
-        <label key={k}>
-          {t(k)}
-          <input name={k} required={k === 'name'} defaultValue={party?.[k]} />
-        </label>
-      ))}
+      {(['name', 'phone', 'address', 'state', 'gstin'] as const)
+        .filter((k) => !identityOnly || (k !== 'gstin' && k !== 'state'))
+        .map((k) => (
+          <label key={k}>
+            {t(k)}
+            <input
+              name={k}
+              maxLength={k === 'phone' ? 15 : 100}
+              inputMode={k === 'phone' ? 'tel' : undefined}
+              pattern={k === 'phone' ? '[0-9]{7,15}' : undefined}
+              required={k === 'name'}
+              defaultValue={party?.[k]}
+            />
+          </label>
+        ))}
     </>
   );
 }

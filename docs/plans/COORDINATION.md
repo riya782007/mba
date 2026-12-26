@@ -61,7 +61,7 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 | Item                                | Agent  | Branch                       |
 | ----------------------------------- | ------ | ---------------------------- |
-| Billing POS workspace and settings  | Codex  | `feat/pos-workspace`         |
+| Billing POS workspace implemented   | Codex  | `feat/pos-workspace`         |
 | Command bar and report links        | Codex  | `feat/erp-command-bar`       |
 | Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
 | Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
