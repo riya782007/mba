@@ -5,7 +5,21 @@
   "buildCommand": "cd ../.. && pnpm --filter-prod @mba/api... run build",
   "outputDirectory": "public",
   "functions": {
-    "api/index.js": { "maxDuration": 30, "includeFiles": "dist/**" }
+    "api/index.js": {
+      "maxDuration": 120,
+      "includeFiles": "dist/**"
+    }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/v1/jobs/website-domains",
+      "schedule": "30 0 * * *"
+    }
+  ]
 }

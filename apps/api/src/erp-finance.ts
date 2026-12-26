@@ -12,6 +12,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { purchaseRules } from './erp-gst-rates';
 import type { Ctx } from './erp-stock';
 
 // ERP E2 finance. Every posting goes through post(): balanced (checked here and
@@ -199,6 +200,9 @@ export async function post(
       if (!account) fail('ACCOUNT_MISSING');
       return { ...l, account: account as string };
     });
+  // A document that moved no money (an even exchange of the same item at
+  // the same cost) has nothing to post.
+  if (!lines.length) return null;
   try {
     balanced(
       lines.map((l) => ({
@@ -462,6 +466,21 @@ async function postEvent(c: Ctx, e: Event) {
         cr('CASH', Number(p.amount), { site: String(p.site) }),
       ],
     });
+    return true;
+  }
+  if (e.event === 'day.opened') {
+    const site = { site: String(p.site) },
+      moved = Number(p.moved);
+    if (moved)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'day_end',
+        sourceId: e.doc,
+        reference: 'DAY-OPEN',
+        narration: 'Store day open: float into the drawer',
+        lines: [signed('CASH', moved, site), signed('BANK', -moved, site)],
+      });
     return true;
   }
   if (e.event === 'day.closed') {
@@ -785,6 +804,7 @@ export async function invoice(c: Ctx, x: Cmd<'invoice'>) {
     sgst: number;
     igst: number;
   }[] = [];
+  const taxRules = await purchaseRules(c);
   for (const l of lines) {
     const o = overrides.get(l.id);
     const rate = o?.rate ?? Number(l.rate);
@@ -794,7 +814,7 @@ export async function invoice(c: Ctx, x: Cmd<'invoice'>) {
       if (!vendor.gstin) bp = 0;
       else
         try {
-          bp = rateFor(l.hsn, rate, x.vendorInvoiceDate);
+          bp = rateFor(l.hsn, rate, x.vendorInvoiceDate, taxRules);
         } catch {
           fail('TAX_RATE_REQUIRED');
         }

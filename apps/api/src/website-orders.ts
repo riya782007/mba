@@ -9,6 +9,7 @@ import { v7 } from 'uuid';
 
 import { initial } from './billing';
 import { BillingBook, fail } from './billing-book';
+import { postWebsiteOrder } from './erp-channels';
 import { first, live, rows, type Tx } from './website-catalogue';
 import { allocateStock, type Rack, unseal } from './website-core';
 
@@ -195,7 +196,12 @@ export async function decide(
   await tx.execute(
     sql`update website_order set state=${state},bill_id=${bill},updated_by=${user},updated_at=now(),version=version+1 where id=${id}`,
   );
-  return { state, bill };
+  // Shops on the ERP: the sale also lands in ERP stock, GST and the books.
+  const erp =
+    state === 'accepted'
+      ? await postWebsiteOrder({ tx, org, user, role: 'website' }, id)
+      : null;
+  return { state, bill, ...(erp ? { erp: erp.status } : {}) };
 }
 export async function inbox(tx: Tx, org: string) {
   const orders = await rows<

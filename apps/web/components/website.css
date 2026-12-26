@@ -82,10 +82,6 @@
   color: var(--accent-ink);
   border-color: var(--accent);
 }
-.studio :disabled {
-  opacity: 0.65;
-  cursor: default;
-}
 .studio input:not([type='checkbox']),
 .studio select {
   display: block;
@@ -180,6 +176,11 @@
 .studio .badge,
 .studio [role='status'],
 .studio [role='alert'] {
+  padding: 0.45em 0.8em;
+  border-radius: 12px;
+}
+.studio .badge,
+.studio [role='status'] {
   background: var(--surface);
   padding: 0.45em 0.8em;
   border-radius: 12px;
@@ -188,9 +189,6 @@
 .studio .badge {
   font-size: 0.85em;
   font-weight: 600;
-}
-.studio [role='alert'] {
-  border-inline-start: 4px solid #b14f28;
 }
 .studio code,
 .studio pre {

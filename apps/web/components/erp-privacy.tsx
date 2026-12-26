@@ -561,3 +561,559 @@ export function PrivacyCard({ bi, call }: { bi: Bi; call: Call }) {
     </section>
   );
 }
+
+// ---- Personal data breaches (DPDP Rules, rule 7) ----
+
+type BreachStep = 'done' | 'due' | 'late';
+type Breach = {
+  id: string;
+  version: number;
+  awareAt: string;
+  summary: string;
+  data: string;
+  affected: number | null;
+  impact: string;
+  mitigation: string;
+  shopperSteps: string;
+  boardToldAt: string | null;
+  shoppersToldAt: string | null;
+  shoppersTold: number | null;
+  cause: string | null;
+  remedial: string | null;
+  boardReportAt: string | null;
+  closedAt: string | null;
+  outcome: string | null;
+  reportDue: string;
+  hoursLeft: number;
+  board: BreachStep;
+  shoppers: BreachStep;
+  report: BreachStep;
+  state: 'open' | 'report_due' | 'overdue' | 'reported' | 'closed';
+};
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+const localNow = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
+const blankBreach = () => ({
+  awareAt: localNow(),
+  summary: '',
+  data: '',
+  affected: '',
+  impact: '',
+  mitigation: '',
+  shopperSteps: '',
+});
+
+/** The message for each affected shopper: plain words, the five things the Rules ask for. */
+export function shopperBreachMessage(bi: Bi, b: Breach, contact: string) {
+  return [
+    bi(
+      `We are writing to tell you that some of your personal data held by our store was affected. What happened: ${b.summary}`,
+      `हम बताना चाहते हैं कि हमारे स्टोर के पास आपका कुछ निजी डेटा प्रभावित हुआ है। क्या हुआ: ${b.summary}`,
+    ),
+    bi(`Data involved: ${b.data}.`, `कौन सा डेटा: ${b.data}।`),
+    bi(
+      `What it may mean for you: ${b.impact}`,
+      `आप पर क्या असर हो सकता है: ${b.impact}`,
+    ),
+    bi(`What we have done: ${b.mitigation}`, `हमने क्या किया: ${b.mitigation}`),
+    bi(
+      `What you can do: ${b.shopperSteps}`,
+      `आप क्या कर सकते हैं: ${b.shopperSteps}`,
+    ),
+    contact
+      ? bi(`Questions: ${contact}.`, `सवाल हों तो: ${contact}।`)
+      : bi('Questions: ask at the store.', 'सवाल हों तो: स्टोर पर पूछें।'),
+  ].join('\n');
+}
+
+/** The full report for the Data Protection Board, as plain text to copy. */
+export function boardBreachReport(bi: Bi, b: Breach) {
+  return [
+    `${bi('Found out', 'पता चला')}: ${when(b.awareAt)}`,
+    `${bi('What happened', 'क्या हुआ')}: ${b.summary}`,
+    `${bi('Personal data', 'निजी डेटा')}: ${b.data}`,
+    `${bi('Shoppers affected', 'प्रभावित ग्राहक')}: ${b.affected ?? bi('not known yet', 'अभी पता नहीं')}`,
+    `${bi('Likely effect', 'संभावित असर')}: ${b.impact}`,
+    `${bi('What was done', 'क्या किया गया')}: ${b.mitigation}`,
+    `${bi('Cause', 'कारण')}: ${b.cause ?? '…'}`,
+    `${bi('So it does not happen again', 'दोबारा न हो, इसके लिए')}: ${b.remedial ?? '…'}`,
+    `${bi('Board first told', 'बोर्ड को पहली सूचना')}: ${b.boardToldAt ? when(b.boardToldAt) : '…'}`,
+    `${bi('Shoppers told', 'ग्राहकों को सूचना')}: ${b.shoppersToldAt ? `${b.shoppersTold} · ${when(b.shoppersToldAt)}` : '…'}`,
+  ].join('\n');
+}
+
+export function BreachCard({ bi, call }: { bi: Bi; call: Call }) {
+  const [list, setList] = useState<Breach[]>([]),
+    [all, setAll] = useState(false),
+    [contact, setContact] = useState(''),
+    [add, setAdd] = useState(blankBreach),
+    [edit, setEdit] = useState<
+      Record<
+        string,
+        { told: string; cause: string; remedial: string; outcome: string }
+      >
+    >({}),
+    [msg, say] = useState(''),
+    [busy, wait] = useState(false);
+  const STATE: Record<Breach['state'], string> = {
+    open: bi('Open', 'खुला'),
+    report_due: bi('Report due soon', 'रिपोर्ट जल्द देय'),
+    overdue: bi('Report overdue', 'रिपोर्ट में देर'),
+    reported: bi('Reported', 'रिपोर्ट भेजी'),
+    closed: bi('Closed', 'बंद'),
+  };
+  const PROBLEM: Record<string, string> = {
+    AWARE_IN_FUTURE: bi(
+      'The time you found out is in the future.',
+      'पता चलने का समय आगे का है।',
+    ),
+    BREACH_STEP_DONE: bi(
+      'This step is already recorded.',
+      'यह कदम पहले ही दर्ज है।',
+    ),
+    BREACH_CLOSED: bi('This breach is closed.', 'यह मामला बंद है।'),
+    VERSION_CONFLICT: bi(
+      'Someone else changed this breach; it has been reloaded.',
+      'किसी और ने इसे बदला; फिर से खोला गया।',
+    ),
+    REPORT_NEEDS_CAUSE: bi(
+      'Write the cause and the fix before sending the full report.',
+      'पूरी रिपोर्ट से पहले कारण और सुधार लिखें।',
+    ),
+    FORBIDDEN: bi(
+      'Only the owner or an admin can do this.',
+      'यह केवल मालिक या एडमिन कर सकते हैं।',
+    ),
+  };
+  const load = async (showAll = all) => {
+    const got = (await call({ action: 'breaches', all: showAll })) as {
+      breaches: Breach[];
+    };
+    setList(got.breaches);
+  };
+  useEffect(() => {
+    void (async () => {
+      try {
+        await load(false);
+        setContact(((await call({ action: 'privacy' })) as Settings).contact);
+      } catch (e) {
+        say(
+          PROBLEM[errorCode(e)] ?? bi('Could not load breaches', 'मामले नहीं खुले'),
+        );
+      }
+    })();
+  }, []);
+  const act = async (f: () => Promise<void>, fallback: string) => {
+    wait(true);
+    say('');
+    try {
+      await f();
+    } catch (e) {
+      if (errorCode(e) === 'VERSION_CONFLICT')
+        await load().catch(() => undefined);
+      say(PROBLEM[errorCode(e)] ?? fallback);
+    } finally {
+      wait(false);
+    }
+  };
+  const draft = (id: string) =>
+    edit[id] ?? { told: '', cause: '', remedial: '', outcome: '' };
+  const setDraft = (id: string, patch: Partial<ReturnType<typeof draft>>) =>
+    setEdit((e) => ({ ...e, [id]: { ...draft(id), ...patch } }));
+  const record = () =>
+    act(
+      async () => {
+        const r = (await call({
+          action: 'breach',
+          awareAt: new Date(add.awareAt).toISOString(),
+          summary: add.summary.trim(),
+          data: add.data.trim(),
+          affected: add.affected === '' ? null : Number(add.affected),
+          impact: add.impact.trim(),
+          mitigation: add.mitigation.trim(),
+          shopperSteps: add.shopperSteps.trim(),
+        })) as { reportDue: string };
+        setAdd(blankBreach());
+        await load();
+        say(
+          bi(
+            `Breach recorded. Tell the Board and the shoppers now; the full report is due by ${when(r.reportDue)}.`,
+            `मामला दर्ज हुआ। अभी बोर्ड और ग्राहकों को बताएँ; पूरी रिपोर्ट ${when(r.reportDue)} तक देनी है।`,
+          ),
+        );
+      },
+      bi('Could not record the breach', 'मामला दर्ज नहीं हुआ'),
+    );
+  const update = (b: Breach, more: Record<string, unknown>, done: string) =>
+    act(
+      async () => {
+        await call({
+          action: 'breachUpdate',
+          breach: b.id,
+          version: b.version,
+          ...more,
+        });
+        setEdit((e) =>
+          Object.fromEntries(Object.entries(e).filter(([k]) => k !== b.id)),
+        );
+        await load();
+        say(done);
+      },
+      bi('Could not save', 'सहेजा नहीं गया'),
+    );
+
+  const okText = (v: string, min: number) => v.trim().length >= min;
+  const ready =
+    add.awareAt &&
+    okText(add.summary, 10) &&
+    okText(add.data, 3) &&
+    okText(add.impact, 5) &&
+    okText(add.mitigation, 5) &&
+    okText(add.shopperSteps, 5) &&
+    (add.affected === '' || /^\d+$/.test(add.affected));
+  const field = (
+    key: Exclude<keyof ReturnType<typeof blankBreach>, 'awareAt' | 'affected'>,
+    label: string,
+    max: number,
+  ) => (
+    <label>
+      <span>{label}</span>
+      <textarea
+        rows={2}
+        maxLength={max}
+        value={add[key]}
+        onChange={(e) => setAdd((a) => ({ ...a, [key]: e.target.value }))}
+      />
+    </label>
+  );
+  return (
+    <section className="nejCard erpImport" aria-busy={busy}>
+      <h3>{bi('Data breaches', 'डेटा लीक के मामले')}</h3>
+      <p>
+        {bi(
+          "If shoppers' data is lost, stolen or seen by someone who shouldn't see it, tell the Data Protection Board and each affected shopper without delay, and send the Board a full report within 72 hours of finding out.",
+          'अगर ग्राहकों का डेटा खो जाए, चोरी हो जाए या कोई गलत व्यक्ति देख ले, तो डेटा प्रोटेक्शन बोर्ड और हर प्रभावित ग्राहक को तुरंत बताएँ, और पता चलने के 72 घंटे के अंदर बोर्ड को पूरी रिपोर्ट भेजें।',
+        )}
+      </p>
+      <p role="status" aria-live="polite">
+        {msg}
+      </p>
+      <details>
+        <summary>{bi('Record a breach', 'मामला दर्ज करें')}</summary>
+        <label>
+          <span>{bi('When you found out', 'कब पता चला')}</span>
+          <input
+            type="datetime-local"
+            value={add.awareAt}
+            max={localNow()}
+            onChange={(e) => setAdd((a) => ({ ...a, awareAt: e.target.value }))}
+          />
+        </label>
+        {field(
+          'summary',
+          bi(
+            'What happened (how, how much, when and where)',
+            'क्या हुआ (कैसे, कितना, कब और कहाँ)',
+          ),
+          1000,
+        )}
+        <label>
+          <span>{bi('Which personal data', 'कौन सा निजी डेटा')}</span>
+          <input
+            maxLength={300}
+            value={add.data}
+            onChange={(e) => setAdd((a) => ({ ...a, data: e.target.value }))}
+          />
+        </label>
+        <label>
+          <span>
+            {bi('Shoppers affected (if known)', 'प्रभावित ग्राहक (अगर पता हो)')}
+          </span>
+          <input
+            inputMode="numeric"
+            maxLength={9}
+            value={add.affected}
+            onChange={(e) =>
+              setAdd((a) => ({
+                ...a,
+                affected: e.target.value.replace(/\D/g, ''),
+              }))
+            }
+          />
+        </label>
+        {field(
+          'impact',
+          bi('What it may mean for shoppers', 'ग्राहकों पर क्या असर हो सकता है'),
+          600,
+        )}
+        {field(
+          'mitigation',
+          bi('What you have done to limit it', 'असर कम करने के लिए क्या किया'),
+          600,
+        )}
+        {field(
+          'shopperSteps',
+          bi('What shoppers can do', 'ग्राहक क्या कर सकते हैं'),
+          600,
+        )}
+        <div className="erpImportActions">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !ready}
+            onClick={() => void record()}
+          >
+            {bi('Record breach', 'मामला दर्ज करें')}
+          </button>
+        </div>
+      </details>
+
+      <label className="posConsent">
+        <input
+          type="checkbox"
+          checked={all}
+          onChange={(e) => {
+            setAll(e.target.checked);
+            void load(e.target.checked).catch(() => undefined);
+          }}
+        />
+        <span>{bi('Show closed breaches', 'बंद मामले भी दिखाएँ')}</span>
+      </label>
+      <div role="region" aria-label={bi('Breaches', 'मामले')}>
+        {list.length === 0 && (
+          <p>{bi('No open breaches.', 'कोई खुला मामला नहीं।')}</p>
+        )}
+        {list.map((b) => {
+          const d = draft(b.id);
+          return (
+            <article key={b.id} className="breach" aria-label={b.summary}>
+              <h4>{b.summary}</h4>
+              <p>
+                {bi('Found out', 'पता चला')} {when(b.awareAt)} ·{' '}
+                <strong
+                  className={
+                    b.state === 'overdue' || b.state === 'report_due'
+                      ? 'erpWarn'
+                      : undefined
+                  }
+                >
+                  {STATE[b.state]}
+                </strong>
+                {!b.boardReportAt && !b.closedAt && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    {b.hoursLeft >= 0
+                      ? bi(
+                          `Full report due by ${when(b.reportDue)} (${b.hoursLeft} hours left)`,
+                          `पूरी रिपोर्ट ${when(b.reportDue)} तक (${b.hoursLeft} घंटे बाकी)`,
+                        )
+                      : bi(
+                          `Full report was due by ${when(b.reportDue)}`,
+                          `पूरी रिपोर्ट ${when(b.reportDue)} तक देनी थी`,
+                        )}
+                  </>
+                )}
+              </p>
+              <ul>
+                <li>
+                  {b.boardToldAt ? (
+                    bi(
+                      `Board told ${when(b.boardToldAt)}`,
+                      `बोर्ड को ${when(b.boardToldAt)} बताया`,
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || Boolean(b.closedAt)}
+                      onClick={() =>
+                        void update(
+                          b,
+                          { boardToldAt: new Date().toISOString() },
+                          bi('Board told: recorded', 'बोर्ड को सूचना दर्ज'),
+                        )
+                      }
+                    >
+                      {bi('I told the Board', 'मैंने बोर्ड को बताया')}
+                    </button>
+                  )}
+                </li>
+                <li>
+                  {b.shoppersToldAt ? (
+                    bi(
+                      `${b.shoppersTold} shoppers told ${when(b.shoppersToldAt)}`,
+                      `${b.shoppersTold} ग्राहकों को ${when(b.shoppersToldAt)} बताया`,
+                    )
+                  ) : (
+                    <span className="breachStep">
+                      <label>
+                        <span>
+                          {bi('Shoppers told', 'कितने ग्राहकों को बताया')}
+                        </span>
+                        <input
+                          inputMode="numeric"
+                          maxLength={9}
+                          value={d.told}
+                          onChange={(e) =>
+                            setDraft(b.id, {
+                              told: e.target.value.replace(/\D/g, ''),
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy || !d.told || Boolean(b.closedAt)}
+                        onClick={() =>
+                          void update(
+                            b,
+                            {
+                              shoppersToldAt: new Date().toISOString(),
+                              shoppersTold: Number(d.told),
+                            },
+                            bi('Shoppers told: recorded', 'ग्राहकों को सूचना दर्ज'),
+                          )
+                        }
+                      >
+                        {bi('I told the shoppers', 'मैंने ग्राहकों को बताया')}
+                      </button>
+                    </span>
+                  )}
+                </li>
+              </ul>
+              <details>
+                <summary>
+                  {bi('Message for shoppers', 'ग्राहकों के लिए संदेश')}
+                </summary>
+                <textarea
+                  readOnly
+                  rows={7}
+                  aria-label={bi('Message for shoppers', 'ग्राहकों के लिए संदेश')}
+                  value={shopperBreachMessage(bi, b, contact)}
+                />
+              </details>
+              <details>
+                <summary>
+                  {bi('Full report for the Board', 'बोर्ड के लिए पूरी रिपोर्ट')}
+                </summary>
+                {!b.boardReportAt && !b.closedAt && (
+                  <>
+                    <label>
+                      <span>{bi('What caused it', 'इसका कारण')}</span>
+                      <textarea
+                        rows={2}
+                        maxLength={1000}
+                        value={d.cause}
+                        onChange={(e) =>
+                          setDraft(b.id, { cause: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>
+                        {bi(
+                          'What stops it happening again',
+                          'दोबारा न हो, इसके लिए क्या किया',
+                        )}
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={1000}
+                        value={d.remedial}
+                        onChange={(e) =>
+                          setDraft(b.id, { remedial: e.target.value })
+                        }
+                      />
+                    </label>
+                  </>
+                )}
+                <textarea
+                  readOnly
+                  rows={10}
+                  aria-label={bi('Report text', 'रिपोर्ट का पाठ')}
+                  value={boardBreachReport(bi, {
+                    ...b,
+                    cause: b.cause ?? (d.cause.trim() || null),
+                    remedial: b.remedial ?? (d.remedial.trim() || null),
+                  })}
+                />
+                {b.boardReportAt ? (
+                  <p>
+                    {bi(
+                      `Full report sent ${when(b.boardReportAt)}`,
+                      `पूरी रिपोर्ट ${when(b.boardReportAt)} भेजी`,
+                    )}
+                  </p>
+                ) : (
+                  <div className="erpImportActions">
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        Boolean(b.closedAt) ||
+                        !okText(d.cause, 5) ||
+                        !okText(d.remedial, 5)
+                      }
+                      onClick={() =>
+                        void update(
+                          b,
+                          {
+                            cause: d.cause.trim(),
+                            remedial: d.remedial.trim(),
+                            boardReportAt: new Date().toISOString(),
+                          },
+                          bi('Full report: recorded', 'पूरी रिपोर्ट दर्ज'),
+                        )
+                      }
+                    >
+                      {bi('I sent the full report', 'मैंने पूरी रिपोर्ट भेजी')}
+                    </button>
+                  </div>
+                )}
+              </details>
+              {b.closedAt ? (
+                <p>
+                  {bi('Closed', 'बंद')} {when(b.closedAt)}: {b.outcome}
+                </p>
+              ) : (
+                <span className="breachStep">
+                  <label>
+                    <span>{bi('Outcome', 'नतीजा')}</span>
+                    <input
+                      maxLength={500}
+                      value={d.outcome}
+                      onChange={(e) =>
+                        setDraft(b.id, { outcome: e.target.value })
+                      }
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busy || !okText(d.outcome, 2)}
+                    onClick={() =>
+                      void update(
+                        b,
+                        { outcome: d.outcome.trim() },
+                        bi('Breach closed', 'मामला बंद'),
+                      )
+                    }
+                  >
+                    {bi('Close breach', 'मामला बंद करें')}
+                  </button>
+                </span>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

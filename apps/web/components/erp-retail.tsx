@@ -1,5 +1,6 @@
 'use client';
 
+import { type InvoiceView, invoiceView } from '@mba/erp-core';
 import {
   type ReactNode,
   useCallback,
@@ -9,10 +10,28 @@ import {
 } from 'react';
 
 import {
+  type HeldBill,
+  heldPieces,
+  hold,
+  loadHeld,
+  resume,
+  saveHeld,
+} from './erp-held';
+import {
+  colsFor,
+  InvoicePaper,
+  PrinterPicker,
+  printProblem,
+  useCounterPrinter,
+  usePaperWidth,
+} from './erp-invoice';
+import {
   type DeviceCounter,
   deviceId,
+  isBusy,
   isNetworkError,
   keepWaiting,
+  labelScan,
   loadCounter,
   loadSnapshot,
   localQuote,
@@ -25,6 +44,11 @@ import {
   type Waiting,
   waiting,
 } from './erp-offline';
+import { problemWords } from './erp-problems';
+import { printInvoice } from './erp-receipt';
+import { type Salesperson } from './erp-salespeople';
+import { WhatsAppButton } from './erp-whatsapp';
+import { DocNotes } from './erp-workspace';
 
 // ERP E3 store screens: the billing counter (sale, return, same-article exchange,
 // promotions, manual discount within the store's limit, split tenders), the
@@ -109,6 +133,7 @@ type CartLine = {
   name: string;
   qty: number;
   parityOf?: string;
+  salesperson?: string;
 };
 type BillLine = {
   id: string;
@@ -158,6 +183,9 @@ type Quote = {
   promotions: { code: string; discount: number }[];
 };
 type Receipt = {
+  id?: string;
+  /** The printed tax invoice or credit note, once built. */
+  invoice?: InvoiceView;
   no: string;
   payable: number;
   change: number;
@@ -242,6 +270,43 @@ const POINT_PROBLEM: Record<string, [string, string]> = {
   ],
 };
 
+/** Shows which letters of a suggestion matched what was typed: a run of
+ * letters, or the first letters of each word ("kp" in Kundan Pendant). */
+function marked(text: string, typed: string) {
+  const t = typed.trim().toLowerCase();
+  if (t.length < 1) return text;
+  const at = text.toLowerCase().indexOf(t);
+  if (at >= 0)
+    return (
+      <>
+        {text.slice(0, at)}
+        <mark>{text.slice(at, at + t.length)}</mark>
+        {text.slice(at + t.length)}
+      </>
+    );
+  const words = text.split(/(\s+)/);
+  let n = 0;
+  if (
+    !/^[a-z]+$/.test(t) ||
+    words
+      .filter((w) => w.trim())
+      .map((w) => w[0]?.toLowerCase())
+      .join('')
+      .slice(0, t.length) !== t
+  )
+    return text;
+  return words.map((w, k) => {
+    if (!w.trim() || n >= t.length) return w;
+    n++;
+    return (
+      <span key={k}>
+        <mark>{w[0]}</mark>
+        {w.slice(1)}
+      </span>
+    );
+  });
+}
+
 export function CounterTab({
   bi,
   sites,
@@ -268,6 +333,8 @@ export function CounterTab({
   const [parity, setParity] = useState('');
   const [findQ, setFindQ] = useState('');
   const [manual, setManual] = useState('');
+  const [staff, setStaff] = useState<Salesperson[]>([]);
+  const [seller, setSeller] = useState('');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [problem, setProblem] = useState('');
   const [tenders, setTenders] = useState<Record<string, string>>({});
@@ -290,6 +357,7 @@ export function CounterTab({
   const notice = privacy?.notice ?? snap?.privacy?.notice ?? '';
   const contact = privacy?.contact ?? snap?.privacy?.contact ?? '';
   const [queue, setQueue] = useState<Waiting[]>([]);
+  const [held, setHeld] = useState<HeldBill[]>([]);
   const offline = !online && !!counter && !!snap;
   const lost = (e: unknown) => {
     if (!isNetworkError(e)) return false;
@@ -327,6 +395,20 @@ export function CounterTab({
   useEffect(() => {
     void loadLocal();
   }, [loadLocal]);
+  // Who can be named on a bill: from the server, or the saved copy offline.
+  useEffect(() => {
+    let live = true;
+    call({ action: 'salespeople' })
+      .then((r) => {
+        if (live) setStaff((r as { salespeople: Salesperson[] }).salespeople);
+      })
+      .catch(() => {
+        if (live) setStaff(snap?.salespeople ?? []);
+      });
+    return () => {
+      live = false;
+    };
+  }, [call, site, snap]);
   useEffect(() => {
     const up = () => setOnline(navigator.onLine);
     window.addEventListener('online', up);
@@ -339,7 +421,8 @@ export function CounterTab({
   }, []);
 
   // Send waiting bills in the order they were made. A refusal stays on the
-  // list for a manager to look at; a lost connection stops the round.
+  // list for a manager to look at; a lost connection or a busy office stops
+  // the round, and the next one starts within 20 s.
   const sending = useRef(false);
   const flush = useCallback(async () => {
     if (!site || sending.current || typeof indexedDB === 'undefined') return;
@@ -355,6 +438,8 @@ export function CounterTab({
             setOnline(false);
             break;
           }
+          // A busy office: stop this round and try again in 20 s, in order.
+          if (isBusy(e)) break;
           await keepWaiting({ ...w, problem: errText(e) });
         }
       }
@@ -480,41 +565,101 @@ export function CounterTab({
     };
   }, [call, site, date, cart, returns, manual, testMode, offline, snap]);
 
-  async function search(term: string) {
-    setQ(term);
-    if (term.trim().length < 2) return setHits([]);
+  // A scanned shop label: search its code and add the pieces it stands for.
+  const scanned = useRef(1);
+  // Each typed key starts a lookup; only the newest one may fill the list,
+  // so a slow answer for "QA-RING1-1" can't replace the one for "-14-GOLD".
+  const searchSeq = useRef(0);
+  async function lookupItems(term: string): Promise<Found[]> {
     if (offline && snap)
-      return setHits(
-        searchItems(snap.items, term).map((i) => ({
-          id: i.id,
-          sku: i.sku,
-          style: i.style,
-          mrp: i.mrp,
-          rsp: i.rsp,
-        })),
-      );
+      return searchItems(snap.items, term).map((i) => ({
+        id: i.id,
+        sku: i.sku,
+        style: i.style,
+        mrp: i.mrp,
+        rsp: i.rsp,
+      }));
+    return (
+      (await call({ action: 'lookup', q: term })) as {
+        items: Found[];
+      }
+    ).items;
+  }
+  const [hitAt, setHitAt] = useState(-1);
+  async function search(typed: string) {
+    setQ(typed);
+    setHitAt(-1);
+    const label = labelScan(typed);
+    scanned.current = label?.pieces ?? 1;
+    const term = label?.code ?? typed;
+    const n = ++searchSeq.current;
+    if (term.trim().length < 2) return setHits([]);
     try {
-      setHits(
-        (
-          (await call({ action: 'lookup', q: term.trim() })) as {
-            items: Found[];
-          }
-        ).items,
-      );
+      const items = await lookupItems(term.trim());
+      if (n === searchSeq.current) setHits(items);
     } catch (e) {
-      setHits([]);
-      if (lost(e) && snap) void search(term);
+      if (n === searchSeq.current) setHits([]);
+      if (lost(e) && snap) void search(typed);
     }
   }
-  function add(f: Found) {
+  /** Enter from the keyboard or a barcode gun. Looks the code up afresh and
+   * adds the exact SKU, never just the first suggestion. The box is cleared
+   * at once so the next scan can be typed while this one is looked up. */
+  async function enter(typed: string) {
+    const label = labelScan(typed);
+    const pieces = label?.pieces ?? 1;
+    const term = (label?.code ?? typed).trim();
+    if (term.length < 2) return;
+    searchSeq.current++;
+    setQ('');
+    setHits([]);
+    try {
+      const items = await lookupItems(term);
+      const code = term.toUpperCase();
+      const exact = items.filter((h) => h.sku.toUpperCase() === code);
+      const pick =
+        exact.length === 1
+          ? exact[0]
+          : items.length === 1 && !exact.length
+            ? items[0]
+            : undefined;
+      if (pick) {
+        scanned.current = pieces;
+        add(pick, true);
+        setProblem('');
+      } else {
+        setQ(typed);
+        setHits(items);
+        setProblem(items.length ? 'PICK_ITEM' : 'ITEM_NOT_FOUND');
+      }
+    } catch (e) {
+      setQ(typed);
+      setProblem(errText(e));
+    }
+  }
+  function add(f: Found, fromScan = false) {
+    const qty = scanned.current * 1000;
+    scanned.current = 1;
     setCart((c) => {
       const i = c.findIndex((l) => l.item === f.id && !l.parityOf);
       if (i >= 0)
-        return c.map((l, j) => (j === i ? { ...l, qty: l.qty + 1000 } : l));
-      return [...c, { item: f.id, sku: f.sku, name: f.style, qty: 1000 }];
+        return c.map((l, j) => (j === i ? { ...l, qty: l.qty + qty } : l));
+      return [
+        ...c,
+        {
+          item: f.id,
+          sku: f.sku,
+          name: f.style,
+          qty,
+          ...(seller ? { salesperson: seller } : {}),
+        },
+      ];
     });
-    setQ('');
-    setHits([]);
+    if (!fromScan) {
+      searchSeq.current++;
+      setQ('');
+      setHits([]);
+    }
   }
   async function find() {
     try {
@@ -530,8 +675,51 @@ export function CounterTab({
       setProblem(errText(e));
     }
   }
+  // Bills put aside on this device for this store.
+  useEffect(() => {
+    if (site) setHeld(loadHeld(site));
+  }, [site]);
+  function keep(list: HeldBill[]) {
+    setHeld(list);
+    saveHeld(site, list);
+  }
+  function putAside() {
+    try {
+      keep(
+        hold(
+          loadHeld(site),
+          { lines: cart, phone, manual, offers },
+          Date.now(),
+          newRef(),
+        ),
+      );
+      reset();
+      setProblem('');
+    } catch (e) {
+      setProblem(
+        e instanceof Error && e.message === 'HOLD_FULL'
+          ? bi(
+              'Ten bills are already on hold. Finish or drop one first.',
+              'दस बिल पहले से रुके हैं। पहले एक पूरा करें या हटाएँ।',
+            )
+          : bi('Nothing to hold.', 'रोकने के लिए कुछ नहीं।'),
+      );
+    }
+  }
+  function takeBack(id: string) {
+    const { bill, rest } = resume(loadHeld(site), id);
+    keep(rest);
+    if (!bill) return;
+    setCart(bill.lines);
+    setSeller(bill.lines.find((l) => l.salesperson)?.salesperson ?? '');
+    setPhone(bill.phone);
+    setManual(bill.manual);
+    setOffers(bill.offers);
+    setProblem('');
+  }
   function reset() {
     setCart([]);
+    setSeller('');
     setReturns({});
     setRef(null);
     setManual('');
@@ -568,7 +756,7 @@ export function CounterTab({
   ];
   const problemText = POINT_PROBLEM[problem]
     ? bi(...(POINT_PROBLEM[problem] as [string, string]))
-    : problem;
+    : problemWords(problem, bi);
 
   // The customer's points at this store's company, and the most this bill
   // can take in whole points.
@@ -617,7 +805,11 @@ export function CounterTab({
       site,
       date,
       clientRef: clientRef.current,
-      lines: cart.map((l) => ({ item: l.item, qty: l.qty })),
+      lines: cart.map((l) => ({
+        item: l.item,
+        qty: l.qty,
+        ...(l.salesperson ? { salesperson: l.salesperson } : {}),
+      })),
       manualBp,
       tenders: payTenders,
       ...(given && payable > 0 ? { cashGiven: paise(given) } : {}),
@@ -648,7 +840,48 @@ export function CounterTab({
     setCounter(next);
     setQueue(await waiting(site));
     const p = local.priced;
+    const names = new Map(snap.items.map((i) => [i.id, i.name]));
+    // The bill is already kept: a paper that can't be built must not stop
+    // the counter, or the cashier may save the same sale twice.
+    let invoice: InvoiceView | undefined;
+    try {
+      invoice = invoiceView({
+        seller: {
+          legalName: snap.store.unit,
+          address: snap.store.address ?? null,
+          gstin: snap.store.gstin,
+          stateCode: snap.store.stateCode ?? null,
+          store: snap.store.name,
+          city: snap.store.city ?? null,
+          scheme: snap.store.scheme ?? 'regular',
+        },
+        no,
+        date,
+        at: body.offline.at,
+        customer: { phone: phone || null, name: null },
+        lines: p.lines.map((l, n) => ({
+          name: names.get(cart[n]?.item as string) ?? '',
+          hsn: local.input[n]?.hsn ?? '',
+          qty: local.input[n]?.qty ?? 0,
+          price: local.input[n]?.price ?? 0,
+          discount: l.promoDiscount + l.manualDiscount,
+          taxable: l.taxable,
+          rate: l.rate,
+          cgst: l.cgst,
+          sgst: l.sgst,
+          igst: l.igst,
+        })),
+        roundOff: p.roundOff,
+        payable: p.payable,
+        tenders: payTenders,
+        offline: true,
+        contact: contact || null,
+      });
+    } catch {
+      invoice = undefined;
+    }
     setReceipt({
+      ...(invoice ? { invoice } : {}),
       ...(phone && contact ? { privacy: contact } : {}),
       no,
       payable: p.payable,
@@ -690,6 +923,7 @@ export function CounterTab({
           item: l.item,
           qty: l.qty,
           ...(l.parityOf ? { parityOf: l.parityOf } : {}),
+          ...(l.salesperson ? { salesperson: l.salesperson } : {}),
         })),
         returns: returnLines,
         manualBp: Math.round(Number(manual || 0) * 100),
@@ -780,7 +1014,13 @@ export function CounterTab({
           >
             <h3>{bi('Open the day', 'दिन शुरू करें')}</h3>
             <L label={bi('Business date', 'कारोबार की तारीख')}>
-              <input name="date" type="date" defaultValue={today()} required />
+              <input
+                name="date"
+                type="date"
+                defaultValue={today()}
+                max={today()}
+                required
+              />
             </L>
             <L
               label={bi('Cash float in the drawer (₹)', 'दराज़ में नकद फ़्लोट (₹)')}
@@ -810,31 +1050,133 @@ export function CounterTab({
           placeholder={bi('Barcode, SKU or name', 'बारकोड, SKU या नाम')}
           value={q}
           onChange={(e) => void search(e.target.value)}
+          aria-controls={hits.length > 0 ? 'pos-hits' : undefined}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && hits[0]) {
+            // Arrow keys walk the suggestions; Enter takes the one chosen,
+            // or looks the typed code up exactly (barcode guns end in Enter).
+            if (e.key === 'ArrowDown' && hits.length) {
               e.preventDefault();
-              add(hits[0]);
+              setHitAt((p) => (p + 1) % hits.length);
+            } else if (e.key === 'ArrowUp' && hits.length) {
+              e.preventDefault();
+              setHitAt((p) => (p <= 0 ? hits.length - 1 : p - 1));
+            } else if (e.key === 'Escape') {
+              setHits([]);
+              setHitAt(-1);
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              const chosen = hitAt >= 0 ? hits[hitAt] : undefined;
+              if (chosen) {
+                setQ('');
+                setHits([]);
+                setHitAt(-1);
+                add(chosen);
+              } else void enter(e.currentTarget.value);
             }
           }}
         />
         {hits.length > 0 && (
-          <div className="nejList posHits">
-            {hits.map((h) => (
+          <div className="nejList posHits" id="pos-hits">
+            {hits.map((h, i) => (
               <button
                 type="button"
                 className="erpRow"
                 key={h.id}
+                data-active={i === hitAt || undefined}
+                onMouseEnter={() => setHitAt(i)}
                 onClick={() => add(h)}
               >
-                <b>{h.sku}</b>
-                <span>{h.style}</span>
+                <b>{marked(h.sku, q)}</b>
+                <span>{marked(h.style, q)}</span>
                 <span>{rupees(h.rsp)}</span>
               </button>
             ))}
           </div>
         )}
 
+        {held.length > 0 && (
+          <div
+            className="posHeld"
+            role="region"
+            aria-label={bi('Bills on hold', 'रुके हुए बिल')}
+          >
+            <h3>{bi('Bills on hold', 'रुके हुए बिल')}</h3>
+            {held.map((b) => (
+              <div className="posLine" key={b.id}>
+                <b>
+                  {b.lines[0]?.sku}
+                  {b.lines.length > 1 &&
+                    bi(
+                      ` and ${b.lines.length - 1} more`,
+                      ` और ${b.lines.length - 1}`,
+                    )}
+                  <small>
+                    {bi(
+                      `${heldPieces(b)} pieces · held at ${new Date(b.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`,
+                      `${heldPieces(b)} पीस · ${new Date(b.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} पर रोका`,
+                    )}
+                    {b.phone && ` · ${b.phone}`}
+                  </small>
+                </b>
+                <button
+                  type="button"
+                  disabled={busy || cart.length > 0 || returnLines.length > 0}
+                  title={
+                    cart.length || returnLines.length
+                      ? bi(
+                          'Hold or finish the bill on screen first',
+                          'पहले स्क्रीन वाला बिल रोकें या पूरा करें',
+                        )
+                      : undefined
+                  }
+                  onClick={() => takeBack(b.id)}
+                >
+                  {bi('Resume', 'फिर खोलें')}
+                </button>
+                <button
+                  type="button"
+                  aria-label={bi(
+                    `Drop held bill ${b.lines[0]?.sku ?? ''}`,
+                    `रुका बिल हटाएँ ${b.lines[0]?.sku ?? ''}`,
+                  )}
+                  onClick={() => keep(resume(held, b.id).rest)}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <h3>{bi('Bill', 'बिल')}</h3>
+        {staff.some((p) => p.active) && (
+          <label className="posSeller">
+            {bi('Salesperson', 'सेल्सपर्सन')}
+            <select
+              value={seller}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSeller(v);
+                setCart((c) =>
+                  c.map((l) => {
+                    const rest = { ...l };
+                    delete rest.salesperson;
+                    return v ? { ...rest, salesperson: v } : rest;
+                  }),
+                );
+              }}
+            >
+              <option value="">{bi('None', 'कोई नहीं')}</option>
+              {staff
+                .filter((p) => p.active)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} · {p.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         {!cart.length && !returnLines.length && (
           <p className="erpEmpty">
             {bi('Nothing on the bill yet.', 'बिल में अभी कुछ नहीं।')}
@@ -853,6 +1195,9 @@ export function CounterTab({
                       ' · ' +
                         bi('exchange at paid price', 'चुकाई गई कीमत पर बदलाव')}
                     {priced?.promotionCode && ' · ' + priced.promotionCode}
+                    {l.salesperson &&
+                      ' · ' +
+                        (staff.find((p) => p.id === l.salesperson)?.code ?? '')}
                   </small>
                 </b>
                 <input
@@ -918,6 +1263,16 @@ export function CounterTab({
                   <b>{refBill.no}</b> · {refBill.date} · {refBill.siteName} ·{' '}
                   {rupees(refBill.payable)}
                 </p>
+                <details className="erpDocNotesToggle">
+                  <summary>{bi('Team notes', 'टीम नोट')}</summary>
+                  <DocNotes
+                    key={refBill.no}
+                    bi={bi}
+                    call={call}
+                    type="bill"
+                    docRef={refBill.no}
+                  />
+                </details>
                 {refBill.lines
                   .filter((l) => l.qty > 0)
                   .map((l) => {
@@ -994,6 +1349,7 @@ export function CounterTab({
                         name: f.style,
                         qty: returns[parity] ?? 1000,
                         parityOf: parity,
+                        ...(seller ? { salesperson: seller } : {}),
                       },
                     ]);
                   setParity('');
@@ -1004,7 +1360,21 @@ export function CounterTab({
         )}
       </section>
 
-      <section className="nejCard posPay">
+      {cart.length > 0 && (
+        <div
+          className="posDock"
+          role="region"
+          aria-label={bi('Amount due', 'देय राशि')}
+        >
+          <span>
+            {bi('Due', 'देय')} <b>{rupees(Math.abs(payable))}</b>
+          </span>
+          <a className="primary" href="#pos-pay">
+            {bi('Payment', 'भुगतान')} ↓
+          </a>
+        </div>
+      )}
+      <section className="nejCard posPay" id="pos-pay">
         <h3>{bi('Payment', 'भुगतान')}</h3>
         {canTest && (
           <label className="posToggle">
@@ -1088,12 +1458,16 @@ export function CounterTab({
                     step="0.01"
                     inputMode="decimal"
                     value={tenders[m] ?? ''}
-                    onFocus={() => {
+                    onFocus={(e) => {
+                      const box = e.currentTarget;
                       if (!tenders[m] && tendered !== payable)
                         setTenders((t) => ({
                           ...t,
                           [m]: (Math.abs(payable - tendered) / 100).toFixed(2),
                         }));
+                      // Select the suggested amount so typing replaces it
+                      // instead of adding digits on the end.
+                      requestAnimationFrame(() => box.select());
                     }}
                     onChange={(e) =>
                       setTenders((t) => ({ ...t, [m]: e.target.value }))
@@ -1215,13 +1589,27 @@ export function CounterTab({
             ? bi('Save refund', 'रिफ़ंड सहेजें')
             : bi('Save bill', 'बिल सहेजें')}
         </button>
+        <button
+          type="button"
+          disabled={
+            busy || !cart.length || returnLines.length > 0 || Boolean(refBill)
+          }
+          onClick={putAside}
+        >
+          {bi('Hold bill', 'बिल रोकें')}
+        </button>
         {!day && !offline && (
           <p className="erpEmpty">
             {bi('Open the day to bill.', 'बिलिंग के लिए दिन खोलें।')}
           </p>
         )}
         {receipt && (
-          <ReceiptCard bi={bi} r={receipt} close={() => setReceipt(null)} />
+          <ReceiptCard
+            bi={bi}
+            call={call}
+            r={receipt}
+            close={() => setReceipt(null)}
+          />
         )}
       </section>
     </div>
@@ -1468,44 +1856,87 @@ function CounterPanel({
 
 function ReceiptCard({
   bi,
+  call,
   r,
   close,
 }: {
   bi: Bi;
+  call: Call;
   r: Receipt;
   close: () => void;
 }) {
+  const [invoice, setInvoice] = useState<InvoiceView | null>(r.invoice ?? null);
+  const [width, setWidth] = usePaperWidth();
+  const [printer, setPrinter] = useCounterPrinter();
+  const [printNote, setPrintNote] = useState('');
+  const printed = useRef(false);
+  const print = (v: InvoiceView | null) => {
+    setPrintNote('');
+    if (!v) return window.print();
+    printInvoice(v, printer, colsFor(width)).catch((e: unknown) =>
+      setPrintNote(printProblem(bi, e)),
+    );
+  };
+  // Straight to the receipt printer once the bill is ready, when set to.
+  useEffect(() => {
+    if (!invoice || printed.current || !printer.auto) return;
+    if (printer.to === 'browser') return;
+    printed.current = true;
+    print(invoice);
+  }, [invoice, printer]);
+  useEffect(() => {
+    if (r.invoice || !r.id) return;
+    let live = true;
+    call({ action: 'billPrint', bill: r.id })
+      .then((v) => live && setInvoice(v as InvoiceView))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [call, r.id, r.invoice]);
   return (
-    <div className="posReceipt" role="status">
+    <div
+      className={invoice ? 'posReceipt' : 'posReceipt printArea'}
+      role="status"
+    >
       <h3>
         {r.payable < 0
           ? bi('Refund saved', 'रिफ़ंड सहेजा गया')
           : bi('Bill saved', 'बिल सहेजा गया')}{' '}
         · {r.no}
       </h3>
-      <dl className="posTotals">
-        <FragmentRow
-          label={bi('Taxable value', 'कर योग्य मूल्य')}
-          value={rupees(r.taxable)}
-        />
-        {r.cgst !== 0 && <FragmentRow label="CGST" value={rupees(r.cgst)} />}
-        {r.sgst !== 0 && <FragmentRow label="SGST" value={rupees(r.sgst)} />}
-        {r.igst !== 0 && <FragmentRow label="IGST" value={rupees(r.igst)} />}
-        {r.roundOff !== 0 && (
+      {invoice ? (
+        r.change > 0 && (
+          <dl className="posTotals">
+            <dt className="posDue">{bi('Change given', 'वापस दिए')}</dt>
+            <dd className="posDue">{rupees(r.change)}</dd>
+          </dl>
+        )
+      ) : (
+        <dl className="posTotals">
           <FragmentRow
-            label={bi('Rounding', 'राउंडिंग')}
-            value={rupees(r.roundOff)}
+            label={bi('Taxable value', 'कर योग्य मूल्य')}
+            value={rupees(r.taxable)}
           />
-        )}
-        <dt className="posDue">{bi('Total', 'कुल')}</dt>
-        <dd className="posDue">{rupees(r.payable)}</dd>
-        {r.change > 0 && (
-          <FragmentRow
-            label={bi('Change given', 'वापस दिए')}
-            value={rupees(r.change)}
-          />
-        )}
-      </dl>
+          {r.cgst !== 0 && <FragmentRow label="CGST" value={rupees(r.cgst)} />}
+          {r.sgst !== 0 && <FragmentRow label="SGST" value={rupees(r.sgst)} />}
+          {r.igst !== 0 && <FragmentRow label="IGST" value={rupees(r.igst)} />}
+          {r.roundOff !== 0 && (
+            <FragmentRow
+              label={bi('Rounding', 'राउंडिंग')}
+              value={rupees(r.roundOff)}
+            />
+          )}
+          <dt className="posDue">{bi('Total', 'कुल')}</dt>
+          <dd className="posDue">{rupees(r.payable)}</dd>
+          {r.change > 0 && (
+            <FragmentRow
+              label={bi('Change given', 'वापस दिए')}
+              value={rupees(r.change)}
+            />
+          )}
+        </dl>
+      )}
       {r.points && (
         <p className="posStatus">
           {[
@@ -1538,7 +1969,7 @@ function ReceiptCard({
             .join(' · ')}
         </p>
       )}
-      {r.privacy && (
+      {r.privacy && !invoice && (
         <p className="posStatus">
           {bi(
             'To see, correct or erase your mobile number, contact',
@@ -1571,8 +2002,23 @@ function ReceiptCard({
           )}
         </p>
       )}
-      <button type="button" onClick={() => window.print()}>
-        {bi('Print', 'प्रिंट')}
+      {invoice && <InvoicePaper v={invoice} width={width} />}
+      {invoice && (
+        <PrinterPicker
+          bi={bi}
+          width={width}
+          setWidth={setWidth}
+          printer={printer}
+          setPrinter={setPrinter}
+        />
+      )}
+      {printNote && <p role="alert">{printNote}</p>}
+      <button type="button" onClick={() => print(invoice)}>
+        {invoice
+          ? invoice.title === 'credit_note'
+            ? bi('Print credit note', 'क्रेडिट नोट प्रिंट करें')
+            : bi('Print invoice', 'इनवॉइस प्रिंट करें')
+          : bi('Print', 'प्रिंट')}
       </button>{' '}
       <button type="button" onClick={close}>
         {bi('Next customer', 'अगला ग्राहक')}
@@ -1625,6 +2071,12 @@ export function DayTab({
   const [site, pick] = useState(stores[0]?.id ?? '');
   const [d, setD] = useState<DayView | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
+  // A reprint of a saved bill: the paper says DUPLICATE.
+  const [copy, setCopy] = useState<InvoiceView | null>(null);
+  const [notesOn, setNotesOn] = useState('');
+  const [width, setWidth] = usePaperWidth();
+  const [printer, setPrinter] = useCounterPrinter();
+  const [printNote, setPrintNote] = useState('');
   const [deposit, setDeposit] = useState('');
   const [keep, setKeep] = useState('');
   const [note, setNote] = useState('');
@@ -1938,8 +2390,72 @@ export function DayTab({
                 {b.tenders.map((t) => MODE[t.mode]?.[0] ?? t.mode).join(' + ')}
               </span>
               <span>{rupees(b.payable)}</span>
+              <span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setCopy(
+                        (await call({
+                          action: 'billPrint',
+                          bill: b.id,
+                          duplicate: true,
+                        })) as InvoiceView,
+                      );
+                    } catch (e) {
+                      say(errText(e));
+                    }
+                  }}
+                >
+                  {bi('Print copy', 'कॉपी प्रिंट करें')}
+                </button>
+                <WhatsAppButton bi={bi} call={call} kind="bill" id={b.id} />
+                <button
+                  type="button"
+                  aria-expanded={notesOn === b.no}
+                  onClick={() => setNotesOn(notesOn === b.no ? '' : b.no)}
+                >
+                  {bi('Team notes', 'टीम नोट')}
+                </button>
+              </span>
             </div>
           ))}
+          {notesOn && (
+            <DocNotes
+              key={notesOn}
+              bi={bi}
+              call={call}
+              type="bill"
+              docRef={notesOn}
+            />
+          )}
+        </section>
+      )}
+      {copy && (
+        <section className="posReceipt" aria-label={copy.no}>
+          <InvoicePaper v={copy} width={width} />
+          <PrinterPicker
+            bi={bi}
+            width={width}
+            setWidth={setWidth}
+            printer={printer}
+            setPrinter={setPrinter}
+          />
+          {printNote && <p role="alert">{printNote}</p>}
+          <button
+            type="button"
+            onClick={() => {
+              setPrintNote('');
+              printInvoice(copy, printer, colsFor(width)).catch((e: unknown) =>
+                setPrintNote(printProblem(bi, e)),
+              );
+            }}
+          >
+            {bi('Print', 'प्रिंट')}
+          </button>{' '}
+          <button type="button" onClick={() => setCopy(null)}>
+            {bi('Close', 'बंद करें')}
+          </button>
         </section>
       )}
     </div>

@@ -89,10 +89,12 @@ function open<T>(
   }
 }
 
+// Sign-up with an emailed code, or a password reset, can take a while.
+export const flowSeconds = 1800;
 export function setFlow(res: NextResponse, key: Buffer, flow: Flow) {
   res.cookies.set(flowName, seal(key, flowName, flow), {
     ...cookieOptions,
-    maxAge: 600,
+    maxAge: flowSeconds,
   });
 }
 export function readFlow(req: NextRequest, key: Buffer) {
@@ -103,7 +105,7 @@ export function readFlow(req: NextRequest, key: Buffer) {
     flowSchema,
   );
   const age = flow ? nowSeconds() - flow.started : -1;
-  return age >= 0 && age <= 600 ? flow : null;
+  return age >= 0 && age <= flowSeconds ? flow : null;
 }
 export function clearFlow(res: NextResponse) {
   res.cookies.set(flowName, '', { ...cookieOptions, maxAge: 0 });

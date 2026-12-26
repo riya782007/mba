@@ -77,7 +77,7 @@ export async function prepare(
       await call('plans', {
         period: 'monthly',
         interval: 1,
-        item: { name: 'New Era Jewels ' + name, amount, currency: 'INR' },
+        item: { name: 'Newvora ' + name, amount, currency: 'INR' },
       })
     ).id;
   }
@@ -175,7 +175,7 @@ export async function prepare(
           currency: 'INR',
           reference_id: id,
           accept_partial: false,
-          description: 'New Era Jewels website build',
+          description: 'Newvora website build',
         });
       const plan = await monthly(x.code, p.amount);
       return {

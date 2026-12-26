@@ -6,6 +6,7 @@ import { v7 } from 'uuid';
 import { fail } from './billing-book';
 import { assertFeature } from './plans';
 import { audit, type Context, inShop } from './shop';
+import { autoSite } from './website-auto';
 import {
   first,
   isPreviewMode,
@@ -14,7 +15,7 @@ import {
   settings,
 } from './website-catalogue';
 import { seal, sign } from './website-core';
-import { manageDomain } from './website-domains';
+import { manageDomain, registerManaged, retireHost } from './website-domains';
 import { decide, inbox } from './website-orders';
 import {
   attributionReport,
@@ -71,12 +72,15 @@ export async function administer(
       tx,
       sql`select feature from shop_entitlement where feature in ('website_retail','website_trade') and starts_at<=now() and ends_at>now() and revoked_at is null`,
     );
-    const s = await settings(tx);
+    let s = await settings(tx);
     if (x.action === 'view') {
+      // Shops that had no website yet get one as soon as they open this page.
+      if (!s && active.length && (await autoSite(c, org)))
+        s = await settings(tx);
       const designs = active.length
         ? await rows(
             tx,
-            sql`select p.id,p.name,p.visible,coalesce(l.retail,false) retail,coalesce(l.trade,false) trade,p.article,coalesce(p.details->>'category','') category from product p left join website_listing l on p.id=l.product_id order by p.name,p.id`,
+            sql`select p.id,p.name,p.visible,coalesce(l.retail,w.auto) retail,coalesce(l.trade,false) trade,p.article,coalesce(p.details->>'category','') category from product p left join website_listing l on p.id=l.product_id cross join (select coalesce(bool_or((theme->>'autoList')::boolean),false) auto from website) w order by p.name,p.id`,
           )
         : [];
       const billingRow = await first<{ config: unknown }>(
@@ -172,7 +176,6 @@ export async function administer(
           const b = x.settings;
           if (x.version !== (s?.version ?? 0))
             return fail('VERSION_CONFLICT', 409);
-          if (s && s.slug !== b.slug) return fail('SLUG_LOCKED', 409);
           if (b.logo) {
             const exists = await first<{ id: string }>(
               tx,
@@ -185,19 +188,19 @@ export async function administer(
           );
           if (!host.success) return fail('DOMAIN_UNAVAILABLE', 503);
           await asPlatform(c, org, async () => {
+            const mine = await hosts(c, org);
+            if (mine.some((h) => h.managed && h.hostname === host.data)) return;
             const claim = await tx.execute(
-              sql`insert into website_host(id,org_id,shop_id,hostname,channel,state,managed) values(${id},${c.platform},${org},${host.data},'both','live',true) on conflict(org_id,hostname) do nothing`,
+              sql`insert into website_host(id,org_id,shop_id,hostname,channel,state,managed,check_at) values(${id},${c.platform},${org},${host.data},'both','live',true,now()) on conflict(org_id,hostname) do nothing`,
             );
-            if (
-              !claim.rowCount &&
-              !(await hosts(c, org)).some(
-                (h) => h.managed && h.hostname === host.data,
-              )
-            )
-              return fail('DOMAIN_TAKEN', 409);
+            if (!claim.rowCount) return fail('DOMAIN_TAKEN', 409);
+            // A new free address replaces the old one, which stops working.
+            for (const old of mine.filter((h) => h.managed))
+              await retireHost(tx, old.id, old.hostname);
+            await registerManaged(tx, id, host.data);
           });
           await tx.execute(sql`insert into website(id,org_id,theme,retail,trade,shipping_paise,minimum_paise,payment_account,created_by) values(${v7()},${org},${JSON.stringify(b)}::jsonb,${b.retail},${b.trade},${b.shipping},${b.minimum},${b.account},${user})
- on conflict(org_id) do update set theme=excluded.theme,retail=excluded.retail,trade=excluded.trade,shipping_paise=excluded.shipping_paise,minimum_paise=excluded.minimum_paise,payment_account=excluded.payment_account,version=website.version+1,updated_by=${user},updated_at=now()`);
+ on conflict(org_id) do update set theme=excluded.theme,retail=excluded.retail,trade=excluded.trade,shipping_paise=excluded.shipping_paise,minimum_paise=excluded.minimum_paise,payment_account=excluded.payment_account,version=website.version+1,revision=website.revision+1,updated_by=${user},updated_at=now()`);
           return { host: host.data };
         }
         case 'keys':

@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 
+import { LabelSend } from './erp-labels';
 import { type EntryItem as Found, LineEntry } from './erp-line-entry';
 
 // ERP E1 screens: vendors, purchase orders + goods receipts, stock transfers,
@@ -538,7 +539,8 @@ export function PurchaseTab({
     [vendor, setVendor] = useState(vendors.find((v) => v.active)?.id ?? ''),
     [date, setDate] = useState(today()),
     [against, setAgainst] = useState<Po>(),
-    [pricing, setPricing] = useState(false);
+    [pricing, setPricing] = useState(false),
+    [labelFor, setLabelFor] = useState<string>();
   // New purchase orders take the vendor's list rate for the order date.
   const listRate = async (item: string) => {
     if (against || !vendor) return null;
@@ -643,11 +645,31 @@ export function PurchaseTab({
         <h3>{bi('Goods receipts', 'माल प्राप्ति (GRC)')}</h3>
         <div className="nejList">
           {grcs.map((g) => (
-            <div className="erpRow" key={g.id}>
-              <b>{g.docNo}</b>
-              <span>{g.vendor}</span>
-              <span>{g.date}</span>
-              <span>{rupees(g.value)}</span>
+            <div key={g.id}>
+              <div className="erpRow">
+                <b>{g.docNo}</b>
+                <span>{g.vendor}</span>
+                <span>{g.date}</span>
+                <span>{rupees(g.value)}</span>
+                <button
+                  type="button"
+                  aria-expanded={labelFor === g.id}
+                  aria-label={bi('Labels for ', 'लेबल: ') + g.docNo}
+                  onClick={() =>
+                    setLabelFor(labelFor === g.id ? undefined : g.id)
+                  }
+                >
+                  {bi('Labels', 'लेबल')}
+                </button>
+              </div>
+              {labelFor === g.id && (
+                <LabelSend
+                  bi={bi}
+                  call={call}
+                  request={{ grc: g.id }}
+                  name={g.docNo}
+                />
+              )}
             </div>
           ))}
         </div>

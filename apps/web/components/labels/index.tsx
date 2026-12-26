@@ -26,6 +26,7 @@ import { flushSync } from 'react-dom';
 import { z } from 'zod';
 
 import { accountRequest, AccountRequestError } from '../account/client';
+import { ExpertHelp } from '../expert-help';
 import { ThemeToggle } from '../theme-toggle';
 import { LabelStudio } from './label-studio';
 import {
@@ -68,7 +69,9 @@ export function Workspace({ org }: { org: string }) {
       cfg: ReturnType<typeof layout>;
       jobs: Job[];
     }>(),
-    [receipt, book] = useState<{ pieces: number; stickers: number }>();
+    [receipt, book] = useState<{ pieces: number; stickers: number }>(),
+    [quickKind, pickKind] = useState('quick'),
+    [consentAsked, askConsent] = useState(false);
   const api = useCallback(
     (input: LabelCommand) =>
       accountRequest('/api/me/labels/' + org, 'POST', input),
@@ -97,7 +100,33 @@ export function Workspace({ org }: { org: string }) {
     try {
       await fn();
     } catch (error) {
-      const code = error instanceof AccountRequestError ? error.code : '';
+      const code =
+        error instanceof AccountRequestError
+          ? error.code
+          : error instanceof Error && /^[A-Z_]+$/.test(error.message)
+            ? error.message
+            : '';
+      const specific: Record<string, string> = {
+        INVALID_RACK: 'badRack',
+        INVALID_PRICE: 'badPrice',
+        INVALID_LABEL: 'badLabel',
+        INVALID_PHOTO: 'badPhoto',
+        AI_TIMEOUT: 'aiTimeout',
+        AI_ALLOWANCE_EXHAUSTED: 'aiAllowance',
+        AI_CONSENT_REQUIRED: 'aiConsent',
+      };
+      if (code === 'AI_CONSENT_REQUIRED' && state?.can.owner) {
+        askConsent(true);
+        return;
+      }
+      if (code === 'AI_UNAVAILABLE' && !state?.providers?.length) {
+        say(t('noKeys'));
+        return;
+      }
+      if (specific[code]) {
+        say(t(specific[code]));
+        return;
+      }
       if (/^AI_(?:OPENAI|GEMINI|GROQ)/.test(code)) {
         say(t('noAI') + ' ' + code.slice(3).replaceAll('_', ', '));
         return;
@@ -123,7 +152,7 @@ export function Workspace({ org }: { org: string }) {
   }
   const bar = (
     <header>
-      <a href="/plans">New Era Jewels</a>
+      <a href="/plans">Newvora</a>
       <span>{state?.shop}</span>
       <a
         href={
@@ -310,20 +339,36 @@ export function Workspace({ org }: { org: string }) {
                       disabled={!photo && !data.photo}
                       onClick={() =>
                         void work(async () => {
-                          const ref =
-                            data.photo ??
-                            id.parse(
-                              await api({
-                                action: 'upload',
-                                data: photo.split(',')[1] ?? '',
-                              }),
-                            ).id;
-                          edit({ ...data, photo: ref });
-                          const response = await api({
-                            action: 'read',
-                            id: ref,
-                            expected: Number(expected),
-                          });
+                          const raw = photo.split(',')[1] ?? '';
+                          // Without photo storage the photo is read as it
+                          // is and not kept, as in rungnna.
+                          let ref = data.photo;
+                          if (!ref)
+                            ref = await api({ action: 'upload', data: raw })
+                              .then((r) => id.parse(r).id)
+                              .catch((e: unknown) => {
+                                if (
+                                  e instanceof AccountRequestError &&
+                                  e.code === 'STORAGE_UNAVAILABLE' &&
+                                  raw
+                                )
+                                  return undefined;
+                                throw e;
+                              });
+                          if (ref) edit({ ...data, photo: ref });
+                          const response = await api(
+                            ref
+                              ? {
+                                  action: 'read',
+                                  id: ref,
+                                  expected: Number(expected),
+                                }
+                              : {
+                                  action: 'read',
+                                  data: raw,
+                                  expected: Number(expected),
+                                },
+                          );
                           const bill = fromRead(response, ref, data.rack);
                           edit(bill);
                           const lineCount = z
@@ -340,6 +385,30 @@ export function Workspace({ org }: { org: string }) {
                     </button>
                   </div>
                   <p>{t('policy')}</p>
+                  {consentAsked && can.owner && config && !config.consent && (
+                    <div className="notice" role="alert">
+                      <p>{t('consent')}</p>
+                      <button
+                        className="strong"
+                        onClick={() =>
+                          void work(async () => {
+                            await act({
+                              action: 'settings',
+                              version,
+                              config: settings.parse({
+                                ...config,
+                                consent: true,
+                              }),
+                            });
+                            askConsent(false);
+                            say(t('consentOn'));
+                          })
+                        }
+                      >
+                        {t('allowNow')}
+                      </button>
+                    </div>
+                  )}
                   {can.owner && data.photo && (
                     <label className="check">
                       <input
@@ -917,7 +986,11 @@ export function Workspace({ org }: { org: string }) {
             <section className="billGrid">
               <label>
                 {t('kind')}
-                <select name="kind">
+                <select
+                  name="kind"
+                  value={quickKind}
+                  onChange={(e) => pickKind(e.target.value)}
+                >
                   {['quick', 'bag', 'carton', 'rack', 'legacy'].map((k) => (
                     <option value={k} key={k}>
                       {t(k)}
@@ -926,15 +999,29 @@ export function Workspace({ org }: { org: string }) {
                 </select>
               </label>
               {['name', 'detail', 'source', 'rate', 'pack', 'stickers'].map(
-                (k) => (
-                  <label key={k}>
-                    {t(k)}
-                    <input
-                      name={k}
-                      defaultValue={['pack', 'stickers'].includes(k) ? '1' : ''}
-                    />
-                  </label>
-                ),
+                (k) =>
+                  k === 'name' && quickKind === 'rack' ? (
+                    <label key={k}>
+                      {t('pickRack')}
+                      <select name="name" required>
+                        {state.racks.map((r) => (
+                          <option key={r.code}>{r.code}</option>
+                        ))}
+                      </select>
+                      {!state.racks.length && <small>{t('noRacks')}</small>}
+                    </label>
+                  ) : (
+                    <label key={k}>
+                      {t(k)}
+                      <input
+                        name={k}
+                        required={k === 'name'}
+                        defaultValue={
+                          ['pack', 'stickers'].includes(k) ? '1' : ''
+                        }
+                      />
+                    </label>
+                  ),
               )}
               <button className="strong">{t('create')}</button>
             </section>
@@ -943,6 +1030,7 @@ export function Workspace({ org }: { org: string }) {
         {tab === 'settings' && enabled.settings && (
           <div className="single">
             <h1>{t('settings')}</h1>
+            <ExpertHelp topic="labels" compact />
             <form
               className="flexLine"
               onSubmit={form((f) =>
@@ -964,11 +1052,11 @@ export function Workspace({ org }: { org: string }) {
               </label>
               <label>
                 {t('floor')}
-                <input name="floor" placeholder="G / 1 / 2" />
+                <input name="floor" placeholder={t('floorHint')} />
               </label>
               <label>
                 {t('boxNumber')}
-                <input name="box" placeholder="—" />
+                <input name="box" placeholder={t('boxHint')} />
               </label>
               <button>{t('addRack')}</button>
             </form>
@@ -1127,11 +1215,22 @@ export function Workspace({ org }: { org: string }) {
                     onClick={() =>
                       void work(async () => {
                         const result = z
-                          .record(z.string(), z.boolean())
+                          .record(
+                            z.string(),
+                            z.union([z.boolean(), z.string()]),
+                          )
                           .parse(await api({ action: 'probe' }));
                         say(
                           Object.entries(result)
-                            .map(([k, v]) => k + (v ? ' ✓' : ' ×'))
+                            .map(([k, v]) =>
+                              v === true
+                                ? k + ' ✓'
+                                : k +
+                                  ' × ' +
+                                  (typeof v === 'string' && t.has('why_' + v)
+                                    ? t('why_' + v)
+                                    : t('why_other')),
+                            )
                             .join(' · '),
                         );
                       })

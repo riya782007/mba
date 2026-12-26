@@ -14,11 +14,13 @@ export {
   cutterTestJob,
   escpos,
   formatThermalReceipt,
+  type Line as EscposLine,
   sanitizeEscposText,
   type ThermalReceiptData,
   type ThermalReceiptItem,
 } from './escpos';
 export * from './rackLabel';
+export * from './erp-labels';
 export * from './commands';
 export * from './counts';
 export { qrSvg } from './qr';

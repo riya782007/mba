@@ -363,3 +363,37 @@
     font-size: 0.75rem;
   }
 }
+
+.tdBrief ul {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+.tdBriefHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.tdBriefNote {
+  margin: 0.6rem 0 0.2rem;
+  font-size: 1.02rem;
+  line-height: 1.5;
+}
+.tdFact {
+  border-left: 3px solid var(--line);
+  padding-left: 0.6rem;
+  line-height: 1.45;
+}
+.tdFact-good {
+  border-left-color: #1f7a4d;
+}
+.tdFact-watch {
+  border-left-color: #b45309;
+}
+.tdFactTone {
+  font-weight: 600;
+}

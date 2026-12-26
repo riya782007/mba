@@ -1,6 +1,9 @@
 import { type ErpCommand } from '@mba/contracts';
 import {
+  breachState,
+  checkBreach,
   checkPrivacy,
+  checkStepTime,
   DEFAULT_NOTICE,
   dueForRetention,
   ErpError,
@@ -243,4 +246,128 @@ export async function shopperRetention(c: Ctx, x: Cmd<'shopperRetention'>) {
     left: due.length - erased,
     held,
   };
+}
+
+// ---- Personal data breaches (DPDP Rules, rule 7) ----
+
+type BreachRow = {
+  id: string;
+  version: number;
+  awareAt: string;
+  summary: string;
+  data: string;
+  affected: number | null;
+  impact: string;
+  mitigation: string;
+  shopperSteps: string;
+  boardToldAt: string | null;
+  shoppersToldAt: string | null;
+  shoppersTold: number | null;
+  cause: string | null;
+  remedial: string | null;
+  boardReportAt: string | null;
+  closedAt: string | null;
+  outcome: string | null;
+};
+
+const iso = (col: string) =>
+  sql.raw(`to_char(${col} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`);
+
+const breachRows = (where: ReturnType<typeof sql>) => sql`select id,version,
+  ${iso('aware_at')} "awareAt",summary,data_kinds data,affected,impact,mitigation,shopper_steps "shopperSteps",
+  ${iso('board_told_at')} "boardToldAt",${iso('shoppers_told_at')} "shoppersToldAt",shoppers_told "shoppersTold",
+  cause,remedial,${iso('board_report_at')} "boardReportAt",${iso('closed_at')} "closedAt",outcome
+  from erp_privacy_breach ${where}`;
+
+const withState = (b: BreachRow, now: string) => ({
+  ...b,
+  ...breachState(b, now),
+});
+
+export async function breaches(c: Ctx, x: Cmd<'breaches'>) {
+  const now = new Date().toISOString();
+  const list = await rows<BreachRow>(
+    c.tx,
+    sql`${breachRows(x.all ? sql`` : sql`where closed_at is null`)} order by closed_at is null desc,aware_at desc limit 200`,
+  );
+  return { now, breaches: list.map((b) => withState(b, now)) };
+}
+
+export async function breach(c: Ctx, x: Cmd<'breach'>) {
+  const now = new Date().toISOString();
+  const b = engine(() => checkBreach(x, now));
+  const id = v7();
+  await c.tx.execute(
+    sql`insert into erp_privacy_breach(id,org_id,created_by,aware_at,summary,data_kinds,affected,impact,mitigation,shopper_steps)
+      values(${id},${c.org},${c.user},${b.awareAt},${b.summary},${b.data},${b.affected},${b.impact},${b.mitigation},${b.shopperSteps})`,
+  );
+  return {
+    id,
+    ...breachState(
+      {
+        awareAt: b.awareAt,
+        boardToldAt: null,
+        shoppersToldAt: null,
+        boardReportAt: null,
+        closedAt: null,
+      },
+      now,
+    ),
+  };
+}
+
+/**
+ * Records a step or better figures. A step is recorded once; a closed breach
+ * no longer changes. The full report needs its cause and fix, and closing
+ * needs an outcome.
+ */
+export async function breachUpdate(c: Ctx, x: Cmd<'breachUpdate'>) {
+  const now = new Date().toISOString();
+  const b = (
+    await rows<BreachRow>(
+      c.tx,
+      sql`${breachRows(sql`where id=${x.breach}`)} for update`,
+    )
+  )[0];
+  if (!b) return fail('BREACH_NOT_FOUND', 404);
+  if (b.closedAt) return fail('BREACH_CLOSED', 409);
+  if (b.version !== x.version) return fail('VERSION_CONFLICT', 409);
+  const at = (value: string | undefined, done: string | null) => {
+    if (value === undefined) return undefined;
+    if (done) fail('BREACH_STEP_DONE', 409);
+    return engine(() => checkStepTime(value, b.awareAt, now));
+  };
+  const boardToldAt = at(x.boardToldAt, b.boardToldAt);
+  const shoppersToldAt = at(x.shoppersToldAt, b.shoppersToldAt);
+  if ((shoppersToldAt === undefined) !== (x.shoppersTold === undefined))
+    fail('SHOPPERS_TOLD_NEEDS_COUNT');
+  const boardReportAt = at(x.boardReportAt, b.boardReportAt);
+  if (b.boardReportAt && (x.cause !== undefined || x.remedial !== undefined))
+    fail('BREACH_STEP_DONE', 409);
+  const cause = x.cause ?? b.cause,
+    remedial = x.remedial ?? b.remedial;
+  if (boardReportAt && (!cause || !remedial)) fail('REPORT_NEEDS_CAUSE');
+  const set = [
+    x.affected !== undefined && sql`affected=${x.affected}`,
+    x.impact !== undefined && sql`impact=${x.impact}`,
+    x.mitigation !== undefined && sql`mitigation=${x.mitigation}`,
+    x.shopperSteps !== undefined && sql`shopper_steps=${x.shopperSteps}`,
+    boardToldAt && sql`board_told_at=${boardToldAt},board_told_by=${c.user}`,
+    shoppersToldAt &&
+      sql`shoppers_told_at=${shoppersToldAt},shoppers_told_by=${c.user},shoppers_told=${x.shoppersTold}`,
+    x.cause !== undefined && sql`cause=${x.cause}`,
+    x.remedial !== undefined && sql`remedial=${x.remedial}`,
+    boardReportAt &&
+      sql`board_report_at=${boardReportAt},board_report_by=${c.user}`,
+    x.outcome !== undefined &&
+      sql`closed_at=now(),closed_by=${c.user},outcome=${x.outcome}`,
+  ].filter((p): p is ReturnType<typeof sql> => Boolean(p));
+  if (!set.length) fail('NOTHING_TO_CHANGE');
+  await c.tx.execute(
+    sql`update erp_privacy_breach set version=version+1,${sql.join(set, sql`,`)} where id=${x.breach}`,
+  );
+  const after = (
+    await rows<BreachRow>(c.tx, breachRows(sql`where id=${x.breach}`))
+  )[0] as BreachRow;
+  return withState(after, now);
 }

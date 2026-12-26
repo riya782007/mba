@@ -67,6 +67,17 @@ it('rejects vision calls when cross-region processing is disabled', () => {
     vi.stubEnv(k, v);
   expect(configuration('openai')).toBeUndefined();
 });
+it('switches a provider on with its key alone, as rungnna does', () => {
+  for (const k of [
+    'LABEL_EXTERNAL_AI',
+    'LABEL_PROCESSING_APPROVED',
+    'AI_ALLOW_CROSS_REGION',
+    'LABEL_GEMINI_KEY',
+  ])
+    vi.stubEnv(k, '');
+  vi.stubEnv('GEMINI_API_KEY', 'offline');
+  expect(configuration('gemini')).toMatchObject({ key: 'offline' });
+});
 it('classifies the Groq parameter refusal separately from failed credit', async () => {
   const request = vi
     .fn()

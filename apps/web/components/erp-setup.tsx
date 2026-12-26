@@ -17,13 +17,19 @@ import {
 } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { BinsCard } from './erp-bins';
 import { BooksTab } from './erp-books';
+import { ChannelSalesCard } from './erp-channels';
+import { ConnectionsCard } from './erp-connections';
 import { CostSheetCard } from './erp-cost-sheet';
 import { StockCountCard } from './erp-count';
 import { ManagementTab } from './erp-dashboard';
 import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
-import { ImportCard } from './erp-import';
+import { GstRatesCard } from './erp-gst-rates';
+import { SetupGuide } from './erp-guide';
+import { CatalogueCard, ImportCard, WebsiteItemsCard } from './erp-import';
+import { ItemLabels } from './erp-labels';
 import { LoyaltyCard } from './erp-loyalty';
 import {
   CommandBar,
@@ -31,13 +37,21 @@ import {
   reportNames,
   setAddress,
 } from './erp-navigation';
+import {
+  isNetworkError,
+  keepPageOffline,
+  loadView,
+  saveView,
+} from './erp-offline';
 import { OpeningStockCard } from './erp-opening';
-import { PrivacyCard } from './erp-privacy';
+import { BreachCard, PrivacyCard } from './erp-privacy';
+import { isCode, problemWords } from './erp-problems';
 import { ProductionTab } from './erp-production';
 import { ReportsTab } from './erp-reports';
 import { RestockCard } from './erp-restock';
 import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
+import { SalespeopleCard, SalespersonSalesCard } from './erp-salespeople';
 import { SettlementsCard } from './erp-settlements';
 import { ShoppersCard } from './erp-shoppers';
 import {
@@ -47,6 +61,8 @@ import {
   type Vendor,
   VendorsTab,
 } from './erp-stock';
+import { DocNotes, WorkspaceTab } from './erp-workspace';
+import { ExpertHelp } from './expert-help';
 
 const ProviderLab = dynamic(() =>
   import('./erp-integration-lab').then((m) => m.IntegrationLab),
@@ -57,8 +73,11 @@ type Unit = {
   code: string;
   legalName: string;
   gstin: string | null;
+  gstScheme?: 'regular' | 'composition' | 'none';
   stateCode: string;
   address: string | null;
+  city?: string | null;
+  pin?: string | null;
   version: number;
 };
 type Site = {
@@ -107,6 +126,7 @@ type View = {
 
 const TABS = [
   'dashboard',
+  'team',
   'planning',
   'units',
   'sites',
@@ -128,7 +148,7 @@ const TABS = [
   'reports',
 ] as const;
 type Tab = (typeof TABS)[number];
-const COUNTER_TABS = new Set(['counter', 'day']);
+const COUNTER_TABS = new Set(['team', 'counter', 'day']);
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
 const fy = (d = new Date()) => {
   const y = d.getMonth() < 3 ? d.getFullYear() - 1 : d.getFullYear();
@@ -139,6 +159,41 @@ const split = (v: string) =>
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
+
+const todayIst = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+    new Date(),
+  );
+
+function SchemePick({
+  bi,
+  value,
+}: {
+  bi: (en: string, hi: string) => string;
+  value: string;
+}) {
+  return (
+    <Labelled label={bi('GST registration', 'GST पंजीकरण')}>
+      <select name="gstScheme" defaultValue={value}>
+        <option value="regular">
+          {bi(
+            'Regular (charges GST, needs GSTIN)',
+            'नियमित (GST लेता है, GSTIN चाहिए)',
+          )}
+        </option>
+        <option value="composition">
+          {bi(
+            'Composition scheme (no GST on bills)',
+            'कंपोज़िशन योजना (बिल पर GST नहीं)',
+          )}
+        </option>
+        <option value="none">
+          {bi('Not registered for GST', 'GST में पंजीकृत नहीं')}
+        </option>
+      </select>
+    </Labelled>
+  );
+}
 
 function Labelled({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -153,11 +208,18 @@ export function ErpSetup({ org }: { org: string }) {
   const hi = useLocale() === 'hi';
   const [showLab, setShowLab] = useState(false);
   const bi = (en: string, h: string) => (hi ? h : en);
+  const schemeName = (k: string) =>
+    k === 'composition'
+      ? bi('Composition', 'कंपोज़िशन')
+      : k === 'none'
+        ? bi('No GST', 'GST नहीं')
+        : bi('Charges GST', 'GST लेता है');
   const [v, setView] = useState<View>(),
     [tab, go] = useState<(typeof TABS)[number]>('units'),
     [notice, say] = useState(''),
     [locked, lock] = useState(false),
     [busy, wait] = useState(false),
+    [offline, setOffline] = useState(false),
     [styles, setStyles] = useState<Style[]>([]),
     [moreStyles, setMoreStyles] = useState(false),
     [docs, setDocs] = useState<{
@@ -176,6 +238,15 @@ export function ErpSetup({ org }: { org: string }) {
       const data = (await call({ action: 'view' })) as Omit<View, 'sites'> & {
         sites: Site[];
       };
+      setOffline(false);
+      // What a counter needs to open this page again with no internet.
+      void saveView(org, {
+        ...data,
+        series: [],
+        locks: [],
+        vendors: [],
+        accounts: [],
+      }).catch(() => undefined);
       const unitCodes = new Map(data.units.map((u) => [u.id, u.code]));
       setView({
         ...data,
@@ -192,16 +263,63 @@ export function ErpSetup({ org }: { org: string }) {
       setMoreStyles(Boolean(first.hasMore));
     } catch (e) {
       if (e instanceof AccountRequestError && e.status === 402) lock(true);
-      else say(e instanceof AccountRequestError ? e.code : 'LOAD_FAILED');
+      else if (isNetworkError(e)) {
+        // No internet: open the billing counter from this device's copy.
+        const saved = await loadView<Omit<View, 'sites'> & { sites: Site[] }>(
+          org,
+        ).catch(() => undefined);
+        if (!saved) return say('LOAD_FAILED');
+        const unitCodes = new Map(saved.units.map((u) => [u.id, u.code]));
+        setOffline(true);
+        setView({
+          ...saved,
+          sites: saved.sites.map((s) => ({
+            ...s,
+            unitCode: unitCodes.get(s.unit) ?? s.unit,
+          })),
+        });
+      } else say(e instanceof AccountRequestError ? e.code : 'LOAD_FAILED');
     }
-  }, [call]);
+  }, [call, org]);
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  // Each screen may load more build files; keep them too.
+  useEffect(() => {
+    void keepPageOffline();
+  }, [tab]);
+  // Back online: load everything again.
+  useEffect(() => {
+    if (!offline) return;
+    const up = () => void refresh();
+    window.addEventListener('online', up);
+    return () => window.removeEventListener('online', up);
+  }, [offline, refresh]);
   const role = v?.role;
   const manages = role === 'owner' || role === 'admin';
-  const tabs = manages ? TABS : TABS.filter((t) => COUNTER_TABS.has(t));
+  const tabs = offline
+    ? TABS.filter((t) => t === 'counter')
+    : manages
+      ? TABS
+      : TABS.filter((t) => COUNTER_TABS.has(t));
   const [revision, remount] = useState(0);
+  // How many team posts wait for this person, shown on the Team tab and
+  // checked again every minute and on each change of tab.
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    if (!role || offline) return;
+    let live = true;
+    const check = () =>
+      call({ action: 'workspaceUnread' })
+        .then((r) => live && setUnread((r as { unread: number }).unread))
+        .catch(() => {});
+    void check();
+    const timer = setInterval(() => void check(), 60000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [call, role, offline, tab]);
   useEffect(() => {
     if (!role) return;
     function restore() {
@@ -209,13 +327,13 @@ export function ErpSetup({ org }: { org: string }) {
       const allowed = TABS.find(
         (t) => t === requested && (manages || COUNTER_TABS.has(t)),
       );
-      go(allowed ?? (manages ? 'units' : 'counter'));
+      go(offline ? 'counter' : (allowed ?? (manages ? 'units' : 'counter')));
       remount((n) => n + 1);
     }
     restore();
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
-  }, [role, manages]);
+  }, [role, manages, offline]);
   function navigate(next: Tab, report?: Report) {
     if (!tabs.includes(next) || (!report && next === tab)) return;
     setAddress(next, { report }, true);
@@ -310,6 +428,7 @@ export function ErpSetup({ org }: { org: string }) {
   const tabName: Record<(typeof TABS)[number], string> = {
     planning: bi('Purchase planning', 'खरीद योजना'),
     dashboard: bi('Dashboard', 'डैशबोर्ड'),
+    team: bi('Team', 'टीम'),
     units: bi('Legal entities', 'कानूनी इकाइयाँ'),
     sites: bi('Stores & warehouses', 'स्टोर व गोदाम'),
     series: bi('Document numbers', 'दस्तावेज़ नंबर'),
@@ -357,13 +476,36 @@ export function ErpSetup({ org }: { org: string }) {
             onClick={() => navigate(name)}
           >
             {tabName[name]}
+            {name === 'team' && unread > 0 && tab !== 'team' && (
+              <span className="erpTabCount">
+                {' '}
+                {bi(`${unread} new`, `${unread} नए`)}
+              </span>
+            )}
           </button>
         ))}
       </nav>
       <div className="nejNotice" role="status">
-        {notice}
+        {isCode(notice) ? problemWords(notice, bi) : notice}
       </div>
-      {tab !== 'dashboard' && tab !== 'planning' && (
+      {offline && (
+        <p className="erpWarn" role="alert">
+          {bi(
+            'No internet. The billing counter works from this device; other screens open when the internet is back.',
+            'इंटरनेट नहीं है। बिलिंग काउंटर इस डिवाइस से चलता है; बाकी स्क्रीन इंटरनेट आने पर खुलेंगी।',
+          )}
+        </p>
+      )}
+      {manages && !offline && <ExpertHelp topic="erp" compact />}
+      {manages && !offline && (
+        <SetupGuide
+          bi={bi}
+          call={call}
+          open={(t) => navigate(t as Tab)}
+          stamp={v}
+        />
+      )}
+      {tab !== 'dashboard' && tab !== 'planning' && tab !== 'team' && (
         <div className="nejStats">
           {[
             [tabName.units, v.units.length],
@@ -388,6 +530,14 @@ export function ErpSetup({ org }: { org: string }) {
             call={call}
           />
         )}
+        {tab === 'team' && (
+          <WorkspaceTab
+            key={revision}
+            bi={bi}
+            call={call}
+            backOffice={role !== 'manager' && role !== 'member'}
+          />
+        )}
         {manages && tab === 'planning' && (
           <RestockCard bi={bi} sites={v.sites} call={call} />
         )}
@@ -397,8 +547,8 @@ export function ErpSetup({ org }: { org: string }) {
               <h3>{tabName.units}</h3>
               <p>
                 {bi(
-                  'One per GSTIN. Code and GSTIN cannot change after creation.',
-                  'हर GSTIN के लिए एक। बनने के बाद कोड और GSTIN नहीं बदलते।',
+                  'One per GSTIN. Code and GSTIN cannot change after creation. A shop not registered for GST, or on the composition scheme, prints a bill of supply with no GST.',
+                  'हर GSTIN के लिए एक। बनने के बाद कोड और GSTIN नहीं बदलते। GST में पंजीकृत न हो या कंपोज़िशन योजना में हो, तो बिना GST का बिल ऑफ़ सप्लाई छपता है।',
                 )}
               </p>
               <div className="nejList">
@@ -406,10 +556,97 @@ export function ErpSetup({ org }: { org: string }) {
                   <div className="erpRow" key={u.id}>
                     <b>{u.code}</b>
                     <span>{u.legalName}</span>
-                    <span>{u.gstin ?? bi('Unregistered', 'अपंजीकृत')}</span>
+                    <span>{u.gstin ?? bi('No GSTIN', 'GSTIN नहीं')}</span>
+                    <span>{schemeName(u.gstScheme ?? 'regular')}</span>
                     <span>
                       {bi('State', 'राज्य')} {u.stateCode}
                     </span>
+                    <details>
+                      <summary>
+                        {u.pin
+                          ? `${u.city ?? ''} ${u.pin}`
+                          : bi('Add e-invoice address', 'ई-इनवॉइस पता जोड़ें')}
+                      </summary>
+                      <form
+                        aria-label={bi('E-invoice address', 'ई-इनवॉइस पता')}
+                        onSubmit={(e) => {
+                          const { get } = form(e);
+                          void send(
+                            {
+                              action: 'unit',
+                              id: u.id,
+                              version: u.version,
+                              code: u.code,
+                              legalName: u.legalName,
+                              ...(u.gstin
+                                ? { gstin: u.gstin }
+                                : { stateCode: u.stateCode }),
+                              ...(get('address')
+                                ? { address: get('address') }
+                                : {}),
+                              ...(get('city') ? { city: get('city') } : {}),
+                              ...(get('pin') ? { pin: get('pin') } : {}),
+                            },
+                            bi('Address saved', 'पता सहेजा गया'),
+                          );
+                        }}
+                      >
+                        <Labelled label={bi('Address', 'पता')}>
+                          <input
+                            name="address"
+                            maxLength={300}
+                            defaultValue={u.address ?? ''}
+                          />
+                        </Labelled>
+                        <Labelled label={bi('Town or city', 'शहर')}>
+                          <input
+                            name="city"
+                            minLength={3}
+                            maxLength={50}
+                            defaultValue={u.city ?? ''}
+                          />
+                        </Labelled>
+                        <Labelled label={bi('PIN code', 'पिन कोड')}>
+                          <input
+                            name="pin"
+                            pattern="[1-9][0-9]{5}"
+                            maxLength={6}
+                            inputMode="numeric"
+                            defaultValue={u.pin ?? ''}
+                          />
+                        </Labelled>
+                        <button>{bi('Save address', 'पता सहेजें')}</button>
+                      </form>
+                    </details>
+                    <details>
+                      <summary>{bi('GST registration', 'GST पंजीकरण')}</summary>
+                      <form
+                        aria-label={bi('GST registration', 'GST पंजीकरण')}
+                        onSubmit={(e) => {
+                          const { get } = form(e);
+                          void send(
+                            {
+                              action: 'unit',
+                              id: u.id,
+                              version: u.version,
+                              code: u.code,
+                              legalName: u.legalName,
+                              ...(u.gstin
+                                ? { gstin: u.gstin }
+                                : { stateCode: u.stateCode }),
+                              ...(u.address ? { address: u.address } : {}),
+                              ...(u.city ? { city: u.city } : {}),
+                              ...(u.pin ? { pin: u.pin } : {}),
+                              gstScheme: get('gstScheme'),
+                            },
+                            bi('GST registration saved', 'GST पंजीकरण सहेजा गया'),
+                          );
+                        }}
+                      >
+                        <SchemePick bi={bi} value={u.gstScheme ?? 'regular'} />
+                        <button>{bi('Save', 'सहेजें')}</button>
+                      </form>
+                    </details>
                   </div>
                 ))}
               </div>
@@ -427,6 +664,9 @@ export function ErpSetup({ org }: { org: string }) {
                       ? { gstin: get('gstin') }
                       : { stateCode: get('stateCode') }),
                     ...(get('address') ? { address: get('address') } : {}),
+                    ...(get('city') ? { city: get('city') } : {}),
+                    ...(get('pin') ? { pin: get('pin') } : {}),
+                    gstScheme: get('gstScheme'),
                   },
                   bi('Legal entity saved', 'इकाई सहेजी गई'),
                 ).then((ok) => ok && el.reset());
@@ -454,11 +694,24 @@ export function ErpSetup({ org }: { org: string }) {
               >
                 <input name="stateCode" maxLength={2} inputMode="numeric" />
               </Labelled>
+              <SchemePick bi={bi} value="regular" />
               <Labelled label={bi('Address', 'पता')}>
                 <input name="address" maxLength={300} />
               </Labelled>
+              <Labelled label={bi('Town or city', 'शहर')}>
+                <input name="city" minLength={3} maxLength={50} />
+              </Labelled>
+              <Labelled label={bi('PIN code', 'पिन कोड')}>
+                <input
+                  name="pin"
+                  pattern="[1-9][0-9]{5}"
+                  maxLength={6}
+                  inputMode="numeric"
+                />
+              </Labelled>
               <button className="primary">{bi('Save', 'सहेजें')}</button>
             </form>
+            <GstRatesCard bi={bi} call={call} today={todayIst()} />
           </div>
         )}
 
@@ -619,6 +872,11 @@ export function ErpSetup({ org }: { org: string }) {
                 {bi('Save', 'सहेजें')}
               </button>
             </form>
+            {manages && <SalespeopleCard bi={bi} call={call} />}
+            {manages && <ConnectionsCard bi={bi} call={call} />}
+            {manages && (
+              <ChannelSalesCard bi={bi} call={call} sites={v.sites} />
+            )}
           </div>
         )}
 
@@ -735,6 +993,7 @@ export function ErpSetup({ org }: { org: string }) {
             <StockTab bi={bi} sites={v.sites} call={call} />
             <OpeningStockCard bi={bi} sites={v.sites} call={call} />
             <StockCountCard bi={bi} sites={v.sites} call={call} />
+            <BinsCard bi={bi} sites={v.sites} call={call} />
           </>
         )}
         {tab === 'sales' && (
@@ -788,7 +1047,9 @@ export function ErpSetup({ org }: { org: string }) {
             />
             <RestockCard bi={bi} sites={v.sites} call={call} />
             <ShoppersCard bi={bi} sites={v.sites} call={call} />
+            <SalespersonSalesCard bi={bi} sites={v.sites} call={call} />
             {manages && <PrivacyCard bi={bi} call={call} />}
+            {manages && <BreachCard bi={bi} call={call} />}
             {manages && (
               <details
                 className="nejCard"
@@ -1154,6 +1415,24 @@ function ItemsTab({
             ))}
           </div>
         )}
+        {open && (
+          <ItemLabels
+            key={open}
+            bi={bi}
+            call={call}
+            items={items}
+            style={current?.styles.find((s) => s.id === open)?.code ?? ''}
+          />
+        )}
+        {open && current?.styles.find((s) => s.id === open) && (
+          <DocNotes
+            key={'notes' + open}
+            bi={bi}
+            call={call}
+            type="style"
+            docRef={current.styles.find((s) => s.id === open)?.code ?? ''}
+          />
+        )}
       </section>
       <form
         className="nejCard"
@@ -1244,6 +1523,8 @@ function ItemsTab({
         </button>
       </form>
       <ImportCard bi={bi} call={call} done={refresh} />
+      <CatalogueCard bi={bi} call={call} done={refresh} />
+      <WebsiteItemsCard bi={bi} call={call} />
     </div>
   );
 }

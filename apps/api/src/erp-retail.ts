@@ -2,6 +2,8 @@ import { type ErpCommand, sitePolicy } from '@mba/contracts';
 import {
   type BillLineIn,
   counterDocNo,
+  type GstScheme,
+  invoiceView,
   mulDiv,
   priceBill,
   priceCounterBill,
@@ -16,7 +18,9 @@ import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
 import { counterById, istToday } from './erp-counters';
+import { salesRules } from './erp-gst-rates';
 import * as loyalty from './erp-loyalty';
+import { checkSalespeople } from './erp-salespeople';
 import {
   type Ctx,
   docNo,
@@ -354,12 +358,14 @@ async function quote(
     return { ...base, price: mulDiv(o.net, UNIT, o.qty), fixed: true };
   });
   const promos = await activePromotions(c, x.site, x.date, x.includeTest);
+  const rules = await salesRules(c, s.ou);
   const priced = guard(() =>
     priceBill(input, {
       date: x.date,
       promotions: promos,
       manualBp: x.manualBp,
       maxManualBp: s.policy.maxManualDiscountBp,
+      rules,
     }),
   );
   return { priced, items, input };
@@ -493,6 +499,7 @@ async function offlineQuote(
   if (x.manualBp > s.policy.maxManualDiscountBp)
     flags.add('DISCOUNT_ABOVE_CAP');
   if (off.roundTo !== s.policy.roundTo) flags.add('ROUNDING_CHANGED');
+  const rules = await salesRules(c, s.ou);
   const priced = guard(() =>
     priceCounterBill(input, {
       date: x.date,
@@ -500,6 +507,7 @@ async function offlineQuote(
       manualBp: x.manualBp,
       maxManualBp: Math.max(off.maxManualBp, s.policy.maxManualDiscountBp),
       roundTo: off.roundTo,
+      rules,
     }),
   );
   if (priced.payable !== off.printedPayable)
@@ -557,6 +565,11 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     if (day && day.date !== x.date) fail('BILL_DATE_NOT_BUSINESS_DATE', 409);
     if (!day && s.policy.dayEndRequired) fail('DAY_NOT_OPEN', 409);
   }
+  await checkSalespeople(
+    c,
+    x.lines.map((l) => l.salesperson),
+    Boolean(off),
+  );
   if (x.returns.length && !x.reason) fail('RETURN_REASON_REQUIRED');
   if (new Set(x.returns.map((r) => r.line)).size !== x.returns.length)
     fail('DUPLICATE_LINE');
@@ -646,7 +659,19 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
       sql`select id from erp_bill where ou_id=${s.ou} and doc_no=${no}`,
     );
     if (taken.length) fail('COUNTER_NUMBER_USED', 409);
-  } else no = await docNo(c, s.ou, 'pos_bill', x.date);
+  } else {
+    // A refund is a credit note. It takes the credit note series when the
+    // shop has one this year, so GSTR-1 never counts it as an invoice.
+    const creditNote =
+      payable < 0 &&
+      (
+        await rows<{ ok: number }>(
+          c.tx,
+          sql`select 1 ok from erp_number_series where ou_id=${s.ou} and doc_type='credit_note' and fiscal_year=erp_fiscal_year(${x.date}::date)`,
+        )
+      ).length > 0;
+    no = await docNo(c, s.ou, creditNote ? 'credit_note' : 'pos_bill', x.date);
+  }
   const costs: number[] = [];
   const short: { item: string; qty: number }[] = [];
   for (const l of x.lines) {
@@ -687,12 +712,12 @@ export async function bill(c: Ctx, x: Cmd<'bill'>) {
     const src = x.lines[i] as (typeof x.lines)[number];
     const inp = sale?.input[i] as BillLineIn;
     await c.tx.execute(
-      sql`insert into erp_bill_line(id,org_id,bill_id,line_no,item_id,qty,mrp,price,promotion_id,promo_discount,manual_discount,net,taxable,rate,cgst,sgst,igst,cost)values(${v7()},${c.org},${id},${++n},${src.item},${src.qty},${inp.mrp},${inp.price},${l.promotion},${l.promoDiscount},${l.manualDiscount},${l.net},${l.taxable},${l.rate},${l.cgst},${l.sgst},${l.igst},${costs[i] ?? 0})`,
+      sql`insert into erp_bill_line(id,org_id,bill_id,line_no,item_id,qty,mrp,price,promotion_id,promo_discount,manual_discount,net,taxable,rate,cgst,sgst,igst,cost,salesperson_id)values(${v7()},${c.org},${id},${++n},${src.item},${src.qty},${inp.mrp},${inp.price},${l.promotion},${l.promoDiscount},${l.manualDiscount},${l.net},${l.taxable},${l.rate},${l.cgst},${l.sgst},${l.igst},${costs[i] ?? 0},${src.salesperson ?? null})`,
     );
   }
   for (const b of back)
     await c.tx.execute(
-      sql`insert into erp_bill_line(id,org_id,bill_id,line_no,item_id,qty,mrp,price,net,taxable,rate,cgst,sgst,igst,cost,ref_line_id)values(${v7()},${c.org},${id},${++n},${b.o.item},${-b.r.qty},${b.o.mrp},${b.o.price},${-b.net},${-b.taxable},${b.o.rate},${-b.cgst},${-b.sgst},${-b.igst},${-b.cost},${b.o.id})`,
+      sql`insert into erp_bill_line(id,org_id,bill_id,line_no,item_id,qty,mrp,price,net,taxable,rate,cgst,sgst,igst,cost,ref_line_id,salesperson_id)values(${v7()},${c.org},${id},${++n},${b.o.item},${-b.r.qty},${b.o.mrp},${b.o.price},${-b.net},${-b.taxable},${b.o.rate},${-b.cgst},${-b.sgst},${-b.igst},${-b.cost},${b.o.id},(select salesperson_id from erp_bill_line where id=${b.o.id}))`,
     );
   for (const t of x.tenders)
     await c.tx.execute(
@@ -754,9 +779,90 @@ export const billLines = (
  from erp_bill b join erp_site st on st.id=b.site_id where ${where}`;
 
 // Staff given particular stores see only those stores' bills.
-function billScope(c: Ctx) {
+export function billScope(c: Ctx) {
   if (c.role === 'owner' || c.role === 'admin') return sql`true`;
   return sql`(not exists(select 1 from erp_site_user u where u.user_id=${c.user}) or b.site_id in (select site_id from erp_site_user u where u.user_id=${c.user}))`;
+}
+
+// The printed bill: a GST tax invoice, or a credit note for a refund, with the
+// seller, each item's HSN and the tax by rate (Rule 46 and 53). Counter staff
+// print only bills of stores they may use.
+export async function billPrint(c: Ctx, x: Cmd<'billPrint'>) {
+  const b = (
+    await rows<{
+      legalName: string;
+      address: string | null;
+      gstin: string | null;
+      scheme: GstScheme;
+      stateCode: string | null;
+      store: string;
+      city: string | null;
+      no: string;
+      date: string;
+      at: string;
+      phone: string | null;
+      name: string | null;
+      roundOff: string;
+      payable: string;
+      refNo: string | null;
+      offline: boolean;
+      contact: string | null;
+    }>(
+      c.tx,
+      sql`select u.legal_name "legalName",u.address,u.gstin,u.gst_scheme scheme,u.state_code "stateCode",st.name store,st.city,
+        b.doc_no no,b.bill_date::text date,b.created_at::text at,b.customer_phone phone,b.customer_name name,
+        b.round_off "roundOff",b.payable,(select doc_no from erp_bill r where r.id=b.ref_bill_id) "refNo",
+        b.offline_at is not null offline,(select contact from erp_privacy) contact
+        from erp_bill b join erp_site st on st.id=b.site_id join erp_org_unit u on u.id=b.ou_id
+        where b.id=${x.bill} and ${billScope(c)}`,
+    )
+  )[0];
+  if (!b) fail('BILL_NOT_FOUND', 404);
+  const lines = await rows<Record<string, string>>(
+    c.tx,
+    sql`select s.name||' '||i.size||' / '||i.colour name,s.hsn,l.qty,l.price,(l.promo_discount+l.manual_discount) discount,l.taxable,l.rate,l.cgst,l.sgst,l.igst
+      from erp_bill_line l join erp_item i on i.id=l.item_id join erp_style s on s.id=i.style_id where l.bill_id=${x.bill} order by l.line_no`,
+  );
+  const tenders = await rows<{ mode: string; amount: string }>(
+    c.tx,
+    sql`select mode,sum(amount) amount from erp_bill_tender where bill_id=${x.bill} group by mode order by mode`,
+  );
+  return guard(() =>
+    invoiceView({
+      seller: {
+        legalName: b.legalName,
+        address: b.address,
+        gstin: b.gstin,
+        stateCode: b.stateCode,
+        store: b.store,
+        city: b.city,
+        scheme: b.scheme,
+      },
+      no: b.no,
+      date: b.date,
+      at: b.at,
+      customer: { phone: b.phone, name: b.name },
+      lines: lines.map((l) => ({
+        name: String(l.name),
+        hsn: String(l.hsn),
+        qty: Number(l.qty),
+        price: Number(l.price),
+        discount: Number(l.discount),
+        taxable: Number(l.taxable),
+        rate: Number(l.rate),
+        cgst: Number(l.cgst),
+        sgst: Number(l.sgst),
+        igst: Number(l.igst),
+      })),
+      roundOff: Number(b.roundOff),
+      payable: Number(b.payable),
+      tenders: tenders.map((t) => ({ mode: t.mode, amount: Number(t.amount) })),
+      refNo: b.refNo,
+      duplicate: x.duplicate,
+      offline: b.offline,
+      contact: b.contact,
+    }),
+  );
 }
 
 export async function findBill(c: Ctx, x: Cmd<'findBill'>) {
@@ -786,6 +892,8 @@ export async function bills(c: Ctx, x: Cmd<'bills'>) {
 
 export async function dayOpen(c: Ctx, x: Cmd<'dayOpen'>) {
   const s = await store(c, x.site);
+  // A day dated ahead would print bills that sync refuses later.
+  if (x.date > istToday()) fail('DAY_DATE_IN_FUTURE');
   await periodOpen(c, s.ou, x.date);
   if (await openDay(c, x.site)) fail('DAY_ALREADY_OPEN', 409);
   const last = (
@@ -799,6 +907,26 @@ export async function dayOpen(c: Ctx, x: Cmd<'dayOpen'>) {
   await c.tx.execute(
     sql`insert into erp_pos_day(id,org_id,created_by,site_id,business_date,opening_float)values(${id},${c.org},${c.user},${x.site},${x.date},${x.openingFloat})`,
   );
+  // The float the last close kept in the drawer is already cash in hand.
+  // Anything more (or less) moved between the bank and the drawer.
+  const kept = Number(
+    (
+      await rows<{ f: string | null }>(
+        c.tx,
+        sql`select float_retained f from erp_pos_day where site_id=${x.site} and status='closed' order by business_date desc limit 1`,
+      )
+    )[0]?.f ?? 0,
+  );
+  const moved = x.openingFloat - kept;
+  // Its own id: the day id is already the close's journal source.
+  if (moved)
+    await outbox(c, 'day.opened', v7(), {
+      unit: s.ou,
+      site: x.site,
+      date: x.date,
+      day: id,
+      moved,
+    });
   return { id };
 }
 

@@ -3,6 +3,7 @@
 import './erp-dashboard.css';
 
 import {
+  type BriefFact,
   dashboardPeriod,
   type ManagementDashboard as Dashboard,
 } from '@mba/erp-core';
@@ -316,7 +317,137 @@ export function ManagementTab({
           )}
         </p>
       )}
+      {data && (
+        <Brief
+          key={[unit, from, to].join('|')}
+          call={call}
+          bi={bi}
+          scope={{ from, to, ...(unit ? { unit } : {}) }}
+        />
+      )}
       {data && <Overview d={data} bi={bi} sites={sites} />}
+    </section>
+  );
+}
+
+type BriefView = {
+  facts: BriefFact[];
+  summary: string | null;
+  by: string | null;
+  problem?: string;
+};
+// The plain-words summary: facts worked out from the figures, and on request
+// a short note an AI model writes from those facts alone.
+function Brief({
+  call,
+  bi,
+  scope,
+}: {
+  call: (body: Record<string, unknown>) => Promise<unknown>;
+  bi: Bi;
+  scope: { from: string; to: string; unit?: string };
+}) {
+  const [v, show] = useState<BriefView | null>(null);
+  const [busy, wait] = useState(false);
+  const [msg, say] = useState('');
+  const hindi = bi('en', 'hi') === 'hi';
+  useEffect(() => {
+    let live = true;
+    void call({ action: 'dashboardBrief', ...scope })
+      .then((r) => {
+        if (live) show(r as BriefView);
+      })
+      .catch(() => {
+        /* the figures below still show */
+      });
+    return () => {
+      live = false;
+    };
+    // The parent remounts this for a new period.
+  }, []);
+  const problems: Record<string, string> = {
+    AI_OFF: bi(
+      'AI is switched off for this shop, so here are the plain facts.',
+      'इस दुकान के लिए AI बंद है, इसलिए यहाँ सीधे तथ्य हैं।',
+    ),
+    AI_UNAVAILABLE: bi(
+      "AI isn't available right now, so here are the plain facts.",
+      'AI अभी उपलब्ध नहीं है, इसलिए यहाँ सीधे तथ्य हैं।',
+    ),
+    AI_OFF_FACTS: bi(
+      "The AI note used figures that aren't in your data, so it isn't shown. The facts below are correct.",
+      'AI के नोट में ऐसे आँकड़े थे जो आपके डेटा में नहीं हैं, इसलिए वह नहीं दिखाया गया। नीचे के तथ्य सही हैं।',
+    ),
+    AI_DAILY_LIMIT: bi(
+      "Today's AI summaries are used up. The facts below are up to date.",
+      'आज के AI सारांश पूरे हो गए। नीचे के तथ्य ताज़ा हैं।',
+    ),
+    NOTHING_TO_SUMMARISE: bi(
+      'Nothing happened in this period to summarise.',
+      'इस अवधि में सारांश के लिए कुछ नहीं हुआ।',
+    ),
+  };
+  if (!v) return null;
+  const tone = {
+    good: bi('Good', 'अच्छा'),
+    watch: bi('Needs a look', 'ध्यान दें'),
+    info: bi('Note', 'जानकारी'),
+  };
+  return (
+    <section
+      className="tdPanel tdBrief"
+      aria-label={bi('What changed', 'क्या बदला')}
+    >
+      <div className="tdBriefHead">
+        <h3>{bi('What changed', 'क्या बदला')}</h3>
+        <button
+          type="button"
+          disabled={busy || !v.facts.length}
+          onClick={async () => {
+            wait(true);
+            say('');
+            try {
+              const r = (await call({
+                action: 'dashboardBrief',
+                ...scope,
+                ai: true,
+                language: hindi ? 'hi' : 'en',
+              })) as BriefView;
+              show(r);
+              if (r.problem)
+                say(problems[r.problem] ?? problems.AI_UNAVAILABLE ?? '');
+            } catch {
+              say(problems.AI_UNAVAILABLE ?? '');
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          {busy
+            ? bi('Writing…', 'लिखा जा रहा है…')
+            : bi('Write a summary with AI', 'AI से सारांश लिखें')}
+        </button>
+      </div>
+      {v.summary && (
+        <>
+          <p className="tdBriefNote">{v.summary}</p>
+          <small>
+            {bi(
+              'Written by AI from the points below. Check a figure before you act on it.',
+              'नीचे के बिंदुओं से AI ने लिखा। किसी आँकड़े पर काम करने से पहले जाँच लें।',
+            )}
+          </small>
+        </>
+      )}
+      {msg && <p role="status">{msg}</p>}
+      <ul aria-label={bi('Facts from your figures', 'आपके आँकड़ों से तथ्य')}>
+        {v.facts.map((f) => (
+          <li key={f.key} className={'tdFact tdFact-' + f.tone}>
+            <span className="tdFactTone">{tone[f.tone]}</span>{' '}
+            {hindi ? f.hi : f.en}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

@@ -3,7 +3,11 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import { LineEntry } from './erp-line-entry';
+import { PaymentLinks } from './erp-payment-links';
+import { Shipments } from './erp-shipments';
 import { FranchiseTab, SisTab } from './erp-sis';
+import { WhatsAppButton } from './erp-whatsapp';
+import { DocNotes } from './erp-workspace';
 
 // ERP E4 sales and distribution screens: customers with credit limits, B2B
 // price lists, sales orders (credit hold and release, pick list), delivery
@@ -26,6 +30,10 @@ type Customer = {
   outstanding: number;
   version: number;
   active: boolean;
+  phone?: string | null;
+  address?: string | null;
+  city?: string | null;
+  pin?: string | null;
 };
 type PriceList = { id: string; code: string; name: string };
 type Doc = Record<string, unknown> & {
@@ -61,6 +69,48 @@ const today = () => {
 const pcs = (milli: number) => Number(milli) / 1000;
 const errText = (e: unknown) =>
   e && typeof e === 'object' && 'code' in e ? String(e.code) : 'SAVE_FAILED';
+
+type Problem = { code: string; party?: 'seller' | 'buyer'; line?: number };
+
+/** Plain words for what stops the government portal registering an invoice. */
+function problemText(bi: Bi, p: Problem) {
+  const who =
+    p.party === 'seller'
+      ? bi('Your legal entity (Setup)', 'आपकी कंपनी (सेटअप)')
+      : bi('The customer', 'ग्राहक');
+  switch (p.code) {
+    case 'GSTIN_MISSING':
+      return p.party === 'buyer'
+        ? bi(
+            'The customer has no GSTIN. E-invoices are only for registered buyers.',
+            'ग्राहक का GSTIN नहीं है। ई-इनवॉइस केवल पंजीकृत खरीदारों के लिए है।',
+          )
+        : bi('Your legal entity has no GSTIN.', 'आपकी कंपनी का GSTIN नहीं है।');
+    case 'ADDRESS_MISSING':
+      return `${who}: ${bi('add the address.', 'पता जोड़ें।')}`;
+    case 'CITY_MISSING':
+      return `${who}: ${bi('add the town or city.', 'शहर जोड़ें।')}`;
+    case 'PIN_MISSING':
+      return `${who}: ${bi('add a 6-digit PIN code.', '6 अंकों का पिन कोड जोड़ें।')}`;
+    case 'SAME_GSTIN':
+      return bi(
+        'Seller and buyer have the same GSTIN.',
+        'विक्रेता और खरीदार का GSTIN एक ही है।',
+      );
+    case 'LINE_TOTAL':
+      return bi(
+        `Line ${p.line}: the taxable value is more than quantity × rate.`,
+        `लाइन ${p.line}: कर योग्य मूल्य मात्रा × दर से अधिक है।`,
+      );
+    case 'TOTALS_MISMATCH':
+      return bi(
+        "The invoice totals don't match its lines.",
+        'इनवॉइस का कुल उसकी लाइनों से मेल नहीं खाता।',
+      );
+    default:
+      return p.code;
+  }
+}
 
 function L({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -179,6 +229,7 @@ export function SalesTab({
           bi={bi}
           units={units}
           customers={customers}
+          accounts={accounts}
           call={call}
           run={run}
         />
@@ -242,6 +293,68 @@ function Customers({
             >
               {bi('Owes', 'बकाया')} {rupees(c.outstanding)}
             </span>
+            {c.gstin && (
+              <details>
+                <summary>
+                  {c.pin
+                    ? `${c.city ?? ''} ${c.pin}`
+                    : bi('Add e-invoice address', 'ई-इनवॉइस पता जोड़ें')}
+                </summary>
+                <form
+                  aria-label={bi('E-invoice address', 'ई-इनवॉइस पता')}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    const g = (n: string) => String(f.get(n) ?? '').trim();
+                    void run(
+                      {
+                        action: 'customer',
+                        id: c.id,
+                        version: c.version,
+                        code: c.code,
+                        name: c.name,
+                        gstin: c.gstin ?? undefined,
+                        creditLimit: c.creditLimit,
+                        creditDays: c.creditDays,
+                        priceList: c.priceList,
+                        ...(c.phone ? { phone: c.phone } : {}),
+                        active: c.active,
+                        ...(g('address') ? { address: g('address') } : {}),
+                        ...(g('city') ? { city: g('city') } : {}),
+                        ...(g('pin') ? { pin: g('pin') } : {}),
+                      },
+                      bi('Address saved', 'पता सहेजा गया'),
+                    );
+                  }}
+                >
+                  <L label={bi('Billing address', 'बिलिंग पता')}>
+                    <input
+                      name="address"
+                      maxLength={100}
+                      defaultValue={c.address ?? ''}
+                    />
+                  </L>
+                  <L label={bi('Town or city', 'शहर')}>
+                    <input
+                      name="city"
+                      minLength={3}
+                      maxLength={50}
+                      defaultValue={c.city ?? ''}
+                    />
+                  </L>
+                  <L label={bi('PIN code', 'पिन कोड')}>
+                    <input
+                      name="pin"
+                      pattern="[1-9][0-9]{5}"
+                      maxLength={6}
+                      inputMode="numeric"
+                      defaultValue={c.pin ?? ''}
+                    />
+                  </L>
+                  <button>{bi('Save address', 'पता सहेजें')}</button>
+                </form>
+              </details>
+            )}
           </div>
         ))}
       </section>
@@ -264,6 +377,9 @@ function Customers({
               creditDays: Number(g('days') || 30),
               priceList: g('list') || null,
               ...(g('phone') ? { phone: g('phone') } : {}),
+              ...(g('address') ? { address: g('address') } : {}),
+              ...(g('city') ? { city: g('city') } : {}),
+              ...(g('pin') ? { pin: g('pin') } : {}),
             },
             bi('Customer saved', 'ग्राहक सहेजा गया'),
           ).then((r) => r && el.reset());
@@ -313,6 +429,25 @@ function Customers({
         </L>
         <L label={bi('Mobile', 'मोबाइल')}>
           <input name="phone" maxLength={10} inputMode="numeric" />
+        </L>
+        <L
+          label={bi(
+            'Billing address (for e-invoice)',
+            'बिलिंग पता (ई-इनवॉइस के लिए)',
+          )}
+        >
+          <input name="address" maxLength={100} />
+        </L>
+        <L label={bi('Town or city', 'शहर')}>
+          <input name="city" minLength={3} maxLength={50} />
+        </L>
+        <L label={bi('PIN code', 'पिन कोड')}>
+          <input
+            name="pin"
+            pattern="[1-9][0-9]{5}"
+            maxLength={6}
+            inputMode="numeric"
+          />
         </L>
         <button className="primary">{bi('Save', 'सहेजें')}</button>
       </form>
@@ -781,12 +916,14 @@ function Invoices({
   bi,
   units,
   customers,
+  accounts,
   call,
   run,
 }: {
   bi: Bi;
   units: Named[];
   customers: Customer[];
+  accounts: Account[];
   call: Call;
   run: Run;
 }) {
@@ -812,7 +949,31 @@ function Invoices({
   const [pickedCustomer, setCust] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [ret, setRet] = useState('');
+  const [notesOn, setNotesOn] = useState('');
   const [back, setBack] = useState<Record<string, string>>({});
+  const [ein, setEin] = useState<{ docNo: string; problems: Problem[] }>();
+  const [pay, setPay] = useState('');
+  const einvoice = async (id: string, docNo: string) => {
+    try {
+      const r = (await call({ action: 'einvoice', invoice: id })) as {
+        payload: unknown;
+        problems: Problem[];
+      };
+      if (r.problems.length) return setEin({ docNo, problems: r.problems });
+      setEin(undefined);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify(r.payload, null, 2)], {
+          type: 'application/json',
+        }),
+      );
+      a.download = `einvoice-${docNo.replace(/[^A-Za-z0-9-]/g, '_')}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch {
+      /* shown by the shell */
+    }
+  };
   const load = useCallback(async () => {
     try {
       setChallans(
@@ -907,10 +1068,66 @@ function Invoices({
                   {bi('Credit note', 'क्रेडिट नोट')}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => void einvoice(i.id, i.docNo)}
+              >
+                {bi('E-invoice JSON', 'ई-इनवॉइस JSON')}
+              </button>
+              <button type="button" onClick={() => setPay(i.id)}>
+                {bi('Payment link', 'भुगतान लिंक')}
+              </button>
+              <WhatsAppButton bi={bi} call={call} kind="invoice" id={i.id} />
+              <button
+                type="button"
+                aria-expanded={notesOn === i.docNo}
+                onClick={() => setNotesOn(notesOn === i.docNo ? '' : i.docNo)}
+              >
+                {bi('Team notes', 'टीम नोट')}
+              </button>
             </span>
           </div>
         ))}
+        {notesOn && (
+          <DocNotes
+            key={notesOn}
+            bi={bi}
+            call={call}
+            type="invoice"
+            docRef={notesOn}
+          />
+        )}
+        {ein && (
+          <div className="nejCard" role="alert">
+            <h3>
+              {bi(
+                `${ein.docNo} can't be e-invoiced yet`,
+                `${ein.docNo} का ई-इनवॉइस अभी नहीं बन सकता`,
+              )}
+            </h3>
+            <ul>
+              {ein.problems.map((p) => (
+                <li key={`${p.code}${p.party ?? ''}${p.line ?? ''}`}>
+                  {problemText(bi, p)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
+
+      {invoices
+        .filter((i) => i.id === pay)
+        .map((i) => (
+          <PaymentLinks
+            key={i.id}
+            bi={bi}
+            call={call}
+            invoice={i}
+            accounts={accounts}
+            close={() => setPay('')}
+          />
+        ))}
 
       {inv && (
         <form
@@ -978,6 +1195,8 @@ function Invoices({
           </button>
         </form>
       )}
+
+      <Shipments bi={bi} call={call} challans={challans} />
 
       <ServiceInvoice
         bi={bi}

@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
+import { InstallApp } from './install-app';
 import { ArrowSwap, RollLabel } from './motion';
 import { ThemeToggle } from './theme-toggle';
 import { NEWVORA_CONTACT } from './trader-model';
@@ -189,6 +190,10 @@ export function SiteNav({
             {languageShort}
           </a>
           <ThemeToggle initialTheme={theme} />
+          <InstallApp
+            locale={locale}
+            className="utility install-app nav-install"
+          />
           <a
             className="sign-in-link link-grow"
             href={`/auth/login?returnTo=${returnTo}`}

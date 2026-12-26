@@ -4,6 +4,7 @@ import './landing.css';
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { InstallApp } from './install-app';
 import {
   ArrowSwap,
   OdometerNumber,
@@ -381,6 +382,10 @@ export function LandingShowcase({
                   <span>{signInLabel}</span>
                   <ArrowSwap />
                 </a>
+                <InstallApp
+                  locale={locale}
+                  className="ed-outline-cta install-app"
+                />
               </div>
             </div>
             {heroMedia}
@@ -812,7 +817,7 @@ export function LandingShowcase({
               <span className="ed-flow-tag">Starter · P1</span>
               <h3>{bi('AI Purchase -> Labels', 'AI खरीद -> बारकोड लेबल')}</h3>
               <div className="ed-price-num">
-                ₹2,000<small> /{bi('mo + GST', 'माह + GST')}</small>
+                ₹2,000<small> /{bi('mo', 'माह')}</small>
               </div>
               <ul>
                 <li>
@@ -839,7 +844,7 @@ export function LandingShowcase({
               <span className="ed-flow-tag">Most Popular · P1 + P2</span>
               <h3>{bi('AI Labels + Billing POS', 'AI लेबल + बिलिंग POS')}</h3>
               <div className="ed-price-num">
-                ₹5,000<small> /{bi('mo + GST', 'माह + GST')}</small>
+                ₹5,000<small> /{bi('mo', 'माह')}</small>
               </div>
               <ul>
                 <li>
@@ -880,7 +885,7 @@ export function LandingShowcase({
                 {bi('Labels + POS + Live Stock', 'लेबल + POS + लाइव स्टॉक')}
               </h3>
               <div className="ed-price-num">
-                ₹8,000<small> /{bi('mo + GST', 'माह + GST')}</small>
+                ₹8,000<small> /{bi('mo', 'माह')}</small>
               </div>
               <ul>
                 <li>

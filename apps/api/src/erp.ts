@@ -27,25 +27,38 @@ import {
 } from './account-routes';
 import { fail } from './billing-book';
 import { databaseToken } from './console';
+import * as binRules from './erp-bins';
 import * as books from './erp-books';
+import * as briefRules from './erp-brief';
+import * as channelRules from './erp-channels';
+import * as connectionRules from './erp-connections';
 import * as count from './erp-count';
 import * as counters from './erp-counters';
 import * as finance from './erp-finance';
 import * as gst from './erp-gst';
+import * as gstRates from './erp-gst-rates';
+import * as guide from './erp-guide';
 import * as itemImport from './erp-import';
+import * as labels from './erp-labels';
 import * as loyaltyPoints from './erp-loyalty';
 import * as opening from './erp-opening';
+import * as paymentLinkRules from './erp-payment-links';
 import * as privacyRules from './erp-privacy';
 import * as production from './erp-production';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
+import * as salespeopleRules from './erp-salespeople';
 import * as settle from './erp-settlements';
+import * as shiprocketRules from './erp-shiprocket';
 import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
 import * as stock from './erp-stock';
 import * as tdsReport from './erp-tds';
 import * as vendorPrices from './erp-vendor-prices';
+import * as website from './erp-website';
+import * as whatsappRules from './erp-whatsapp';
+import * as workspaceRules from './erp-workspace';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { platformId } from './shop';
@@ -54,7 +67,17 @@ import { platformId } from './shop';
 // period locks and the style x size x colour item master.
 
 const READS = new Set([
+  'workspace',
+  'workspaceUnread',
   'view',
+  'connections',
+  'paymentLinks',
+  'whatsappSent',
+  'shipments',
+  'channelSales',
+  'dashboardBrief',
+  'labelCounters',
+  'setupGuide',
   'styles',
   'items',
   'lookup',
@@ -67,11 +90,13 @@ const READS = new Set([
   'promotions',
   'price',
   'findBill',
+  'billPrint',
   'bills',
   'day',
   'customers',
   'priceLists',
   'salesDocs',
+  'einvoice',
   'gstr1',
   'gstr3b',
   'recon2b',
@@ -87,6 +112,7 @@ const READS = new Set([
   'brs',
   'voucher',
   'staff',
+  'gstRates',
   'vendorPrices',
   'purchaseRates',
   'sisTerms',
@@ -105,6 +131,12 @@ const READS = new Set([
   'settlements',
   'settlementMatch',
   'privacy',
+  'breaches',
+  'salespeople',
+  'salespersonSales',
+  'bins',
+  'binStock',
+  'binFind',
   'shopperRequests',
   'shopperExport',
 ]);
@@ -112,6 +144,8 @@ const READS = new Set([
 // close the day; everything else is owner/admin.
 const COUNTER = new Set([
   'bill',
+  // Invoices are checked again inside: owner and admin only.
+  'whatsappSend',
   'dayOpen',
   'pettyCash',
   'voucherSell',
@@ -120,11 +154,17 @@ const COUNTER = new Set([
 ]);
 function mayWrite(role: string, action: string) {
   if (role === 'owner' || role === 'admin') return true;
+  // Everyone in the shop uses the workspace; viewers only read it.
+  if (action === 'workspaceSeen') return true;
+  if (action === 'workspacePost' || action === 'workspaceTask')
+    return role !== 'viewer';
   if (COUNTER.has(action)) return retail.POS_ROLES.has(role);
   if (
     action === 'dayClose' ||
     action === 'counterSave' ||
-    action === 'shopperRequest'
+    action === 'shopperRequest' ||
+    action === 'labelPrint' ||
+    action === 'binMove'
   )
     return retail.MANAGERS.has(role);
   return false;
@@ -133,6 +173,8 @@ function mayWrite(role: string, action: string) {
 // screens need. Books, GST, TDS, purchase costs, reports and the staff list
 // stay with back-office roles (owner, admin, accountant, viewer).
 const COUNTER_READS = new Set([
+  'workspace',
+  'workspaceUnread',
   'view',
   'styles',
   'items',
@@ -141,6 +183,7 @@ const COUNTER_READS = new Set([
   'price',
   'promotions',
   'findBill',
+  'billPrint',
   'bills',
   'day',
   'customers',
@@ -149,6 +192,12 @@ const COUNTER_READS = new Set([
   'counters',
   'counterSnapshot',
   'counterIssues',
+  'labelCounters',
+  'salespeople',
+  'bins',
+  'binStock',
+  'binFind',
+  'whatsappSent',
 ]);
 const PERSONAL_READS = new Set(['shoppers', 'shopper', 'shopperExport']);
 function mayRead(role: string, action: string) {
@@ -199,7 +248,7 @@ export function matrix(style: StyleInput) {
 async function view({ tx, role }: Ctx) {
   const units = await rows(
     tx,
-    sql`select id,code,legal_name "legalName",gstin,state_code "stateCode",address,version from erp_org_unit order by code`,
+    sql`select id,code,legal_name "legalName",gstin,gst_scheme "gstScheme",state_code "stateCode",address,city,pin,version from erp_org_unit order by code`,
   );
   const sites = await rows(
     tx,
@@ -250,10 +299,13 @@ async function unit(c: Ctx, x: Extract<ErpCommand, { action: 'unit' }>) {
     if (x.stateCode && x.stateCode !== state) fail('GSTIN_STATE_MISMATCH');
   }
   if (!state) fail('STATE_REQUIRED');
+  // A regular taxpayer needs its GSTIN on every tax invoice.
+  const scheme = x.gstScheme ?? (x.id ? undefined : gstin ? 'regular' : 'none');
+  if (scheme === 'regular' && !gstin) fail('GSTIN_REQUIRED');
   if (!x.id) {
     const id = v7();
     await c.tx.execute(
-      sql`insert into erp_org_unit(id,org_id,created_by,updated_by,code,legal_name,gstin,state_code,address)values(${id},${c.org},${c.user},${c.user},${x.code},${x.legalName},${gstin},${state},${x.address ?? null})`,
+      sql`insert into erp_org_unit(id,org_id,created_by,updated_by,code,legal_name,gstin,state_code,address,city,pin,gst_scheme)values(${id},${c.org},${c.user},${c.user},${x.code},${x.legalName},${gstin},${state},${x.address ?? null},${x.city ?? null},${x.pin ?? null},${scheme ?? 'regular'})`,
     );
     return { id };
   }
@@ -267,7 +319,7 @@ async function unit(c: Ctx, x: Extract<ErpCommand, { action: 'unit' }>) {
   // Code and GSTIN are identities on issued documents; they never change.
   if (now.code !== x.code || now.gstin !== gstin) fail('IMMUTABLE_FIELD');
   const done = await c.tx.execute(
-    sql`update erp_org_unit set legal_name=${x.legalName},address=${x.address ?? null},version=version+1,updated_at=now(),updated_by=${c.user} where id=${x.id} and version=${x.version ?? 0}`,
+    sql`update erp_org_unit set legal_name=${x.legalName},address=${x.address ?? null},city=${x.city ?? null},pin=${x.pin ?? null},gst_scheme=coalesce(${scheme ?? null},gst_scheme),version=version+1,updated_at=now(),updated_by=${c.user} where id=${x.id} and version=${x.version ?? 0}`,
   );
   if (!done.rowCount) conflict();
   return { id: x.id };
@@ -367,6 +419,16 @@ async function run(c: Ctx, x: ErpCommand) {
       return style(c, x.style);
     case 'importItems':
       return itemImport.importItems(c, x);
+    case 'catalogueImport':
+      return itemImport.catalogueImport(c, x);
+    case 'websitePublish':
+      return website.websitePublish(c, x);
+    case 'labelCounters':
+      return labels.labelCounters(c);
+    case 'setupGuide':
+      return guide.setupProgress(c);
+    case 'labelPrint':
+      return labels.labelPrint(c, x);
     case 'openingStock':
       return opening.openingStock(c, x);
     case 'openings':
@@ -439,6 +501,76 @@ async function run(c: Ctx, x: ErpCommand) {
       return privacyRules.privacy(c);
     case 'privacySave':
       return privacyRules.privacySave(c, x);
+    case 'breaches':
+      return privacyRules.breaches(c, x);
+    case 'salespeople':
+      return salespeopleRules.salespeople(c, x);
+    case 'salesperson':
+      return salespeopleRules.salesperson(c, x);
+    case 'salespersonSales':
+      return salespeopleRules.salespersonSales(c, x);
+    case 'bins':
+      return binRules.bins(c, x);
+    case 'bin':
+      return binRules.bin(c, x);
+    case 'binMove':
+      return binRules.binMove(c, x);
+    case 'binStock':
+      return binRules.binStock(c, x);
+    case 'binFind':
+      return binRules.binFind(c, x);
+    case 'connections':
+      return connectionRules.connections(c);
+    case 'connectionSave':
+      return connectionRules.connectionSave(c, x);
+    case 'connectionTest':
+      return connectionRules.connectionTest(c, x);
+    case 'connectionRemove':
+      return connectionRules.connectionRemove(c, x);
+    case 'paymentLink':
+      return paymentLinkRules.paymentLink(c, x);
+    case 'paymentLinks':
+      return paymentLinkRules.paymentLinks(c, x);
+    case 'paymentLinkCheck':
+      return paymentLinkRules.paymentLinkCheck(c, x);
+    case 'paymentLinkCancel':
+      return paymentLinkRules.paymentLinkCancel(c, x);
+    case 'whatsappSend':
+      return whatsappRules.whatsappSend(c, x);
+    case 'whatsappSent':
+      return whatsappRules.whatsappSent(c, x);
+    case 'shipmentBook':
+      return shiprocketRules.shipmentBook(c, x);
+    case 'shipments':
+      return shiprocketRules.shipments(c, x);
+    case 'shipmentTrack':
+      return shiprocketRules.shipmentTrack(c, x);
+    case 'shipmentLabel':
+      return shiprocketRules.shipmentLabel(c, x);
+    case 'shipmentCancel':
+      return shiprocketRules.shipmentCancel(c, x);
+    case 'channel':
+      return channelRules.channel(c, x);
+    case 'channelSales':
+      return channelRules.channelSales(c, x);
+    case 'channelRetry':
+      return channelRules.channelRetry(c, x);
+    case 'workspace':
+      return workspaceRules.workspace(c, x);
+    case 'workspacePost':
+      return workspaceRules.workspacePost(c, x);
+    case 'workspaceTask':
+      return workspaceRules.workspaceTask(c, x);
+    case 'workspaceUnread':
+      return workspaceRules.workspaceUnread(c);
+    case 'workspaceSeen':
+      return workspaceRules.workspaceSeen(c);
+    case 'dashboardBrief':
+      return briefRules.dashboardBrief(c, x);
+    case 'breach':
+      return privacyRules.breach(c, x);
+    case 'breachUpdate':
+      return privacyRules.breachUpdate(c, x);
     case 'shopperRequest':
       return privacyRules.shopperRequest(c, x);
     case 'shopperRequestClose':
@@ -543,6 +675,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return sales.salesReturn(c, x);
     case 'salesDocs':
       return sales.salesDocs(c, x);
+    case 'einvoice':
+      return sales.einvoice(c, x);
     case 'promotion':
       return retail.promotion(c, x);
     case 'promotions':
@@ -553,6 +687,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return retail.bill(c, x);
     case 'findBill':
       return retail.findBill(c, x);
+    case 'billPrint':
+      return retail.billPrint(c, x);
     case 'bills':
       return retail.bills(c, x);
     case 'dayOpen':
@@ -565,6 +701,10 @@ async function run(c: Ctx, x: ErpCommand) {
       return retail.dayReport(c, x);
     case 'vendor':
       return stock.vendor(c, x);
+    case 'gstRate':
+      return gstRates.gstRate(c, x);
+    case 'gstRates':
+      return gstRates.gstRates(c);
     case 'vendorPrice':
       return vendorPrices.vendorPrice(c, x);
     case 'vendorPrices':
@@ -637,6 +777,8 @@ export class Erp {
           // An import dry run writes nothing but is still owner/admin only.
           const dryRun =
             (x.action === 'importItems' ||
+              x.action === 'catalogueImport' ||
+              x.action === 'websitePublish' ||
               x.action === 'openingStock' ||
               x.action === 'stockCount' ||
               x.action === 'sisSale' ||
@@ -651,6 +793,9 @@ export class Erp {
           // Stock documents post their journals in the same transaction once
           // finance is switched on (a no-op before that).
           if (write) await finance.drain(ctx);
+          // Items linked to the website show ERP stock there.
+          if (write && x.action !== 'websitePublish')
+            await website.syncWebsiteStock(ctx);
           // Reading shoppers' personal data is logged too (DPDP Rules keep
           // processing logs for a year); the number itself is not logged.
           if (write || PERSONAL_READS.has(x.action))
