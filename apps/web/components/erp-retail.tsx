@@ -1050,7 +1050,7 @@ export function CounterTab({
           placeholder={bi('Barcode, SKU or name', 'बारकोड, SKU या नाम')}
           value={q}
           onChange={(e) => void search(e.target.value)}
-          aria-controls="pos-hits"
+          aria-controls={hits.length > 0 ? 'pos-hits' : undefined}
           onKeyDown={(e) => {
             // Arrow keys walk the suggestions; Enter takes the one chosen,
             // or looks the typed code up exactly (barcode guns end in Enter).
@@ -1370,7 +1370,7 @@ export function CounterTab({
             {bi('Due', 'देय')} <b>{rupees(Math.abs(payable))}</b>
           </span>
           <a className="primary" href="#pos-pay">
-            {bi('Go to payment', 'भुगतान पर जाएँ')} ↓
+            {bi('Payment', 'भुगतान')} ↓
           </a>
         </div>
       )}
