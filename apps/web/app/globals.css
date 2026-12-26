@@ -8,8 +8,12 @@
   box-sizing: border-box;
 }
 html {
-  scroll-behavior: smooth;
   scroll-padding-top: 2rem;
+}
+/* Glide only on the marketing pages; working screens scroll natively so
+   jumps and keyboard scrolling feel instant. */
+html:not(:has(.erpShell)) {
+  scroll-behavior: smooth;
 }
 body {
   margin: 0;
