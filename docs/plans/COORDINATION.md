@@ -70,6 +70,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
+Codex is fixing mobile focus after adding an item on `fix/erp-line-focus`. No migration.
+
 Codex is improving the purchase reader and printer setup on `feat/purchase-review-desk`. No migration.
 
 Claude finished, all merged on 26 December 2026, no further migrations:
