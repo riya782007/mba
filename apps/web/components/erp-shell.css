@@ -210,3 +210,117 @@
   padding-block: 0.3rem;
   cursor: pointer;
 }
+
+/* Home: "Aaj ka hisaab". Big figures, plain words, what is waiting. */
+.erpToday {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--erp-radius-m);
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+.erpTodayHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.erpTodayHead h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.erpTodayHead span {
+  color: var(--muted, #5b6660);
+  font-size: 0.875rem;
+}
+.erpTodayFigures {
+  display: grid;
+  grid-template-columns: 2fr repeat(3, 1fr);
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.erpTodayFigures > div {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--erp-radius-m);
+  background: var(--background);
+}
+.erpTodayFigures dt {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted, #5b6660);
+}
+.erpTodayFigures dd {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.erpTodayFigures .erpTodayMain {
+  background: var(--gem);
+  border-color: var(--gem);
+  color: var(--background);
+}
+.erpTodayFigures .erpTodayMain dt,
+.erpTodayFigures .erpTodayMain .erpTodayNote {
+  color: inherit;
+  opacity: 0.85;
+}
+.erpTodayFigures .erpTodayMain dd {
+  font-size: 2rem;
+}
+.erpTodayFigures .erpTodayMain dd.erpTodayNote {
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.erpTodayStores,
+.erpTodayWaits {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.erpTodayStores li,
+.erpTodayWaits li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.erpToday h3 {
+  font-size: 1rem;
+  margin: 0.5rem 0;
+}
+.erpTodayWaits li span::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 0.6rem;
+  border-radius: 50%;
+  background: var(--erp-warn);
+}
+.erpTodayClear {
+  color: var(--erp-ok);
+  font-weight: 600;
+}
+.erpTodaySkeleton {
+  height: 7rem;
+  border-radius: var(--erp-radius-m);
+  background: var(--tint);
+}
+@media (max-width: 760px) {
+  .erpTodayFigures {
+    grid-template-columns: 1fr 1fr;
+  }
+  .erpTodayFigures .erpTodayMain {
+    grid-column: 1 / -1;
+  }
+}

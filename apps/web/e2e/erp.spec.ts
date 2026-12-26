@@ -1218,6 +1218,20 @@ test('management dashboard: compare, drill down, export, recover and switch lang
     headers: { 'x-playwright-fixture': '1' },
   });
   await page.goto('/erp?shop=' + shop);
+  // Owners land on Home: today's figures in plain words, and what waits.
+  await expect(
+    page.getByRole('button', { name: 'Dashboard', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  const home = page.getByRole('region', { name: "Today's business" });
+  await expect(home.getByText('₹1,23,456.00')).toBeVisible();
+  await expect(
+    home.getByText(/14 bills · 1 returns · \+23% vs yesterday/),
+  ).toBeVisible();
+  await expect(home.getByText('₹2,34,000.00')).toBeVisible();
+  await home.getByRole('button', { name: 'Review' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Purchasing', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
   const dash = page.getByRole('region', {
     name: 'Management dashboard',

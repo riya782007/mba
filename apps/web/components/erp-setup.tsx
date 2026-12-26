@@ -29,6 +29,7 @@ import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { GstRatesCard } from './erp-gst-rates';
 import { SetupGuide } from './erp-guide';
+import { TodayCard } from './erp-home';
 import { CatalogueCard, ImportCard, WebsiteItemsCard } from './erp-import';
 import { ItemLabels } from './erp-labels';
 import { LoyaltyCard } from './erp-loyalty';
@@ -571,6 +572,14 @@ export function ErpSetup({ org }: { org: string }) {
           </div>
         )}
         <fieldset key={org} disabled={busy}>
+          {manages && tab === 'dashboard' && (
+            <TodayCard
+              key={`today-${revision}`}
+              bi={bi}
+              call={call}
+              open={(t) => navigate(t as Tab)}
+            />
+          )}
           {manages && tab === 'dashboard' && (
             <ManagementTab
               key={revision}

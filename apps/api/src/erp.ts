@@ -55,6 +55,7 @@ import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
 import * as stock from './erp-stock';
 import * as tdsReport from './erp-tds';
+import * as todayRules from './erp-today';
 import * as vendorPrices from './erp-vendor-prices';
 import * as website from './erp-website';
 import * as whatsappRules from './erp-whatsapp';
@@ -76,6 +77,7 @@ const READS = new Set([
   'shipments',
   'channelSales',
   'dashboardBrief',
+  'today',
   'labelCounters',
   'setupGuide',
   'styles',
@@ -567,6 +569,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return workspaceRules.workspaceSeen(c);
     case 'dashboardBrief':
       return briefRules.dashboardBrief(c, x);
+    case 'today':
+      return todayRules.today(c, x);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':

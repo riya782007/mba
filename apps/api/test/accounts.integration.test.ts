@@ -4989,6 +4989,10 @@ describe('authenticated account API', () => {
       gap: 0,
       net: 720000 + owed + 59000 - 1200000,
     });
+    // Home shows the same customer dues as the dashboard's working capital.
+    expect((await ok({ action: 'today', on: '2026-12-31' })).receivable).toBe(
+      owed + 59000,
+    );
     // The dashboard's plain-words summary: facts always, an AI note on request.
     const brief = {
       action: 'dashboardBrief',
@@ -7756,6 +7760,22 @@ describe('authenticated account API', () => {
         'DATE_RANGE',
       );
     }
+    // The owner's home: one day's counter sales, cash and what waits.
+    expect(await ok({ action: 'today', on: '2026-12-10' })).toEqual({
+      today: '2026-12-10',
+      bills: 5,
+      returns: 2,
+      sales: 912900,
+      yesterday: 0,
+      cash: 263300,
+      receivable: 0,
+      payable: 0,
+      waiting: { openDays: 0, draftOrders: 0, failedSales: 0, myTasks: 0 },
+      stores: [
+        { code: 'MUM1', name: 'Andheri', bills: 4, sales: 663000 },
+        { code: 'PUN1', name: 'Kothrud', bills: 1, sales: 249900 },
+      ],
+    });
     nextMinute.mockRestore();
   }, 90000);
 
