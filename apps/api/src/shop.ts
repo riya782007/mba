@@ -105,8 +105,12 @@ export async function prices(c: Context) {
       )
     ).rows;
   let all = await rows();
-  if (all.length < 5) {
-    for (const [key, value] of Object.entries(seeds)) {
+  // Seed every plan that has no price yet. A count check missed plans added later (ERP).
+  const missing = Object.entries(seeds).filter(
+    ([key]) => !all.some((row) => row.code === key),
+  );
+  if (missing.length) {
+    for (const [key, value] of missing) {
       const id = v7();
       const created = await tx.execute(
         sql`insert into plan(id,org_id,created_by,code,net_paise)values(${id},${c.platform},${c.user},${key},${value})on conflict do nothing`,

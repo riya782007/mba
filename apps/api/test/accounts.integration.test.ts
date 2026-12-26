@@ -12,9 +12,11 @@ import {
 } from '@aws-sdk/client-cognito-identity-provider';
 import {
   accountViewSchema,
+  billingView,
   dashboard,
   membership,
   organizationCreatedSchema,
+  TERMS_VERSION,
 } from '@mba/contracts';
 import { createDatabase, migrateDatabase } from '@mba/db';
 import {
@@ -8783,6 +8785,99 @@ describe('authenticated account API', () => {
     expect((await gate()).statusCode).toBe(200);
     vi.unstubAllEnvs();
   }, 60000);
+  it('shows each shop its own plan, payments, usage and agreed terms', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId)
+      .stubEnv('RAZORPAY_WEBHOOK_SECRET', randomUUID())
+      .stubEnv('RAZORPAY_KEY_ID', 'rzp_test_' + randomUUID())
+      .stubEnv('RAZORPAY_KEY_SECRET', randomUUID())
+      .stubEnv('RAZORPAY_TOTAL_COUNT', '12');
+    const owner = identity,
+      headers = bearer(owner.sub);
+    await bootstrap(headers);
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Plan Test Jewels',
+          kind: 'retailer',
+          city: 'Delhi',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const page = (who = headers) =>
+      app.inject({ method: 'GET', url: '/v1/me/plan/' + shop, headers: who });
+    const first = billingView.parse((await page()).json());
+    expect(first.shop.name).toBe('Plan Test Jewels');
+    expect(first.shop.status).toBe('trial');
+    expect(first.subscriptions).toEqual([]);
+    expect(first.terms).toEqual({
+      current: TERMS_VERSION,
+      accepted: null,
+      at: null,
+    });
+    // Every plan has a price, including the ERP plans added after the first five.
+    expect(first.prices.map((p) => p.code).sort()).toEqual([
+      'build',
+      'combo',
+      'erp',
+      'erp_suite',
+      'labels',
+      'labels_billing',
+      'website',
+    ]);
+    const mock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ id: 'plan_mock' }))
+      .mockResolvedValueOnce(
+        Response.json({ id: 'sub_mock', short_url: 'https://rzp.io/mock' }),
+      );
+    vi.stubGlobal('fetch', mock);
+    try {
+      const buy = (payload: Record<string, unknown>) =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/me/checkout',
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload,
+        });
+      expect(
+        (await buy({ shop, code: 'erp_suite', version: 1 })).statusCode,
+      ).toBe(400);
+      expect(
+        (
+          await buy({
+            shop,
+            code: 'erp_suite',
+            version: 1,
+            terms: TERMS_VERSION,
+          })
+        ).statusCode,
+      ).toBe(200);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const after = billingView.parse((await page()).json());
+    expect(after.terms.accepted).toBe(TERMS_VERSION);
+    expect(after.subscriptions).toHaveLength(1);
+    expect(after.subscriptions[0]).toMatchObject({
+      code: 'erp_suite',
+      method: 'razorpay',
+    });
+    const stranger = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = stranger;
+    await bootstrap(bearer(stranger.sub));
+    expect((await page(bearer(stranger.sub))).statusCode).toBe(403);
+    identity = owner;
+    vi.unstubAllEnvs();
+  }, 30000);
   it('binds signed test payments, rejects mismatch, deduplicates replay and applies grace', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
@@ -8816,7 +8911,7 @@ describe('authenticated account API', () => {
           method: 'POST',
           url: '/v1/me/checkout',
           headers: { ...headers, 'idempotency-key': key },
-          payload: { shop, code, version: 1 },
+          payload: { shop, code, version: 1, terms: TERMS_VERSION },
         });
       const key = randomUUID();
       expect((await buy('labels', key)).statusCode).toBe(200);
@@ -9051,7 +9146,12 @@ describe('authenticated account API', () => {
             method: 'POST',
             url: '/v1/me/checkout',
             headers: { ...headers, 'idempotency-key': randomUUID() },
-            payload: { shop: orgId, code: 'labels', version: 1 },
+            payload: {
+              shop: orgId,
+              code: 'labels',
+              version: 1,
+              terms: TERMS_VERSION,
+            },
           })
         ).statusCode,
       ).toBe(role === 'owner' ? 503 : 403);

@@ -292,6 +292,7 @@ function supported(method: string, path: string) {
   if (path === '/checkout') return method === 'POST';
   if (path === '/organizations') return method === 'POST';
   if (path === '/access') return method === 'GET';
+  if (/^\/plan\/[0-9a-f-]{36}$/i.test(path)) return method === 'GET';
   if (path === '/shop') return method === 'GET' || method === 'POST';
   if (!path) return ['GET', 'PATCH', 'DELETE'].includes(method);
   if (method === 'GET') return path === '/passkeys';

@@ -125,7 +125,8 @@
     },
     "hostedPasskey": "This preview uses a separate sign-in domain. Open the sign-in page to use the passkey options available for your account.",
     "managedSignIn": "Open sign-in page",
-    "shopPlans": "Plans & prices"
+    "shopPlans": "Plans & prices",
+    "planLink": "Plan and billing"
   },
   "nej": {
     "shops": "Shops",

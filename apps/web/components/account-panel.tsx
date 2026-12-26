@@ -77,6 +77,7 @@ export function AccountPanel({
             >
               {t('account')}
             </a>
+            <a href="/account/plan">{t('planLink')}</a>
           </div>
         </nav>
       </header>
