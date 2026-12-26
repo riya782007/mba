@@ -468,6 +468,21 @@ async function postEvent(c: Ctx, e: Event) {
     });
     return true;
   }
+  if (e.event === 'day.opened') {
+    const site = { site: String(p.site) },
+      moved = Number(p.moved);
+    if (moved)
+      await post(c, {
+        unit: String(p.unit),
+        date: String(p.date),
+        source: 'day_end',
+        sourceId: e.doc,
+        reference: 'DAY-OPEN',
+        narration: 'Store day open: float into the drawer',
+        lines: [signed('CASH', moved, site), signed('BANK', -moved, site)],
+      });
+    return true;
+  }
   if (e.event === 'day.closed') {
     const site = { site: String(p.site) };
     const deposited = Number(p.deposited),

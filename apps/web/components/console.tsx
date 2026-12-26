@@ -263,7 +263,7 @@ function Prices({
             {t(p.code === 'build' ? 'once' : 'month')} · {money(p.net)}
           </p>
           <strong>{money(p.amount)}</strong>
-          <p>{t('total')}</p>
+          <p>{t(p.amount === p.net ? 'totalNoGst' : 'total')}</p>
           {send &&
             (shop ? (
               <button

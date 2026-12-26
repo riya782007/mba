@@ -7,6 +7,7 @@ import {
   checkWindow,
   features,
   gross,
+  gstRegistered,
   verifyEvent,
 } from '../src/plans';
 describe('shop access', () => {
@@ -56,7 +57,15 @@ describe('shop access', () => {
     [500000, 590000],
     [800000, 944000],
     [1500000, 1770000],
-  ])('adds GST to %i paise', (net, total) => expect(gross(net)).toBe(total));
+  ])('adds GST to %i paise once registered', (net, total) =>
+    expect(gross(net, true)).toBe(total),
+  );
+  it('charges the plain price while Newvora is not GST registered', () => {
+    expect(gross(500000, false)).toBe(500000);
+    expect(gstRegistered('')).toBe(false);
+    expect(gstRegistered('not-a-gstin')).toBe(false);
+    expect(gstRegistered('07AABCU9603R1ZX')).toBe(true);
+  });
   it('uses paid periods and fixed grace deadlines', () => {
     const day = 86400;
     expect(accessUntil('charged', day, 0)).toBe(4 * day);

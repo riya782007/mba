@@ -530,36 +530,75 @@ export function CounterTab({
 
   // A scanned shop label: search its code and add the pieces it stands for.
   const scanned = useRef(1);
+  // Each typed key starts a lookup; only the newest one may fill the list,
+  // so a slow answer for "QA-RING1-1" can't replace the one for "-14-GOLD".
+  const searchSeq = useRef(0);
+  async function lookupItems(term: string): Promise<Found[]> {
+    if (offline && snap)
+      return searchItems(snap.items, term).map((i) => ({
+        id: i.id,
+        sku: i.sku,
+        style: i.style,
+        mrp: i.mrp,
+        rsp: i.rsp,
+      }));
+    return (
+      (await call({ action: 'lookup', q: term })) as {
+        items: Found[];
+      }
+    ).items;
+  }
   async function search(typed: string) {
     setQ(typed);
     const label = labelScan(typed);
     scanned.current = label?.pieces ?? 1;
     const term = label?.code ?? typed;
+    const n = ++searchSeq.current;
     if (term.trim().length < 2) return setHits([]);
-    if (offline && snap)
-      return setHits(
-        searchItems(snap.items, term).map((i) => ({
-          id: i.id,
-          sku: i.sku,
-          style: i.style,
-          mrp: i.mrp,
-          rsp: i.rsp,
-        })),
-      );
     try {
-      setHits(
-        (
-          (await call({ action: 'lookup', q: term.trim() })) as {
-            items: Found[];
-          }
-        ).items,
-      );
+      const items = await lookupItems(term.trim());
+      if (n === searchSeq.current) setHits(items);
     } catch (e) {
-      setHits([]);
+      if (n === searchSeq.current) setHits([]);
       if (lost(e) && snap) void search(typed);
     }
   }
-  function add(f: Found) {
+  /** Enter from the keyboard or a barcode gun. Looks the code up afresh and
+   * adds the exact SKU, never just the first suggestion. The box is cleared
+   * at once so the next scan can be typed while this one is looked up. */
+  async function enter(typed: string) {
+    const label = labelScan(typed);
+    const pieces = label?.pieces ?? 1;
+    const term = (label?.code ?? typed).trim();
+    if (term.length < 2) return;
+    searchSeq.current++;
+    setQ('');
+    setHits([]);
+    try {
+      const items = await lookupItems(term);
+      const code = term.toUpperCase();
+      const exact = items.filter((h) => h.sku.toUpperCase() === code);
+      const pick =
+        exact.length === 1
+          ? exact[0]
+          : items.length === 1 && !exact.length
+            ? items[0]
+            : undefined;
+      if (pick) {
+        scanned.current = pieces;
+        add(pick, true);
+        setProblem('');
+      } else {
+        setQ(typed);
+        setHits(items);
+        setProblem(items.length ? 'PICK_ITEM' : 'ITEM_NOT_FOUND');
+      }
+    } catch (e) {
+      setQ(typed);
+      setProblem(errText(e));
+    }
+  }
+  function add(f: Found, fromScan = false) {
     const qty = scanned.current * 1000;
     scanned.current = 1;
     setCart((c) => {
@@ -577,8 +616,11 @@ export function CounterTab({
         },
       ];
     });
-    setQ('');
-    setHits([]);
+    if (!fromScan) {
+      searchSeq.current++;
+      setQ('');
+      setHits([]);
+    }
   }
   async function find() {
     try {
@@ -933,7 +975,13 @@ export function CounterTab({
           >
             <h3>{bi('Open the day', 'दिन शुरू करें')}</h3>
             <L label={bi('Business date', 'कारोबार की तारीख')}>
-              <input name="date" type="date" defaultValue={today()} required />
+              <input
+                name="date"
+                type="date"
+                defaultValue={today()}
+                max={today()}
+                required
+              />
             </L>
             <L
               label={bi('Cash float in the drawer (₹)', 'दराज़ में नकद फ़्लोट (₹)')}
@@ -964,9 +1012,9 @@ export function CounterTab({
           value={q}
           onChange={(e) => void search(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && hits[0]) {
+            if (e.key === 'Enter') {
               e.preventDefault();
-              add(hits[0]);
+              void enter(e.currentTarget.value);
             }
           }}
         />
@@ -1337,12 +1385,16 @@ export function CounterTab({
                     step="0.01"
                     inputMode="decimal"
                     value={tenders[m] ?? ''}
-                    onFocus={() => {
+                    onFocus={(e) => {
+                      const box = e.currentTarget;
                       if (!tenders[m] && tendered !== payable)
                         setTenders((t) => ({
                           ...t,
                           [m]: (Math.abs(payable - tendered) / 100).toFixed(2),
                         }));
+                      // Select the suggested amount so typing replaces it
+                      // instead of adding digits on the end.
+                      requestAnimationFrame(() => box.select());
                     }}
                     onChange={(e) =>
                       setTenders((t) => ({ ...t, [m]: e.target.value }))

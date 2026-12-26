@@ -239,7 +239,8 @@
     "kind_manufacturer": "Manufacturer",
     "kind_other": "Other",
     "erp": "ERP",
-    "erp_suite": "ERP + everything"
+    "erp_suite": "ERP + everything",
+    "totalNoGst": "Final price, no GST added"
   },
   "labels": {
     "purchase": "Purchase",

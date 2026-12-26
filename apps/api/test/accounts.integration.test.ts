@@ -99,6 +99,9 @@ describe('authenticated account API', () => {
   const calls: string[] = [];
   const provider = createCognitoProvider('ap-south-1');
   beforeAll(async () => {
+    // These tests check GST-inclusive plan amounts, as charged once
+    // Newvora is registered.
+    process.env.NEWVORA_GSTIN ??= '07AABCU9603R1ZX';
     vi.spyOn(
       CognitoIdentityProviderClient.prototype,
       'send',
@@ -6389,8 +6392,9 @@ describe('authenticated account API', () => {
     expect(bal('CASH_SHORT_EXCESS')).toBe(100);
     expect(bal('PETTY_CASH')).toBe(5000);
     expect(bal('CARD_UPI_CLEARING')).toBe(100000);
+    // The float kept in the drawer at close is cash in hand.
     expect(bal('CASH')).toBe(
-      expected - 100 - (expected - 100 - 200000) - 200000,
+      expected - 100 - (expected - 100 - 200000) - 200000 + 200000,
     );
     expect(bal('COGS')).toBe(31000 + 120000 + 30000); // tees sold and fully returned net to zero; the exchanged L tee, the jeans and the voucher-paid L tee remain
     // Restock suggestions from these sales, as of a fixed date.

@@ -15,7 +15,13 @@ export const features = {
   erp: ['erp'],
   erp_suite: ['ai_labels', 'billing', 'catalogue_stock', 'erp'],
 } as const;
-export function gross(net: number) {
+const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+/** Newvora adds GST only once it is registered and its GSTIN is set. */
+export function gstRegistered(raw = process.env.NEWVORA_GSTIN) {
+  return GSTIN.test((raw ?? '').trim().toUpperCase());
+}
+export function gross(net: number, registered = gstRegistered()) {
+  if (!registered) return net;
   const base = { amountMinor: BigInt(net), currency: 'INR' as const };
   return Number(add(base, percentOf(base, 18n)).amountMinor);
 }

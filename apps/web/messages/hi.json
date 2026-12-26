@@ -239,7 +239,8 @@
     "kind_manufacturer": "मैन्युफैक्चरर",
     "kind_other": "अन्य",
     "erp": "ERP",
-    "erp_suite": "ERP + सब कुछ"
+    "erp_suite": "ERP + सब कुछ",
+    "totalNoGst": "अंतिम कीमत, कोई GST नहीं"
   },
   "labels": {
     "purchase": "खरीद",
