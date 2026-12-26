@@ -1,4 +1,5 @@
 import { Workspace } from '@/components/labels';
+import { labelDestination } from '@/components/labels/destination';
 
 import { NewvoraCorner } from '../../../components/newvora-corner';
 export default async function Labels({
@@ -6,10 +7,12 @@ export default async function Labels({
 }: {
   searchParams: Promise<{ shop?: string }>;
 }) {
-  const org = (await searchParams).shop ?? '';
+  const query = await searchParams;
+  const org = typeof query.shop === 'string' ? query.shop : '';
+  const start = labelDestination(query);
   return (
     <>
-      <Workspace key={org} org={org} />
+      <Workspace key={JSON.stringify([org, start])} org={org} start={start} />
       <NewvoraCorner />
     </>
   );

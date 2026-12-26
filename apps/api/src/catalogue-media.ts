@@ -73,7 +73,10 @@ export async function media(
       qtyOnLabel: x.pack,
       copies: x.copies,
     };
-    return s.record({ job }, queued ? { queued } : { queued, job });
+    return s.record(
+      { job },
+      queued ? { queued, id: s.op, counter: x.counter } : { queued, job },
+    );
   }
   s.need('edit');
   if (x.version !== p.version) return conflict();

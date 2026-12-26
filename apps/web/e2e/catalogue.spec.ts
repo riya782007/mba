@@ -127,9 +127,25 @@ test('new designs inherit shop pricing, preview a physical count and show a runn
     .getByText('Print labels', { exact: true })
     .first()
     .click();
+  await page.locator('#detail input[name=counter]').fill('Desk 2 & West');
   await page
     .locator('#detail')
     .getByRole('button', { name: 'Print labels' })
     .click();
   await expect(page.getByRole('status')).toContainText('Labels are ready');
+  await page.getByRole('link', { name: 'Open print queue' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Print queue' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Counter', { exact: true })).toHaveValue(
+    'Desk 2 & West',
+  );
+  await expect(page.locator('.batch[aria-current=true]')).toContainText(
+    'Selected batch',
+  );
+  await page.reload();
+  await expect(page.locator('.batch')).toHaveCount(1);
+  await expect(page.locator('.batch[aria-current=true]')).toContainText(
+    'Desk 2 & West',
+  );
 });
