@@ -26,6 +26,7 @@ import { flushSync } from 'react-dom';
 import { z } from 'zod';
 
 import { accountRequest, AccountRequestError } from '../account/client';
+import { ExpertHelp } from '../expert-help';
 import { ThemeToggle } from '../theme-toggle';
 import { LabelStudio } from './label-studio';
 import {
@@ -1029,6 +1030,7 @@ export function Workspace({ org }: { org: string }) {
         {tab === 'settings' && enabled.settings && (
           <div className="single">
             <h1>{t('settings')}</h1>
+            <ExpertHelp topic="labels" compact />
             <form
               className="flexLine"
               onSubmit={form((f) =>

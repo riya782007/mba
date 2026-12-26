@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { isBusy, isNetworkError, labelScan } from '../components/erp-offline';
+import {
+  initialsOf,
+  isBusy,
+  isNetworkError,
+  labelScan,
+  searchItems,
+} from '../components/erp-offline';
 
 describe('offline counter resend', () => {
   it('keeps a bill waiting when the office asks the counter to slow down', () => {
@@ -42,5 +48,17 @@ describe('shop labels at the ERP counter', () => {
     expect(labelScan('{"r":299}')).toBeNull();
     expect(labelScan('{broken')).toBeNull();
     expect(labelScan('{"s":"A","q":-4}')).toEqual({ code: 'A', pieces: 1 });
+  });
+});
+
+describe('counter search while offline', () => {
+  it('finds an item by the first letters of its name', () => {
+    expect(initialsOf('  Kundan Pendant-Set ')).toBe('kps');
+    const items = [
+      { id: '1', sku: 'KP-01', barcode: '111', name: 'Kundan Pendant' },
+      { id: '2', sku: 'PM-02', barcode: '222', name: 'Pearl Mala' },
+    ] as unknown as Parameters<typeof searchItems>[0];
+    expect(searchItems(items, 'pm').map((i) => i.id)).toEqual(['2']);
+    expect(searchItems(items, 'kp').map((i) => i.id)).toEqual(['1']);
   });
 });

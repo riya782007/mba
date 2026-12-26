@@ -270,6 +270,43 @@ const POINT_PROBLEM: Record<string, [string, string]> = {
   ],
 };
 
+/** Shows which letters of a suggestion matched what was typed: a run of
+ * letters, or the first letters of each word ("kp" in Kundan Pendant). */
+function marked(text: string, typed: string) {
+  const t = typed.trim().toLowerCase();
+  if (t.length < 1) return text;
+  const at = text.toLowerCase().indexOf(t);
+  if (at >= 0)
+    return (
+      <>
+        {text.slice(0, at)}
+        <mark>{text.slice(at, at + t.length)}</mark>
+        {text.slice(at + t.length)}
+      </>
+    );
+  const words = text.split(/(\s+)/);
+  let n = 0;
+  if (
+    !/^[a-z]+$/.test(t) ||
+    words
+      .filter((w) => w.trim())
+      .map((w) => w[0]?.toLowerCase())
+      .join('')
+      .slice(0, t.length) !== t
+  )
+    return text;
+  return words.map((w, k) => {
+    if (!w.trim() || n >= t.length) return w;
+    n++;
+    return (
+      <span key={k}>
+        <mark>{w[0]}</mark>
+        {w.slice(1)}
+      </span>
+    );
+  });
+}
+
 export function CounterTab({
   bi,
   sites,
@@ -548,8 +585,10 @@ export function CounterTab({
       }
     ).items;
   }
+  const [hitAt, setHitAt] = useState(-1);
   async function search(typed: string) {
     setQ(typed);
+    setHitAt(-1);
     const label = labelScan(typed);
     scanned.current = label?.pieces ?? 1;
     const term = label?.code ?? typed;
@@ -1011,24 +1050,44 @@ export function CounterTab({
           placeholder={bi('Barcode, SKU or name', 'बारकोड, SKU या नाम')}
           value={q}
           onChange={(e) => void search(e.target.value)}
+          aria-controls={hits.length > 0 ? 'pos-hits' : undefined}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            // Arrow keys walk the suggestions; Enter takes the one chosen,
+            // or looks the typed code up exactly (barcode guns end in Enter).
+            if (e.key === 'ArrowDown' && hits.length) {
               e.preventDefault();
-              void enter(e.currentTarget.value);
+              setHitAt((p) => (p + 1) % hits.length);
+            } else if (e.key === 'ArrowUp' && hits.length) {
+              e.preventDefault();
+              setHitAt((p) => (p <= 0 ? hits.length - 1 : p - 1));
+            } else if (e.key === 'Escape') {
+              setHits([]);
+              setHitAt(-1);
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              const chosen = hitAt >= 0 ? hits[hitAt] : undefined;
+              if (chosen) {
+                setQ('');
+                setHits([]);
+                setHitAt(-1);
+                add(chosen);
+              } else void enter(e.currentTarget.value);
             }
           }}
         />
         {hits.length > 0 && (
-          <div className="nejList posHits">
-            {hits.map((h) => (
+          <div className="nejList posHits" id="pos-hits">
+            {hits.map((h, i) => (
               <button
                 type="button"
                 className="erpRow"
                 key={h.id}
+                data-active={i === hitAt || undefined}
+                onMouseEnter={() => setHitAt(i)}
                 onClick={() => add(h)}
               >
-                <b>{h.sku}</b>
-                <span>{h.style}</span>
+                <b>{marked(h.sku, q)}</b>
+                <span>{marked(h.style, q)}</span>
                 <span>{rupees(h.rsp)}</span>
               </button>
             ))}
@@ -1301,7 +1360,21 @@ export function CounterTab({
         )}
       </section>
 
-      <section className="nejCard posPay">
+      {cart.length > 0 && (
+        <div
+          className="posDock"
+          role="region"
+          aria-label={bi('Amount due', 'देय राशि')}
+        >
+          <span>
+            {bi('Due', 'देय')} <b>{rupees(Math.abs(payable))}</b>
+          </span>
+          <a className="primary" href="#pos-pay">
+            {bi('Payment', 'भुगतान')} ↓
+          </a>
+        </div>
+      )}
+      <section className="nejCard posPay" id="pos-pay">
         <h3>{bi('Payment', 'भुगतान')}</h3>
         {canTest && (
           <label className="posToggle">

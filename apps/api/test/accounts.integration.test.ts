@@ -2733,6 +2733,12 @@ describe('authenticated account API', () => {
       id: string;
       sku: string;
     }[];
+    // First letters of the style's words find it too: "ct" is Crew Tee.
+    expect(
+      ((await ok({ action: 'lookup', q: 'ct' })).items as { sku: string }[])
+        .map((i) => i.sku)
+        .sort(),
+    ).toEqual(['TEE-L-BLACK', 'TEE-M-BLACK']);
     const A = found.find((i) => i.sku === 'TEE-M-BLACK')?.id as string,
       B = found.find((i) => i.sku === 'TEE-L-BLACK')?.id as string;
     const vendor = (

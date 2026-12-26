@@ -1,4 +1,5 @@
 @import '@mba/ui/tokens.css';
+@import './feel.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -978,4 +979,60 @@ summary:focus-visible {
     padding: 0.3rem 0.5rem;
     font-size: 0.85rem;
   }
+}
+
+/* Free setup call card: calm surface, one clear main action. */
+.expert-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin: 0 0 1.25rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--gold);
+  border-radius: 14px;
+  background: var(--gold-soft);
+  color: var(--foreground);
+}
+.expert-help strong {
+  font-weight: 600;
+}
+.expert-help p {
+  margin: 0.2rem 0 0;
+  max-width: 60ch;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.expert-help nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.expert-help nav a {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--background);
+  font-size: 0.92em;
+  transition:
+    transform var(--dur-micro) var(--ease-out-soft),
+    background-color var(--dur-micro),
+    border-color var(--dur-micro);
+}
+.expert-help nav a:hover {
+  border-color: var(--foreground);
+}
+.expert-help nav a:active {
+  transform: scale(0.97);
+}
+.expert-help nav .expert-book {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 600;
+}
+.expert-help.compact {
+  padding: 0.6rem 0.9rem;
 }

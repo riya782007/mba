@@ -17,7 +17,7 @@
   flex-wrap: wrap;
 }
 .labels header {
-  min-height: 4.5rem;
+  min-height: 3.5rem;
   border-bottom: 1px solid var(--line);
   padding: 0.6rem 0;
 }
@@ -46,11 +46,17 @@
 .billSplit > * {
   min-width: 0;
 }
+/* Tabs stay in view while a long bill scrolls, so switching never needs a
+   trip back to the top. */
 .labelTabs {
-  padding: 1rem 0;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 0.6rem 0;
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 1.6rem;
+  margin-bottom: 1rem;
+  background: var(--background);
 }
 .labels button,
 .labels summary,
@@ -78,10 +84,6 @@
   padding: 0.55rem 1rem;
   font-weight: 650;
   transition: background 0.15s;
-}
-.labels button:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 .labels button:enabled:hover,
 .labels button[aria-pressed='true'],
@@ -163,6 +165,18 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr);
   gap: clamp(1.3rem, 3.2vw, 3.6rem);
+}
+/* The bill photo stays beside the lines while they are checked, so nobody
+   scrolls up and down to compare a row with the paper. */
+@media (min-width: 761px) {
+  .billSplit > aside {
+    position: sticky;
+    top: 4.5rem;
+    align-self: start;
+    max-height: calc(100vh - 5rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
 }
 .labels .upload {
   position: relative;
@@ -281,10 +295,7 @@
   border-radius: 0.7rem;
   font-weight: 650;
 }
-.labels [role='alert'] {
-  background: #ffedce;
-  color: #753002;
-}
+
 .labels .single {
   max-width: 960px;
   margin: auto;
