@@ -42,6 +42,46 @@ function problem(status: number, code: string) {
     },
   );
 }
+// The sign-in pages are browser navigations: show a page, not JSON.
+const retryName = '__Host-mba-auth-retry';
+function page(status: number, req: NextRequest, returnTo = '/') {
+  const hindi = req.cookies.get('mba-locale')?.value === 'hi';
+  const text = hindi
+    ? {
+        title: 'साइन इन पूरा नहीं हुआ',
+        body: 'आपका खाता सुरक्षित है। कृपया फिर से साइन इन करें।',
+        button: 'फिर से साइन इन करें',
+      }
+    : {
+        title: 'Sign-in did not finish',
+        body: 'Your account is safe. Please sign in again to continue.',
+        button: 'Sign in again',
+      };
+  const href =
+    '/auth/login?returnTo=' +
+    encodeURIComponent(returnTo.startsWith('/') ? returnTo : '/');
+  const esc = (v: string) =>
+    v.replace(
+      /[&<>"]/g,
+      (c) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[
+          c
+        ] as string,
+    );
+  const html = `<!doctype html><html lang="${hindi ? 'hi' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Newvora</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#f4f2e7;color:#202b23}main{max-width:380px;margin:24px;padding:32px;background:#fff;border-radius:16px;box-shadow:0 8px 30px rgba(32,43,35,.12)}h1{font-size:22px;margin:0 0 8px}p{margin:0 0 24px;line-height:1.5;color:#4a5a4e}a{display:block;text-align:center;padding:12px;border-radius:10px;background:#202b23;color:#f4f2e7;text-decoration:none;font-weight:600}small{display:block;margin-top:16px;color:#6b776e}</style></head><body><main><h1>${esc(text.title)}</h1><p>${esc(text.body)}</p><a href="${esc(href)}">${esc(text.button)}</a><small>Newvora · riya@newvora.in</small></main></body></html>`;
+  const res = new NextResponse(html, {
+    status,
+    headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8' },
+  });
+  res.cookies.set(retryName, '', {
+    secure: true,
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  });
+  return res;
+}
 function redirect(url: string | URL) {
   return NextResponse.redirect(url, { status: 303, headers: privateHeaders });
 }
@@ -132,17 +172,35 @@ export async function callback(req: NextRequest) {
     const config = authConfig();
     const flow = readFlow(req, config.key);
     const params = req.nextUrl.searchParams;
+    const returnTo = flow?.returnTo ?? '/';
+    if (params.has('error')) return page(400, req, returnTo);
     if (
       !flow ||
       params.getAll('state').length !== 1 ||
       !matches(params.get('state') ?? undefined, flow.state) ||
-      params.getAll('code').length !== 1 ||
-      params.has('error')
-    )
-      return problem(400, 'INVALID_AUTH_CALLBACK');
+      params.getAll('code').length !== 1
+    ) {
+      // A sign-in that outlived its cookie, or was started in another tab
+      // or on another address. Start again once: the login service still
+      // knows the person, so they come straight back signed in. The stale
+      // code is never used.
+      if (req.cookies.get(retryName)?.value) return page(400, req, returnTo);
+      const res = redirect(
+        config.web +
+          '/auth/login?returnTo=' +
+          encodeURIComponent(safeReturnTo(returnTo, config.web)),
+      );
+      res.cookies.set(retryName, '1', {
+        secure: true,
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 120,
+      });
+      return res;
+    }
     const code = params.get('code');
-    if (!code || code.length > 4096)
-      return problem(400, 'INVALID_AUTH_CALLBACK');
+    if (!code || code.length > 4096) return page(400, req, returnTo);
     const session = await exchange(config, code, flow);
     const response = await api(
       config,
@@ -154,20 +212,23 @@ export async function callback(req: NextRequest) {
     );
     if (!response.ok) {
       await revoke(config, session.refresh).catch(() => undefined);
-      return response.status < 500
-        ? problem(401, 'LOGIN_REQUIRED')
-        : problem(503, 'ACCOUNT_UNAVAILABLE');
+      return page(response.status < 500 ? 401 : 503, req, flow.returnTo);
     }
     const profile: unknown = await response.json();
     const res = redirect(config.web + safeReturnTo(flow.returnTo, config.web));
     setSession(req, res, config.key, session);
     applyPreferences(res, profile);
     clearFlow(res);
+    res.cookies.set(retryName, '', {
+      secure: true,
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 0,
+    });
     return res;
   } catch (error) {
-    return error instanceof InvalidGrant
-      ? problem(401, 'LOGIN_REQUIRED')
-      : problem(503, 'AUTH_UNAVAILABLE');
+    return page(error instanceof InvalidGrant ? 401 : 503, req);
   }
 }
 
