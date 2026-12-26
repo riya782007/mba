@@ -351,6 +351,7 @@ export function Workspace({ org }: { org: string }) {
             .map((k) => (
               <button
                 key={k}
+                disabled={busy}
                 aria-pressed={tab === k}
                 onClick={() => {
                   go(k);
@@ -371,11 +372,12 @@ export function Workspace({ org }: { org: string }) {
             <input
               key={counter}
               name="counter"
+              disabled={busy}
               maxLength={80}
               defaultValue={counter}
             />
           </label>
-          <button aria-label={t('change')}>
+          <button disabled={busy} aria-label={t('change')}>
             <svg
               width="18"
               height="18"

@@ -17,6 +17,7 @@ test('review a synthetic photo, approve once and print only the test row', async
   await page.getByLabel('Allow external bill reading').check();
   await click('Save shop settings');
   await click('Purchase');
+  await expect(page.locator('input[type=file]')).toBeEnabled();
   const img = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 800;
