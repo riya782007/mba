@@ -729,7 +729,7 @@ export function LandingShowcase({
             </p>
             <h2 id="compare-heading">
               {bi('Why counters switch to ', 'दुकानदार क्यों चुनते हैं ')}
-              <em>New Era Jewels</em>
+              <em>Newvora</em>
             </h2>
           </Reveal>
 
@@ -752,7 +752,7 @@ export function LandingShowcase({
               </thead>
               <tbody>
                 <tr className="ed-row-highlight">
-                  <td>New Era Jewels</td>
+                  <td>Newvora</td>
                   <td>✓ ₹2k / ₹5k / ₹8k</td>
                   <td>✓ 60s AI OCR</td>
                   <td>✓ (P1–P3)</td>
@@ -1114,7 +1114,7 @@ export function LandingShowcase({
           </div>
 
           <div className="ed-wordmark" aria-hidden="true">
-            New Era Jewels
+            Newvora
           </div>
         </div>
       </footer>

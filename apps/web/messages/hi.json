@@ -1,7 +1,7 @@
 {
   "site": {
-    "brand": "MBA",
-    "title": "MBA · वेंचर कार्यक्षेत्र",
+    "brand": "Newvora",
+    "title": "Newvora · व्यापारियों का सॉफ़्टवेयर",
     "description": "संस्थापकों के लिए अपने व्यवसायों को व्यवस्थित करने का कार्यक्षेत्र, पहले विचार से लेकर कई वेंचर तक।",
     "navLabel": "मुख्य नेविगेशन",
     "overview": "परिचय",
@@ -28,8 +28,8 @@
     "signIn": "साइन इन करें"
   },
   "account": {
-    "accountTitle": "खाता · MBA",
-    "orgsTitle": "मेरी दुकान · New Era Jewels",
+    "accountTitle": "खाता · Newvora",
+    "orgsTitle": "मेरी दुकान · Newvora",
     "account": "खाता",
     "orgs": "मेरी दुकान",
     "sections": "खाता अनुभाग",

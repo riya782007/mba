@@ -1,7 +1,7 @@
 {
   "site": {
-    "brand": "MBA",
-    "title": "MBA · Venture workspace",
+    "brand": "Newvora",
+    "title": "Newvora · Software for traders",
     "description": "A workspace for founders to organize their businesses, from the first idea to a portfolio of ventures.",
     "navLabel": "Main navigation",
     "overview": "Overview",
@@ -28,8 +28,8 @@
     "signIn": "Sign in"
   },
   "account": {
-    "accountTitle": "Account · MBA",
-    "orgsTitle": "My shop · New Era Jewels",
+    "accountTitle": "Account · Newvora",
+    "orgsTitle": "My shop · Newvora",
     "account": "Account",
     "orgs": "My shop",
     "sections": "Account sections",

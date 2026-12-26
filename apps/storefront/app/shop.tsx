@@ -2257,7 +2257,7 @@ export function Shop({
             <p>
               {brand.social?.story ||
                 t(
-                  'Verified jewellery storefront powered by New Era Jewels.',
+                  'Verified jewellery storefront powered by Newvora.',
                   'न्यू एरा ज्वेल्स द्वारा संचालित सत्यापित आभूषण स्टोर।',
                 )}
             </p>
