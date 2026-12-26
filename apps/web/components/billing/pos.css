@@ -554,6 +554,11 @@
   .pos .tools .shop-name {
     border-right: 1px solid #53737e;
   }
+  /* Any other label in the dark strip (the catalogue shows the shop name as a
+     plain span) needs light text too, or it falls below 4.5:1 contrast. */
+  .pos header .tools > span:not(.online) {
+    color: #e5f0f5;
+  }
   .pos .tools .online:before {
     content: '';
     width: 8px;
