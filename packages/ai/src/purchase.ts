@@ -183,6 +183,11 @@ export async function readBill(
         before?.name === line.name && before.sr === line.sr
           ? before
           : undefined;
+      const differs = (first?: number | null, second?: number | null) =>
+        first != null && second != null && first !== second;
+      const conflict =
+        differs(original?.pack, line.pack) ||
+        differs(original?.rate, line.rate);
       // A changed reading of a stock or cost digit requires a human check.
       // Never use a different row's conversion after a reorder.
       return {
@@ -196,9 +201,14 @@ export async function readBill(
           original?.cost != null && original.cost !== line.cost
             ? null
             : line.cost,
-        unit: original?.unit && original.unit !== line.unit ? null : line.unit,
-        rate: original?.rate,
-        pack: original?.pack,
+        // Require an explicit unit even when a saved margin or a piece
+        // default would otherwise hide a discrepancy in rate or pack.
+        unit:
+          conflict || (original?.unit && original.unit !== line.unit)
+            ? null
+            : line.unit,
+        rate: differs(original?.rate, line.rate) ? null : original?.rate,
+        pack: differs(original?.pack, line.pack) ? null : original?.pack,
       };
     }),
   };

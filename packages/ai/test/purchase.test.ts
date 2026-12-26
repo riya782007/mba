@@ -144,3 +144,19 @@ it('keeps faint rows and sends conflicting handwriting back for human review', a
   });
   expect(send).toHaveBeenCalledTimes(2);
 });
+
+it('requires a decision if a handwritten pack or selling rate changes', async () => {
+  const first = { ...line, unit: 'packet', pack: 12, rate: 2200 };
+  for (const change of [{ pack: 17 }, { rate: 7200 }]) {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ lines: [first] })
+      .mockResolvedValueOnce({ lines: [{ ...first, ...change }] });
+    const result = await readBill(photo, ['openai'], send);
+    expect(result.lines[0]).toMatchObject({
+      unit: null,
+      pack: change.pack ? null : 12,
+      rate: change.rate ? null : 2200,
+    });
+  }
+});
