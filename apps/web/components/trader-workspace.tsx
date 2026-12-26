@@ -119,14 +119,13 @@ export function TraderWorkspace({
             </div>
             <div className="traderHeadActions">
               <a
-                className="action-primary"
-                href="/plans"
+                className="action-secondary"
+                href={shop.status === 'active' ? '/account/plan' : '/plans'}
                 onClick={() => playSfx('tap')}
               >
-                {bi(
-                  'ROI & Plans (₹2k / ₹5k / ₹8k)',
-                  'ROI व प्लान (₹2k / ₹5k / ₹8k)',
-                )}
+                {shop.status === 'active'
+                  ? bi('Plan and billing', 'प्लान और बिलिंग')
+                  : bi('See plans', 'प्लान देखें')}
               </a>
             </div>
           </div>
@@ -160,6 +159,11 @@ export function TraderWorkspace({
                     </span>
                   </div>
                   <p>{bi(m.descEn, m.descHi)}</p>
+                  <span className="traderTileGo" aria-hidden="true">
+                    {canOpen
+                      ? bi('Open →', 'खोलें →')
+                      : bi('See plans →', 'प्लान देखें →')}
+                  </span>
                 </a>
               );
             })}
@@ -167,7 +171,13 @@ export function TraderWorkspace({
         </div>
       ))}
 
-      <div className="traderConciergeBanner">
+      <details className="traderConciergeBanner">
+        <summary>
+          {bi(
+            'Need something made for your shop?',
+            'अपनी दुकान के लिए कुछ खास चाहिए?',
+          )}
+        </summary>
         <div>
           <p className="traderEyebrow">
             {bi('Newvora Custom AI & Automation', 'Newvora कस्टम AI व ऑटोमेशन')}
@@ -186,7 +196,7 @@ export function TraderWorkspace({
         </div>
         <div className="traderConciergeLinks">
           <a
-            className="action-primary"
+            className="action-secondary"
             href={NEWVORA_CONTACT.phoneHref}
             onClick={() => playSfx('tap')}
           >
@@ -209,7 +219,7 @@ export function TraderWorkspace({
             {NEWVORA_CONTACT.email}
           </a>
         </div>
-      </div>
+      </details>
     </section>
   );
 }

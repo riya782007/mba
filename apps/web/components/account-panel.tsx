@@ -152,11 +152,6 @@ export function AccountPanel({
                     {t('orgCreatedBanner', { name: activeOrg.name })}
                   </div>
                 )}
-                <div className="org-toolbar">
-                  <a className="action-secondary" href="/plans">
-                    {t('shopPlans')}
-                  </a>
-                </div>
                 <TraderWorkspace
                   selectedShopId={activeOrg.id}
                   selectedShopName={activeOrg.name}
@@ -215,11 +210,6 @@ export function AccountPanel({
               </>
             ) : (
               <>
-                <div className="org-toolbar">
-                  <a className="action-secondary" href="/plans">
-                    {t('shopPlans')}
-                  </a>
-                </div>
                 <TraderWorkspace refreshKey={account.memberships.length} />
               </>
             )}
