@@ -62,12 +62,12 @@ for (const sales of [false, true]) {
       await qty.first().press('Escape');
       await expect(search).toBeFocused();
       await search.press('Enter');
-      // Selecting the same SKU must return to its existing quantity too.
+      // Purchases reuse a line. Sales allow another line with its own discount.
       await search.fill('TEE');
       await form.getByRole('button', { name: /TEE101-L-BLACK/ }).click();
-      await expect(qty.first()).toBeFocused();
+      await expect(qty.nth(sales ? 2 : 0)).toBeFocused();
       await expect(qty.first()).toHaveValue('4');
-      await expect(qty).toHaveCount(2);
+      await expect(qty).toHaveCount(sales ? 3 : 2);
       await expect(form).not.toHaveAttribute('data-submitted', 'yes');
     },
   );
