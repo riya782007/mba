@@ -72,7 +72,7 @@ Codex stabilized supplier product identity across catalogue imports on `fix/cata
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
-Codex is improving the purchase reader and printer setup on `feat/purchase-review-desk`. No migration.
+Codex implemented purchase review, packet barcodes and printer calibration on `feat/purchase-review-desk`. No migration.
 
 Claude finished, all merged on 26 December 2026, no further migrations:
 #91 bill photos read inline like rungnna (Bedrock in India is the reader once `AI_PROVIDER=bedrock`),

@@ -332,7 +332,8 @@ export function barcode1dSvgPath(
     const moduleDots = Math.max(1, Math.floor((w * pxPerMm) / n));
     mw = moduleDots / pxPerMm;
     const totalW = mw * n;
-    startX = x0 + Math.max(0, (w - totalW) / 2);
+    startX =
+      x0 + Math.max(0, Math.floor(((w - totalW) * pxPerMm) / 2) / pxPerMm);
   }
   const f = (v: number) => v.toFixed(3);
   const parts: string[] = [];

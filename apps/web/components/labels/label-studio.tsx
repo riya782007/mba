@@ -18,9 +18,13 @@ import {
   type Profile,
   profile as profileSchema,
   PROFILE_SHOW_FIELD_KEYS,
+  stickerProof,
+  validateLabelBitmapJob,
 } from '@mba/labels';
 import { useEffect, useMemo, useState } from 'react';
 
+import { playSfx } from '../../lib/sfx';
+import { StickerReference } from './sticker-reference';
 type ShowFieldKey = (typeof PROFILE_SHOW_FIELD_KEYS)[number];
 
 const COUNTER_CHIPS = ['Main', 'Showroom 1', 'Wholesale', 'Jewellery Bench'];
@@ -165,20 +169,72 @@ export function LabelStudio({
     [shop, draft],
   );
 
+  const [trial, setTrial] = useState(''),
+    [samplePack, setSamplePack] = useState('1'),
+    [scanBack, scan] = useState('');
+  const setFormat = (symbology: NonNullable<Profile['symbology']>) => {
+    setTrial('');
+    setSamplePack('1');
+    scan('');
+    patch({ symbology, payloadMode: symbology === 'qr' ? 'shop' : 'sku' });
+  };
   const sampleJob: Job = useMemo(
     () => ({
-      p: SAMPLE_PREVIEW_PRODUCT,
-      qtyOnLabel: 2,
+      p: {
+        ...SAMPLE_PREVIEW_PRODUCT,
+        code:
+          trial.trim() ||
+          (liveCfg.symbology === 'ean13'
+            ? '8901234567890'
+            : liveCfg.symbology === 'code128'
+              ? 'ABC123DEF456'
+              : SAMPLE_PREVIEW_PRODUCT.code),
+      },
+      qtyOnLabel:
+        liveCfg.symbology === 'qr'
+          ? 2
+          : liveCfg.symbology === 'code128'
+            ? Number(samplePack)
+            : 1,
       copies: 1,
       line: '1',
       labelIndex: 0,
     }),
-    [],
+    [liveCfg.symbology, trial, samplePack],
   );
-
+  const result = useMemo(() => {
+    try {
+      if (liveCfg.symbology === 'code128' && !/^[1-9]\d{0,3}$/.test(samplePack))
+        return {
+          message: bi(
+            'Choose 1 to 9999 pieces per test sticker.',
+            'टेस्ट स्टिकर के लिए 1 से 9999 पीस चुनें।',
+          ),
+        };
+      if (liveCfg.transport !== 'browser') {
+        if (liveCfg.protocol === 'prn')
+          return {
+            message: bi(
+              'Check custom PRN output on the actual printer.',
+              'PRN प्रिंटर पर जाँचें।',
+            ),
+            custom: true,
+          };
+        validateLabelBitmapJob(liveCfg, [sampleJob]);
+      }
+      return stickerProof(liveCfg, sampleJob);
+    } catch (e) {
+      return {
+        message: e instanceof Error ? e.message : 'Check the selected size.',
+      };
+    }
+  }, [liveCfg, sampleJob, locale, samplePack]);
+  const blocked = 'message' in result && !result.custom;
+  useEffect(() => scan(''), [liveCfg, trial, samplePack]);
   const rulerSvg = useMemo(() => buildAlignmentRulerSvg(liveCfg), [liveCfg]);
 
   const printSample = async () => {
+    if (blocked) return;
     const transport = liveCfg.transport ?? 'browser';
     if (transport === 'browser') {
       await onBrowserPrint(liveCfg, [sampleJob]);
@@ -228,7 +284,7 @@ export function LabelStudio({
           <h3>{bi('Label & Printer Studio', 'लेबल और प्रिंटर स्टूडियो')}</h3>
           <p className="sm mut">
             {bi(
-              'Per-counter profile saved independently for every counter & printer model (TSC, TVS, Zebra, Xprinter, A4).',
+              'Each counter keeps its own printer and sticker settings.',
               'हर काउंटर और प्रिंटर के लिए अलग प्रोफ़ाइल (TSC, TVS, Zebra, Xprinter, A4)।',
             )}
           </p>
@@ -247,36 +303,67 @@ export function LabelStudio({
         </div>
       </div>
 
-      {/* 1:1 WYSIWYG Preview + Nudge & Calibration Toolbar */}
       <div
-        className="flexLine"
-        style={{
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '12px',
-          border: '1px solid var(--line, #d5d0c8)',
-          borderRadius: '10px',
-          background: 'var(--bg-soft, #faf8f4)',
-          marginBlock: '12px',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}
+        className="code-mode"
+        role="group"
+        aria-label={bi('Code type', 'कोड प्रकार')}
       >
+        {(['code128', 'ean13', 'qr'] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={draft.symbology === key}
+            onClick={() => setFormat(key)}
+          >
+            <svg
+              aria-hidden="true"
+              width="32"
+              height="26"
+              viewBox="0 0 32 26"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path
+                d={
+                  key === 'qr'
+                    ? 'M3 2h8v8H3zM19 2h8v8h-8zM3 16h8v8H3zM17 14v5h6v5m5-10v5m-12 4h3M6 6h2m14 0h2M6 20h2'
+                    : 'M2 2v22M6 2v18m3-18v18m4-18v18m2-18v18m4-18v18m4-18v18m2-18v18m5-18v22'
+                }
+              />
+            </svg>
+            <span>
+              {key === 'qr' ? 'QR' : key === 'code128' ? 'Code 128' : 'EAN-13'}
+              <small>
+                {key === 'qr'
+                  ? bi('Phone or 2D', 'फ़ोन या 2D')
+                  : key === 'code128'
+                    ? bi('SKU · laser scanner', 'SKU · लेज़र स्कैनर')
+                    : bi('Single item · 13 digits', '13 अंक')}
+              </small>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Preview and calibration controls */}
+      <div className="studio-preview">
         <div>
           <p className="sm mut" style={{ marginBottom: '6px' }}>
             {bi(
-              `Live 1:1 Preview (${liveCfg.w} × ${liveCfg.h} mm · ${liveCfg.cols} across · ${liveCfg.dpi} DPI · ${(liveCfg.protocol ?? 'tspl').toUpperCase()})`,
-              `लाइव 1:1 प्रिव्यू (${liveCfg.w} × ${liveCfg.h} mm · ${liveCfg.cols} कॉलम · ${liveCfg.dpi} DPI)`,
+              `Label preview (${liveCfg.w} × ${liveCfg.h} mm · ${liveCfg.cols} across · ${liveCfg.dpi} DPI · ${(liveCfg.protocol ?? 'tspl').toUpperCase()})`,
+              `लेबल प्रिव्यू (${liveCfg.w} × ${liveCfg.h} mm · ${liveCfg.cols} कॉलम · ${liveCfg.dpi} DPI)`,
             )}
           </p>
           <div
+            hidden={blocked && !rulerPreview}
             style={{
-              display: 'inline-block',
+              display: blocked && !rulerPreview ? 'none' : 'inline-block',
               padding: '6px',
               background: '#fff',
               border: '1px dashed #9a9488',
               borderRadius: '6px',
-              transform: 'scale(1.25)',
+              color: '#111',
               transformOrigin: 'top left',
               marginBottom: '14px',
             }}
@@ -289,14 +376,33 @@ export function LabelStudio({
             ) : (
               <LabelView
                 cfg={liveCfg}
-                p={SAMPLE_PREVIEW_PRODUCT}
-                qtyOnLabel={2}
+                p={sampleJob.p}
+                qtyOnLabel={sampleJob.qtyOnLabel}
                 line="1"
               />
             )}
           </div>
         </div>
 
+        {'message' in result ? (
+          <p role="status" data-tone="warn">
+            {result.message}
+          </p>
+        ) : (
+          <p
+            className="fit-state"
+            data-tone={result.moduleDots < 2 ? 'warn' : 'ok'}
+            role="status"
+          >
+            {result.moduleDots < 2
+              ? bi(
+                  'Fine bars. Use a wider sticker or test carefully.',
+                  'पतली रेखाएँ। बड़ा स्टिकर चुनें या जाँचें।',
+                )
+              : bi('Sample fits', 'सैंपल फिट है')}{' '}
+            · {result.moduleDots} {bi('dots per module', 'डॉट प्रति मॉड्यूल')}
+          </p>
+        )}
         <div className="flexLine" style={{ flexWrap: 'wrap', gap: '8px' }}>
           <button
             type="button"
@@ -341,16 +447,85 @@ export function LabelStudio({
           <button
             type="button"
             className="strong"
+            disabled={blocked}
             onClick={() => void onWork(printSample)}
           >
             {bi('Print 1 test sticker', '1 टेस्ट स्टिकर प्रिंट')}
           </button>
         </div>
+        <details className="scan-proof">
+          <summary>
+            {bi('Test a code and scan it back', 'कोड छापकर स्कैन करें')}
+          </summary>
+          <p>
+            {bi(
+              'Print at actual size (100%). Turn off Fit to page. Check the first and last columns. Scan the sample here before printing a batch.',
+              '100% पर प्रिंट करें। Fit to page बंद रखें। पहला और अंतिम कॉलम जाँचें। बैच से पहले सैंपल स्कैन करें।',
+            )}
+          </p>
+          <label>
+            {bi('Sample SKU or EAN', 'सैंपल SKU या EAN')}
+            <input
+              value={trial}
+              maxLength={48}
+              placeholder={sampleJob.p.code}
+              onChange={(e) => setTrial(e.target.value)}
+            />
+          </label>
+          {liveCfg.symbology === 'code128' && (
+            <label>
+              {bi('Pieces per test sticker', 'टेस्ट स्टिकर में पीस')}
+              <input
+                inputMode="numeric"
+                maxLength={4}
+                value={samplePack}
+                onChange={(e) => setSamplePack(e.target.value)}
+              />
+            </label>
+          )}
+          {'payload' in result && (
+            <>
+              <p>
+                {bi('Expected', 'अपेक्षित')} · <code>{result.payload}</code>
+              </p>
+              <label>
+                {bi('Scan test sticker', 'टेस्ट स्टिकर स्कैन करें')}
+                <input
+                  autoComplete="off"
+                  value={scanBack}
+                  onChange={(e) => scan(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      playSfx(scanBack === result.payload ? 'success' : 'warn');
+                      e.currentTarget.select();
+                    }
+                  }}
+                />
+              </label>
+              {scanBack && (
+                <p
+                  role="status"
+                  data-tone={scanBack === result.payload ? 'ok' : 'warn'}
+                >
+                  {scanBack === result.payload
+                    ? bi('Code matches the sample', 'कोड सैंपल से मिला')
+                    : bi(
+                        'Mismatch. Check the scanner and print settings.',
+                        'कोड अलग है। स्कैनर और प्रिंट सेटिंग्स जाँचें।',
+                      )}
+                </p>
+              )}
+            </>
+          )}
+        </details>
+        <StickerReference hi={locale === 'hi'} useFormat={setFormat} />
       </div>
 
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (blocked) return;
           void onWork(async () => {
             const parsed = profileSchema.parse({
               ...draft,
@@ -361,16 +536,30 @@ export function LabelStudio({
           });
         }}
       >
+        {draft.symbology === 'ean13' && (
+          <p className="sm">
+            {bi(
+              'Use an existing EAN-13 with its check digit. For new purchases with shop SKUs or packets, choose Code 128.',
+              'मौजूदा 13 अंक का सही EAN चुनें। दुकान के SKU और पैकेट के लिए Code 128 चुनें।',
+            )}
+          </p>
+        )}
         <div className="billGrid">
           <label>
             {bi('Sticker preset / roll size', 'स्टिकर रोल आकार')}
             <select
+              id="label-roll"
               value={draft.preset}
               onChange={(e) => {
                 const key = e.target.value as Profile['preset'];
                 const presetCfg = PRESETS.find((x) => x.key === key)?.cfg;
                 patch({
                   preset: key,
+                  customRows: undefined,
+                  startCell: 0,
+                  ...(presetCfg?.mode === 'sheet'
+                    ? { transport: 'browser' as const }
+                    : {}),
                   offX: presetCfg?.offX ?? 0,
                   offY: presetCfg?.offY ?? 0,
                   shape: presetCfg?.shape ?? 'rect',
@@ -511,22 +700,9 @@ export function LabelStudio({
           </label>
 
           <label>
-            {bi('Barcode / QR style', 'कोड प्रकार')}
-            <select
-              value={draft.symbology ?? 'qr'}
-              onChange={(e) =>
-                patch({ symbology: e.target.value as Profile['symbology'] })
-              }
-            >
-              <option value="qr">QR Code (2D smartphone + handheld)</option>
-              <option value="code128">Code 128-B (1D laser gun / SKU)</option>
-              <option value="ean13">EAN-13 (13-digit retail barcode)</option>
-            </select>
-          </label>
-
-          <label>
             {bi('QR / Barcode data format', 'कोड डेटा फॉर्मेट')}
             <select
+              disabled={draft.symbology === 'ean13'}
               value={draft.payloadMode ?? 'shop'}
               onChange={(e) =>
                 patch({ payloadMode: e.target.value as Profile['payloadMode'] })
@@ -534,7 +710,11 @@ export function LabelStudio({
             >
               <option value="shop">Shop Compact Tag (Rate + SKU)</option>
               <option value="rungnna">Extended Pipe Tag</option>
-              <option value="sku">Plain SKU only (Fastest scan)</option>
+              <option value="sku">
+                {draft.symbology === 'code128'
+                  ? bi('SKU + packet count where needed', 'SKU और पैकेट मात्रा')
+                  : bi('SKU only', 'केवल SKU')}
+              </option>
               <option value="rj2">JSON Tag ({'{s,r,q}'})</option>
             </select>
           </label>
@@ -583,7 +763,7 @@ export function LabelStudio({
             X mm
             <input
               type="number"
-              step="0.5"
+              step="0.1"
               min={-10}
               max={15}
               value={draft.offX}
@@ -595,7 +775,7 @@ export function LabelStudio({
             Y mm
             <input
               type="number"
-              step="0.5"
+              step="0.1"
               min={-10}
               max={15}
               value={draft.offY}
@@ -650,7 +830,8 @@ export function LabelStudio({
           )}
         </div>
 
-        {(draft.preset === 'custom' ||
+        {(liveCfg.mode === 'sheet' ||
+          draft.preset === 'custom' ||
           draft.shape === 'rat-tail' ||
           draft.shape === 'dumbbell' ||
           draft.disguise === 'wrap' ||
@@ -663,13 +844,13 @@ export function LabelStudio({
               )}
             </summary>
             <div className="billGrid">
-              {draft.preset === 'custom' && (
+              {(draft.preset === 'custom' || liveCfg.mode === 'sheet') && (
                 <>
                   <label>
                     Width (mm)
                     <input
                       type="number"
-                      step="0.5"
+                      step="0.1"
                       min={10}
                       max={200}
                       value={draft.customW ?? liveCfg.w}
@@ -682,7 +863,7 @@ export function LabelStudio({
                     Height (mm)
                     <input
                       type="number"
-                      step="0.5"
+                      step="0.1"
                       min={8}
                       max={300}
                       value={draft.customH ?? liveCfg.h}
@@ -691,6 +872,20 @@ export function LabelStudio({
                       }
                     />
                   </label>
+                  {liveCfg.mode === 'sheet' && (
+                    <label>
+                      {bi('Rows down', 'कतारें')}
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={draft.customRows ?? liveCfg.rows}
+                        onChange={(e) =>
+                          patch({ customRows: Number(e.target.value) })
+                        }
+                      />
+                    </label>
+                  )}
                   <label>
                     Columns across
                     <input
@@ -736,7 +931,7 @@ export function LabelStudio({
                   Printable head (mm)
                   <input
                     type="number"
-                    step="0.5"
+                    step="0.1"
                     min={10}
                     max={150}
                     value={draft.printableW ?? liveCfg.printableW ?? 42}
@@ -752,7 +947,7 @@ export function LabelStudio({
                     Fold bridge neck (mm)
                     <input
                       type="number"
-                      step="0.5"
+                      step="0.1"
                       min={2}
                       max={30}
                       value={draft.neckW ?? liveCfg.neckW ?? 6}
@@ -870,8 +1065,8 @@ export function LabelStudio({
           </details>
         )}
 
-        <div className="flexLine" style={{ marginTop: '12px' }}>
-          <button className="strong" type="submit">
+        <div className="flexLine profile-save">
+          <button className="strong" type="submit" disabled={blocked}>
             {bi('Save printer & label profile', 'प्रिंटर व लेबल प्रोफ़ाइल सेव करें')}
           </button>
         </div>
