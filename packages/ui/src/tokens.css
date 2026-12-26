@@ -26,6 +26,18 @@
   --dur-micro: 180ms;
   --dur-reveal: 700ms;
   --stagger: 60ms;
+  /* Status colours: each pair passes WCAG AA (4.5:1) for text on its soft
+     background, so meaning never rests on colour alone or on low contrast. */
+  --ok: #1f6b3a;
+  --ok-soft: #e3f3e6;
+  --warn: #7a4b00;
+  --warn-soft: #fff1d6;
+  --danger: #9b2c22;
+  --danger-soft: #fde8e4;
+  --info: #1d4f7a;
+  --info-soft: #e5eff8;
+  --focus: #1d6fb8;
+  --dur-press: 90ms;
 }
 
 [data-theme='dark'] {
@@ -55,4 +67,14 @@
   --dur-micro: 180ms;
   --dur-reveal: 700ms;
   --stagger: 60ms;
+  --ok: #9ee0b0;
+  --ok-soft: #173525;
+  --warn: #f2c66d;
+  --warn-soft: #3a2c0f;
+  --danger: #f4a99c;
+  --danger-soft: #3d1a16;
+  --info: #a9cdf0;
+  --info-soft: #16293b;
+  --focus: #8cc4ff;
+  --dur-press: 90ms;
 }

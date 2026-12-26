@@ -19,6 +19,7 @@ import { useLocale } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { ExpertHelp } from './expert-help';
 import { ThemeToggle } from './theme-toggle';
 
 type Person = { name: string; address: string; phone: string; state: string };
@@ -514,6 +515,9 @@ export function Website({ org, api }: { org: string; api: string }) {
           </a>
         )}
       </div>
+      {!support && (
+        <ExpertHelp topic="website" compact={!!data?.active.length} />
+      )}
       {support &&
         (!tickets.length ? (
           <p>{t('No open requests', 'कोई अनुरोध बाकी नहीं है')}</p>
@@ -568,12 +572,17 @@ export function Website({ org, api }: { org: string; api: string }) {
       {data && (
         <fieldset disabled={busy}>
           {!data.active.length && (
-            <p>
-              {t(
-                'Website access has ended. Existing paid orders are still available.',
-                'वेबसाइट की अवधि पूरी हो गई। पुराने भुगतान वाले ऑर्डर अभी देख सकते हैं।',
-              )}
-            </p>
+            <div className="box line">
+              <p>
+                {t(
+                  'Website access has ended. Existing paid orders are still available.',
+                  'वेबसाइट की अवधि पूरी हो गई। पुराने भुगतान वाले ऑर्डर अभी देख सकते हैं।',
+                )}
+              </p>
+              <a className="prime" href="/plans">
+                {t('Renew in Plans', 'प्लान में फिर से चालू करें')} →
+              </a>
+            </div>
           )}
           {data.preview && (
             <div className="box">

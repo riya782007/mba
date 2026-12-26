@@ -62,6 +62,7 @@ import {
   VendorsTab,
 } from './erp-stock';
 import { DocNotes, WorkspaceTab } from './erp-workspace';
+import { ExpertHelp } from './expert-help';
 
 const ProviderLab = dynamic(() =>
   import('./erp-integration-lab').then((m) => m.IntegrationLab),
@@ -495,6 +496,7 @@ export function ErpSetup({ org }: { org: string }) {
           )}
         </p>
       )}
+      {manages && !offline && <ExpertHelp topic="erp" compact />}
       {manages && !offline && (
         <SetupGuide
           bi={bi}

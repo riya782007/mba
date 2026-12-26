@@ -64,9 +64,6 @@
   color: var(--background);
   background: var(--gem);
 }
-.nej :disabled {
-  opacity: 0.7;
-}
 .nej h1 {
   font:
     3.35em/1.08 'Instrument Serif',
@@ -894,6 +891,51 @@
 .posPay {
   position: sticky;
   top: 1em;
+  /* Never taller than the screen: the total and Pay stay reachable without
+     scrolling the whole page. */
+  max-height: calc(100vh - 2em);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* On phones the bill and payment stack, so a bar keeps the amount due and a
+   jump to payment always on screen. */
+.posDock {
+  display: none;
+}
+@media (max-width: 950px) {
+  .posPay {
+    position: static;
+    max-height: none;
+  }
+  .posDock {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8em;
+    margin: 0 -0.25em;
+    padding: 0.6em 0.9em;
+    border: 1px solid var(--line);
+    border-radius: 14px 14px 0 0;
+    background: var(--background);
+    box-shadow: 0 -6px 18px
+      color-mix(in srgb, var(--foreground) 12%, transparent);
+  }
+  .posDock b {
+    font-size: 1.25em;
+    font-variant-numeric: tabular-nums;
+  }
+}
+.posHits .erpRow[aria-selected='true'] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 0 var(--gem);
+}
+.posHits mark {
+  background: var(--gold-soft);
+  color: inherit;
+  border-radius: 3px;
 }
 .posStatus {
   margin: 0 0 1em;

@@ -1,0 +1,76 @@
+/*
+ * How Newvora's working screens feel to use (Labels, ERP and counter, Website).
+ *
+ * - Hover, selected and disabled each look different, so nobody wonders
+ *   whether a tab is chosen or only pointed at.
+ * - Every press answers within about 100 ms with a small sink, the time
+ *   people still read as instant.
+ * - Keyboard focus is always a clear blue ring, separate from brand green,
+ *   so it is never mistaken for "selected".
+ * - Alerts are coloured by meaning (danger, warning, success) with text that
+ *   keeps 4.5:1 contrast in light and dark themes.
+ * - Movement stays short (90 to 180 ms) and stops for people who ask their
+ *   device for less motion.
+ */
+:is(.labels, .nej, .studio) :is(button, a, summary, input, select, textarea) {
+  transition:
+    background-color var(--dur-micro) var(--ease-out-soft),
+    border-color var(--dur-micro) var(--ease-out-soft),
+    color var(--dur-micro) var(--ease-out-soft),
+    box-shadow var(--dur-micro) var(--ease-out-soft),
+    transform var(--dur-press) var(--ease-out-soft);
+}
+:is(.labels, .nej, .studio) :is(button, a):not(:disabled):active {
+  transform: translateY(1px) scale(0.98);
+}
+:is(.labels, .nej, .studio)
+  :is(button, select, input[type='checkbox'], summary):not(:disabled) {
+  cursor: pointer;
+}
+:is(.labels, .nej, .studio) :is(button, input, select, textarea):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: saturate(0.4);
+}
+:is(.labels, .nej, .studio) :is(input, select, textarea):not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--foreground) 45%, var(--line));
+}
+:is(.labels, .nej, .studio)
+  :is(button, a, summary, input, select, textarea):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+:is(.labels, .nej, .studio) :is(input, select, textarea):focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
+  outline: none;
+}
+/* Chosen tabs and toggles: filled and marked, not just tinted like hover. */
+:is(.labels, .nej, .studio) :is(nav, .labelTabs) [aria-pressed='true'] {
+  box-shadow: inset 0 -3px 0 var(--gold);
+  font-weight: 700;
+}
+/* Messages by meaning, the same in every section. */
+:is(.labels, .nej, .studio) [role='alert'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-left-width: 4px;
+}
+:is(.labels, .nej, .studio) .ok,
+:is(.labels, .nej, .studio) [data-tone='ok'] {
+  color: var(--ok);
+}
+:is(.labels, .nej, .studio) [data-tone='warn'] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.labels, .nej, .studio) * {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+  }
+  :is(.labels, .nej, .studio) :is(button, a):active {
+    transform: none;
+  }
+}

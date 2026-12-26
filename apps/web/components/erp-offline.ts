@@ -222,6 +222,12 @@ export function labelScan(
 }
 
 // Item search on the saved copy: SKU from the start, barcode exactly, or name.
+/** "Kundan Pendant Set" -> "kps", so typing first letters finds it. */
+export function initialsOf(name: string) {
+  return (name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+    .map((w) => w[0])
+    .join('');
+}
 export function searchItems(items: readonly SnapItem[], q: string, max = 20) {
   const t = q.trim().toLowerCase();
   if (t.length < 2) return [];
@@ -230,7 +236,8 @@ export function searchItems(items: readonly SnapItem[], q: string, max = 20) {
     if (
       i.sku.toLowerCase().startsWith(t) ||
       i.barcode === q.trim() ||
-      i.name.toLowerCase().includes(t)
+      i.name.toLowerCase().includes(t) ||
+      (/^[a-z]{2,6}$/.test(t) && initialsOf(i.name).startsWith(t))
     )
       out.push(i);
     if (out.length >= max) break;
