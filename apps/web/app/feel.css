@@ -13,10 +13,10 @@
  *   device for less motion.
  */
 :is(.labels, .nej, .studio) :is(button, a, summary, input, select, textarea) {
+  /* Colours switch at once: a fade passes through in-between shades with
+     too little contrast to read. Only borders, shadows and the press move. */
   transition:
-    background-color var(--dur-micro) var(--ease-out-soft),
     border-color var(--dur-micro) var(--ease-out-soft),
-    color var(--dur-micro) var(--ease-out-soft),
     box-shadow var(--dur-micro) var(--ease-out-soft),
     transform var(--dur-press) var(--ease-out-soft);
 }

@@ -1050,8 +1050,6 @@ export function CounterTab({
           placeholder={bi('Barcode, SKU or name', 'बारकोड, SKU या नाम')}
           value={q}
           onChange={(e) => void search(e.target.value)}
-          role="combobox"
-          aria-expanded={hits.length > 0}
           aria-controls="pos-hits"
           aria-activedescendant={hitAt >= 0 ? 'pos-hit-' + hitAt : undefined}
           onKeyDown={(e) => {
