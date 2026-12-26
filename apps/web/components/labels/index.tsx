@@ -28,6 +28,7 @@ import { z } from 'zod';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
 import { ThemeToggle } from '../theme-toggle';
+import { type LabelDestination, labelHref } from './destination';
 import { LabelStudio } from './label-studio';
 import {
   type Batch,
@@ -49,15 +50,21 @@ const tabs = ['purchase', 'queue', 'quick', 'settings'] as const;
 type Tab = (typeof tabs)[number];
 const frame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-export function Workspace({ org }: { org: string }) {
+export function Workspace({
+  org,
+  start,
+}: {
+  org: string;
+  start: LabelDestination;
+}) {
   const t = useTranslations('labels'),
     locale = useLocale();
   const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
-  const [tab, go] = useState<Tab>('purchase'),
+  const [tab, go] = useState<Tab>(start.tab),
     [state, set] = useState<State>(),
     [busy, wait] = useState(false),
     [notice, say] = useState(''),
-    [counter, choose] = useState('Main');
+    [counter, choose] = useState(start.counter);
   const [data, edit] = useState(fresh),
     [photo, show] = useState(''),
     [kept, retain] = useState(false),
@@ -89,7 +96,19 @@ export function Workspace({ org }: { org: string }) {
     set(undefined);
     void refresh()
       .then((s) => {
-        if (!s.can.save && !s.can.read) go(s.can.print ? 'queue' : 'settings');
+        go((current) => {
+          const buy = s.can.save || s.can.read,
+            manage = s.can.design || s.can.owner;
+          if (
+            current === 'purchase'
+              ? buy
+              : current === 'settings'
+                ? manage
+                : s.can.print
+          )
+            return current;
+          return buy ? 'purchase' : s.can.print ? 'queue' : 'settings';
+        });
       })
       .catch(() => say(t('locked')));
   }, [refresh, t]);
@@ -155,12 +174,11 @@ export function Workspace({ org }: { org: string }) {
       <a href="/plans">Newvora</a>
       <span>{state?.shop}</span>
       <a
-        href={
-          '/' +
-          (locale === 'hi' ? 'en' : 'hi') +
-          '/labels?shop=' +
-          encodeURIComponent(org)
-        }
+        href={labelHref(locale === 'hi' ? 'en' : 'hi', org, {
+          tab,
+          counter,
+          job: counter === start.counter ? start.job : undefined,
+        })}
       >
         {locale === 'hi' ? 'EN' : 'हिंदी'}
       </a>
@@ -842,9 +860,28 @@ export function Workspace({ org }: { org: string }) {
             <h1>{t('queue')}</h1>
             {receipt && <p className="labelStatus">{t('result', receipt)}</p>}
             {!state.jobs.length && <p>{t('empty')}</p>}
+            {start.job &&
+              start.counter === counter &&
+              !state.jobs.some((j) => j.id === start.job) && (
+                <p role="status">
+                  {bi(
+                    'The linked batch is not on this page. Check the counter and earlier jobs before printing.',
+                    'दिया गया बैच इस पेज पर नहीं है। प्रिंट करने से पहले काउंटर और पुराने काम जाँचें।',
+                  )}
+                </p>
+              )}
             {state.jobs.map((job) => (
-              <section className="batch" key={job.id}>
+              <section
+                className="batch"
+                key={job.id}
+                aria-current={job.id === start.job ? 'true' : undefined}
+              >
                 <div>
+                  {job.id === start.job && (
+                    <strong className="linked-batch">
+                      {bi('Selected batch', 'चुना हुआ बैच')} · {counter}
+                    </strong>
+                  )}
                   <h3>
                     {job.snapshot[0]?.p.item} · {job.total} {t('stickers')}
                   </h3>

@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { accountRequest, AccountRequestError } from '../account/client';
+import { labelHref } from '../labels/destination';
 import { ThemeToggle } from '../theme-toggle';
 import { Field, field, type Result, type Run, type View } from './common';
 import { Create, Detail, Edit } from './Editor';
@@ -22,6 +23,7 @@ export function Catalogue({ org }: { org: string }) {
     [selected, select] = useState<string[]>([]),
     [id, open] = useState(''),
     [large, scale] = useState(false);
+  const [queueHref, openQueue] = useState('');
   const [notice, say] = useState(''),
     [error, warn] = useState(''),
     [busy, wait] = useState(false),
@@ -96,6 +98,14 @@ export function Catalogue({ org }: { org: string }) {
         !['preview', 'image'].includes(String(cmd.action)) &&
         !(cmd.action === 'import' && !cmd.token)
       ) {
+        if (result.queued)
+          openQueue(
+            labelHref(locale, org, {
+              tab: 'queue',
+              counter: String(cmd.counter ?? 'Main'),
+              job: result.id,
+            }),
+          );
         say(result.queued ? 'queued' : 'saved');
         await refresh();
       }
@@ -212,9 +222,7 @@ export function Catalogue({ org }: { org: string }) {
         <div className="notice pair" role="status">
           <span>{t(error || (busy ? 'loading' : notice))}</span>
           {error && <button onClick={() => refresh()}>{t('retry')}</button>}
-          {notice === 'queued' && (
-            <a href={'/labels?shop=' + org}>{t('queue')}</a>
-          )}
+          {notice === 'queued' && <a href={queueHref}>{t('queue')}</a>}
         </div>
       )}
       {tab === 'prices' ? (

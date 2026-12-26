@@ -83,6 +83,8 @@ Claude linked the shop's billing and label items to the ERP item master (#62, me
 
 Claude is adding label printing from ERP items and goods receipts on `feat/erp-print-labels`. It uses the Labels print queue (`print_job`, `counter_printer`). No migration.
 
+Codex connected ERP and Catalogue to the selected Labels queue on `feat/shop-print-queue`. No migration.
+
 ## Lanes for what's next
 
 Codex implemented a synthetic provider test lab in `feat/erp-integration-lab`. It has no live connections or migrations.

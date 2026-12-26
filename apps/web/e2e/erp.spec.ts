@@ -102,6 +102,15 @@ test('ERP locks after its trial and every setup and stock screen fits phones and
     page.getByText('Sent 5 labels to the Main counter queue.'),
   ).toBeVisible();
 
+  const sent = page.getByRole('link', { name: 'Open Labels', exact: true });
+  await expect(sent).toHaveAttribute(
+    'href',
+    new RegExp(
+      '/en/labels\\?shop=' +
+        shop +
+        '&tab=queue&counter=Main\\+counter&job=[0-9a-f-]+$',
+    ),
+  );
   // E10: import from Excel. Cells pasted from Excel are checked by the server
   // first; nothing is imported while any row has an error.
   const cells = [
