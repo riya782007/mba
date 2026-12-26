@@ -19,6 +19,7 @@ import { useLocale } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { ExpertHelp } from './expert-help';
 import { ThemeToggle } from './theme-toggle';
 
 type Person = { name: string; address: string; phone: string; state: string };
@@ -161,8 +162,8 @@ function message(t: Text, e: unknown) {
     );
   if (code === 'WEBSITE_BUILD_REQUIRED')
     return t(
-      'Website is in 7-day preview mode. Pay the one-time website setup in Plans to unlock custom domains and live Razorpay checkout.',
-      'वेबसाइट 7-दिन के प्रीव्यू मोड में है। कस्टम डोमेन और ऑनलाइन भुगतान चालू करने के लिए प्लान में वेबसाइट सेटअप पूरा करें।',
+      'Website is in free preview mode. Pay the one-time website setup in Plans to unlock custom domains and live Razorpay checkout.',
+      'वेबसाइट मुफ़्त प्रीव्यू मोड में है। कस्टम डोमेन और ऑनलाइन भुगतान चालू करने के लिए प्लान में वेबसाइट सेटअप पूरा करें।',
     );
   if (code === 'FORBIDDEN')
     return t(
@@ -514,6 +515,9 @@ export function Website({ org, api }: { org: string; api: string }) {
           </a>
         )}
       </div>
+      {!support && (
+        <ExpertHelp topic="website" compact={!!data?.active.length} />
+      )}
       {support &&
         (!tickets.length ? (
           <p>{t('No open requests', 'कोई अनुरोध बाकी नहीं है')}</p>
@@ -568,19 +572,24 @@ export function Website({ org, api }: { org: string; api: string }) {
       {data && (
         <fieldset disabled={busy}>
           {!data.active.length && (
-            <p>
-              {t(
-                'Website access has ended. Existing paid orders are still available.',
-                'वेबसाइट की अवधि पूरी हो गई। पुराने भुगतान वाले ऑर्डर अभी देख सकते हैं।',
-              )}
-            </p>
+            <div className="box line">
+              <p>
+                {t(
+                  'Website access has ended. Existing paid orders are still available.',
+                  'वेबसाइट की अवधि पूरी हो गई। पुराने भुगतान वाले ऑर्डर अभी देख सकते हैं।',
+                )}
+              </p>
+              <a className="prime" href="/plans">
+                {t('Renew in Plans', 'प्लान में फिर से चालू करें')} →
+              </a>
+            </div>
           )}
           {data.preview && (
             <div className="box">
               <strong>
                 {t(
-                  '7-day store-visit preview active on your Newvora subdomain',
-                  'आपके Newvora सबडोमेन पर 7-दिन का प्रीव्यू चालू है',
+                  'Free store-visit preview active on your Newvora address',
+                  'आपके Newvora पते पर मुफ़्त प्रीव्यू चालू है',
                 )}
               </strong>
               <p>
@@ -1717,6 +1726,7 @@ export function Website({ org, api }: { org: string; api: string }) {
                         slug: g('slug'),
                         retail: !!g('retail'),
                         trade: !!g('trade'),
+                        autoList: !!g('autoList'),
                         accent: g('accent'),
                         shipping: paise(g('shipping')),
                         minimum: paise(g('minimum')),
@@ -1769,15 +1779,22 @@ export function Website({ org, api }: { org: string; api: string }) {
                   />
                 </label>
                 <label>
-                  {t('Free address · permanent', 'मुफ़्त पता · स्थायी')}
+                  {t('Free website address', 'मुफ़्त वेबसाइट पता')}
                   <input
                     name="slug"
                     defaultValue={s?.slug}
                     placeholder="pearl-house"
-                    readOnly={!!s}
                     pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]"
                     required
                   />
+                  {s && (
+                    <small>
+                      {t(
+                        'If you change this, the old address stops working. Update any links you have shared.',
+                        'इसे बदलने पर पुराना पता काम करना बंद कर देगा। जो लिंक आपने भेजे हैं, उन्हें बदल दें।',
+                      )}
+                    </small>
+                  )}
                 </label>
                 <div className="tools">
                   <label>
@@ -1797,6 +1814,17 @@ export function Website({ org, api }: { org: string; api: string }) {
                     {t('Trade portal', 'थोक पोर्टल')}
                   </label>
                 </div>
+                <label>
+                  <input
+                    name="autoList"
+                    type="checkbox"
+                    defaultChecked={s?.autoList ?? false}
+                  />{' '}
+                  {t(
+                    'Show new products on the shop website by themselves',
+                    'नए प्रोडक्ट अपने आप वेबसाइट पर दिखाएँ',
+                  )}
+                </label>
                 <label>
                   {t('Brand colour', 'ब्रांड का रंग')}
                   <input
@@ -2102,8 +2130,8 @@ export function Website({ org, api }: { org: string; api: string }) {
                 </form>
                 <p>
                   {t(
-                    'Add the records at your registrar. Never share your password. We check every 10 minutes for 48 hours.',
-                    'अपने रजिस्ट्रार पर रिकॉर्ड जोड़ें। पासवर्ड न दें। 48 घंटे तक हर 10 मिनट पर जाँच होगी।',
+                    'Add the records at your registrar, then press Check now. Never share your password. You have 48 hours before the request ends.',
+                    'अपने रजिस्ट्रार पर रिकॉर्ड जोड़ें, फिर अभी जाँचें दबाएँ। पासवर्ड न दें। अनुरोध 48 घंटे तक खुला रहेगा।',
                   )}
                 </p>
                 {[

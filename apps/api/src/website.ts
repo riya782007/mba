@@ -9,6 +9,7 @@ import type { createDatabase } from '@mba/db';
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Inject,
   Param,
@@ -46,7 +47,12 @@ import {
   settings,
 } from './website-catalogue';
 import { equal, hash, seal, sign, tradeRequest, unseal } from './website-core';
-import { checkDomain, type Host, ticket } from './website-domains';
+import {
+  checkDomain,
+  type Host,
+  registerManaged,
+  ticket,
+} from './website-domains';
 import { retailQuote } from './website-orders';
 import {
   loadLinksHub,
@@ -207,16 +213,38 @@ export class Storefront {
       !equal(req.headers.authorization ?? '', 'Bearer ' + secret)
     )
       return fail('FORBIDDEN', 403);
+    return { processed: await this.checkOne() };
+  }
+  // Vercel Cron calls this with the project's CRON_SECRET.
+  // https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs
+  @Get('jobs/website-domains')
+  @HttpCode(200)
+  async cron(@Req() req: FastifyRequest) {
+    const secret = process.env.CRON_SECRET;
+    if (
+      !secret ||
+      secret.length < 16 ||
+      !equal(req.headers.authorization ?? '', 'Bearer ' + secret)
+    )
+      return fail('FORBIDDEN', 403);
+    const until = Date.now() + 20000;
+    let done = 0;
+    while (done < 40 && Date.now() < until && (await this.checkOne())) done++;
+    return { processed: done };
+  }
+  private checkOne() {
     const platform = platformId();
     return this.db.withTenant(
       { orgId: platform, userId: platform },
       async (tx) => {
-        const h = await first<Host>(
+        const h = await first<Host & { managed: boolean }>(
           tx,
-          sql`select *,deadline<=now() expired from website_host where not managed and check_at<=now() and state not in ('live','removed') order by check_at limit 1 for update skip locked`,
+          sql`select *,deadline<=now() expired from website_host where check_at<=now() and state<>'removed' and (managed or state<>'live') order by check_at limit 1 for update skip locked`,
         );
-        if (!h) return { processed: false };
-        if (h.expired) {
+        if (!h) return false;
+        if (h.managed) {
+          await registerManaged(tx, h.id, h.hostname);
+        } else if (h.expired) {
           await ticket(tx, platform, h);
           await tx.execute(
             sql`update website_host set check_at=null where id=${h.id}`,
@@ -230,7 +258,7 @@ export class Storefront {
             );
           }
         }
-        return { processed: true };
+        return true;
       },
     );
   }

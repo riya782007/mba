@@ -209,7 +209,11 @@ const result = z.object({
     }),
   ),
 });
-export function fromRead(value: unknown, photo: string, rack: string) {
+export function fromRead(
+  value: unknown,
+  photo: string | undefined,
+  rack: string,
+) {
   const b = result.parse(value);
   return {
     photo,

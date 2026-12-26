@@ -22,8 +22,10 @@ const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
 const {
   buildDashboard,
+  catalogueRows,
   dashboardPeriod,
   checkLoyaltyRule,
+  reconcile2B,
   costSheet,
   maxRedeem,
   profileShoppers,
@@ -34,8 +36,22 @@ const {
   planSisSale,
   planStockCount,
   rateFor,
+  setupGuide,
+  breachState,
+  checkBreach,
+  checkStepTime,
 } = createRequire(import.meta.url)('@mba/erp-core');
 
+/** Pieces (in thousandths) of each item at a site, for the bins card. */
+const BIN_ON_HAND = 12000;
+const SALESPEOPLE = [
+  {
+    id: '99999999-9999-4999-8999-999999999901',
+    code: 'RK',
+    name: 'Ravi Kumar',
+    active: true,
+  },
+];
 function json(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(value));
@@ -613,6 +629,16 @@ async function route(req, res) {
               item: item.id,
               style: item.id,
               sku: item.sku,
+              size: item.size,
+              colour: item.colour,
+              ...(x.adjustForStockouts
+                ? {
+                    availableDays:
+                      item === items[0]
+                        ? Math.min(14, x.windowDays)
+                        : x.windowDays,
+                  }
+                : {}),
               uom: 'PCS',
               sold: sold * 1000,
               onHand: onHand * 1000,
@@ -637,6 +663,7 @@ async function route(req, res) {
               asOf: '2026-12-19',
               site: x.site,
               leadDays: x.leadDays,
+              adjustForStockouts: x.adjustForStockouts,
               windowDays: x.windowDays ?? 28,
               coverDays: x.coverDays ?? 21,
             },
@@ -769,6 +796,85 @@ async function route(req, res) {
             return json(res, 422, { status: 422, code: 'IMPORT_HAS_ERRORS' });
           actor.erpImported = plan.summary;
           return json(res, 200, { committed: true, summary: plan.summary });
+        }
+        // One item list: two shop items from supplier bills; the second
+        // article clashes with the first item's colour and is listed.
+        case 'catalogueImport': {
+          if (!x.hsn)
+            return json(res, 422, {
+              status: 422,
+              code: 'DEFAULT_HSN_REQUIRED',
+            });
+          const variants = [
+            {
+              variant: 'v1',
+              product: 'p1',
+              article: 'KND-101',
+              name: 'Kundan Choker',
+              unit: 'piece',
+              size: '',
+              colour: 'gold',
+              sku: 'KND101G',
+              rate: 29900,
+            },
+            {
+              variant: 'v2',
+              product: 'p1',
+              article: 'KND-101',
+              name: 'Kundan Choker',
+              unit: 'piece',
+              size: '',
+              colour: 'gold',
+              sku: 'KND101X',
+              rate: 29900,
+            },
+            {
+              variant: 'v3',
+              product: 'p2',
+              article: 'ER-204',
+              name: 'Pearl Drop',
+              unit: 'pair',
+              size: '',
+              colour: 'pearl',
+              sku: 'ER204P',
+              rate: 19900,
+            },
+          ];
+          const plan = planItemImport(catalogueRows(variants, x.hsn), {
+            styles: [],
+            items: [],
+          });
+          const failed = new Set(
+            plan.results
+              .filter((r) => r.status === 'error')
+              .map((r) => r.styleCode),
+          );
+          const newItems = plan.newItems.filter(
+            (i) => !failed.has(i.styleCode),
+          ).length;
+          const summary = { ...plan.summary, newItems };
+          const results = plan.results
+            .filter((r) => r.errors.length)
+            .map((r) => ({
+              ...r,
+              article: variants[r.line - 2].article,
+              name: variants[r.line - 2].name,
+            }));
+          if (x.dryRun)
+            return json(res, 200, {
+              committed: false,
+              waiting: 3,
+              hsn: x.hsn,
+              summary,
+              results,
+            });
+          return json(res, 200, {
+            committed: true,
+            waiting: 2,
+            hsn: x.hsn,
+            summary: { ...summary, linked: 0, notLinked: 0 },
+            results,
+          });
         }
         // Loyalty, per browser context: rules saved from the settings screen;
         // the counter customer holds 120 points at ₹1, and 40 more that ran
@@ -1078,6 +1184,28 @@ async function route(req, res) {
           return json(res, 200, {
             profit: 4201181,
             lockedThrough: '2027-03-31',
+          });
+        // The dashboard's plain-words facts, and an AI note on request.
+        case 'dashboardBrief':
+          return json(res, 200, {
+            facts: [
+              {
+                key: 'sales',
+                tone: 'good',
+                en: 'Sales were ₹6,700, 12% up on ₹6,000 in the period before.',
+                hi: 'बिक्री ₹6,700 रही, पिछली अवधि के ₹6,000 से 12% ज़्यादा।',
+              },
+              {
+                key: 'waiting',
+                tone: 'watch',
+                en: '1 sale from the website or billing counter is not recorded yet. They are listed under Setup › Stores & warehouses.',
+                hi: 'वेबसाइट या बिलिंग काउंटर की 1 बिक्री अभी दर्ज नहीं हुई। सूची सेटअप › स्टोर व गोदाम में है।',
+              },
+            ],
+            summary: x.ai
+              ? 'Sales were ₹6,700, 12% up on the period before. 1 sale from the website or billing counter still needs recording.'
+              : null,
+            by: x.ai ? 'gemini' : null,
           });
         case 'report': {
           if (x.kind === 'dashboard') {
@@ -1522,24 +1650,39 @@ async function route(req, res) {
             cash: { igst: 0, cgst: 7286, sgst: 114310 },
             carryForward: { igst: 0, cgst: 0, sgst: 0 },
           });
-        case 'recon2b':
+        case 'recon2b': {
+          const rows = reconcile2B(
+            [
+              {
+                gstin: '33AAPFU0939F1Z2',
+                number: 'TK/2026/0042',
+                taxable: 310000,
+                tax: 15500,
+              },
+            ],
+            x.portal,
+          );
+          const count = (status) =>
+            rows.filter((r) => r.status === status).length;
           return json(res, 200, {
             period: {},
-            rows: x.portal.map((p, i) => ({
-              status: i === 0 ? 'match' : 'only_in_portal',
-              portal: p,
-              ...(i === 0
-                ? { book: p, vendor: 'Tiruppur Knits', docNo: 'PU/00001' }
+            rows: rows.map((row) => ({
+              ...row,
+              ...(row.book
+                ? { vendor: 'Tiruppur Knits', docNo: 'PU/00001' }
                 : {}),
             })),
             summary: {
-              match: 1,
-              valueMismatch: 0,
-              invoiceMismatch: 0,
-              onlyInBooks: 0,
-              onlyInPortal: Math.max(x.portal.length - 1, 0),
+              match: count('match'),
+              valueMismatch: count('value_mismatch'),
+              invoiceMismatch: count('invoice_mismatch'),
+              onlyInBooks: count('only_in_books'),
+              onlyInPortal: count('only_in_portal'),
+              ambiguous: count('ambiguous'),
+              creditReview: count('credit_review'),
             },
           });
+        }
         case 'customers':
           return json(res, 200, {
             customers: [
@@ -1689,7 +1832,31 @@ async function route(req, res) {
           };
           return json(res, 200, { documents: docs[x.kind] ?? [] });
         }
+        case 'einvoice': {
+          if (!actor.buyerPin)
+            return json(res, 200, {
+              payload: {},
+              problems: [
+                { code: 'ADDRESS_MISSING', party: 'buyer' },
+                { code: 'PIN_MISSING', party: 'buyer' },
+              ],
+            });
+          return json(res, 200, {
+            problems: [],
+            payload: {
+              Version: '1.1',
+              DocDtls: { Typ: 'INV', No: 'INV/00031', Dt: '05/12/2026' },
+              BuyerDtls: {
+                Gstin: '29AAPFU0939F1ZT',
+                Pin: Number(actor.buyerPin),
+              },
+            },
+          });
+        }
         case 'customer':
+          // Kept per browser so desktop and mobile runs don't share it.
+          if (x.pin) actor.buyerPin = x.pin;
+          return json(res, 200, { id: x.id ?? randomUUID() });
         case 'priceList':
         case 'soRelease':
         case 'soCancel':
@@ -1817,7 +1984,96 @@ async function route(req, res) {
             variance: 0,
           });
         case 'bills':
-          return json(res, 200, { bills: [] });
+          return json(res, 200, {
+            bills: actor.erpBilled
+              ? [
+                  {
+                    id: '77777777-7777-4777-8777-777777777743',
+                    no: 'MB/00043',
+                    payable: 143800,
+                    lines: [{ id: '1' }],
+                    tenders: [{ mode: 'cash', amount: 143800 }],
+                  },
+                ]
+              : [],
+          });
+        case 'setupGuide':
+          return json(
+            res,
+            200,
+            setupGuide({
+              gstUnits: 1,
+              stores: 2,
+              billSeries: 1,
+              items: 3,
+              stockLots: 4,
+              labelPrinters: 0,
+              bills: 0,
+              closedDays: 0,
+            }),
+          );
+        case 'labelCounters':
+          return json(res, 200, { counters: ['Main counter'] });
+        case 'labelPrint':
+          if (Boolean(x.grc) === Boolean(x.lines?.length))
+            return json(res, 400, { code: 'LABELS_GRC_OR_ITEMS' });
+          return json(res, 200, {
+            id: randomUUID(),
+            counter: x.counter,
+            total: x.grc ? 6 : x.lines.reduce((n, l) => n + l.copies, 0),
+            items: x.grc ? 1 : x.lines.length,
+          });
+        case 'billPrint':
+          return json(res, 200, {
+            title: 'tax_invoice',
+            duplicate: Boolean(x.duplicate),
+            offline: false,
+            seller: {
+              legalName: 'Newvora Fashions Pvt Ltd',
+              address: '12 Link Road, Andheri West',
+              gstin: '27AAPFU0939F1ZV',
+              stateCode: '27',
+              store: 'Andheri West',
+              city: 'Mumbai',
+            },
+            no: 'MB/00043',
+            date: '2026-12-17',
+            time: '10:05',
+            refNo: null,
+            customer: { phone: 'XXXXXX3210', name: null },
+            lines: [
+              {
+                name: 'Crew Neck Tee M / Black',
+                hsn: '6109',
+                qty: '2',
+                price: 89900,
+                discount: 35960,
+                taxable: 136990,
+                ratePct: 5,
+                tax: 6850,
+                amount: 143840,
+              },
+            ],
+            taxes: [
+              { ratePct: 5, taxable: 136990, cgst: 3425, sgst: 3425, igst: 0 },
+            ],
+            totals: {
+              pieces: '2',
+              discount: 35960,
+              taxable: 136990,
+              cgst: 3425,
+              sgst: 3425,
+              igst: 0,
+              roundOff: -40,
+              payable: 143800,
+            },
+            words: 'Rupees one thousand four hundred and thirty-eight only',
+            tenders: [
+              { mode: 'loyalty', amount: 12000 },
+              { mode: 'cash', amount: 131800 },
+            ],
+            contact: 'privacy@newvora.in',
+          });
         case 'findBill':
           return json(res, 200, {
             bills: [
@@ -1978,6 +2234,346 @@ async function route(req, res) {
           p.cancelledAt = new Date().toISOString();
           return json(res, 200, { ok: true });
         }
+        case 'connections':
+          return json(res, 200, {
+            connections: Object.values(actor.erpConnections ?? {}),
+          });
+        case 'connectionSave':
+        case 'connectionTest': {
+          const list = (actor.erpConnections ??= {});
+          const provider = x.credentials?.provider ?? x.provider;
+          if (x.action === 'connectionTest' && !list[provider])
+            return json(res, 404, { code: 'CONNECTION_NOT_FOUND' });
+          const good =
+            x.action === 'connectionTest' ||
+            (x.credentials.keySecret ?? x.credentials.accessToken) !==
+              'wrong-secret';
+          list[provider] = {
+            provider,
+            hint:
+              x.action !== 'connectionSave'
+                ? list[provider].hint
+                : provider === 'razorpay'
+                  ? x.credentials.keyId.slice(0, 9) +
+                    '…' +
+                    x.credentials.keyId.slice(-4)
+                  : provider === 'whatsapp'
+                    ? '+91 96436 25904 · Blythe Diva'
+                    : x.credentials.email,
+            status: good ? 'ok' : 'failed',
+            problem: good ? null : 'KEYS_REFUSED',
+            checkedAt: new Date().toISOString(),
+          };
+          return json(res, 200, {
+            id: randomUUID(),
+            provider,
+            status: list[provider].status,
+            problem: list[provider].problem,
+          });
+        }
+        // Website sales: one accepted order waits until it is tried again.
+        case 'channelSales': {
+          const sales = (actor.erpChannelSales ??= [
+            {
+              id: randomUUID(),
+              channel: 'billing',
+              kind: 'return',
+              order: randomUUID(),
+              reference: 'OR/26-27/Main/0002',
+              status: 'skipped',
+              problem: 'NO_ORIGINAL_BILL',
+              attempts: 1,
+              billNo: null,
+              payable: null,
+            },
+            {
+              id: randomUUID(),
+              channel: 'website',
+              kind: 'sale',
+              order: randomUUID(),
+              reference: 'CM/26-27/Website/0007',
+              status: 'failed',
+              problem: 'ITEM_NOT_IN_ERP',
+              attempts: 1,
+              billNo: null,
+              payable: null,
+            },
+          ]);
+          const set = actor.erpChannels ?? {};
+          return json(res, 200, {
+            channels: Object.entries(set).map(([channel, ch]) => {
+              const site = sites.find((s) => s.id === ch.site);
+              return {
+                channel,
+                site: ch.site,
+                siteCode: site.code,
+                siteName: site.name,
+                active: ch.active,
+                version: ch.version,
+              };
+            }),
+            sales,
+            counts: {
+              posted: sales.filter((r) => r.status === 'posted').length,
+              failed: sales.filter((r) => r.status === 'failed').length,
+              skipped: sales.filter((r) => r.status === 'skipped').length,
+            },
+          });
+        }
+        // Shared workspace: a teammate, a note for this person and a task.
+        case 'workspace': {
+          const me = '00000000-0000-4000-8000-0000000000a1';
+          const people = [
+            { id: me, name: 'You', role: 'owner', backOffice: true },
+            {
+              id: '00000000-0000-4000-8000-0000000000b2',
+              name: 'Asha',
+              role: 'member',
+              backOffice: false,
+            },
+          ];
+          const posts = (actor.erpPosts ??= [
+            {
+              id: '00000000-0000-7000-8000-000000000001',
+              kind: 'note',
+              subject: { type: 'bill', label: 'MB/00001' },
+              body: 'Customer asked for a GST copy of this bill.',
+              by: people[1].id,
+              at: '2026-12-24T09:30:00Z',
+              assignee: null,
+              due: null,
+              status: null,
+              doneBy: null,
+              version: 1,
+              mentions: [me],
+              unread: true,
+            },
+          ]);
+          let list = posts;
+          if (x.filter === 'open')
+            list = posts.filter((p) => p.status === 'open');
+          if (x.filter === 'mine')
+            list = posts.filter(
+              (p) =>
+                p.mentions.includes(me) ||
+                (p.assignee === me && p.status === 'open'),
+            );
+          if (x.subject)
+            list = list.filter(
+              (p) =>
+                p.subject?.type === x.subject.type &&
+                p.subject.label === x.subject.ref,
+            );
+          return json(res, 200, {
+            posts: list,
+            people,
+            me,
+            canWrite: true,
+            unread: posts.filter((p) => p.unread).length,
+            next: null,
+          });
+        }
+        case 'gstRates':
+          return json(res, 200, { rates: actor.erpGstRates ?? [] });
+        case 'gstRate':
+          (actor.erpGstRates ??= []).push({
+            hsn: x.hsn,
+            from: x.from,
+            rate: x.rateBp,
+            upTo: x.upTo ?? null,
+            rateAbove: x.rateAboveBp ?? null,
+          });
+          return json(res, 200, { id: randomUUID() });
+        case 'workspaceUnread':
+          // One note for this person waits until the workspace is opened.
+          return json(res, 200, {
+            unread: actor.erpSeen
+              ? 0
+              : (actor.erpPosts ?? [{ unread: true }]).filter((p) => p.unread)
+                  .length,
+          });
+        case 'workspaceSeen': {
+          const posts = actor.erpPosts ?? [];
+          const seen = posts.filter((p) => p.unread).length;
+          // The list keeps its New marks until it is loaded again.
+          actor.erpSeen = true;
+          return json(res, 200, { seen });
+        }
+        case 'workspacePost': {
+          if (x.subject?.ref === 'NOPE')
+            return json(res, 404, { code: 'SUBJECT_NOT_FOUND' });
+          const posts = (actor.erpPosts ??= []);
+          if (actor.erpSeen) for (const p of posts) p.unread = false;
+          const id =
+            '00000000-0000-7000-8000-' +
+            String(posts.length + 1).padStart(12, '0');
+          posts.unshift({
+            id,
+            kind: x.kind,
+            subject: x.subject
+              ? { type: x.subject.type, label: x.subject.ref }
+              : null,
+            body: x.body,
+            by: '00000000-0000-4000-8000-0000000000a1',
+            at: '2026-12-25T08:00:00Z',
+            assignee: x.assignee ?? null,
+            due: x.due ?? null,
+            status: x.kind === 'task' ? 'open' : null,
+            doneBy: null,
+            version: 1,
+            mentions: x.mentions ?? [],
+            unread: false,
+          });
+          return json(res, 200, { id });
+        }
+        case 'workspaceTask': {
+          const p = (actor.erpPosts ?? []).find((r) => r.id === x.post);
+          if (!p) return json(res, 404, { code: 'TASK_NOT_FOUND' });
+          if (p.version !== x.version)
+            return json(res, 409, { code: 'VERSION_CONFLICT' });
+          p.status = x.done ? 'done' : 'open';
+          p.doneBy = x.done ? '00000000-0000-4000-8000-0000000000a1' : null;
+          p.version++;
+          return json(res, 200, { id: p.id, version: p.version });
+        }
+        case 'channel': {
+          const site = sites.find((s) => s.id === x.site);
+          if (!site) return json(res, 404, { code: 'SITE_NOT_FOUND' });
+          if (site.kind === 'unmanaged')
+            return json(res, 422, { code: 'NOT_A_STOCK_SITE' });
+          const set = (actor.erpChannels ??= {});
+          if ((set[x.channel]?.version ?? 0) !== x.version)
+            return json(res, 409, { code: 'VERSION_CONFLICT' });
+          set[x.channel] = {
+            site: x.site,
+            active: x.active,
+            version: x.version + 1,
+          };
+          return json(res, 200, { id: randomUUID(), version: x.version + 1 });
+        }
+        case 'channelRetry': {
+          const row = (actor.erpChannelSales ?? []).find((r) => r.id === x.id);
+          if (!row) return json(res, 404, { code: 'NOT_FOUND' });
+          if (!actor.erpChannels?.[row.channel])
+            return json(res, 200, {
+              id: x.id,
+              status: 'failed',
+              bill: null,
+              problem: 'CHANNEL_OFF',
+            });
+          Object.assign(row, {
+            status: 'posted',
+            problem: null,
+            attempts: row.attempts + 1,
+            billNo: 'WB/0001',
+            payable: '189900',
+          });
+          return json(res, 200, { id: x.id, status: 'posted', bill: x.id });
+        }
+        case 'shipments':
+          return json(res, 200, {
+            shipments: (actor.erpShipments ?? []).filter(
+              (r) => r.challan === x.challan,
+            ),
+          });
+        case 'shipmentBook': {
+          if (actor.erpConnections?.shiprocket?.status !== 'ok')
+            return json(res, 409, { code: 'SHIPROCKET_NOT_CONNECTED' });
+          const list = (actor.erpShipments ??= []);
+          const row = {
+            id: randomUUID(),
+            challan: x.challan,
+            awb: 'AWB77001',
+            courier: 'Delhivery',
+            status: 'booked',
+            tracking: null,
+            cod: x.cod,
+          };
+          list.unshift(row);
+          return json(res, 200, {
+            id: row.id,
+            awb: row.awb,
+            courier: row.courier,
+            problem: null,
+          });
+        }
+        case 'shipmentTrack': {
+          const row = (actor.erpShipments ?? []).find((r) => r.id === x.id);
+          if (!row) return json(res, 404, { code: 'SHIPMENT_NOT_FOUND' });
+          row.status = 'in_transit';
+          row.tracking = 'IN TRANSIT';
+          return json(res, 200, {
+            id: row.id,
+            status: row.status,
+            tracking: row.tracking,
+          });
+        }
+        case 'whatsappSend':
+          if (actor.erpConnections?.whatsapp?.status !== 'ok')
+            return json(res, 409, { code: 'WHATSAPP_NOT_CONNECTED' });
+          return json(res, 200, {
+            id: randomUUID(),
+            status: 'sent',
+            problem: null,
+            to: '…3210',
+          });
+        case 'whatsappSent':
+          return json(res, 200, { messages: [] });
+        // Payment links: the first check finds it unpaid, the next one paid.
+        case 'paymentLinks':
+          return json(res, 200, {
+            links: (actor.erpLinks ?? []).filter(
+              (l) => l.invoice === x.invoice,
+            ),
+          });
+        case 'paymentLink': {
+          if (actor.erpConnections?.razorpay?.status !== 'ok')
+            return json(res, 409, { code: 'RAZORPAY_NOT_CONNECTED' });
+          const list = (actor.erpLinks ??= []);
+          if (
+            list.some((l) => l.invoice === x.invoice && l.status === 'created')
+          )
+            return json(res, 409, { code: 'LINK_ALREADY_OPEN' });
+          const link = {
+            id: randomUUID(),
+            invoice: x.invoice,
+            url: 'https://rzp.io/rzp/AbCd1234',
+            amount: x.amount ?? 1259370,
+            status: 'created',
+            receiptNo: null,
+            createdAt: new Date().toISOString(),
+            checks: 0,
+          };
+          list.push(link);
+          return json(res, 200, {
+            id: link.id,
+            url: link.url,
+            amount: link.amount,
+            status: 'created',
+          });
+        }
+        case 'paymentLinkCheck': {
+          const link = (actor.erpLinks ?? []).find((l) => l.id === x.id);
+          if (!link) return json(res, 404, { code: 'LINK_NOT_FOUND' });
+          if (link.status === 'created' && ++link.checks > 1) {
+            link.status = 'paid';
+            link.receiptNo = 'RC/00006';
+          }
+          return json(res, 200, {
+            id: link.id,
+            status: link.status,
+            receiptNo: link.receiptNo,
+          });
+        }
+        case 'paymentLinkCancel': {
+          const link = (actor.erpLinks ?? []).find((l) => l.id === x.id);
+          if (!link) return json(res, 404, { code: 'LINK_NOT_FOUND' });
+          link.status = 'cancelled';
+          return json(res, 200, { id: link.id, status: 'cancelled' });
+        }
+        case 'connectionRemove':
+          delete actor.erpConnections?.[x.provider];
+          return json(res, 200, { id: randomUUID() });
         case 'privacy': {
           const open = (actor.erpRequests ?? []).filter(
             (r) => r.status === 'open',
@@ -2002,6 +2598,204 @@ async function route(req, res) {
             retentionMonths: x.retentionMonths,
           };
           return json(res, 200, { ok: true, ...actor.erpPrivacy });
+        case 'salespeople': {
+          const list = (actor.erpSalespeople ??= structuredClone(SALESPEOPLE));
+          return json(res, 200, {
+            salespeople: list.filter((p) => x.all || p.active),
+          });
+        }
+        case 'salesperson': {
+          const list = (actor.erpSalespeople ??= structuredClone(SALESPEOPLE));
+          if (x.id) {
+            const p = list.find((q) => q.id === x.id);
+            if (!p) return json(res, 404, { code: 'NOT_FOUND' });
+            if (p.code !== x.code)
+              return json(res, 422, { code: 'SALESPERSON_CODE_FIXED' });
+            Object.assign(p, { name: x.name, active: x.active });
+            return json(res, 200, { id: p.id });
+          }
+          if (list.some((q) => q.code === x.code))
+            return json(res, 409, { code: 'DUPLICATE' });
+          const p = {
+            id: randomUUID(),
+            code: x.code,
+            name: x.name,
+            active: true,
+          };
+          list.push(p);
+          return json(res, 200, { id: p.id });
+        }
+        case 'salespersonSales':
+          if (x.to < x.from) return json(res, 422, { code: 'DATE_RANGE' });
+          return json(res, 200, {
+            from: x.from,
+            to: x.to,
+            rows: [
+              {
+                id: SALESPEOPLE[0].id,
+                code: 'RK',
+                name: 'Ravi Kumar',
+                bills: 3,
+                pieces: 5000,
+                returned: 1000,
+                taxable: 249000,
+                net: 278880,
+              },
+              {
+                id: null,
+                code: null,
+                name: null,
+                bills: 1,
+                pieces: 1000,
+                returned: 0,
+                taxable: 49500,
+                net: 55440,
+              },
+            ],
+          });
+        case 'bins': {
+          const list = (actor.erpBins ??= []);
+          const held = (actor.erpBinStock ??= {});
+          return json(res, 200, {
+            bins: list
+              .filter((b) => x.all || b.active)
+              .map((b) => ({
+                ...b,
+                pieces: String(
+                  Object.values(held[b.id] ?? {}).reduce((a, q) => a + q, 0),
+                ),
+              })),
+          });
+        }
+        case 'bin': {
+          const list = (actor.erpBins ??= []);
+          const held = (actor.erpBinStock ??= {});
+          if (x.id) {
+            const b = list.find((q) => q.id === x.id);
+            if (!b) return json(res, 404, { code: 'BIN_NOT_FOUND' });
+            if (b.code !== x.code)
+              return json(res, 422, { code: 'BIN_CODE_FIXED' });
+            const pieces = Object.values(held[b.id] ?? {}).reduce(
+              (a, q) => a + q,
+              0,
+            );
+            if (x.active === false && pieces > 0)
+              return json(res, 422, { code: 'BIN_NOT_EMPTY' });
+            Object.assign(b, {
+              zone: x.zone ?? null,
+              active: x.active ?? true,
+            });
+            return json(res, 200, { id: b.id });
+          }
+          if (list.some((q) => q.code === x.code))
+            return json(res, 409, { code: 'DUPLICATE' });
+          const b = {
+            id: randomUUID(),
+            code: x.code,
+            zone: x.zone ?? null,
+            active: true,
+          };
+          list.push(b);
+          return json(res, 200, { id: b.id });
+        }
+        case 'binMove': {
+          const held = (actor.erpBinStock ??= {});
+          const binned = (item) =>
+            Object.values(held).reduce((a, m) => a + (m[item] ?? 0), 0);
+          if (x.from) {
+            const have = held[x.from]?.[x.item] ?? 0;
+            if (have < x.qty) return json(res, 422, { code: 'BIN_SHORT' });
+            held[x.from][x.item] = have - x.qty;
+          } else if (BIN_ON_HAND - binned(x.item) < x.qty)
+            return json(res, 422, { code: 'NOT_ENOUGH_UNBINNED' });
+          if (x.to) {
+            held[x.to] ??= {};
+            held[x.to][x.item] = (held[x.to][x.item] ?? 0) + x.qty;
+          }
+          return json(res, 200, {
+            id: randomUUID(),
+            onHand: String(BIN_ON_HAND),
+            binned: String(binned(x.item)),
+          });
+        }
+        case 'binStock': {
+          const list = actor.erpBins ?? [];
+          const held = actor.erpBinStock ?? {};
+          return json(res, 200, {
+            stock: items.slice(0, 2).map((i) => {
+              const bins = list
+                .map((b) => ({ code: b.code, qty: held[b.id]?.[i.id] ?? 0 }))
+                .filter((b) => b.qty > 0);
+              const total = bins.reduce((a, b) => a + b.qty, 0);
+              return {
+                item: i.id,
+                sku: i.sku,
+                style: i.style,
+                onHand: String(BIN_ON_HAND),
+                binned: String(total),
+                unbinned: String(Math.max(0, BIN_ON_HAND - total)),
+                over: null,
+                bins: bins.map((b) => ({ code: b.code, qty: String(b.qty) })),
+              };
+            }),
+          });
+        }
+        case 'binFind':
+          return json(res, 200, { bins: [], onHand: String(BIN_ON_HAND) });
+        case 'breaches': {
+          const now = new Date().toISOString();
+          return json(res, 200, {
+            now,
+            breaches: (actor.erpBreaches ?? [])
+              .filter((b) => x.all || !b.closedAt)
+              .map((b) => ({ ...b, ...breachState(b, now) })),
+          });
+        }
+        case 'breach': {
+          const now = new Date().toISOString();
+          let b;
+          try {
+            b = checkBreach(x, now);
+          } catch (e) {
+            return json(res, 400, { code: e.code });
+          }
+          const row = {
+            id: randomUUID(),
+            version: 1,
+            ...b,
+            boardToldAt: null,
+            shoppersToldAt: null,
+            shoppersTold: null,
+            cause: null,
+            remedial: null,
+            boardReportAt: null,
+            closedAt: null,
+            outcome: null,
+          };
+          (actor.erpBreaches ??= []).push(row);
+          return json(res, 200, { id: row.id, ...breachState(row, now) });
+        }
+        case 'breachUpdate': {
+          const now = new Date().toISOString();
+          const b = (actor.erpBreaches ?? []).find((q) => q.id === x.breach);
+          if (!b) return json(res, 404, { code: 'BREACH_NOT_FOUND' });
+          if (b.closedAt) return json(res, 409, { code: 'BREACH_CLOSED' });
+          if (b.version !== x.version)
+            return json(res, 409, { code: 'VERSION_CONFLICT' });
+          for (const k of ['affected', 'impact', 'mitigation', 'shopperSteps'])
+            if (x[k] !== undefined) b[k] = x[k];
+          for (const k of ['boardToldAt', 'shoppersToldAt', 'boardReportAt'])
+            if (x[k] !== undefined) b[k] = checkStepTime(x[k], b.awareAt, now);
+          if (x.shoppersTold !== undefined) b.shoppersTold = x.shoppersTold;
+          if (x.cause !== undefined) b.cause = x.cause;
+          if (x.remedial !== undefined) b.remedial = x.remedial;
+          if (x.outcome !== undefined) {
+            b.closedAt = now;
+            b.outcome = x.outcome;
+          }
+          b.version++;
+          return json(res, 200, { ...b, ...breachState(b, now) });
+        }
         case 'shopperRequest': {
           actor.erpRequests ??= [];
           const due = new Date(Date.parse(x.receivedOn) + 90 * 86400000)
@@ -2117,6 +2911,9 @@ async function route(req, res) {
               code: 'MUM1',
               unit: 'Newvora Fashions Pvt Ltd',
               gstin: '27AAPFU0939F1ZV',
+              address: '12 Link Road, Andheri West',
+              stateCode: '27',
+              city: 'Mumbai',
             },
             policy: {
               maxManualDiscountBp: 1000,
@@ -2136,8 +2933,19 @@ async function route(req, res) {
               rsp: i.rsp,
             })),
             promotions: [],
+            salespeople: actor.erpSalespeople ?? SALESPEOPLE,
           });
         case 'bill':
+          if (
+            (x.lines ?? []).some(
+              (l) =>
+                l.salesperson &&
+                !(actor.erpSalespeople ?? SALESPEOPLE).some(
+                  (p) => p.id === l.salesperson,
+                ),
+            )
+          )
+            return json(res, 404, { code: 'SALESPERSON_NOT_FOUND' });
           if (x.offline) {
             (actor.erpOfflineBills ??= []).push(x.clientRef);
             return json(res, 200, {
@@ -2147,6 +2955,7 @@ async function route(req, res) {
               flags: [],
             });
           }
+          actor.erpBilled = true;
           return json(res, 200, {
             id: randomUUID(),
             no: 'MB/00043',
@@ -2543,6 +3352,39 @@ async function route(req, res) {
         owner: true,
       });
       return json(res, 201, { organization: org, account: actor.profile });
+    }
+    if (path === '/v1/me/invites' && req.method === 'POST') {
+      const x = JSON.parse((await body(req)) || '{}');
+      if (x.action === 'list') return json(res, 200, { invites: [] });
+      return json(res, 404, { code: 'INVITE_NOT_FOUND' });
+    }
+    if (path.startsWith('/v1/me/team/') && req.method === 'POST') {
+      const x = JSON.parse((await body(req)) || '{}');
+      const team = (actor.team ??= {
+        members: [
+          {
+            id: actor.profile.id ?? '00000000-0000-7000-8000-000000000001',
+            name: actor.profile.fullName ?? null,
+            email: actor.profile.email,
+            role: 'owner',
+          },
+        ],
+        invites: [],
+      });
+      if (x.action === 'invite') {
+        team.invites.push({
+          id: randomUUID(),
+          email: x.email,
+          role: x.role,
+          expires: new Date(Date.now() + 7 * 86400000).toISOString(),
+        });
+        return json(res, 200, { id: randomUUID() });
+      }
+      if (x.action === 'revoke') {
+        team.invites = team.invites.filter((i) => i.id !== x.id);
+        return json(res, 200, { id: x.id });
+      }
+      return json(res, 200, team);
     }
     if (path === '/v1/me/access' && req.method === 'GET') {
       const shops = actor.shops ?? [];

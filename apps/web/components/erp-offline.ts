@@ -1,8 +1,13 @@
+import { scan } from '@mba/billing';
 import {
   counterDocNo,
+  type GstScheme,
   nextCounterSeq,
+  NO_TAX_RULES,
+  type OwnRate,
   priceCounterBill,
   promotionsOn,
+  shopRates,
   type StoredPromotion,
 } from '@mba/erp-core';
 
@@ -27,7 +32,20 @@ export type Snapshot = {
   site: string;
   at: string;
   today: string;
-  store: { name: string; code: string; unit: string; gstin: string | null };
+  store: {
+    name: string;
+    code: string;
+    unit: string;
+    gstin: string | null;
+    /** Printed on the tax invoice; missing on copies saved before they were sent. */
+    address?: string | null;
+    stateCode?: string | null;
+    city?: string | null;
+    /** How the unit is registered for GST; missing on older copies (regular). */
+    scheme?: GstScheme;
+  };
+  /** The shop's own GST rates; missing on older copies. */
+  gstRates?: OwnRate[];
   /** The company's privacy notice and who answers requests. */
   privacy?: { notice: string; contact: string };
   policy: {
@@ -38,6 +56,8 @@ export type Snapshot = {
   truncated: boolean;
   items: SnapItem[];
   promotions: (StoredPromotion & { code: string })[];
+  /** Missing on copies saved before salespeople were added. */
+  salespeople?: { id: string; code: string; name: string; active: boolean }[];
 };
 export type DeviceCounter = {
   id: string;
@@ -108,6 +128,33 @@ export async function deviceId(): Promise<string> {
 }
 
 export const loadSnapshot = (site: string) => get<Snapshot>('snap:' + site);
+/** The ERP page's last view for a shop, so a counter can open with no internet. */
+export const loadView = <T>(org: string) => get<T>('view:' + org);
+export const saveView = (org: string, view: unknown) =>
+  put('view:' + org, view);
+
+/** Keeps the ERP page on this device (service worker), best effort. */
+export async function keepPageOffline() {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator))
+    return;
+  try {
+    const reg = await navigator.serviceWorker.register('/erp-sw.js', {
+      scope: '/',
+    });
+    const worker = reg.active ?? (await navigator.serviceWorker.ready).active;
+    const urls = [
+      // With the shop in the address: the page is built for that shop.
+      location.pathname + location.search,
+      ...performance
+        .getEntriesByType('resource')
+        .map((e) => e.name)
+        .filter((u) => new URL(u).pathname.startsWith('/_next/static/')),
+    ];
+    worker?.postMessage({ type: 'keep', urls });
+  } catch {
+    // Without a service worker the counter still bills offline while open.
+  }
+}
 export const saveSnapshot = (s: Snapshot) => put('snap:' + s.site, s);
 export const loadCounter = (site: string) =>
   get<DeviceCounter>('counter:' + site);
@@ -141,7 +188,46 @@ export function isNetworkError(e: unknown) {
   );
 }
 
+// The office asked the counter to slow down (too many requests in a minute):
+// the bill is fine and is sent again on the next round, not set aside.
+export function isBusy(e: unknown) {
+  return !!e && typeof e === 'object' && 'status' in e && e.status === 429;
+}
+
+// A shop label scanned at the ERP counter: the code it carries and the pieces
+// it stands for (a packet of 6 is 6). Plain codes and names return null and
+// are searched as typed. The label's printed rate is ignored: the ERP's own
+// price list decides.
+export function labelScan(
+  raw: string,
+): { code: string; pieces: number } | null {
+  const t = raw.trim();
+  const pieces = (n: unknown) =>
+    Number.isInteger(n) && (n as number) > 0 ? Math.min(n as number, 9999) : 1;
+  if (t.startsWith('{')) {
+    try {
+      const j = JSON.parse(t) as { s?: unknown; q?: unknown };
+      return typeof j.s === 'string' && j.s.trim()
+        ? { code: j.s.trim().toUpperCase(), pieces: pieces(j.q) }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  if (!/^(RJ1\||RJ2-|https?:\/\/|\/p\/)|~/i.test(t)) return null;
+  const r = scan(t);
+  return r.kind === 'item' && r.code
+    ? { code: r.code, pieces: pieces(r.pieces) }
+    : null;
+}
+
 // Item search on the saved copy: SKU from the start, barcode exactly, or name.
+/** "Kundan Pendant Set" -> "kps", so typing first letters finds it. */
+export function initialsOf(name: string) {
+  return (name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+    .map((w) => w[0])
+    .join('');
+}
 export function searchItems(items: readonly SnapItem[], q: string, max = 20) {
   const t = q.trim().toLowerCase();
   if (t.length < 2) return [];
@@ -150,7 +236,8 @@ export function searchItems(items: readonly SnapItem[], q: string, max = 20) {
     if (
       i.sku.toLowerCase().startsWith(t) ||
       i.barcode === q.trim() ||
-      i.name.toLowerCase().includes(t)
+      i.name.toLowerCase().includes(t) ||
+      (/^[a-z]{2,6}$/.test(t) && initialsOf(i.name).startsWith(t))
     )
       out.push(i);
     if (out.length >= max) break;
@@ -187,6 +274,10 @@ export function localQuote(
     manualBp: x.manualBp,
     maxManualBp: snap.policy.maxManualDiscountBp,
     roundTo: snap.policy.roundTo,
+    rules:
+      (snap.store.scheme ?? 'regular') === 'regular'
+        ? shopRates(snap.gstRates ?? [])
+        : NO_TAX_RULES,
   });
   const code = new Map(snap.promotions.map((p) => [p.id, p.code]));
   return {

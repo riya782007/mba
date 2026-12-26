@@ -74,6 +74,10 @@ export function importMessage(bi: Bi, code: string) {
       'New style needs an HSN on at least one row',
       'नई स्टाइल का HSN कम से कम एक लाइन में चाहिए',
     ],
+    DEFAULT_HSN_REQUIRED: [
+      'Enter the HSN code to use for items that have none (4, 6 or 8 digits).',
+      'जिन आइटम का HSN नहीं है उनके लिए HSN कोड डालें (4, 6 या 8 अंक)।',
+    ],
     STYLE_DETAILS_DIFFER: [
       'Name, HSN or group differs from the first row of this style',
       'नाम, HSN या ग्रुप इस स्टाइल की पहली लाइन से अलग है',
@@ -419,6 +423,310 @@ export function ImportCard({
           )}
         </>
       )}
+    </section>
+  );
+}
+
+type CatalogueResult = {
+  committed: boolean;
+  waiting: number;
+  hsn: string | null;
+  summary: {
+    newStyles: number;
+    newItems: number;
+    existing: number;
+    errors: number;
+    linked?: number;
+    notLinked?: number;
+  } | null;
+  results: (ImportPlan['results'][number] & {
+    article: string;
+    name: string;
+  })[];
+};
+
+/** One item list: bring the shop's billing and label items into the ERP. */
+export function CatalogueCard({
+  bi,
+  call,
+  done,
+}: {
+  bi: Bi;
+  call: Call;
+  done: () => Promise<void>;
+}) {
+  const [hsn, setHsn] = useState(''),
+    [checked, setChecked] = useState<CatalogueResult>(),
+    [msg, say] = useState(''),
+    [busy, wait] = useState(false);
+  const submit = async (dryRun: boolean) => {
+    wait(true);
+    say('');
+    try {
+      const res = (await call({
+        action: 'catalogueImport',
+        dryRun,
+        ...(hsn.trim() ? { hsn: hsn.trim() } : {}),
+      })) as CatalogueResult;
+      if (!hsn && res.hsn) setHsn(res.hsn);
+      if (res.committed) {
+        const s = res.summary;
+        say(
+          bi(
+            `Items brought in: ${s?.newItems ?? 0}. Linked to items already here: ${s?.linked ?? 0}. Still to bring in: ${res.waiting}.`,
+            `लाए गए आइटम: ${s?.newItems ?? 0}। पहले से मौजूद आइटम से जोड़े: ${s?.linked ?? 0}। अभी बाकी: ${res.waiting}।`,
+          ),
+        );
+        setChecked(undefined);
+        await done();
+      } else setChecked(res);
+    } catch (e) {
+      say(
+        importMessage(
+          bi,
+          e instanceof AccountRequestError ? e.code : 'SAVE_FAILED',
+        ),
+      );
+    } finally {
+      wait(false);
+    }
+  };
+  const s = checked?.summary;
+  const ready = (s?.newItems ?? 0) + (s?.existing ?? 0);
+  return (
+    <section
+      className="nejCard erpImport"
+      aria-busy={busy}
+      aria-labelledby="erp-catalogue-title"
+    >
+      <h3 id="erp-catalogue-title">
+        {bi('Bring in shop items', 'दुकान के आइटम लाएँ')}
+      </h3>
+      <p>
+        {bi(
+          'Items made from supplier bills for billing and labels come into the ERP once, linked. Their label code becomes the barcode, so labels already on the shelf scan at this counter.',
+          'सप्लायर बिल से बने बिलिंग और लेबल के आइटम एक बार ERP में आते हैं, जुड़े हुए। लेबल का कोड बारकोड बनता है, इसलिए शेल्फ़ पर लगे लेबल इसी काउंटर पर स्कैन होते हैं।',
+        )}
+      </p>
+      <label>
+        <span>
+          {bi(
+            'HSN code for items that have none',
+            'जिन आइटम का HSN नहीं है उनके लिए HSN कोड',
+          )}
+        </span>
+        <input
+          inputMode="numeric"
+          value={hsn}
+          maxLength={8}
+          onChange={(e) => {
+            setHsn(e.target.value.replace(/\D/g, ''));
+            setChecked(undefined);
+          }}
+          placeholder="6109"
+        />
+      </label>
+      <div className="erpImportActions">
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={() => void submit(true)}
+        >
+          {bi('Check shop items', 'दुकान के आइटम जाँचें')}
+        </button>
+      </div>
+      <p role="status" aria-live="polite">
+        {msg}
+      </p>
+      {checked && !s && (
+        <p>
+          {bi(
+            'Every shop item is already in the ERP.',
+            'दुकान का हर आइटम पहले से ERP में है।',
+          )}
+        </p>
+      )}
+      {s && (
+        <>
+          <dl className="erpImportSummary">
+            <div>
+              <dt>{bi('Waiting', 'बाकी')}</dt>
+              <dd>{checked.waiting}</dd>
+            </div>
+            <div>
+              <dt>{bi('New items', 'नए आइटम')}</dt>
+              <dd>{s.newItems}</dd>
+            </div>
+            <div>
+              <dt>{bi('Already in the ERP', 'पहले से ERP में')}</dt>
+              <dd>{s.existing}</dd>
+            </div>
+            <div>
+              <dt>{bi('With problems', 'गलती वाले')}</dt>
+              <dd>{s.errors}</dd>
+            </div>
+          </dl>
+          {s.errors > 0 && (
+            <p>
+              {bi(
+                'Items with problems are skipped. Fix them in the shop catalogue and bring them in later.',
+                'गलती वाले आइटम छोड़ दिए जाएँगे। उन्हें दुकान कैटलॉग में ठीक करके बाद में लाएँ।',
+              )}
+            </p>
+          )}
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !ready}
+            onClick={() => void submit(false)}
+          >
+            {bi(
+              `Bring in ${s.newItems} and link ${s.existing}`,
+              `${s.newItems} लाएँ और ${s.existing} जोड़ें`,
+            )}
+          </button>
+          {checked.results.length > 0 && (
+            <div
+              className="gstTable"
+              role="region"
+              aria-label={bi('Items to look at', 'देखने वाले आइटम')}
+              tabIndex={0}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{bi('Article', 'आर्टिकल')}</th>
+                    <th scope="col">{bi('Item', 'आइटम')}</th>
+                    <th scope="col">{bi('Notes', 'नोट')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {checked.results.map((r) => (
+                    <tr key={r.line}>
+                      <td>{r.article}</td>
+                      <td>{r.name}</td>
+                      <td>
+                        {[...r.errors, ...r.warnings]
+                          .map((c) => importMessage(bi, c))
+                          .join('; ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+type WebsiteCounts = {
+  ready: number;
+  linked: number;
+  unpriced: number;
+  available?: boolean;
+  published?: number;
+  left?: number;
+};
+
+/** Step C: the ERP's items and stock on the shop website and shared catalogue. */
+export function WebsiteItemsCard({ bi, call }: { bi: Bi; call: Call }) {
+  const [counts, setCounts] = useState<WebsiteCounts>(),
+    [msg, say] = useState(''),
+    [busy, wait] = useState(false);
+  const load = async () => {
+    try {
+      setCounts(
+        (await call({
+          action: 'websitePublish',
+          dryRun: true,
+        })) as WebsiteCounts,
+      );
+    } catch {
+      setCounts(undefined);
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+  const publish = async () => {
+    wait(true);
+    say('');
+    try {
+      const r = (await call({
+        action: 'websitePublish',
+        dryRun: false,
+      })) as WebsiteCounts;
+      say(
+        bi(
+          `Put on the website: ${r.published ?? 0} items. Still to put up: ${r.left ?? 0}. Their stock now follows the ERP.`,
+          `वेबसाइट पर डाले गए: ${r.published ?? 0} आइटम। अभी बाकी: ${r.left ?? 0}। इनका स्टॉक अब ERP के साथ चलता है।`,
+        ),
+      );
+      await load();
+    } catch (e) {
+      const code = e instanceof AccountRequestError ? e.code : 'SAVE_FAILED';
+      say(
+        code === 'WEBSITE_LINK_NOT_READY'
+          ? bi(
+              'This is switched on with the next update. Please try again later today.',
+              'यह अगले अपडेट के साथ चालू होगा। कृपया आज बाद में फिर कोशिश करें।',
+            )
+          : importMessage(bi, code),
+      );
+    } finally {
+      wait(false);
+    }
+  };
+  if (!counts) return null;
+  return (
+    <section
+      className="nejCard erpImport"
+      aria-busy={busy}
+      aria-labelledby="erp-website-title"
+    >
+      <h3 id="erp-website-title">
+        {bi('Put items on your website', 'आइटम अपनी वेबसाइट पर डालें')}
+      </h3>
+      <p>
+        {bi(
+          'ERP items show on your shop website and shared catalogue pages, with the ERP price. Stock on the website follows ERP stock after every bill, receipt or transfer.',
+          'ERP के आइटम आपकी दुकान की वेबसाइट और शेयर किए गए कैटलॉग पर ERP की कीमत के साथ दिखते हैं। हर बिल, माल आने या ट्रांसफ़र के बाद वेबसाइट का स्टॉक ERP के स्टॉक के साथ बदलता है।',
+        )}
+      </p>
+      <dl className="erpImportSummary">
+        <div>
+          <dt>{bi('On the website', 'वेबसाइट पर')}</dt>
+          <dd>{counts.linked}</dd>
+        </div>
+        <div>
+          <dt>{bi('Ready to put up', 'डालने के लिए तैयार')}</dt>
+          <dd>{counts.ready}</dd>
+        </div>
+        <div>
+          <dt>{bi('Need a selling price', 'बिक्री कीमत चाहिए')}</dt>
+          <dd>{counts.unpriced}</dd>
+        </div>
+      </dl>
+      <div className="erpImportActions">
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || counts.ready === 0}
+          onClick={() => void publish()}
+        >
+          {bi(
+            `Put ${Math.min(counts.ready, 500)} items on the website`,
+            `${Math.min(counts.ready, 500)} आइटम वेबसाइट पर डालें`,
+          )}
+        </button>
+      </div>
+      <p role="status" aria-live="polite">
+        {msg}
+      </p>
     </section>
   );
 }

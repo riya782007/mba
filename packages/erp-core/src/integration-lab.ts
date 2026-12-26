@@ -26,7 +26,15 @@ type Mode = 'card' | 'upi';
 export type LabEvent =
   | ({ type: 'order'; shop: string; sku: string; id: string } & Basket)
   | { type: 'cancel' }
-  | { type: 'invoice'; buyerGstin: string }
+  | { type: 'invoice'; buyerGstin: string; outcome?: 'timeout' }
+  | {
+      type: 'lookupIrn';
+      key: string;
+      buyerGstin: string;
+      gross: number;
+      outcome: 'registered' | 'confirmedAbsent' | 'unknown';
+    }
+  | { type: 'backupIrp' }
   | { type: 'waybill'; generatedOn: string }
   | {
       type: 'terminal';
@@ -41,6 +49,10 @@ export interface LabState {
   order?: Basket;
   cancelled: boolean;
   irn?: string;
+  registration?: {
+    key: string;
+    phase: 'unknown' | 'cleared' | 'primary' | 'secondary';
+  };
   waybill?: { reference: string; until: string };
   attempts: number;
   pending?: { mode: Mode; reference: string };
@@ -132,9 +144,21 @@ export function simulateProvider(s: LabState, e: LabEvent) {
       paid: { mode, reference, totals },
     });
   }
+  // The immutable demo order has a single seller, financial year and INV.
+  // The portal is never part of the identity, even when the route changes.
+  const key = labOrder.shop + '/2026-27/INV/' + labOrder.id;
+  function issue(phase: 'primary' | 'secondary') {
+    return result(phase === 'secondary' ? 'backupIssued' : 'invoiced', {
+      irn: 'TEST-IRN-' + labOrder.id,
+      registration: { key, phase },
+    });
+  }
+  const phase = s.registration?.phase;
   switch (e.type) {
     case 'cancel':
-      return s.irn ? result('locked') : result('released', { cancelled: true });
+      return s.registration
+        ? result('locked')
+        : result('released', { cancelled: true });
     case 'invoice':
       try {
         if (parseGstin(e.buyerGstin).gstin !== labBuyer(order.destination))
@@ -142,9 +166,31 @@ export function simulateProvider(s: LabState, e: LabEvent) {
       } catch {
         return result('buyer');
       }
-      return s.irn
-        ? result('duplicate')
-        : result('invoiced', { irn: 'TEST-IRN-' + labOrder.id });
+      if (s.irn) return result('duplicate');
+      if (phase === 'unknown') return result('lookupFirst');
+      if (phase === 'cleared') return result('useBackup');
+      if (e.outcome === 'timeout')
+        return result('irpTimeout', {
+          registration: { key, phase: 'unknown' },
+        });
+      return issue('primary');
+    case 'lookupIrn':
+      if (s.irn) return result('duplicate');
+      if (phase !== 'unknown') return result('noLookup');
+      if (
+        e.key !== key ||
+        e.buyerGstin !== labBuyer(order.destination) ||
+        e.gross !== quote.gross
+      )
+        return result('wrongReceipt');
+      if (e.outcome === 'unknown') return result('lookupFirst');
+      if (e.outcome === 'registered') return issue('primary');
+      return result('useBackup', { registration: { key, phase: 'cleared' } });
+    case 'backupIrp':
+      if (s.irn) return result('duplicate');
+      if (phase === 'unknown') return result('lookupFirst');
+      if (phase !== 'cleared') return result('notCleared');
+      return issue('secondary');
     case 'waybill':
       if (!s.irn) return result('invoiceFirst');
       if (!quote.needsWaybill) return result('below');

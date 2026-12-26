@@ -38,6 +38,7 @@ import {
 import { createAccessVerifier, requireRecentAuth } from '../src/access-token';
 import { createApplication } from '../src/application';
 import { createCognitoProvider } from '../src/cognito-account';
+import { restock as stockPlan } from '../src/erp-reports';
 import { lookup, searchStyles } from '../src/erp-stock';
 import { createLogger } from '../src/logging';
 
@@ -98,6 +99,9 @@ describe('authenticated account API', () => {
   const calls: string[] = [];
   const provider = createCognitoProvider('ap-south-1');
   beforeAll(async () => {
+    // These tests check GST-inclusive plan amounts, as charged once
+    // Newvora is registered.
+    process.env.NEWVORA_GSTIN ??= '07AABCU9603R1ZX';
     vi.spyOn(
       CognitoIdentityProviderClient.prototype,
       'send',
@@ -279,7 +283,7 @@ describe('authenticated account API', () => {
     const product = (await catalogue({ action: 'view' })).items[0].product;
     await db.withTenant(scope, async (tx) => {
       await tx.execute(sql`update shop_entitlement set revoked_at=now()`);
-      for (const feature of ['website_retail', 'website_trade'])
+      for (const feature of ['website_retail', 'website_trade', 'erp'])
         await tx.execute(
           sql`insert into shop_entitlement(org_id,id,feature,source,ends_at) values(${shop},${randomUUID()},${feature},'grant',now()+interval '1 day')`,
         );
@@ -381,6 +385,69 @@ describe('authenticated account API', () => {
             ).rows[0],
         );
       expect(await counts()).toEqual({ pieces: 1, bills: 0, entries: 0 });
+      // The ERP takes website sales at the store the shop picks.
+      const erp = async (x: Record<string, unknown>, expected = 200) => {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/me/erp/' + shop,
+          headers,
+          payload: x,
+        });
+        expect(r.statusCode, String(x.action) + r.body.slice(0, 160)).toBe(
+          expected,
+        );
+        return r.json();
+      };
+      const ist = new Date(Date.now() + 19800000);
+      const fy = ist.getUTCFullYear() - (ist.getUTCMonth() < 3 ? 1 : 0);
+      const unit = (
+        await erp({
+          action: 'unit',
+          code: 'DL',
+          legalName: 'Pearl Studio',
+          stateCode: '07',
+        })
+      ).id;
+      const godown = (
+        await erp({
+          action: 'site',
+          unit,
+          code: 'WEB1',
+          name: 'Online godown',
+          kind: 'warehouse',
+          stateCode: '07',
+        })
+      ).id;
+      const office = (
+        await erp({
+          action: 'site',
+          unit,
+          code: 'HO',
+          name: 'Head office',
+          kind: 'head_office',
+          stateCode: '07',
+        })
+      ).id;
+      await erp({
+        action: 'series',
+        unit,
+        docType: 'pos_bill',
+        fiscalYear: fy + '-' + String(fy + 1).slice(-2),
+        prefix: 'WB/',
+        width: 4,
+      });
+      const web = {
+        action: 'channel',
+        channel: 'website',
+        site: godown,
+        active: true,
+        version: 0,
+      };
+      expect((await erp({ ...web, site: office }, 422)).code).toBe(
+        'NOT_A_STOCK_SITE',
+      );
+      expect((await erp(web)).version).toBe(1);
+      expect((await erp(web, 409)).code).toBe('VERSION_CONFLICT');
       const decisions = await Promise.all(
         [first, second].map((x) => manage({ action: 'accept', id: x.order })),
       );
@@ -393,6 +460,66 @@ describe('authenticated account API', () => {
         'refund_due',
       );
       expect(await counts()).toEqual({ pieces: 0, bills: 1, entries: 2 });
+      // The item isn't in the ERP yet: the website sale still went through,
+      // and the ERP lists it with its reason until it's tried again.
+      const winner = loser === first ? second : first;
+      expect(decisions.find((d) => d.state === 'accepted')?.erp).toBe('failed');
+      let sync = await erp({ action: 'channelSales' });
+      expect(sync.counts).toEqual({ posted: 0, failed: 1, skipped: 0 });
+      expect(sync.channels).toMatchObject([
+        { channel: 'website', siteCode: 'WEB1', active: true },
+      ]);
+      expect(sync.sales).toMatchObject([
+        { order: winner.order, status: 'failed', problem: 'ITEM_NOT_IN_ERP' },
+      ]);
+      expect(sync.sales[0].reference).toMatch(/^CM\//);
+      // Books on: the retried sale posts its journal straight away.
+      await erp({ action: 'financeSetup' });
+      await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' });
+      const retried = await erp({
+        action: 'channelRetry',
+        id: sync.sales[0].id,
+      });
+      expect(retried.status).toBe('posted');
+      expect(
+        (await erp({ action: 'channelRetry', id: sync.sales[0].id }, 409)).code,
+      ).toBe('ALREADY_POSTED');
+      sync = await erp({ action: 'channelSales', status: 'failed' });
+      expect(sync.counts).toEqual({ posted: 1, failed: 0, skipped: 0 });
+      expect(sync.sales).toEqual([]);
+      const posted = await db.withTenant(
+        scope,
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select b.doc_no no,b.channel,b.payable::int payable,b.client_ref ref,b.day_id "dayId",(select sum(qty)::int from erp_bill_line where bill_id=b.id) qty,(select string_agg(mode||':'||amount,',') from erp_bill_tender where bill_id=b.id) tenders,(select count(*)::int from erp_stock_deficit where bill_id=b.id) deficits,(select count(*)::int from erp_outbox where doc_id=b.id and event='bill.posted' and processed_at is not null) events,(select count(*)::int from erp_journal where source_type='pos_bill' and source_id=b.id) journals from erp_bill b`,
+            )
+          ).rows,
+      );
+      expect(posted).toEqual([
+        {
+          no: expect.stringMatching(/^WB\/0001$/),
+          channel: 'website',
+          payable: 18000,
+          ref: 'web-' + winner.order,
+          dayId: null,
+          qty: 1,
+          tenders: 'upi:18000',
+          // The ERP had no stock for it yet: the shortfall is listed.
+          deficits: 1,
+          events: 1,
+          journals: 1,
+        },
+      ]);
+      // Accepting the same order again changes nothing.
+      expect((await manage({ action: 'accept', id: winner.order })).state).toBe(
+        'accepted',
+      );
+      expect((await erp({ action: 'channelSales' })).counts).toEqual({
+        posted: 1,
+        failed: 0,
+        skipped: 0,
+      });
       await visit({ ...payload, key: randomUUID() }, 409);
       await db.withTenant(scope, (tx) =>
         tx.execute(sql`update shop_entitlement set revoked_at=now()`),
@@ -1105,6 +1232,68 @@ describe('authenticated account API', () => {
     const ring = line('Ring', 50),
       stud = line('Stud', 1);
     const customer = (await call({ action: 'customer', name: 'Sample' })).id;
+    // The ERP copies billing counter bills at the store the shop picks.
+    await db.withTenant({ orgId: shop, userId: actor.id }, (tx) =>
+      tx.execute(
+        sql`insert into shop_entitlement(org_id,id,feature,source,ends_at,note) values(${shop},${randomUUID()},'erp','grant',now()+interval '1 day','Test')`,
+      ),
+    );
+    const erp = async (x: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/me/erp/' + shop,
+        headers,
+        payload: x,
+      });
+      expect(r.statusCode, String(x.action) + r.body.slice(0, 160)).toBe(200);
+      return r.json();
+    };
+    const ist = new Date(Date.now() + 19800000);
+    const fy = ist.getUTCFullYear() - (ist.getUTCMonth() < 3 ? 1 : 0);
+    const unit = (
+      await erp({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Sample Jewels',
+        stateCode: '27',
+      })
+    ).id;
+    const counterStore = (
+      await erp({
+        action: 'site',
+        unit,
+        code: 'CTR1',
+        name: 'Counter store',
+        kind: 'store_coco',
+        stateCode: '27',
+      })
+    ).id;
+    await erp({
+      action: 'series',
+      unit,
+      docType: 'pos_bill',
+      fiscalYear: fy + '-' + String(fy + 1).slice(-2),
+      prefix: 'BK/',
+      width: 4,
+    });
+    await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' });
+    await erp({
+      action: 'channel',
+      channel: 'billing',
+      site: counterStore,
+      active: true,
+      version: 0,
+    });
+    const erpBills = () =>
+      db.withTenant(
+        { orgId: shop, userId: actor.id },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select b.doc_no no,b.channel,b.payable::int payable,b.round_off::int "roundOff",(select sum(qty)::int from erp_bill_line where bill_id=b.id) qty,(select string_agg(mode||':'||amount,',' order by mode) from erp_bill_tender where bill_id=b.id) tenders,(select doc_no from erp_bill r where r.id=b.ref_bill_id) ref from erp_bill b order by b.doc_no`,
+            )
+          ).rows,
+      );
     const input = {
       customer,
       counter: 'Main',
@@ -1149,6 +1338,54 @@ describe('authenticated account API', () => {
     );
     await call({ action: 'void', ...sale, version: 2, reason: 'Cancelled' });
     expect(await qty('Ring')).toBe(50);
+    // Sale on account, a 3-piece credit note, then the rest reversed.
+    expect(await erpBills()).toEqual([
+      {
+        no: 'BK/0001',
+        channel: 'billing',
+        payable: 200000,
+        roundOff: 0,
+        qty: 20,
+        tenders: 'credit:200000',
+        ref: null,
+      },
+      {
+        no: 'BK/0002',
+        channel: 'billing',
+        payable: -30000,
+        roundOff: 0,
+        qty: -3,
+        tenders: 'credit:-30000',
+        ref: 'BK/0001',
+      },
+      {
+        no: 'BK/0003',
+        channel: 'billing',
+        payable: -170000,
+        roundOff: 0,
+        qty: -17,
+        tenders: 'credit:-170000',
+        ref: 'BK/0001',
+      },
+    ]);
+    const erpStock = () =>
+      db.withTenant(
+        { orgId: shop, userId: actor.id },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select coalesce(sum(qty_left),0)::int layers,(select coalesce(sum(qty_left),0)::int from erp_stock_deficit) short from erp_stock_layer`,
+            )
+          ).rows[0],
+      );
+    // The ERP had no stock: the 20 sold were short, and the 20 that came
+    // back settled the shortfall, leaving nothing over.
+    expect(await erpStock()).toEqual({ layers: 0, short: 0 });
+    expect((await erp({ action: 'channelSales' })).counts).toEqual({
+      posted: 3,
+      failed: 0,
+      skipped: 0,
+    });
     const order = await call({
       action: 'save',
       kind: 'order',
@@ -1375,6 +1612,70 @@ describe('authenticated account API', () => {
     ]) {
       expect((await delegated(attempt)).statusCode).toBe(403);
     }
+    const before = (await erp({ action: 'channelSales' })).counts;
+    // A return with no original bill can't be an ERP return: it is listed.
+    await call({
+      action: 'save',
+      kind: 'openReturn',
+      reason: 'Old stock',
+      input: { ...input, lines: [line('Ring', 1)] },
+    });
+    // Recording switched off: the sale and its credit note wait, and posting
+    // the sale again brings its credit note along.
+    await erp({
+      action: 'channel',
+      channel: 'billing',
+      site: counterStore,
+      active: false,
+      version: 1,
+    });
+    const late = await call({
+      action: 'save',
+      kind: 'cash',
+      input: { ...input, lines: [line('Ring', 1)] },
+    });
+    await call({
+      action: 'return',
+      ...late,
+      index: 0,
+      pieces: 1,
+      reason: 'Size',
+    });
+    let synced = await erp({ action: 'channelSales', status: 'failed' });
+    expect(synced.counts).toEqual({
+      posted: before.posted,
+      failed: 2,
+      skipped: 1,
+    });
+    expect(
+      synced.sales.map((x: { kind: string; problem: string }) => [
+        x.kind,
+        x.problem,
+      ]),
+    ).toEqual([
+      ['return', 'SALE_NOT_IN_ERP'],
+      ['sale', 'CHANNEL_OFF'],
+      ['return', 'NO_ORIGINAL_BILL'],
+    ]);
+    await erp({
+      action: 'channel',
+      channel: 'billing',
+      site: counterStore,
+      active: true,
+      version: 2,
+    });
+    const waitingSale = synced.sales.find(
+      (x: { kind: string }) => x.kind === 'sale',
+    );
+    expect(
+      (await erp({ action: 'channelRetry', id: waitingSale.id })).status,
+    ).toBe('posted');
+    synced = await erp({ action: 'channelSales', status: 'failed' });
+    expect(synced.counts).toEqual({
+      posted: before.posted + 2,
+      failed: 0,
+      skipped: 1,
+    });
   }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),
@@ -2190,6 +2491,117 @@ describe('authenticated account API', () => {
         })
       ).json().results[0].errors,
     ).toEqual(['DUPLICATE_BARCODE']);
+
+    // One item list: the shop's catalogue items (billing and labels) come
+    // into the ERP once, linked, and their label codes scan at the counter.
+    {
+      const catalogue = async (payload: Record<string, unknown>) => {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/me/catalogue/' + shop,
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload,
+        });
+        expect(r.statusCode, r.body.slice(0, 160)).toBe(200);
+        return r.json();
+      };
+      const made = (
+        sku: string,
+        colour: string,
+        supplier = 'Studio',
+        product?: string,
+      ) =>
+        catalogue({
+          action: 'create',
+          ...(product ? { product } : {}),
+          sku,
+          name: 'Kundan Choker',
+          article: 'knd 101',
+          supplier,
+          pack: 1,
+          colour,
+          polish: 'Gold',
+          size: '',
+          details: {
+            category: 'Necklace',
+            subcategory: '',
+            style: '',
+            tags: '',
+          },
+          rate: 29900,
+          aliases: [],
+        });
+      await made('KND101G', 'Gold');
+      const choker = (await catalogue({ action: 'view' })).items[0]
+        .product as string;
+      await made('KND101R', 'Ruby', 'Studio', choker);
+      // Another supplier's 101 is a different product: it gets its own style.
+      await made('OTH101R', 'Ruby', 'Other');
+      expect(
+        (await erp({ action: 'catalogueImport', dryRun: true })).json(),
+      ).toMatchObject({ code: 'DEFAULT_HSN_REQUIRED' });
+      const dry = (
+        await erp({ action: 'catalogueImport', dryRun: true, hsn: '7117' })
+      ).json();
+      expect(dry).toMatchObject({
+        committed: false,
+        waiting: 3,
+        summary: { newStyles: 2, newItems: 3, errors: 0 },
+      });
+      const done = (
+        await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' })
+      ).json();
+      expect(done).toMatchObject({
+        committed: true,
+        waiting: 0,
+        summary: { newItems: 3, linked: 0, notLinked: 0 },
+      });
+      // The label code is the ERP barcode: a shelf label scans at the counter.
+      const found = (await erp({ action: 'lookup', q: 'oth101r' })).json()
+        .items as { sku: string; style: string; hsn: string; rsp: number }[];
+      expect(found).toEqual([
+        expect.objectContaining({
+          // The catalogue keeps colour and polish together.
+          sku: 'KND-101-2-FREE-RUBYGOLD',
+          style: 'Kundan Choker',
+          hsn: '7117',
+          rsp: 29900,
+        }),
+      ]);
+      // Nothing is left to bring in, and a second run adds nothing.
+      expect(
+        (
+          await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' })
+        ).json(),
+      ).toMatchObject({ committed: false, waiting: 0 });
+      // A new catalogue item is picked up next time, and an ERP item made by
+      // hand for the same cell is linked instead of duplicated.
+      await made('KND101B', 'Blue', 'Studio', choker);
+      const blue = (
+        await erp({
+          action: 'importItems',
+          dryRun: false,
+          rows: [
+            {
+              styleCode: 'KND-101',
+              size: 'FREE',
+              colour: 'blue / gold',
+              mrp: '299',
+            },
+          ],
+        })
+      ).json();
+      expect(blue).toMatchObject({ committed: true });
+      expect(
+        (
+          await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' })
+        ).json(),
+      ).toMatchObject({
+        committed: true,
+        waiting: 0,
+        summary: { newItems: 0, linked: 1 },
+      });
+    }
     vi.unstubAllEnvs();
   }, 60000);
   it('ERP stock: PO maker-checker, GRC against PO, FIFO transfers, shortages and locks', async () => {
@@ -2321,6 +2733,12 @@ describe('authenticated account API', () => {
       id: string;
       sku: string;
     }[];
+    // First letters of the style's words find it too: "ct" is Crew Tee.
+    expect(
+      ((await ok({ action: 'lookup', q: 'ct' })).items as { sku: string }[])
+        .map((i) => i.sku)
+        .sort(),
+    ).toEqual(['TEE-L-BLACK', 'TEE-M-BLACK']);
     const A = found.find((i) => i.sku === 'TEE-M-BLACK')?.id as string,
       B = found.find((i) => i.sku === 'TEE-L-BLACK')?.id as string;
     const vendor = (
@@ -2378,6 +2796,156 @@ describe('authenticated account API', () => {
       lines: [{ item: A, qty: 6000, poLine: lineA }],
     });
     expect(g1).toMatchObject({ docNo: 'GR/00001', value: 60000 });
+    // Bins: shelf locations inside the warehouse.
+    const r1 = (
+      await ok({ action: 'bin', site: wh, code: 'a-01', zone: 'Rack A' })
+    ).id as string;
+    const r2 = (await ok({ action: 'bin', site: wh, code: 'A-02' }))
+      .id as string;
+    expect(
+      (await erp({ action: 'bin', site: wh, code: 'A-01' })).body,
+    ).toMatchObject({ code: 'DUPLICATE' });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, to: r1, qty: 7000 }))
+        .body,
+    ).toMatchObject({ code: 'NOT_ENOUGH_UNBINNED' });
+    expect(
+      await ok({ action: 'binMove', site: wh, item: A, to: r1, qty: 4000 }),
+    ).toMatchObject({ onHand: '6000', binned: '4000' });
+    await ok({
+      action: 'binMove',
+      site: wh,
+      item: A,
+      from: r1,
+      to: r2,
+      qty: 1000,
+      note: 'Fast seller to front rack',
+    });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, from: r2, qty: 2000 }))
+        .body,
+    ).toMatchObject({ code: 'BIN_SHORT' });
+    expect(
+      (await ok({ action: 'binFind', site: wh, item: A })).bins.map(
+        (b: { code: string; qty: string }) => [b.code, b.qty],
+      ),
+    ).toEqual([
+      ['A-01', '3000'],
+      ['A-02', '1000'],
+    ]);
+    const held = (await ok({ action: 'binStock', site: wh, q: 'TEE' }))
+      .stock as { sku: string; unbinned: string; over: string | null }[];
+    expect(held.find((h) => h.sku === 'TEE-M-BLACK')).toMatchObject({
+      onHand: '6000',
+      binned: '4000',
+      unbinned: '2000',
+      over: null,
+    });
+    expect(
+      (
+        await erp({
+          action: 'bin',
+          id: r2,
+          site: wh,
+          code: 'A-02',
+          active: false,
+        })
+      ).body,
+    ).toMatchObject({ code: 'BIN_NOT_EMPTY' });
+    expect(
+      (await erp({ action: 'bin', id: r2, site: wh, code: 'B-02' })).body,
+    ).toMatchObject({ code: 'BIN_CODE_FIXED' });
+    // Picked out of the bin, back to unbinned, then the bin is switched off.
+    await ok({ action: 'binMove', site: wh, item: A, from: r2, qty: 1000 });
+    await ok({ action: 'bin', id: r2, site: wh, code: 'A-02', active: false });
+    expect(
+      (await erp({ action: 'binMove', site: wh, item: A, to: r2, qty: 1000 }))
+        .body,
+    ).toMatchObject({ code: 'BIN_INACTIVE' });
+    expect(
+      ((await ok({ action: 'bins', site: wh })).bins as { code: string }[]).map(
+        (b) => b.code,
+      ),
+    ).toEqual(['A-01']);
+    // Labels for the receipt go to a label counter's print queue.
+    expect(
+      (await erp({ action: 'labelPrint', counter: 'Main', grc: g1.id })).body,
+    ).toMatchObject({ code: 'LABEL_COUNTER_NOT_FOUND' });
+    await db.withTenant({ userId: me.id, orgId: shop }, (tx) =>
+      tx.execute(
+        sql`insert into counter_printer(id,org_id,counter,profile)values(${randomUUID()},${shop},'Main','{}'::jsonb)`,
+      ),
+    );
+    expect(await ok({ action: 'labelCounters' })).toEqual({
+      counters: ['Main'],
+    });
+    const printed = await ok({
+      action: 'labelPrint',
+      counter: 'Main',
+      grc: g1.id,
+    });
+    expect(printed).toMatchObject({ counter: 'Main', total: 6, items: 1 });
+    expect(
+      await ok({
+        action: 'labelPrint',
+        counter: 'Main',
+        lines: [
+          { item: A, copies: 2 },
+          { item: A, copies: 1 },
+        ],
+      }),
+    ).toMatchObject({ total: 3, items: 1 });
+    expect(
+      (
+        await erp({
+          action: 'labelPrint',
+          counter: 'Main',
+          grc: g1.id,
+          lines: [{ item: A, copies: 1 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'LABELS_GRC_OR_ITEMS' });
+    expect(
+      (
+        await erp({
+          action: 'labelPrint',
+          counter: 'Main',
+          lines: [{ item: randomUUID(), copies: 1 }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'ITEM_NOT_FOUND' });
+    const queued = await db.withTenant(
+      { userId: me.id, orgId: shop },
+      async (tx) =>
+        (
+          await tx.execute<{
+            total: number;
+            state: string;
+            snapshot: { copies: number; p: { id: string; code: string } }[];
+          }>(
+            sql`select total,state,snapshot from print_job where id=${printed.id}`,
+          )
+        ).rows[0],
+    );
+    expect(queued).toMatchObject({
+      total: 6,
+      state: 'ready',
+      snapshot: [{ copies: 6, p: { id: A } }],
+    });
+    // The first-day guide sees the company, items, stock and label printer.
+    const guide = (await ok({ action: 'setupGuide' })) as {
+      steps: { key: string; done: boolean }[];
+      total: number;
+    };
+    expect(guide.total).toBe(8);
+    const done = Object.fromEntries(guide.steps.map((s) => [s.key, s.done]));
+    expect(done).toMatchObject({
+      company: true,
+      items: true,
+      stock: true,
+      labels: true,
+      day: false,
+    });
     expect(
       (
         await erp({
@@ -3345,6 +3913,43 @@ describe('authenticated account API', () => {
     ).lines as { credit: string; debit: string }[];
     expect(openingLedger).toMatchObject([{ credit: '250000', debit: '0' }]);
 
+    // Step C: ERP items on the website, with ERP stock in whole pieces.
+    const plan = await ok({ action: 'websitePublish', dryRun: true });
+    expect(plan).toMatchObject({ linked: 0, available: true });
+    expect(plan.ready).toBeGreaterThan(0);
+    const put = await ok({ action: 'websitePublish', dryRun: false });
+    expect(put.published).toBe(plan.ready);
+    expect(put.left).toBe(0);
+    expect((await ok({ action: 'websitePublish', dryRun: true })).linked).toBe(
+      plan.ready,
+    );
+    const mirror = () =>
+      db.withTenant(
+        { orgId: shop, userId: me.id },
+        async (tx) =>
+          (
+            await tx.execute<{ sku: string; site: number; erp: number }>(
+              sql`select v.sku,coalesce(s.pieces,0)::int site,
+              floor(coalesce((select sum(qty_left) from erp_stock_layer l where l.item_id=i.id),0)/1000)::int erp
+              from erp_item i join variant v on v.id=i.variant_id
+              left join stock s on s.variant_id=v.id and s.rack_id=(select id from rack where code='ERP')
+              order by v.sku`,
+            )
+          ).rows,
+      );
+    const listed = await mirror();
+    expect(listed.length).toBe(plan.ready);
+    for (const r of listed) expect(r.site).toBe(r.erp);
+    expect(listed.find((r) => r.sku === sku)?.site).toBeGreaterThanOrEqual(10);
+    // Every website piece is in the catalogue ledger.
+    expect(
+      await db.withTenant(
+        { orgId: shop, userId: me.id },
+        async (tx) =>
+          (await tx.execute(sql`select * from stock_integrity`)).rows,
+      ),
+    ).toEqual([]);
+
     // E14: a shop-in-shop counter in a department store that keeps 25%.
     const counter = (
       await ok({
@@ -3700,8 +4305,195 @@ describe('authenticated account API', () => {
         (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
       ).toEqual([]);
     });
+    // After shop-in-shop sales, returns and transfers, the website still
+    // shows exactly the ERP's whole pieces.
+    for (const r of await mirror()) expect(r.site).toBe(r.erp);
     vi.unstubAllEnvs();
   }, 90000);
+  it('ERP connections: keys sealed, tested on save, never returned', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    vi.stubEnv(
+      'WEBSITE_ENCRYPTION_KEY',
+      Buffer.alloc(32, 9).toString('base64'),
+    );
+    const owner = identity,
+      headers = bearer(owner.sub);
+    await bootstrap(headers);
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Blythe',
+          kind: 'retailer',
+          city: 'Delhi',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const outside: string[] = [];
+    const realFetch = globalThis.fetch;
+    let shiprocketOk = false;
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.startsWith('https://api.razorpay.com/')) {
+          outside.push(url);
+          const auth = new Headers(init?.headers).get('authorization') ?? '';
+          const good =
+            auth ===
+            'Basic ' +
+              Buffer.from('rzp_test_ABCDEF1234:right-secret').toString(
+                'base64',
+              );
+          return new Response('{}', { status: good ? 200 : 401 });
+        }
+        if (url.startsWith('https://apiv2.shiprocket.in/')) {
+          outside.push(url);
+          return shiprocketOk
+            ? Response.json({ token: 't' })
+            : new Response('{}', { status: 503 });
+        }
+        if (url.startsWith('https://graph.facebook.com/')) {
+          outside.push(url);
+          return Response.json({
+            display_phone_number: '+91 96436 25904',
+            verified_name: 'Blythe Diva',
+          });
+        }
+        return realFetch(input, init);
+      },
+    );
+    try {
+      expect((await erp({ action: 'connections' })).body).toEqual({
+        connections: [],
+      });
+      // Wrong secret: saved, but the test says the keys were refused.
+      const wrong = await erp({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'razorpay',
+          keyId: 'rzp_test_ABCDEF1234',
+          keySecret: 'wrong-secret',
+        },
+      });
+      expect(wrong.body).toMatchObject({
+        status: 'failed',
+        problem: 'KEYS_REFUSED',
+      });
+      const right = await erp({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'razorpay',
+          keyId: 'rzp_test_ABCDEF1234',
+          keySecret: 'right-secret',
+        },
+      });
+      expect(right.body).toMatchObject({ status: 'ok', problem: null });
+      // Shiprocket down: the keys stay, and a later test passes.
+      const ship = await erp({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'shiprocket',
+          email: 'api@blythe.example',
+          password: 'secret-pass',
+        },
+      });
+      expect(ship.body).toMatchObject({
+        status: 'failed',
+        problem: 'UNREACHABLE',
+      });
+      shiprocketOk = true;
+      expect(
+        (await erp({ action: 'connectionTest', provider: 'shiprocket' })).body,
+      ).toMatchObject({ status: 'ok' });
+      const wa = await erp({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'whatsapp',
+          phoneNumberId: '123456789012345',
+          accessToken: 'EAAG' + 'x'.repeat(40),
+        },
+      });
+      expect(wa.body).toMatchObject({ status: 'ok' });
+      const list = (await erp({ action: 'connections' })).body as {
+        connections: { provider: string; hint: string; status: string }[];
+      };
+      expect(
+        list.connections.map((c) => [c.provider, c.status, c.hint]),
+      ).toEqual([
+        ['razorpay', 'ok', 'rzp_test_…1234'],
+        ['shiprocket', 'ok', 'api@blythe.example'],
+        ['whatsapp', 'ok', '+91 96436 25904 · Blythe Diva'],
+      ]);
+      // Secrets never come back, and are sealed at rest.
+      expect(JSON.stringify(list)).not.toContain('right-secret');
+      expect(JSON.stringify(list)).not.toContain('secret-pass');
+      expect(
+        outside.some((u) => u.includes('graph.facebook.com/123456789012345')),
+      ).toBe(true);
+      // Remove, then test again: nothing left to test.
+      expect(
+        (await erp({ action: 'connectionRemove', provider: 'shiprocket' }))
+          .status,
+      ).toBe(200);
+      expect(
+        (await erp({ action: 'connectionTest', provider: 'shiprocket' }))
+          .status,
+      ).toBe(404);
+      // A bad key ID is refused before anything is stored.
+      expect(
+        (
+          await erp({
+            action: 'connectionSave',
+            credentials: {
+              provider: 'razorpay',
+              keyId: 'nope',
+              keySecret: 'right-secret',
+            },
+          })
+        ).status,
+      ).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }, 60000);
   it('ERP sales: price list, credit hold, challans, GST invoice, credit note, receipts and service invoice', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
@@ -3973,6 +4765,49 @@ describe('authenticated account API', () => {
       'CHALLAN_ALREADY_INVOICED',
     );
 
+    // E-invoice JSON: lists what is missing, then builds once addresses exist.
+    const missing = await ok({ action: 'einvoice', invoice: inv.id });
+    expect(missing.problems).toEqual(
+      expect.arrayContaining([
+        { code: 'ADDRESS_MISSING', party: 'seller' },
+        { code: 'PIN_MISSING', party: 'buyer' },
+      ]),
+    );
+    await ok({
+      action: 'unit',
+      id: unit,
+      version: 1,
+      code: 'MH',
+      legalName: 'Kapda Wholesale LLP',
+      gstin: '27AAPFU0939F1ZV',
+      address: 'Gala 7, Bhiwandi Road',
+      city: 'Thane',
+      pin: '421302',
+    });
+    await ok({
+      action: 'customer',
+      id: dealer,
+      version: 1,
+      code: 'BLR1',
+      name: 'Bengaluru Traders',
+      gstin: ka,
+      creditLimit: 1000000,
+      creditDays: 45,
+      priceList: list,
+      address: '12 MG Road',
+      city: 'Bengaluru',
+      pin: '560001',
+    });
+    const ein = await ok({ action: 'einvoice', invoice: inv.id });
+    expect(ein.problems).toEqual([]);
+    expect(ein.payload).toMatchObject({
+      Version: '1.1',
+      DocDtls: { Typ: 'INV', Dt: '05/12/2026' },
+      SellerDtls: { Gstin: '27AAPFU0939F1ZV', Loc: 'Thane', Pin: 421302 },
+      BuyerDtls: { Gstin: ka, Pos: '29', Pin: 560001 },
+      ValDtls: { AssVal: 11994, IgstVal: 599.7, TotInvVal: 12594 },
+    });
+
     // Credit note for 2 shirts: proportional value, stock back at cost.
     const invLine = (
       (await ok({ action: 'salesDocs', kind: 'invoice' })).documents as {
@@ -4077,9 +4912,17 @@ describe('authenticated account API', () => {
       action: 'recon2b',
       unit,
       month: '2026-12',
-      portal: [{ gstin: ka, number: 'X-1', taxable: 100, tax: 5 }],
+      portal: [
+        { gstin: ka, number: 'X-1', taxable: 100, tax: 5 },
+        { gstin: ka, number: 'D-2', taxable: 3000, tax: 150 },
+        { gstin: ka, number: 'D/002', taxable: 4000, tax: 200 },
+      ],
     });
-    expect(r2b.summary).toMatchObject({ onlyInPortal: 1, match: 0 });
+    expect(r2b.summary).toMatchObject({
+      onlyInPortal: 1,
+      match: 0,
+      ambiguous: 2,
+    });
 
     // Reports from the same books.
     const reg = await ok({ action: 'report', kind: 'sales', by: 'style' });
@@ -4149,6 +4992,56 @@ describe('authenticated account API', () => {
       gap: 0,
       net: 720000 + owed + 59000 - 1200000,
     });
+    // The dashboard's plain-words summary: facts always, an AI note on request.
+    const brief = {
+      action: 'dashboardBrief',
+      unit,
+      from: '2026-12-01',
+      to: '2026-12-31',
+    };
+    const facts = (await ok(brief)).facts as { key: string; en: string }[];
+    expect(facts.map((f) => f.key)).toEqual(
+      expect.arrayContaining(['sales', 'margin', 'owed']),
+    );
+    expect(facts.find((f) => f.key === 'margin')?.en).toBe(
+      'The margin was 50.0% of sales.',
+    );
+    expect(await ok({ ...brief, ai: true })).toMatchObject({
+      summary: null,
+      problem: 'AI_UNAVAILABLE',
+    });
+    vi.stubEnv('AI_PROVIDER', 'fake');
+    vi.stubEnv('AI_ALLOW_CROSS_REGION', 'true');
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    const reply = (text: string) =>
+      Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+    const note = facts
+      .slice(0, 2)
+      .map((f) => f.en)
+      .join(' ');
+    const model = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply(note))
+      .mockResolvedValueOnce(reply('Sales grew 37% thanks to the festival.'));
+    try {
+      expect(await ok({ ...brief, ai: true })).toMatchObject({
+        summary: note,
+        by: 'gemini',
+      });
+      const sent = JSON.parse(
+        String((model.mock.calls[0]?.[1] as RequestInit).body),
+      ) as { contents: { parts: { text: string }[] }[] };
+      expect(sent.contents[0]?.parts[0]?.text).toContain(facts[0]?.en);
+      // A note with figures of its own is not shown.
+      expect(await ok({ ...brief, ai: true })).toMatchObject({
+        summary: null,
+        problem: 'AI_OFF_FACTS',
+      });
+    } finally {
+      model.mockRestore();
+      vi.stubEnv('AI_ALLOW_CROSS_REGION', 'false');
+      vi.stubEnv('GEMINI_API_KEY', '');
+    }
     expect(dash.inventory.bands).toEqual([720000, 0, 0, 0, 0]);
     const before = await ok({ ...overview, to: '2026-12-02' });
     expect(before.inventory.total).toBe(1200000);
@@ -4205,6 +5098,383 @@ describe('authenticated account API', () => {
       },
       'SYSTEM_ACCOUNT_LOCKED',
     );
+    // Payment link through the shop's own Razorpay: paid once, booked once.
+    vi.stubEnv(
+      'WEBSITE_ENCRYPTION_KEY',
+      Buffer.alloc(32, 7).toString('base64'),
+    );
+    const sent: { url: string; body: unknown }[] = [];
+    let remote = 'created';
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.startsWith('https://api.razorpay.com/'))
+          return realFetch(input, init);
+        sent.push({
+          url,
+          body: init?.body ? JSON.parse(String(init.body)) : null,
+        });
+        if (url.endsWith('/v1/payments?count=1')) return Response.json({});
+        if (url.endsWith('/v1/payment_links'))
+          return Response.json({
+            id: 'plink_TestLink000' + sent.length,
+            short_url: 'https://rzp.io/rzp/AbCd1234',
+            status: 'created',
+          });
+        if (url.endsWith('/cancel'))
+          return Response.json({ status: 'cancelled' });
+        return Response.json({
+          status: remote,
+          amount_paid: remote === 'paid' ? 100000 : 0,
+          payments:
+            remote === 'paid'
+              ? [{ payment_id: 'pay_TestPay0001', status: 'captured' }]
+              : [],
+        });
+      },
+    );
+    try {
+      await refused(
+        { action: 'paymentLink', invoice: inv.id, account: bank },
+        'RAZORPAY_NOT_CONNECTED',
+      );
+      await ok({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'razorpay',
+          keyId: 'rzp_test_ABCDEF1234',
+          keySecret: 'right-secret',
+        },
+      });
+      const cash = (
+        (await ok({ action: 'view' })).accounts as {
+          id: string;
+          systemKey: string;
+        }[]
+      ).find((a) => a.systemKey === 'CASH')?.id;
+      await refused(
+        { action: 'paymentLink', invoice: inv.id, account: cash },
+        'NOT_A_BANK_ACCOUNT',
+      );
+      await refused(
+        {
+          action: 'paymentLink',
+          invoice: inv.id,
+          account: bank,
+          amount: 99_000_000,
+        },
+        'MORE_THAN_INVOICE',
+      );
+      const link = await ok({
+        action: 'paymentLink',
+        invoice: inv.id,
+        account: bank,
+        amount: 100000,
+      });
+      expect(link).toMatchObject({
+        url: 'https://rzp.io/rzp/AbCd1234',
+        amount: 100000,
+        status: 'created',
+      });
+      expect(sent.at(-1)?.body).toMatchObject({
+        amount: 100000,
+        currency: 'INR',
+        notify: { sms: false, email: false },
+        customer: { name: 'Bengaluru Traders' },
+      });
+      await refused(
+        { action: 'paymentLink', invoice: inv.id, account: bank },
+        'LINK_ALREADY_OPEN',
+      );
+      expect(
+        await ok({ action: 'paymentLinkCheck', id: link.id }),
+      ).toMatchObject({ status: 'created' });
+      const before = (await ok({ action: 'customers' })).customers.find(
+        (x: { id: string }) => x.id === dealer,
+      ).outstanding;
+      remote = 'paid';
+      const paid = await ok({ action: 'paymentLinkCheck', id: link.id });
+      expect(paid).toMatchObject({ status: 'paid' });
+      // A second check books nothing more.
+      expect(
+        await ok({ action: 'paymentLinkCheck', id: link.id }),
+      ).toMatchObject({ status: 'paid' });
+      const after = (await ok({ action: 'customers' })).customers.find(
+        (x: { id: string }) => x.id === dealer,
+      ).outstanding;
+      expect(before - after).toBe(100000);
+      expect(
+        (await ok({ action: 'paymentLinks', invoice: inv.id })).links,
+      ).toEqual([
+        expect.objectContaining({
+          status: 'paid',
+          receiptNo: paid.receiptNo,
+        }),
+      ]);
+      // A fresh link can be made and cancelled.
+      remote = 'created';
+      const again = await ok({
+        action: 'paymentLink',
+        invoice: inv.id,
+        account: bank,
+        amount: 5000,
+      });
+      expect(
+        await ok({ action: 'paymentLinkCancel', id: again.id }),
+      ).toMatchObject({ status: 'cancelled' });
+      await refused(
+        { action: 'paymentLinkCancel', id: again.id },
+        'LINK_NOT_OPEN',
+      );
+    } finally {
+      vi.stubGlobal('fetch', realFetch);
+    }
+
+    // WhatsApp: the invoice goes from the shop's own number with its template.
+    const posted: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.startsWith('https://graph.facebook.com/'))
+          return realFetch(input, init);
+        if (!init?.body)
+          return Response.json({
+            display_phone_number: '+91 96436 25904',
+            verified_name: 'Kapda Wholesale',
+          });
+        const sentBody = JSON.parse(String(init.body)) as {
+          template: { name: string };
+        };
+        posted.push(sentBody);
+        return sentBody.template.name === 'bill_ready'
+          ? Response.json({ messages: [{ id: 'wamid.TEST' + posted.length }] })
+          : Response.json({ error: { code: 132001 } }, { status: 404 });
+      },
+    );
+    try {
+      await refused(
+        { action: 'whatsappSend', kind: 'invoice', id: inv.id },
+        'NO_PHONE',
+      );
+      await ok({
+        action: 'customer',
+        id: dealer,
+        version: 2,
+        code: 'BLR1',
+        name: 'Bengaluru Traders',
+        gstin: ka,
+        creditLimit: 1000000,
+        creditDays: 45,
+        priceList: list,
+        address: '12 MG Road',
+        city: 'Bengaluru',
+        pin: '560001',
+        phone: '9876543210',
+      });
+      await refused(
+        { action: 'whatsappSend', kind: 'invoice', id: inv.id },
+        'WHATSAPP_NOT_CONNECTED',
+      );
+      const token = 'EAAG' + 'x'.repeat(40);
+      await ok({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'whatsapp',
+          phoneNumberId: '123456789012345',
+          accessToken: token,
+          billTemplate: 'missing_tpl',
+        },
+      });
+      expect(
+        await ok({ action: 'whatsappSend', kind: 'invoice', id: inv.id }),
+      ).toMatchObject({ status: 'failed', problem: 'TEMPLATE_REFUSED' });
+      await ok({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'whatsapp',
+          phoneNumberId: '123456789012345',
+          accessToken: token,
+        },
+      });
+      expect(
+        await ok({ action: 'whatsappSend', kind: 'invoice', id: inv.id }),
+      ).toMatchObject({ status: 'sent', problem: null, to: '…3210' });
+      expect(posted.at(-1)).toEqual({
+        messaging_product: 'whatsapp',
+        to: '919876543210',
+        type: 'template',
+        template: {
+          name: 'bill_ready',
+          language: { code: 'en' },
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: 'Bengaluru Traders' },
+                { type: 'text', text: 'Kapda Wholesale LLP' },
+                { type: 'text', text: inv.docNo },
+                { type: 'text', text: '₹12,594.00' },
+              ],
+            },
+          ],
+        },
+      });
+      await refused(
+        { action: 'whatsappSend', kind: 'invoice', id: inv.id },
+        'ALREADY_SENT',
+      );
+      const log = (
+        await ok({ action: 'whatsappSent', kind: 'invoice', id: inv.id })
+      ).messages as { status: string; problem: string | null }[];
+      expect(log.map((m) => [m.status, m.problem])).toEqual([
+        ['sent', null],
+        ['failed', 'TEMPLATE_REFUSED'],
+      ]);
+    } finally {
+      vi.stubGlobal('fetch', realFetch);
+    }
+
+    // Shiprocket: book a challan, wait out a low wallet, track, label, cancel.
+    const orders: Record<string, unknown>[] = [];
+    let walletLow = true;
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.startsWith('https://apiv2.shiprocket.in/'))
+          return realFetch(input, init);
+        const path = url.replace('https://apiv2.shiprocket.in/v1/external', '');
+        if (path === '/auth/login') return Response.json({ token: 'srtoken' });
+        if (
+          new Headers(init?.headers).get('authorization') !== 'Bearer srtoken'
+        )
+          return new Response('{}', { status: 401 });
+        if (path === '/orders/create/adhoc') {
+          orders.push(JSON.parse(String(init?.body)));
+          return Response.json({
+            order_id: 100 + orders.length,
+            shipment_id: 200 + orders.length,
+            status: 'NEW',
+          });
+        }
+        if (path === '/courier/assign/awb')
+          return walletLow
+            ? Response.json(
+                { message: 'Insufficient wallet balance' },
+                { status: 400 },
+              )
+            : Response.json({
+                awb_assign_status: 1,
+                response: {
+                  data: {
+                    awb_code:
+                      'AWB' + JSON.parse(String(init?.body)).shipment_id,
+                    courier_name: 'Delhivery',
+                  },
+                },
+              });
+        if (path === '/courier/generate/pickup') return Response.json({});
+        if (path.startsWith('/courier/track/awb/'))
+          return Response.json({
+            tracking_data: {
+              shipment_track: [{ current_status: 'IN TRANSIT' }],
+            },
+          });
+        if (path === '/courier/generate/label')
+          return Response.json({
+            label_created: 1,
+            label_url: 'https://labels.example.com/label.pdf',
+          });
+        if (path === '/orders/cancel') return Response.json({});
+        return new Response('{}', { status: 404 });
+      },
+    );
+    try {
+      const box = {
+        weightGrams: 800,
+        lengthCm: 30,
+        breadthCm: 20,
+        heightCm: 10,
+        cod: false,
+      };
+      await refused(
+        { action: 'shipmentBook', challan: c1.id, ...box },
+        'SHIPROCKET_NOT_CONNECTED',
+      );
+      await ok({
+        action: 'connectionSave',
+        credentials: {
+          provider: 'shiprocket',
+          email: 'api@example.com',
+          password: 'secret-pass',
+          pickupLocation: 'Bhiwandi',
+        },
+      });
+      const first = await ok({
+        action: 'shipmentBook',
+        challan: c1.id,
+        ...box,
+      });
+      expect(first).toMatchObject({ awb: null, problem: 'WALLET_LOW' });
+      expect(orders[0]).toMatchObject({
+        order_id: c1.docNo,
+        pickup_location: 'Bhiwandi',
+        billing_city: 'Bengaluru',
+        billing_pincode: '560001',
+        billing_state: 'Karnataka',
+        billing_phone: '9876543210',
+        payment_method: 'Prepaid',
+        weight: 0.8,
+        order_items: [expect.objectContaining({ units: 6 })],
+      });
+      await refused(
+        { action: 'shipmentBook', challan: c1.id, ...box },
+        'SHIPMENT_EXISTS',
+      );
+      await refused(
+        { action: 'shipmentLabel', id: first.id },
+        'NO_COURIER_YET',
+      );
+      walletLow = false;
+      expect(await ok({ action: 'shipmentTrack', id: first.id })).toMatchObject(
+        { awb: 'AWB201', courier: 'Delhivery' },
+      );
+      expect(await ok({ action: 'shipmentTrack', id: first.id })).toMatchObject(
+        { status: 'in_transit', tracking: 'IN TRANSIT' },
+      );
+      await refused(
+        { action: 'shipmentCancel', id: first.id },
+        'NOT_CANCELLABLE',
+      );
+      expect(await ok({ action: 'shipmentLabel', id: first.id })).toEqual({
+        url: 'https://labels.example.com/label.pdf',
+      });
+      // Cancel before pickup, then book the same challan again.
+      const second = await ok({
+        action: 'shipmentBook',
+        challan: c2.id,
+        ...box,
+        cod: true,
+      });
+      expect(second).toMatchObject({ awb: 'AWB202', problem: null });
+      expect(orders[1]).toMatchObject({ payment_method: 'COD' });
+      expect(
+        await ok({ action: 'shipmentCancel', id: second.id }),
+      ).toMatchObject({ status: 'cancelled' });
+      await ok({ action: 'shipmentBook', challan: c2.id, ...box });
+      expect(orders[2]).toMatchObject({ order_id: c2.docNo + '-2' });
+      expect(
+        (await ok({ action: 'shipments', challan: c2.id })).shipments.map(
+          (x: { status: string }) => x.status,
+        ),
+      ).toEqual(['booked', 'cancelled']);
+    } finally {
+      vi.stubGlobal('fetch', realFetch);
+    }
+
     const tb = await ok({ action: 'trial' });
     expect(tb.debit).toBe(tb.credit);
     await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
@@ -5071,6 +6341,12 @@ describe('authenticated account API', () => {
       [{ action: 'settlements' }, 403],
       [{ action: 'shopperRequests' }, 403],
       [{ action: 'shopperExport', phone: '9876543210' }, 403],
+      [{ action: 'breaches' }, 403],
+      [
+        { action: 'salespersonSales', from: '2026-12-01', to: '2026-12-31' },
+        403,
+      ],
+      [{ action: 'salespeople' }, 200],
       [{ action: 'staff' }, 403],
       [{ action: 'purchaseBills' }, 403],
       [{ action: 'lookup', q: 'TEE' }, 200],
@@ -5162,8 +6438,9 @@ describe('authenticated account API', () => {
     expect(bal('CASH_SHORT_EXCESS')).toBe(100);
     expect(bal('PETTY_CASH')).toBe(5000);
     expect(bal('CARD_UPI_CLEARING')).toBe(100000);
+    // The float kept in the drawer at close is cash in hand.
     expect(bal('CASH')).toBe(
-      expected - 100 - (expected - 100 - 200000) - 200000,
+      expected - 100 - (expected - 100 - 200000) - 200000 + 200000,
     );
     expect(bal('COGS')).toBe(31000 + 120000 + 30000); // tees sold and fully returned net to zero; the exchanged L tee, the jeans and the voucher-paid L tee remain
     // Restock suggestions from these sales, as of a fixed date.
@@ -5191,6 +6468,46 @@ describe('authenticated account API', () => {
       ['TEE-M-BLUE', 'MUM1', 'PUN1', 1000],
       ['TEE-M-BLUE', 'MUM1', null, 3000],
     ]);
+    // First TEE-M delivery was 9 December. Carry it through the 20th.
+    await db.withTenant({ userId: me.id, orgId: shop }, async (tx) => {
+      const context = { tx, user: me.id, org: shop, role: 'owner' };
+      const observed = await stockPlan(context, {
+        leadDays: 0,
+        action: 'restock',
+        windowDays: 14,
+        coverDays: 180,
+        asOf: '2026-12-20',
+        adjustForStockouts: true,
+        site: mum,
+      });
+      expect(observed.forecasts).toContainEqual(
+        expect.objectContaining({
+          sku: 'TEE-M-BLUE',
+          site: mum,
+          availableDays: 12,
+          rateDays: 12,
+          size: 'M',
+          calendarTarget: 13000,
+          target: 15000,
+        }),
+      );
+      const carry = await stockPlan(context, {
+        leadDays: 0,
+        action: 'restock',
+        windowDays: 7,
+        coverDays: 14,
+        asOf: '2026-12-16',
+        adjustForStockouts: true,
+        site: mum,
+      });
+      expect(carry.forecasts).toContainEqual(
+        expect.objectContaining({
+          sku: 'TEE-L-BLUE',
+          availableDays: 7,
+          rateDays: 7,
+        }),
+      );
+    });
     expect(restock.idle).toMatchObject([
       { code: 'PUN1', sku: 'TEE-M-BLUE', qty: 1000, value: 30000 },
     ]);
@@ -6045,6 +7362,53 @@ describe('authenticated account API', () => {
       await ok(payout);
     }
 
+    // The printed bill: a tax invoice, or a credit note for a refund, that
+    // adds up to the bill and names each item's HSN code.
+    {
+      freshMinute();
+      const days = ['2026-12-10', '2026-12-11', '2026-12-12', offDate];
+      const printed: {
+        no: string;
+        title: string;
+        totals: { payable: number };
+      }[] = [];
+      for (const date of days)
+        for (const bill of (await ok({ action: 'bills', site: mum, date }))
+          .bills as { id: string; payable: string; no: string }[]) {
+          const paper = await ok({ action: 'billPrint', bill: bill.id });
+          expect(paper.no).toBe(bill.no);
+          expect(paper.totals.payable).toBe(Number(bill.payable));
+          expect(paper.seller).toMatchObject({
+            legalName: 'Kurta Ghar LLP',
+            gstin: '27AAPFU0939F1ZV',
+          });
+          expect(
+            paper.lines.every((l: { hsn: string }) =>
+              /^[0-9]{4,8}$/.test(l.hsn),
+            ),
+          ).toBe(true);
+          printed.push(paper);
+        }
+      expect(printed.length).toBeGreaterThan(2);
+      expect(printed.some((p) => p.title === 'tax_invoice')).toBe(true);
+      for (const p of printed.filter((p) => p.title === 'credit_note'))
+        expect(p.totals.payable).toBeLessThan(0);
+      const first = printed[0] as { no: string };
+      expect(first.no).toBeTruthy();
+      const bill = (
+        (await ok({ action: 'findBill', q: first.no })).bills as {
+          id: string;
+        }[]
+      )[0]?.id;
+      expect(
+        (await ok({ action: 'billPrint', bill, duplicate: true })).duplicate,
+      ).toBe(true);
+      await refused(
+        { action: 'billPrint', bill: randomUUID() },
+        'BILL_NOT_FOUND',
+      );
+    }
+
     // Shopper privacy: notice, requests with their 90-day limit, a copy of
     // what is held, erasure on request and the retention rule.
     {
@@ -6181,8 +7545,1106 @@ describe('authenticated account API', () => {
       expect((await ok({ action: 'shopperRetention' })).due).toBe(0);
       expect((await ok({ action: 'privacy' })).open).toBe(1);
     }
+
+    // Data breaches: the Board and shoppers told, the full report within
+    // 72 hours with its cause and fix, then closed; nothing is deleted.
+    {
+      freshMinute();
+      const hour = 3_600_000;
+      // The server reads the real clock; Date.now() is moved on above.
+      const ago = (h: number) =>
+        new Date(new Date().getTime() - h * hour).toISOString();
+      const found = {
+        action: 'breach',
+        awareAt: ago(5),
+        summary: 'A counter tablet with the shopper list was stolen at MUM1.',
+        data: 'Mobile numbers and names',
+        affected: null,
+        impact: 'Shoppers may get calls from strangers.',
+        mitigation: 'Tablet locked and wiped remotely.',
+        shopperSteps: 'Ignore calls asking for OTPs or payments.',
+      };
+      await refused({ ...found, awareAt: ago(-1) }, 'AWARE_IN_FUTURE');
+      const made = await ok(found);
+      expect(made).toMatchObject({
+        hoursLeft: 66,
+        board: 'due',
+        shoppers: 'due',
+        report: 'due',
+        state: 'open',
+      });
+      const list = async () =>
+        (await ok({ action: 'breaches' })).breaches as {
+          id: string;
+          version: number;
+          state: string;
+        }[];
+      expect(await list()).toMatchObject([{ id: made.id, version: 1 }]);
+      const step = (version: number, more: Record<string, unknown>) =>
+        erp({ action: 'breachUpdate', breach: made.id, version, ...more });
+      await refused(
+        {
+          action: 'breachUpdate',
+          breach: made.id,
+          version: 1,
+          boardToldAt: ago(6),
+        },
+        'STEP_BEFORE_AWARE',
+      );
+      expect(
+        (await step(1, { boardToldAt: ago(4), affected: 140 })).body,
+      ).toMatchObject({ version: 2, affected: 140, board: 'done' });
+      expect((await step(2, { boardToldAt: ago(3) })).body).toMatchObject({
+        code: 'BREACH_STEP_DONE',
+      });
+      expect((await step(1, { impact: 'Late edit' })).body).toMatchObject({
+        code: 'VERSION_CONFLICT',
+      });
+      expect((await step(2, { shoppersToldAt: ago(3) })).body).toMatchObject({
+        code: 'SHOPPERS_TOLD_NEEDS_COUNT',
+      });
+      expect((await step(2, { boardReportAt: ago(1) })).body).toMatchObject({
+        code: 'REPORT_NEEDS_CAUSE',
+      });
+      await ok({
+        action: 'breachUpdate',
+        breach: made.id,
+        version: 2,
+        shoppersToldAt: ago(3),
+        shoppersTold: 138,
+      });
+      const reported = await ok({
+        action: 'breachUpdate',
+        breach: made.id,
+        version: 3,
+        cause: 'The tablet was left unlocked at the counter.',
+        remedial: 'Screen lock after one minute; shopper list off tablets.',
+        boardReportAt: ago(1),
+      });
+      expect(reported).toMatchObject({
+        shoppersTold: 138,
+        report: 'done',
+        state: 'reported',
+      });
+      expect((await step(4, { cause: 'Changed story' })).body).toMatchObject({
+        code: 'BREACH_STEP_DONE',
+      });
+      expect(
+        await ok({
+          action: 'breachUpdate',
+          breach: made.id,
+          version: 4,
+          outcome: 'Board acknowledged the report.',
+        }),
+      ).toMatchObject({ state: 'closed' });
+      expect(await list()).toEqual([]);
+      expect(
+        (await ok({ action: 'breaches', all: true })).breaches,
+      ).toMatchObject([{ id: made.id, state: 'closed' }]);
+      expect((await step(5, { impact: 'After closing' })).body).toMatchObject({
+        code: 'BREACH_CLOSED',
+      });
+      await refused(
+        {
+          action: 'breachUpdate',
+          breach: randomUUID(),
+          version: 1,
+          impact: 'Nothing here',
+        },
+        'BREACH_NOT_FOUND',
+      );
+    }
+
+    // Salespeople: named on bill lines, switched off but never deleted; an
+    // exchange's return line comes off the salesperson who sold it.
+    {
+      freshMinute();
+      const rk = await ok({
+        action: 'salesperson',
+        code: 'rk',
+        name: 'Ravi Kumar',
+      });
+      expect(rk).toMatchObject({
+        code: 'RK',
+        name: 'Ravi Kumar',
+        active: true,
+      });
+      await refused(
+        { action: 'salesperson', code: 'RK', name: 'Ravi again' },
+        'DUPLICATE',
+      );
+      const ms = await ok({
+        action: 'salesperson',
+        code: 'MS',
+        name: 'Meena Shah',
+      });
+      const sold = await ok({
+        action: 'bill',
+        site: pun,
+        date,
+        lines: [{ ...lines[0], salesperson: rk.id }],
+        clientRef: 'salesperson-rk-0001',
+        tenders: [{ mode: 'card', amount: price.payable }],
+      });
+      await ok({
+        action: 'salesperson',
+        id: ms.id,
+        code: 'MS',
+        name: 'Meena Shah',
+        active: false,
+      });
+      await refused(
+        {
+          action: 'bill',
+          site: pun,
+          date,
+          lines: [{ ...lines[0], salesperson: ms.id }],
+          clientRef: 'salesperson-off-0001',
+          tenders: [{ mode: 'card', amount: price.payable }],
+        },
+        'SALESPERSON_INACTIVE',
+      );
+      await refused(
+        {
+          action: 'bill',
+          site: pun,
+          date,
+          lines: [{ ...lines[0], salesperson: randomUUID() }],
+          clientRef: 'salesperson-none-0001',
+          tenders: [{ mode: 'card', amount: price.payable }],
+        },
+        'SALESPERSON_NOT_FOUND',
+      );
+      await refused(
+        { action: 'salesperson', id: ms.id, code: 'MX', name: 'Meena Shah' },
+        'SALESPERSON_CODE_FIXED',
+      );
+      expect((await ok({ action: 'salespeople' })).salespeople).toMatchObject([
+        { code: 'RK' },
+      ]);
+      expect(
+        (await ok({ action: 'salespeople', all: true })).salespeople.map(
+          (p: { code: string }) => p.code,
+        ),
+      ).toEqual(['RK', 'MS']);
+      const soldLine = (await ok({ action: 'findBill', q: sold.no })).bills[0]
+        .lines[0].id;
+      await ok({
+        action: 'bill',
+        site: pun,
+        date,
+        clientRef: 'salesperson-swap-0001',
+        reason: 'Size exchange',
+        returns: [{ line: soldLine, qty: 1000 }],
+        lines: [{ item: teeL, qty: 1000, parityOf: soldLine }],
+      });
+      const report = await ok({
+        action: 'salespersonSales',
+        from: date,
+        to: date,
+        site: pun,
+      });
+      expect(report.rows[0]).toMatchObject({
+        code: 'RK',
+        name: 'Ravi Kumar',
+        bills: 1,
+        pieces: 1000,
+        returned: 1000,
+        taxable: 0,
+        net: 0,
+      });
+      expect(report.rows.at(-1)).toMatchObject({ code: null });
+      await refused(
+        { action: 'salespersonSales', from: date, to: '2027-01-01' },
+        'DATE_RANGE',
+      );
+    }
     nextMinute.mockRestore();
   }, 90000);
+
+  it('ERP workspace: notes, tasks, mentions and who can see them', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    const me = accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Team Shop',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+    const unit = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Team Shop LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id;
+    const site = (code: string) =>
+      ok({
+        action: 'site',
+        unit,
+        code,
+        name: code,
+        kind: 'store_coco',
+        stateCode: '27',
+        policy: { negativeStock: true, paymentModes: ['cash'] },
+      }).then((r) => r.id as string);
+    const mum = await site('MUM1');
+    const pun = await site('PUN1');
+    await ok({
+      action: 'series',
+      unit,
+      docType: 'pos_bill',
+      fiscalYear: '2026-27',
+      prefix: 'MB/',
+      width: 5,
+    });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'TEE',
+        name: 'Tee',
+        hsn: '6109',
+        sizes: ['M'],
+        colours: ['Blue'],
+        mrp: 99900,
+        rsp: 99900,
+        wsp: 50000,
+      },
+    });
+    const teeM = (
+      (await ok({ action: 'lookup', q: 'TEE' })).items as { id: string }[]
+    )[0]?.id;
+    await ok({
+      action: 'dayOpen',
+      site: mum,
+      date: '2026-12-10',
+      openingFloat: 0,
+    });
+    const cart = {
+      site: mum,
+      date: '2026-12-10',
+      lines: [{ item: teeM, qty: 1000 }],
+    };
+    const q = await ok({ action: 'price', ...cart });
+    await ok({
+      action: 'bill',
+      ...cart,
+      clientRef: 'workspace-0001',
+      tenders: [{ mode: 'cash', amount: q.payable }],
+    });
+    const cashier = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = cashier;
+    const cashierView = accountViewSchema.parse(
+      (await bootstrap(bearer(cashier.sub))).json(),
+    );
+    identity = owner;
+    await postgres.addShopMember(shop, cashierView.id, 'member');
+    await ok({ action: 'siteAccess', user: cashierView.id, sites: [pun] });
+
+    // Shared workspace: notes and tasks, mentions in the inbox, and counter
+    // staff kept out of back-office documents and other stores' bills.
+    const asCashierErp = async (payload: Record<string, unknown>) => {
+      identity = cashier;
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers: bearer(cashier.sub),
+        payload,
+      });
+      identity = owner;
+      return { status: r.statusCode, body: r.json() };
+    };
+    const mumBill = await db.withTenant(
+      { userId: me.id, orgId: shop },
+      async (tx) =>
+        (
+          await tx.execute(
+            sql`select b.doc_no no from erp_bill b join erp_site s on s.id=b.site_id where s.code='MUM1' order by b.doc_no limit 1`,
+          )
+        ).rows[0] as { no: string },
+    );
+    const space = await ok({ action: 'workspace' });
+    expect(space).toMatchObject({ posts: [], unread: 0, canWrite: true });
+    expect(
+      (space.people as { id: string; backOffice: boolean }[]).find(
+        (p) => p.id === cashierView.id,
+      ),
+    ).toMatchObject({ backOffice: false });
+    expect(JSON.stringify(space.people)).not.toContain('@example.invalid');
+    const task = await ok({
+      action: 'workspacePost',
+      kind: 'task',
+      subject: { type: 'style', ref: 'tee' },
+      body: 'Count the TEE stock in Pune before Friday.',
+      assignee: cashierView.id,
+      due: '2026-12-20',
+    });
+    await ok({
+      action: 'workspacePost',
+      kind: 'note',
+      body: 'New price labels arrive on Monday.',
+      mentions: [cashierView.id, me.id],
+    });
+    await refused(
+      {
+        action: 'workspacePost',
+        kind: 'note',
+        subject: { type: 'bill', ref: mumBill.no },
+        body: 'Customer asked for a GST copy.',
+        mentions: [cashierView.id],
+      },
+      'MENTION_CANNOT_SEE',
+    );
+    await ok({
+      action: 'workspacePost',
+      kind: 'note',
+      subject: { type: 'bill', ref: mumBill.no },
+      body: 'Customer asked for a GST copy.',
+    });
+    await refused(
+      {
+        action: 'workspacePost',
+        kind: 'note',
+        body: 'x',
+        assignee: cashierView.id,
+      },
+      'TASK_FIELDS_ON_NOTE',
+    );
+    await refused(
+      {
+        action: 'workspacePost',
+        kind: 'note',
+        body: 'x',
+        mentions: [randomUUID()],
+      },
+      'NOT_A_MEMBER',
+    );
+    await refused(
+      {
+        action: 'workspacePost',
+        kind: 'note',
+        subject: { type: 'style', ref: 'NOPE' },
+        body: 'x',
+      },
+      'SUBJECT_NOT_FOUND',
+    );
+    const myPosts = await asCashierErp({ action: 'workspace', filter: 'mine' });
+    expect(myPosts.status).toBe(200);
+    expect(myPosts.body).toMatchObject({
+      unread: 2,
+      posts: [
+        { kind: 'note', body: 'New price labels arrive on Monday.' },
+        {
+          kind: 'task',
+          status: 'open',
+          due: '2026-12-20',
+          assignee: cashierView.id,
+          subject: { type: 'style', label: 'TEE' },
+          unread: true,
+        },
+      ],
+    });
+    // The Mumbai bill's note stays with those who can open Mumbai bills.
+    const cashierPosts = await asCashierErp({ action: 'workspace' });
+    expect((cashierPosts.body.posts as unknown[]).length).toBe(2);
+    expect((await ok({ action: 'workspace' })).posts).toHaveLength(3);
+    expect(
+      (
+        await asCashierErp({
+          action: 'workspacePost',
+          kind: 'note',
+          subject: { type: 'invoice', ref: 'SI/00001' },
+          body: 'x',
+        })
+      ).status,
+    ).toBe(403);
+    expect((await asCashierErp({ action: 'workspaceUnread' })).body).toEqual({
+      unread: 2,
+    });
+    expect((await asCashierErp({ action: 'workspaceSeen' })).body).toEqual({
+      seen: 2,
+    });
+    expect((await asCashierErp({ action: 'workspaceUnread' })).body).toEqual({
+      unread: 0,
+    });
+    expect((await asCashierErp({ action: 'workspace' })).body).toMatchObject({
+      unread: 0,
+    });
+    expect(
+      (
+        await asCashierErp({
+          action: 'workspaceTask',
+          post: task.id,
+          done: true,
+          version: 1,
+        })
+      ).body,
+    ).toEqual({ id: task.id, version: 2 });
+    expect(
+      (
+        await asCashierErp({
+          action: 'workspaceTask',
+          post: task.id,
+          done: false,
+          version: 1,
+        })
+      ).body,
+    ).toMatchObject({ code: 'VERSION_CONFLICT' });
+    const onStyle = await ok({
+      action: 'workspace',
+      subject: { type: 'style', ref: 'TEE' },
+    });
+    expect(onStyle.posts).toMatchObject([
+      { id: task.id, status: 'done', doneBy: cashierView.id },
+    ]);
+    expect((await ok({ action: 'workspace', filter: 'open' })).posts).toEqual(
+      [],
+    );
+  });
+  it('ERP GST set-up: own rates for any goods, and bills of supply', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Asha Jewels',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const admin = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = admin;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(admin.sub))).json(),
+    );
+    await postgres.provisionAdmin(platform.orgId, staff.id);
+    await app.inject({
+      method: 'POST',
+      url: '/v1/me/console',
+      headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+      payload: {
+        action: 'grant',
+        shop,
+        feature: 'erp',
+        end: new Date(Date.now() + 86400000).toISOString(),
+        note: 'pilot',
+      },
+    });
+    identity = owner;
+    const erp = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/v1/me/erp/${shop}`,
+        headers,
+        payload,
+      });
+      return { status: r.statusCode, body: r.json() };
+    };
+    const ok = async (payload: Record<string, unknown>) => {
+      const r = await erp(payload);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body;
+    };
+    const refused = async (payload: Record<string, unknown>, code: string) =>
+      expect((await erp(payload)).body).toMatchObject({ code });
+
+    // A regular taxpayer needs a GSTIN; a unit without one defaults to no GST.
+    await refused(
+      {
+        action: 'unit',
+        code: 'PN',
+        legalName: 'Asha Jewels',
+        stateCode: '27',
+        gstScheme: 'regular',
+      },
+      'GSTIN_REQUIRED',
+    );
+    const reg = (
+      await ok({
+        action: 'unit',
+        code: 'MH',
+        legalName: 'Asha Jewels LLP',
+        gstin: '27AAPFU0939F1ZV',
+      })
+    ).id as string;
+    const small = (
+      await ok({
+        action: 'unit',
+        code: 'PN',
+        legalName: 'Asha Small',
+        stateCode: '27',
+      })
+    ).id as string;
+    const units = (await ok({ action: 'view' })).units as {
+      id: string;
+      gstScheme: string;
+    }[];
+    expect(units.find((u) => u.id === reg)?.gstScheme).toBe('regular');
+    expect(units.find((u) => u.id === small)?.gstScheme).toBe('none');
+
+    const store = async (unit: string, code: string) =>
+      (
+        await ok({
+          action: 'site',
+          unit,
+          code,
+          name: code,
+          kind: 'store_coco',
+          stateCode: '27',
+          policy: { negativeStock: true, paymentModes: ['cash'] },
+        })
+      ).id as string;
+    const big = await store(reg, 'PUN1');
+    const tiny = await store(small, 'PUN2');
+    for (const unit of [reg, small])
+      await ok({
+        action: 'series',
+        unit,
+        docType: 'pos_bill',
+        fiscalYear: '2026-27',
+        prefix: unit === reg ? 'AJ/' : 'AS/',
+        width: 5,
+      });
+    await ok({
+      action: 'style',
+      style: {
+        code: 'RING',
+        name: 'Silver ring',
+        hsn: '711311',
+        sizes: ['7'],
+        colours: ['Silver'],
+        mrp: 103000,
+        rsp: 103000,
+        wsp: 80000,
+      },
+    });
+    const ring = (
+      (await ok({ action: 'lookup', q: 'RING' })).items as { id: string }[]
+    )[0]?.id;
+    const cart = (site: string) => ({
+      site,
+      date: '2026-12-10',
+      lines: [{ item: ring, qty: 1000 }],
+    });
+
+    // Jewellery is not in the built-in rates until the shop adds its HSN.
+    await refused({ action: 'price', ...cart(big) }, 'NO_GST_RATE');
+    await ok({
+      action: 'gstRate',
+      hsn: '7113',
+      from: '2026-04-01',
+      rateBp: 300,
+    });
+    await refused(
+      { action: 'gstRate', hsn: '7113', from: '2026-04-01', rateBp: 500 },
+      'GST_RATE_EXISTS',
+    );
+    await refused(
+      {
+        action: 'gstRate',
+        hsn: '4202',
+        from: '2026-04-01',
+        rateBp: 1200,
+        upTo: 100000,
+      },
+      'GST_BAND_INCOMPLETE',
+    );
+    expect((await ok({ action: 'gstRates' })).rates).toEqual([
+      {
+        hsn: '7113',
+        from: '2026-04-01',
+        rate: 300,
+        upTo: null,
+        rateAbove: null,
+      },
+    ]);
+    const taxed = await ok({ action: 'price', ...cart(big) });
+    expect(taxed.lines[0]).toMatchObject({ rate: 300 });
+
+    for (const site of [big, tiny])
+      await ok({
+        action: 'dayOpen',
+        site,
+        date: '2026-12-10',
+        openingFloat: 0,
+      });
+    const sell = async (site: string, ref: string) => {
+      const q = await ok({ action: 'price', ...cart(site) });
+      return (await ok({
+        action: 'bill',
+        ...cart(site),
+        clientRef: ref,
+        tenders: [{ mode: 'cash', amount: q.payable }],
+      })) as { id: string };
+    };
+    const regular = await sell(big, 'gst-setup-0001');
+    const paperA = await ok({ action: 'billPrint', bill: regular.id });
+    expect(paperA).toMatchObject({ title: 'tax_invoice', taxFree: false });
+    expect(paperA.totals.cgst).toBe(1500);
+
+    // The unit with no GST registration bills the full price with no tax.
+    const plain = await sell(tiny, 'gst-setup-0002');
+    const paperB = await ok({ action: 'billPrint', bill: plain.id });
+    expect(paperB).toMatchObject({
+      title: 'bill_of_supply',
+      taxFree: true,
+      declaration: null,
+    });
+    expect(paperB.totals).toMatchObject({
+      taxable: 103000,
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+      payable: 103000,
+    });
+
+    // The counter's saved copy carries the rates and the unit's scheme.
+    const snap = await ok({ action: 'counterSnapshot', site: tiny });
+    expect(snap.store.scheme).toBe('none');
+    expect(snap.gstRates).toHaveLength(1);
+  });
+  it('staff: invite by email, join, change role, remove', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub);
+    accountViewSchema.parse((await bootstrap(headers)).json());
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Staff Shop',
+          kind: 'retailer',
+          city: 'Pune',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const as = async (
+      who: typeof owner,
+      url: string,
+      payload: Record<string, unknown>,
+    ) => {
+      const before = identity;
+      identity = who;
+      const r = await app.inject({
+        method: 'POST',
+        url,
+        headers: bearer(who.sub),
+        payload,
+      });
+      identity = before;
+      return { status: r.statusCode, body: r.json() };
+    };
+    const team = (who: typeof owner, payload: Record<string, unknown>) =>
+      as(who, `/v1/me/team/${shop}`, payload);
+    const person = () => ({
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    });
+    const cashier = person(),
+      stranger = person();
+    for (const p of [cashier, stranger]) {
+      identity = p;
+      await bootstrap(bearer(p.sub));
+    }
+    identity = owner;
+
+    expect(
+      (
+        await team(owner, {
+          action: 'invite',
+          email: cashier.email.toUpperCase(),
+          role: 'member',
+        })
+      ).status,
+    ).toBe(200);
+    // Only the invited email sees it; a stranger can neither see nor take it.
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'list' })).body,
+    ).toEqual({
+      invites: [],
+    });
+    const mine = (await as(cashier, '/v1/me/invites', { action: 'list' })).body
+      .invites as { id: string; shop: string; role: string }[];
+    expect(mine).toMatchObject([{ shop: 'Staff Shop', role: 'member' }]);
+    const id = mine[0]?.id as string;
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toMatchObject({ code: 'INVITE_NOT_FOUND' });
+    expect(
+      (await as(cashier, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toEqual({ org: shop });
+    expect(
+      (await as(cashier, '/v1/me/invites', { action: 'accept', id })).body,
+    ).toMatchObject({ code: 'INVITE_NOT_FOUND' });
+
+    const view = (await team(owner, { action: 'view' })).body as {
+      members: { id: string; email: string; role: string }[];
+      invites: unknown[];
+    };
+    expect(view.invites).toEqual([]);
+    const joined = view.members.find((m) => m.email === cashier.email);
+    expect(joined?.role).toBe('member');
+    // Staff see the list but cannot manage it; nobody outside sees it.
+    expect((await team(cashier, { action: 'view' })).status).toBe(200);
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'viewer',
+        })
+      ).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect((await team(stranger, { action: 'view' })).body).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(
+      (
+        await team(owner, {
+          action: 'invite',
+          email: cashier.email,
+          role: 'viewer',
+        })
+      ).body,
+    ).toMatchObject({ code: 'ALREADY_A_MEMBER' });
+
+    // An admin manages staff below admin, never other admins or the owner.
+    await team(owner, { action: 'role', user: joined?.id, role: 'admin' });
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'admin',
+        })
+      ).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      (
+        await team(cashier, {
+          action: 'invite',
+          email: stranger.email,
+          role: 'viewer',
+        })
+      ).status,
+    ).toBe(200);
+    const ownerId = view.members.find((m) => m.role === 'owner')?.id;
+    expect(
+      (await team(cashier, { action: 'remove', user: ownerId })).body,
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    const open = (await team(owner, { action: 'view' })).body.invites as {
+      id: string;
+    }[];
+    expect(open).toHaveLength(1);
+    await team(owner, { action: 'revoke', id: open[0]?.id });
+    expect(
+      (await as(stranger, '/v1/me/invites', { action: 'list' })).body,
+    ).toEqual({
+      invites: [],
+    });
+
+    expect(
+      (await team(owner, { action: 'remove', user: joined?.id })).status,
+    ).toBe(200);
+    expect((await team(cashier, { action: 'view' })).body).toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('every new shop gets a live website on its own address, with products listed by themselves', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const service = randomUUID(),
+      cron = randomUUID();
+    vi.stubEnv('STOREFRONT_SERVICE_SECRET', service);
+    vi.stubEnv('STOREFRONT_BASE_DOMAIN', 'example.in');
+    vi.stubEnv('STOREFRONT_VERCEL_TEAM', 'fixture-team');
+    vi.stubEnv('STOREFRONT_VERCEL_PROJECT', 'fixture-project');
+    vi.stubEnv('STOREFRONT_VERCEL_TOKEN', 'test-only');
+    vi.stubEnv('CRON_SECRET', cron);
+    vi.stubEnv(
+      'WEBSITE_ENCRYPTION_KEY',
+      Buffer.alloc(32, 7).toString('base64'),
+    );
+    const added: string[] = [],
+      removed: string[] = [];
+    let vercelDown = true;
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input, init) => {
+        const url = new URL(String(input));
+        if (url.hostname !== 'api.vercel.com')
+          throw new Error('Unexpected request');
+        if (vercelDown) return new Response('', { status: 500 });
+        const last = url.pathname.split('/').pop() ?? '';
+        if (init?.method === 'DELETE') {
+          removed.push(last);
+          return new Response(null, { status: 204 });
+        }
+        if (init?.method === 'POST') {
+          const name = (JSON.parse(String(init.body)) as { name: string }).name;
+          added.push(name);
+          return Response.json({ name, verified: true });
+        }
+        return Response.json({ name: last, verified: true });
+      });
+    try {
+      const owner = identity,
+        headers = bearer(owner.sub);
+      accountViewSchema.parse((await bootstrap(headers)).json());
+      const start = async (h: Record<string, string>) =>
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/me/shop',
+            headers: h,
+            payload: {
+              name: 'Pearl House',
+              kind: 'retailer',
+              city: 'Jaipur',
+              phone: '9876543210',
+            },
+          })
+        ).json().id as string;
+      const shop = await start(headers);
+      const manage = async (
+        payload: Record<string, unknown>,
+        path = 'website',
+        expected = 200,
+      ) => {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/me/' + path + '/' + shop,
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload,
+        });
+        expect(
+          r.statusCode,
+          String(payload.action) + r.body.slice(0, 130),
+        ).toBe(expected);
+        return r.json();
+      };
+      const visit = async (domain: string, expected = 200) => {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/v1/storefront',
+          headers: { 'x-site-host': domain, 'x-site-service': service },
+          payload: { action: 'catalogue', channel: 'retail' },
+        });
+        expect(r.statusCode, domain + r.body.slice(0, 130)).toBe(expected);
+        return r.json();
+      };
+      // The shop is live at once, on its name, in preview until a plan is bought.
+      const first = await manage({ action: 'view' });
+      expect(first.settings).toMatchObject({
+        slug: 'pearl-house',
+        name: 'Pearl House',
+        retail: true,
+        autoList: true,
+      });
+      expect(first.preview).toBe(true);
+      expect(first.active).toContain('website_retail');
+      expect(first.hosts).toEqual([
+        expect.objectContaining({
+          hostname: 'pearl-house.example.in',
+          managed: true,
+          state: 'live',
+        }),
+      ]);
+      expect((await visit('pearl-house.example.in')).items).toHaveLength(0);
+      // A new product shows up on the site with no publish step.
+      const rack = (await manage({ action: 'rack', code: 'A' }, 'catalogue'))
+        .id;
+      const variant = (
+        await manage(
+          {
+            action: 'create',
+            sku: 'PH01',
+            name: 'Pearl drop',
+            article: '1',
+            supplier: 'Studio',
+            pack: 1,
+            colour: 'White',
+            polish: 'Gold',
+            size: 'S',
+            details: {
+              style: 'Classic',
+              category: 'Earrings',
+              subcategory: 'Drop',
+              tags: 'Pearl',
+            },
+            rate: 25000,
+            aliases: [],
+          },
+          'catalogue',
+        )
+      ).id;
+      await manage(
+        {
+          action: 'adjust',
+          variant,
+          rack,
+          mode: 'opening',
+          pieces: 2,
+          version: 0,
+          reason: 'Opening',
+        },
+        'catalogue',
+      );
+      const listed = (await visit('pearl-house.example.in')).items;
+      expect(listed).toHaveLength(1);
+      expect(listed[0].price).toBe(25000);
+      // The trader can still hide one product.
+      const product = (await manage({ action: 'view' }, 'catalogue')).items[0]
+        .product;
+      await manage({
+        action: 'publish',
+        products: [product],
+        retail: false,
+        trade: false,
+      });
+      expect((await visit('pearl-house.example.in')).items).toHaveLength(0);
+      await manage({
+        action: 'publish',
+        products: [product],
+        retail: true,
+        trade: false,
+      });
+      // Vercel was down at sign-up, so the daily job adds the address later.
+      expect(added).toEqual([]);
+      await db.withTenant(
+        { orgId: platform.orgId, userId: platform.orgId },
+        (tx) =>
+          tx.execute(
+            sql`update website_host set check_at=now() where hostname='pearl-house.example.in'`,
+          ),
+      );
+      vercelDown = false;
+      const job = (auth?: string) =>
+        app.inject({
+          method: 'GET',
+          url: '/v1/jobs/website-domains',
+          headers: auth ? { authorization: auth } : {},
+        });
+      expect((await job()).statusCode).toBe(403);
+      expect((await job('Bearer ' + randomUUID())).statusCode).toBe(403);
+      const ran = await job('Bearer ' + cron);
+      expect(ran.statusCode).toBe(200);
+      expect(ran.json().processed).toBeGreaterThanOrEqual(1);
+      expect(added).toContain('pearl-house.example.in');
+      expect((await job('Bearer ' + cron)).json().processed).toBe(0);
+      // A new free address replaces the old one straight away.
+      const before = await manage({ action: 'view' });
+      await manage({
+        action: 'settings',
+        version: before.settings.version,
+        settings: {
+          ...before.settings,
+          slug: 'pearl-jewels',
+          version: undefined,
+          revision: undefined,
+        },
+      });
+      expect(added).toContain('pearl-jewels.example.in');
+      expect(removed).toContain('pearl-house.example.in');
+      await visit('pearl-house.example.in', 404);
+      expect((await visit('pearl-jewels.example.in')).items).toHaveLength(1);
+      // A second shop with the same name gets its own address.
+      const other = {
+        sub: randomUUID(),
+        email: randomUUID() + '@example.invalid',
+        verified: true,
+      };
+      identity = other;
+      accountViewSchema.parse((await bootstrap(bearer(other.sub))).json());
+      const second = await start(bearer(other.sub));
+      identity = owner;
+      const rows = await db.withTenant(
+        { orgId: platform.orgId, userId: platform.orgId },
+        (tx) =>
+          tx.execute<{ hostname: string }>(
+            sql`select hostname from website_host where shop_id=${second}`,
+          ),
+      );
+      expect(rows.rows.map((r) => r.hostname)).toEqual([
+        expect.stringMatching(/^pearl-house-[0-9a-f]{4}\.example\.in$/),
+      ]);
+    } finally {
+      fetchMock.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  }, 60000);
   it('creates one shop per sign-up, lists every account and suspends a shop', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
@@ -6239,6 +8701,7 @@ describe('authenticated account API', () => {
       'ai_labels',
       'billing',
       'catalogue_stock',
+      'website_retail',
     ]);
     const gate = () =>
       app.inject({
@@ -6672,6 +9135,27 @@ describe('authenticated account API', () => {
     ).toBe(401);
     expect(calls).toEqual([]);
   });
+  it('asks Cognito about a token at most once a minute', async () => {
+    const headers = bearer(identity.sub, { jti: randomUUID() });
+    expect((await bootstrap(headers)).statusCode).toBe(200);
+    expect(
+      (await app.inject({ method: 'GET', url: '/v1/me', headers })).statusCode,
+    ).toBe(200);
+    expect(calls.filter((c) => c === 'get')).toHaveLength(1);
+    // A minute later the next request asks again and sees the revocation.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 61_000);
+      revoked = true;
+      expect(
+        (await app.inject({ method: 'GET', url: '/v1/me', headers }))
+          .statusCode,
+      ).toBe(401);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(calls.filter((c) => c === 'get')).toHaveLength(2);
+  });
   it('rejects unverified email and subject mismatch', async () => {
     identity.verified = false;
     expect((await bootstrap()).statusCode).toBe(403);
@@ -6882,6 +9366,7 @@ describe('authenticated account API', () => {
       'ai_labels',
       'billing',
       'catalogue_stock',
+      'website_retail',
     ]);
   });
 });

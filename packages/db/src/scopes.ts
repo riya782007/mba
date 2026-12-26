@@ -63,6 +63,12 @@ export function createScopeRunner(
     tx: ScopedTransaction;
     open: boolean;
   }>();
+  // The login role of a pooled connection cannot change, so it is checked
+  // once per connection instead of once per transaction. Each saved query is
+  // a full round trip to the database.
+  const verified = new WeakSet<PoolClient>();
+  const roleCheck =
+    'SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND rolname = $1 AND NOT rolsuper AND rolbypassrls = $2';
 
   async function run<T>(scope: Scope, work: Work<T>): Promise<T> {
     const client = await pool.connect();
@@ -70,17 +76,23 @@ export function createScopeRunner(
     try {
       await client.query('BEGIN');
       // Incorrectly wiring a migrator or superuser login would silently disable policies.
-      const role = await client.query(
-        'SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND rolname = $1 AND NOT rolsuper AND rolbypassrls = $2',
-        [expectedRole, expectedRole === 'mba_system'],
-      );
-      if (role.rowCount !== 1) throw new Error('UNSAFE_DATABASE_ROLE');
+      const bypass = expectedRole === 'mba_system';
       if ('userId' in scope) {
-        await client.query(
-          "SELECT set_config('app.org_id', $1, true), set_config('app.user_id', $2, true)",
-          [scope.orgId ?? '', scope.userId],
+        // Role check and tenant context share one round trip.
+        const context = await client.query<{ ok: number }>(
+          verified.has(client)
+            ? "SELECT 1 AS ok, set_config('app.org_id', $1, true), set_config('app.user_id', $2, true)"
+            : "SELECT (SELECT count(*)::int FROM pg_catalog.pg_roles WHERE rolname = current_user AND rolname = $1 AND NOT rolsuper AND rolbypassrls = $2) AS ok, set_config('app.org_id', $3, true), set_config('app.user_id', $4, true)",
+          verified.has(client)
+            ? [scope.orgId ?? '', scope.userId]
+            : [expectedRole, bypass, scope.orgId ?? '', scope.userId],
         );
+        if (context.rows[0]?.ok !== 1) throw new Error('UNSAFE_DATABASE_ROLE');
+      } else if (!verified.has(client)) {
+        const role = await client.query(roleCheck, [expectedRole, bypass]);
+        if (role.rowCount !== 1) throw new Error('UNSAFE_DATABASE_ROLE');
       }
+      verified.add(client);
       if ('subject' in scope) {
         await client.query(
           "SELECT set_config('app.cognito_sub',$1,true), set_config('app.org_id','',true)",

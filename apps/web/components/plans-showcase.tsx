@@ -320,9 +320,9 @@ export function PlansShowcase({
             const p = livePrice(tier.code);
             const recommended = roi.recommendedTier === tier.code;
             const net = p ? paise(p.net) : inr(tier.priceNetInr);
-            const gross = p
-              ? paise(p.amount)
-              : inr(Math.round(tier.priceNetInr * 1.18));
+            const gross = p ? paise(p.amount) : inr(tier.priceNetInr);
+            // GST is added only when Newvora is registered; the API decides.
+            const taxed = !!p && p.amount !== p.net;
             return (
               <section
                 key={tier.code}
@@ -346,8 +346,17 @@ export function PlansShowcase({
                 <div className="tierPriceBlock">
                   <strong>{net}</strong>
                   <span>
-                    /{bi('month', 'माह')} · {gross}{' '}
-                    {bi('incl. 18% GST', '18% GST सहित')}
+                    /{bi('month', 'माह')}
+                    {taxed
+                      ? ' · ' +
+                        gross +
+                        ' ' +
+                        bi('incl. 18% GST', '18% GST सहित')
+                      : ' · ' +
+                        bi(
+                          'final price, no GST added',
+                          'अंतिम कीमत, कोई GST नहीं',
+                        )}
                   </span>
                 </div>
                 <p>{bi(tier.summaryEn, tier.summaryHi)}</p>
@@ -435,7 +444,12 @@ export function PlansShowcase({
               <div className="upsellNums">
                 <span>
                   <b>{buildPrice ? paise(buildPrice.net) : '₹15,000'}</b>{' '}
-                  {bi('one-time custom setup (+18% GST)', 'एक बार सेटअप शुल्क')}
+                  {buildPrice && buildPrice.amount !== buildPrice.net
+                    ? bi(
+                        'one-time custom setup (+18% GST)',
+                        'एक बार सेटअप शुल्क (+18% GST)',
+                      )
+                    : bi('one-time custom setup', 'एक बार सेटअप शुल्क')}
                 </span>
                 <span>
                   <b>{websitePrice ? paise(websitePrice.net) : '₹2,000'}</b>/

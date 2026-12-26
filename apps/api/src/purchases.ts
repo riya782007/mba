@@ -97,6 +97,21 @@ async function scope(c: Context, org: string) {
   };
 }
 export type Shop = Awaited<ReturnType<typeof scope>>;
+/** The stickers of a batch after the first `from`, keeping each line's own
+ * product so a reprint matches what was left unprinted. */
+export function remainingJobs(snapshot: Job[], from: number): Job[] {
+  const out: Job[] = [];
+  let skip = Math.max(0, from);
+  for (const j of snapshot) {
+    if (skip >= j.copies) {
+      skip -= j.copies;
+      continue;
+    }
+    out.push({ ...j, copies: j.copies - skip });
+    skip = 0;
+  }
+  return out;
+}
 function allowed(s: Shop, x: LabelCommand) {
   const { can } = s;
   switch (x.action) {
@@ -336,12 +351,22 @@ async function local(s: Shop, x: LabelCommand) {
       let jobs: Job[];
       if (x.action === 'reprint') {
         const old = (
-          await tx.execute<{ snapshot: Job[] }>(
-            sql`select snapshot from print_job where id=${x.id} and state in ('stopped','done')`,
+          await tx.execute<{
+            snapshot: Job[];
+            state: string;
+            confirmed: number;
+          }>(
+            sql`select snapshot,state,confirmed from print_job where id=${x.id} and state in ('stopped','done')`,
           )
         ).rows[0];
         if (!old) return conflict();
-        jobs = old.snapshot;
+        // A stopped batch reprints only the stickers nobody confirmed as
+        // printed. A finished batch reprints in full.
+        jobs =
+          old.state === 'stopped'
+            ? remainingJobs(old.snapshot, old.confirmed)
+            : old.snapshot;
+        if (!jobs.length) return conflict();
       } else {
         const p = {
           ...blankProduct(),
@@ -352,12 +377,18 @@ async function local(s: Shop, x: LabelCommand) {
           rate: x.rate,
         };
         if (x.kind === 'quick' && !x.rate) return fail('INVALID_PRICE');
-        if (
-          x.kind === 'rack' &&
-          !(await tx.execute(sql`select 1 from rack where code=${x.item}`))
-            .rowCount
-        )
-          return fail('INVALID_RACK');
+        let item = x.item;
+        if (x.kind === 'rack') {
+          const saved = (
+            await tx.execute<{ code: string }>(
+              sql`select code from rack where upper(code)=upper(${x.item}) limit 1`,
+            )
+          ).rows[0];
+          if (!saved) return fail('INVALID_RACK');
+          item = saved.code;
+          p.item = saved.code;
+        }
+        if (x.kind === 'carton' && x.copies > 999) return fail('INVALID_LABEL');
         try {
           jobs =
             x.kind === 'legacy'
@@ -373,20 +404,23 @@ async function local(s: Shop, x: LabelCommand) {
                     },
                     x.copies,
                   )
-                : [
-                    {
+                : x.kind === 'carton'
+                  ? // Each carton gets its own sticker numbered 1/3, 2/3, 3/3.
+                    Array.from({ length: x.copies }, (_, i) => ({
                       p,
                       qtyOnLabel: x.pack,
-                      copies: x.copies,
-                      ...(x.kind === 'rack' || x.kind === 'carton'
-                        ? {
-                            tag:
-                              (x.kind === 'rack' ? 'RJLOC|' : 'CARTON|') +
-                              x.item,
-                          }
-                        : {}),
-                    },
-                  ];
+                      copies: 1,
+                      line: i + 1 + '/' + x.copies,
+                      tag: 'CARTON|' + item + '|' + (i + 1) + '/' + x.copies,
+                    }))
+                  : [
+                      {
+                        p,
+                        qtyOnLabel: x.pack,
+                        copies: x.copies,
+                        ...(x.kind === 'rack' ? { tag: 'RJLOC|' + item } : {}),
+                      },
+                    ];
         } catch {
           return fail('INVALID_LABEL');
         }

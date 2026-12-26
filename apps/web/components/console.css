@@ -64,9 +64,6 @@
   color: var(--background);
   background: var(--gem);
 }
-.nej :disabled {
-  opacity: 0.7;
-}
 .nej h1 {
   font:
     3.35em/1.08 'Instrument Serif',
@@ -806,6 +803,12 @@
   gap: 0.4em;
   color: inherit;
 }
+/* A connection's description wraps on a phone, so its buttons stay on screen. */
+.erpRow > span.erpConnInfo {
+  flex: 1 1 16em;
+  min-width: 0;
+  white-space: normal;
+}
 .nej .erpRow button {
   min-height: 36px;
   padding: 0.3em 0.8em;
@@ -888,6 +891,51 @@
 .posPay {
   position: sticky;
   top: 1em;
+  /* Never taller than the screen: the total and Pay stay reachable without
+     scrolling the whole page. */
+  max-height: calc(100vh - 2em);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* On phones the bill and payment stack, so a bar keeps the amount due and a
+   jump to payment always on screen. */
+.posDock {
+  display: none;
+}
+@media (max-width: 950px) {
+  .posPay {
+    position: static;
+    max-height: none;
+  }
+  .posDock {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8em;
+    margin: 0 -0.25em;
+    padding: 0.6em 0.9em;
+    border: 1px solid var(--line);
+    border-radius: 14px 14px 0 0;
+    background: var(--background);
+    box-shadow: 0 -6px 18px
+      color-mix(in srgb, var(--foreground) 12%, transparent);
+  }
+  .posDock b {
+    font-size: 1.25em;
+    font-variant-numeric: tabular-nums;
+  }
+}
+.posHits .erpRow[data-active] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 0 var(--gem);
+}
+.posHits mark {
+  background: var(--gold-soft);
+  color: inherit;
+  border-radius: 3px;
 }
 .posStatus {
   margin: 0 0 1em;
@@ -979,21 +1027,120 @@
   border: 1px dashed var(--line);
   border-radius: 12px;
 }
+/* The printed tax invoice: a narrow slip like the counter printer's. */
+.invoicePaper {
+  --paper: 80mm;
+  width: min(var(--paper), 100%);
+  margin: 0.8em 0;
+  padding: 0.8em;
+  background: #fff;
+  color: #000;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.invoicePaper[data-width='58mm'] {
+  --paper: 58mm;
+  font-size: 10px;
+}
+.invoicePaper header {
+  display: grid;
+  text-align: center;
+}
+.invoicePaper h4 {
+  text-align: center;
+  margin: 0.6em 0;
+  letter-spacing: 0.08em;
+}
+.invoicePaper h4 em {
+  font-style: normal;
+}
+.invoicePaper p,
+.nej .invoicePaper p {
+  margin: 0.4em 0;
+  color: #000;
+}
+.invoicePaper dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.1em 0.8em;
+  margin: 0.4em 0;
+}
+.invoicePaper dd {
+  margin: 0;
+  text-align: right;
+}
+.invoicePaper table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0.4em 0;
+}
+.invoicePaper th,
+.invoicePaper td {
+  padding: 0.15em 0;
+  text-align: right;
+  vertical-align: top;
+  border-bottom: 1px dashed #999;
+}
+.invoicePaper th:first-child,
+.invoicePaper td:first-child {
+  text-align: left;
+}
+.invoiceLines th:first-child {
+  width: 46%;
+}
+.invoicePaper small {
+  display: block;
+  color: #333;
+}
+.invoicePaper .invoiceDue {
+  font-weight: 750;
+  font-size: 1.2em;
+  border-top: 1px solid #000;
+  padding-top: 0.2em;
+}
+.invoicePaper footer {
+  text-align: center;
+  margin-top: 0.6em;
+  font-size: 0.9em;
+}
+.invoicePaperPick {
+  max-width: 12em;
+}
+.invoicePrinter {
+  display: grid;
+  gap: 0.5em;
+  margin: 0.5em 0;
+}
+.invoicePrinter summary {
+  cursor: pointer;
+}
+.invoicePrinter .invoicePaperPick {
+  max-width: 22em;
+}
 @media print {
   body * {
     visibility: hidden;
   }
-  .posReceipt,
-  .posReceipt * {
+  .printArea,
+  .printArea * {
     visibility: visible;
   }
-  .posReceipt {
+  .printArea {
     position: absolute;
     inset: 0 auto auto 0;
     width: 80mm;
+    margin: 0;
     border: 0;
   }
-  .posReceipt button {
+  .invoicePaper.printArea {
+    width: var(--paper);
+  }
+  .printArea button,
+  .printArea label {
     display: none;
   }
 }
@@ -1406,4 +1553,170 @@
 }
 .payLine button {
   margin-bottom: 0.9em;
+}
+.purchasePlan .planEvidence {
+  background: var(--tint);
+  color: var(--gem);
+  padding: 1em;
+  border-radius: 12px;
+  margin: 0.8em 0;
+}
+.nej .planEvidence p {
+  color: inherit;
+  margin-bottom: 0;
+}
+.purchasePlan .planTrace {
+  display: block;
+  font-size: 0.88em;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.erpGuide ol {
+  display: grid;
+  gap: 0.5em;
+  padding-left: 1.4em;
+  margin: 0.5em 0;
+}
+.erpGuide li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75em;
+}
+.erpGuide li span {
+  display: grid;
+}
+.erpGuide li[data-done='true'] {
+  color: var(--muted, #555);
+}
+.erpGuide progress {
+  width: 100%;
+}
+
+/* Data breach register */
+.breach {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+  margin-top: 0.75rem;
+}
+.breach h4 {
+  margin: 0 0 0.25rem;
+  overflow-wrap: anywhere;
+}
+.breach ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.breach textarea[readonly] {
+  width: 100%;
+  font: inherit;
+}
+.breachStep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.posSeller {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.posSeller select {
+  min-width: 0;
+  flex: 1;
+  max-width: 260px;
+}
+
+/* Bills on hold at the counter */
+.posHeld .posLine {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+/* Team workspace */
+.erpWorkspace textarea {
+  width: 100%;
+}
+.erpWsCompose {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.8rem 0 1rem;
+}
+.erpWsRow,
+.erpWsFilters,
+.erpWsPeople,
+.erpWsKind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: flex-end;
+}
+.erpWsPeople,
+.erpWsKind {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.erpWsPeople label,
+.erpWsKind label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.erpWsFilters button[aria-pressed='true'] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.erpWsList {
+  list-style: none;
+  padding: 0;
+  margin: 0.8rem 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.erpWsPost {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.7rem 0.9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.erpWsPost p {
+  margin: 0.35rem 0;
+  white-space: pre-wrap;
+}
+.erpWsNew {
+  border-left: 4px solid #b45309;
+}
+.erpWsDone p {
+  text-decoration: line-through;
+}
+.erpWsHead,
+.erpWsTask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.7rem;
+  align-items: center;
+}
+.erpWsBadge {
+  font-weight: 700;
+}
+.erpDocNotes {
+  border-top: 1px solid var(--line);
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+}
+.erpDocNotes h4 {
+  margin: 0 0 0.4rem;
+}
+.erpTabCount {
+  font-weight: 700;
+  margin-left: 0.25rem;
 }

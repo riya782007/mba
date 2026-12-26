@@ -1144,8 +1144,8 @@ export function Shop({
       'ऑनलाइन भुगतान उपलब्ध नहीं है। दुकान से संपर्क करें।',
     ),
     WEBSITE_BUILD_REQUIRED: t(
-      'This storefront is in 7-day preview mode. Complete website setup to accept live payments.',
-      'यह स्टोर अभी 7-दिन के प्रीव्यू मोड में है। ऑनलाइन भुगतान चालू करने के लिए सेटअप पूरा करें।',
+      'This storefront is in preview mode. Complete website setup to accept live payments.',
+      'यह स्टोर अभी प्रीव्यू मोड में है। ऑनलाइन भुगतान चालू करने के लिए सेटअप पूरा करें।',
     ),
     MINIMUM_ORDER: t(
       'Add designs to reach the trade minimum.',
@@ -1293,8 +1293,8 @@ export function Shop({
         <div className="preview-bar no-print" role="status">
           <div className="wrap">
             {t(
-              '7-day Preview Mode — Live Razorpay checkout & custom domains unlock once store setup is completed.',
-              '7-दिन प्रीव्यू मोड — सेटअप पूरा होने के बाद ऑनलाइन भुगतान और कस्टम डोमेन चालू होंगे।',
+              'Preview mode: live Razorpay checkout & custom domains unlock once store setup is completed.',
+              'प्रीव्यू मोड: सेटअप पूरा होने के बाद ऑनलाइन भुगतान और कस्टम डोमेन चालू होंगे।',
             )}
           </div>
         </div>

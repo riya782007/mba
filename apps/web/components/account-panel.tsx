@@ -9,6 +9,7 @@ import { Profile } from './account/profile';
 import { Security } from './account/security';
 import { Icon } from './icon';
 import { StartShop } from './start-shop';
+import { MyInvites, ShopTeam } from './team-panel';
 import { TraderWorkspace } from './trader-workspace';
 
 export function AccountPanel({
@@ -160,6 +161,9 @@ export function AccountPanel({
                   selectedShopName={activeOrg.name}
                   refreshKey={account.memberships.length}
                 />
+                {activeOrg.id && (
+                  <ShopTeam shop={activeOrg.id} role={activeOrg.role} />
+                )}
                 <ul className="org-list">
                   <li id={'org-' + activeOrg.slug}>
                     <div className="concept-icon">
@@ -198,6 +202,7 @@ export function AccountPanel({
           </div>
         ) : (
           <div className="org-overview">
+            <MyInvites onJoined={() => window.location.reload()} />
             {account.memberships.length === 0 ? (
               <>
                 <StartShop onReady={() => window.location.reload()} />

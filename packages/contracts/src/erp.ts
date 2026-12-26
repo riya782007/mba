@@ -86,6 +86,12 @@ const qty = z.int().min(1).max(1_000_000_000);
 const lines = <T extends z.ZodRawShape>(shape: T) =>
   z.array(z.strictObject(shape)).min(1).max(200);
 
+// What a workspace note or task is about, found by its document number or code.
+export const workspaceSubject = z.strictObject({
+  type: z.enum(['bill', 'invoice', 'purchase', 'style', 'customer', 'vendor']),
+  ref: z.string().trim().min(1).max(24),
+});
+
 export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('view') }),
   z.strictObject({
@@ -95,8 +101,17 @@ export const erpCommand = z.discriminatedUnion('action', [
     code,
     legalName: z.string().trim().min(2).max(100),
     gstin: z.string().trim().toUpperCase().optional(),
+    // Regular taxpayers charge GST; composition and unregistered units issue
+    // a bill of supply with no GST. Left out on an edit: unchanged.
+    gstScheme: z.enum(['regular', 'composition', 'none']).optional(),
     stateCode: stateCode.optional(),
     address: z.string().trim().max(300).optional(),
+    // E-invoice address (IRP schema): town and PIN code.
+    city: z.string().trim().min(3).max(50).optional(),
+    pin: z
+      .string()
+      .regex(/^[1-9][0-9]{5}$/)
+      .optional(),
   }),
   z.strictObject({
     action: z.literal('site'),
@@ -251,6 +266,38 @@ export const erpCommand = z.discriminatedUnion('action', [
       )
       .min(1)
       .max(1000),
+  }),
+  // One item list: bring the shop's catalogue items (billing and labels) in.
+  z.strictObject({
+    action: z.literal('catalogueImport'),
+    dryRun: z.boolean(),
+    /** HSN for catalogue items that carry none; billing's own by default. */
+    hsn: z
+      .string()
+      .regex(/^[0-9]{4}([0-9]{2}){0,2}$/)
+      .optional(),
+  }),
+  // ERP items on the shop website and shared catalogue: a dry run counts
+  // what would be put up; a run puts up to 500 items up and links them.
+  z.strictObject({
+    action: z.literal('websitePublish'),
+    dryRun: z.boolean(),
+    items: z.array(z.uuid()).min(1).max(500).optional(),
+  }),
+  // ERP items on the shop's label printers (the Labels print queue).
+  z.strictObject({ action: z.literal('labelCounters') }),
+  // The first-day setup guide: what the shop has set up so far.
+  z.strictObject({ action: z.literal('setupGuide') }),
+  z.strictObject({
+    action: z.literal('labelPrint'),
+    counter: z.string().trim().min(1).max(40),
+    /** Labels for every piece received on this goods receipt… */
+    grc: id.optional(),
+    /** …or for these items. */
+    lines: z
+      .array(z.strictObject({ item: id, copies: z.int().min(1).max(5000) }))
+      .max(250)
+      .optional(),
   }),
   z.strictObject({
     action: z.literal('vendor'),
@@ -499,7 +546,15 @@ export const erpCommand = z.discriminatedUnion('action', [
     date,
     clientRef: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
     lines: z
-      .array(z.strictObject({ item: id, qty, parityOf: id.optional() }))
+      .array(
+        z.strictObject({
+          item: id,
+          qty,
+          parityOf: id.optional(),
+          /** Who helped the shopper with this item. */
+          salesperson: id.optional(),
+        }),
+      )
       .max(200)
       .default([]),
     returns: z
@@ -563,6 +618,12 @@ export const erpCommand = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('bills'), site: id, date }),
   z.strictObject({
+    action: z.literal('billPrint'),
+    bill: id,
+    /** A reprint: the paper says DUPLICATE. */
+    duplicate: z.boolean().default(false),
+  }),
+  z.strictObject({
     action: z.literal('pettyCash'),
     site: id,
     head: z.string().trim().min(1).max(40),
@@ -593,6 +654,13 @@ export const erpCommand = z.discriminatedUnion('action', [
     phone: z
       .string()
       .regex(/^[6-9][0-9]{9}$/)
+      .optional(),
+    // Billing address for the e-invoice (IRP schema); optional for B2C.
+    address: z.string().trim().min(1).max(100).optional(),
+    city: z.string().trim().min(3).max(50).optional(),
+    pin: z
+      .string()
+      .regex(/^[1-9][0-9]{5}$/)
       .optional(),
     active: z.boolean().default(true),
   }),
@@ -696,6 +764,9 @@ export const erpCommand = z.discriminatedUnion('action', [
     reason: z.string().trim().min(2).max(120),
     lines: lines({ line: id, qty }),
   }),
+  // The government e-invoice JSON for one B2B tax invoice, with anything
+  // that would stop the portal registering it.
+  z.strictObject({ action: z.literal('einvoice'), invoice: id }),
   z.strictObject({
     action: z.literal('salesDocs'),
     kind: z.enum(['so', 'challan', 'invoice', 'return', 'receipt']),
@@ -725,6 +796,8 @@ export const erpCommand = z.discriminatedUnion('action', [
     portal: z
       .array(
         z.strictObject({
+          ims: z.enum(['accepted', 'pending', 'rejected']).optional(),
+          itcUnavailable: z.boolean().optional(),
           gstin: z
             .string()
             .trim()
@@ -807,6 +880,7 @@ export const erpCommand = z.discriminatedUnion('action', [
   // quantities to buy, from each store's sales over the last windowDays.
   z.strictObject({
     action: z.literal('restock'),
+    adjustForStockouts: z.boolean().optional(),
     unit: id.optional(),
     site: id.optional(),
     windowDays: z.int().min(7).max(365).default(28),
@@ -835,6 +909,39 @@ export const erpCommand = z.discriminatedUnion('action', [
       .enum(['day', 'month', 'store', 'style', 'brand', 'category'])
       .default('day'),
   }),
+  // Plain-words dashboard summary; ai asks a model to write it up.
+  z.strictObject({
+    action: z.literal('dashboardBrief'),
+    unit: id.optional(),
+    from: date,
+    to: date,
+    ai: z.boolean().default(false),
+    language: z.enum(['en', 'hi']).default('en'),
+  }),
+  // ---- Shared workspace: notes, tasks and mentions ----
+  z.strictObject({
+    action: z.literal('workspace'),
+    subject: workspaceSubject.optional(),
+    filter: z.enum(['all', 'mine', 'open']).default('all'),
+    before: id.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('workspacePost'),
+    kind: z.enum(['note', 'task']),
+    subject: workspaceSubject.optional(),
+    body: z.string().trim().min(1).max(2000),
+    mentions: z.array(id).max(10).default([]),
+    assignee: id.optional(),
+    due: date.optional(),
+  }),
+  z.strictObject({
+    action: z.literal('workspaceTask'),
+    post: id,
+    done: z.boolean(),
+    version: z.number().int().positive(),
+  }),
+  z.strictObject({ action: z.literal('workspaceSeen') }),
+  z.strictObject({ action: z.literal('workspaceUnread') }),
   // ---- Books (E8) ----
   z.strictObject({
     action: z.literal('purchaseReturn'),
@@ -977,6 +1084,217 @@ export const erpCommand = z.discriminatedUnion('action', [
     /** Preview only; erase nothing. */
     dryRun: z.boolean().default(true),
   }),
+  // ---- Salespeople ----
+  z.strictObject({
+    action: z.literal('salespeople'),
+    /** Switched-off salespeople too. */
+    all: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('salesperson'),
+    /** Leave out to add a new salesperson. */
+    id: id.optional(),
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{1,12}$/),
+    name: z.string().trim().min(2).max(80),
+    active: z.boolean().default(true),
+  }),
+  z.strictObject({
+    action: z.literal('salespersonSales'),
+    from: date,
+    to: date,
+    site: id.optional(),
+  }),
+  // ---- Warehouse bins ----
+  z.strictObject({
+    action: z.literal('bins'),
+    site: id,
+    /** Switched-off bins too. */
+    all: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('bin'),
+    /** Leave out to add a new bin. */
+    id: id.optional(),
+    site: id,
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9][A-Z0-9-]{0,15}$/),
+    zone: z.string().trim().min(1).max(40).optional(),
+    active: z.boolean().default(true),
+  }),
+  z
+    .strictObject({
+      action: z.literal('binMove'),
+      site: id,
+      item: id,
+      /** Leave out to put away from the site's unbinned stock. */
+      from: id.optional(),
+      /** Leave out to pick out of a bin, back to unbinned. */
+      to: id.optional(),
+      /** Thousandths of a piece, as everywhere else. */
+      qty,
+      note: z.string().trim().max(200).optional(),
+    })
+    .refine((x) => x.from || x.to, { message: 'from or to' })
+    .refine((x) => x.from !== x.to, { message: 'from and to differ' }),
+  z.strictObject({
+    action: z.literal('binStock'),
+    site: id,
+    q: z.string().trim().max(60).default(''),
+  }),
+  z.strictObject({
+    action: z.literal('binFind'),
+    site: id,
+    item: id,
+  }),
+  // ---- Connections: the shop's own keys for outside services ----
+  z.strictObject({ action: z.literal('connections') }),
+  z.strictObject({
+    action: z.literal('connectionSave'),
+    credentials: z.discriminatedUnion('provider', [
+      z.strictObject({
+        provider: z.literal('razorpay'),
+        keyId: z
+          .string()
+          .trim()
+          .regex(/^rzp_(live|test)_[A-Za-z0-9]{6,30}$/),
+        keySecret: z.string().trim().min(8).max(100),
+      }),
+      z.strictObject({
+        provider: z.literal('shiprocket'),
+        /** The API user made under Settings > API in Shiprocket. */
+        email: z.email().max(120),
+        password: z.string().min(6).max(100),
+        /** The pickup address's name in Shiprocket; Primary if left out. */
+        pickupLocation: z.string().trim().min(1).max(36).optional(),
+      }),
+      z.strictObject({
+        provider: z.literal('whatsapp'),
+        phoneNumberId: z
+          .string()
+          .trim()
+          .regex(/^[0-9]{8,20}$/),
+        accessToken: z.string().trim().min(20).max(600),
+        /** The approved Meta message template for bills; bill_ready if left out. */
+        billTemplate: z
+          .string()
+          .trim()
+          .regex(/^[a-z0-9_]{1,60}$/)
+          .optional(),
+        /** The template's language code; en if left out. */
+        language: z
+          .string()
+          .trim()
+          .regex(/^[a-z]{2,3}(_[A-Z]{2})?$/)
+          .optional(),
+      }),
+    ]),
+  }),
+  z.strictObject({
+    action: z.literal('connectionTest'),
+    provider: z.enum(['razorpay', 'shiprocket', 'whatsapp']),
+  }),
+  // ---- Shipments through the shop's own Shiprocket account ----
+  z.strictObject({
+    action: z.literal('shipmentBook'),
+    challan: id,
+    weightGrams: z.int().min(10).max(100000),
+    lengthCm: z.int().min(1).max(300),
+    breadthCm: z.int().min(1).max(300),
+    heightCm: z.int().min(1).max(300),
+    /** Cash on delivery; prepaid when false. */
+    cod: z.boolean(),
+  }),
+  z.strictObject({ action: z.literal('shipments'), challan: id }),
+  z.strictObject({ action: z.literal('shipmentTrack'), id }),
+  z.strictObject({ action: z.literal('shipmentLabel'), id }),
+  z.strictObject({ action: z.literal('shipmentCancel'), id }),
+  // ---- Channel sales: website orders posted as ERP sales ----
+  z.strictObject({
+    action: z.literal('channel'),
+    channel: z.enum(['website', 'billing']),
+    /** The store or warehouse whose stock and books take website sales. */
+    site: id,
+    active: z.boolean(),
+    version: z.number().int().min(0),
+  }),
+  z.strictObject({
+    action: z.literal('channelSales'),
+    status: z.enum(['failed']).optional(),
+  }),
+  z.strictObject({ action: z.literal('channelRetry'), id }),
+  // ---- Bills and invoices on WhatsApp (the shop's own number) ----
+  z.strictObject({
+    action: z.literal('whatsappSend'),
+    kind: z.enum(['bill', 'invoice']),
+    id,
+  }),
+  z.strictObject({
+    action: z.literal('whatsappSent'),
+    kind: z.enum(['bill', 'invoice']),
+    id,
+  }),
+  // ---- Payment links on GST invoices (the shop's own Razorpay) ----
+  z.strictObject({
+    action: z.literal('paymentLink'),
+    invoice: id,
+    /** The bank account the receipt goes into once the link is paid. */
+    account: id,
+    /** Paise; the invoice total when left out. */
+    amount: z.int().min(100).max(100_000_000_000).optional(),
+  }),
+  z.strictObject({ action: z.literal('paymentLinks'), invoice: id }),
+  z.strictObject({ action: z.literal('paymentLinkCheck'), id }),
+  z.strictObject({ action: z.literal('paymentLinkCancel'), id }),
+  z.strictObject({
+    action: z.literal('connectionRemove'),
+    provider: z.enum(['razorpay', 'shiprocket', 'whatsapp']),
+  }),
+  // ---- Personal data breaches (DPDP Rules, rule 7) ----
+  z.strictObject({
+    action: z.literal('breaches'),
+    /** Closed breaches too; open ones only by default. */
+    all: z.boolean().default(false),
+  }),
+  z.strictObject({
+    action: z.literal('breach'),
+    /** When the company found out; the full report is due 72 hours later. */
+    awareAt: z.iso.datetime({ offset: true }),
+    summary: z.string().trim().min(10).max(1000),
+    data: z.string().trim().min(3).max(300),
+    affected: z.int().min(0).max(100_000_000).nullable(),
+    impact: z.string().trim().min(5).max(600),
+    mitigation: z.string().trim().min(5).max(600),
+    shopperSteps: z.string().trim().min(5).max(600),
+  }),
+  z.strictObject({
+    action: z.literal('breachUpdate'),
+    breach: id,
+    version,
+    /** Better figures as they come in. */
+    affected: z.int().min(0).max(100_000_000).nullable().optional(),
+    impact: z.string().trim().min(5).max(600).optional(),
+    mitigation: z.string().trim().min(5).max(600).optional(),
+    shopperSteps: z.string().trim().min(5).max(600).optional(),
+    /** The Board was told (first notice). */
+    boardToldAt: z.iso.datetime({ offset: true }).optional(),
+    /** The affected shoppers were told, and how many. */
+    shoppersToldAt: z.iso.datetime({ offset: true }).optional(),
+    shoppersTold: z.int().min(0).max(100_000_000).optional(),
+    /** For the full report: what caused it and what stops it again. */
+    cause: z.string().trim().min(5).max(1000).optional(),
+    remedial: z.string().trim().min(5).max(1000).optional(),
+    /** The full report went to the Board. */
+    boardReportAt: z.iso.datetime({ offset: true }).optional(),
+    /** Closes the breach. */
+    outcome: z.string().trim().min(2).max(500).optional(),
+  }),
   // ---- Offline counters ----
   z.strictObject({ action: z.literal('counters'), site: id }),
   z.strictObject({
@@ -1003,6 +1321,17 @@ export const erpCommand = z.discriminatedUnion('action', [
     force: z.boolean().default(false),
   }),
   z.strictObject({ action: z.literal('counterSnapshot'), site: id }),
+  // The shop's own GST rates, for goods beyond clothing and footwear.
+  z.strictObject({ action: z.literal('gstRates') }),
+  z.strictObject({
+    action: z.literal('gstRate'),
+    hsn: z.string().regex(/^[0-9]{2}([0-9]{2}){0,3}$/),
+    from: date,
+    rateBp: z.int().min(0).max(4000),
+    // A lower rate up to this value per piece (paise, before GST), then rateAboveBp.
+    upTo: z.int().positive().max(100_000_000).optional(),
+    rateAboveBp: z.int().min(0).max(4000).optional(),
+  }),
   z.strictObject({
     action: z.literal('counterIssues'),
     site: id,

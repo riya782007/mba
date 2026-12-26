@@ -14,3 +14,13 @@ Open **ERP → Reports → Provider sandbox** as an owner or admin. Select **Res
 Test references have no statutory or payment value. The examples use the ERP apparel rates and the general e-way threshold. They assume an eligible B2B seller, regular cargo and sample merchant fees. Review applicable state rules, exceptions, invoice eligibility and current rates with the business and its tax adviser before launch.
 
 Live connectors remain separate work. Use official provider test accounts first. Verify seller and SKU mapping, webhook authentication, durable deduplication, tenant and device binding, retries after restart, reversals and reconciliation. Check IRP and e-way acknowledgements, signed document handling, cancellations and validity with the selected GST provider. Confirm approved WhatsApp templates, purpose-specific consent, suppression on withdrawal and delivery receipts. Require terminal certification and settlement matching with the merchant's acquirer before enabling live payments.
+
+## Invoice portal recovery
+
+Import a sample order and select **Simulate IRP timeout**. While the primary invoice registration portal has an unknown outcome, the order cannot be cancelled or registered again. The payment and e-way actions stay locked too.
+
+- **Receipt mismatch** tests a one-paisa difference. The engine checks the document identity, buyer GSTIN and gross amount before accepting a lookup result. **Still unknown** leaves the lock in place.
+- **Already registered** recovers the original reference from portal A. A repeated submission has no effect.
+- **Confirmed absent** simulates definitive confirmation that portal A did not register the document. Only this branch enables **Use portal B**. Both routes use the same seller, financial year, document type and number. A late duplicate leaves the first registration intact.
+
+Reset between scenarios. These are synthetic outcomes, not an official IRP integration. A timeout or a temporary lookup miss is insufficient evidence for failover. A live connector will need persistent tenant-scoped document keys, signed acknowledgments, official status and retry semantics, and a reviewed manual recovery process.

@@ -53,6 +53,11 @@ const rungnnaDefaultPrice = {
   groq: 5000,
 } as const;
 
+function boundedMs(raw: string | undefined, fallback: number) {
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 5000 && n <= 280000 ? n : fallback;
+}
+
 export function normalizeMetaKey(raw: string): string {
   const t = raw.trim();
   const match = /^LLM_([0-9]+)_(.+)$/.exec(t);
@@ -93,10 +98,15 @@ export function configuration(p: Vision): Config | undefined {
     if (!Number.isSafeInteger(price) || price < 1 || price > 1000000000) return;
     return { key: 'oidc', model, price };
   }
+  // As in rungnna, a provider's key is enough to switch it on. The owner's
+  // consent in Labels settings still decides whether a shop's bills are sent.
+  // Any of these set to false switches every outside provider off at once.
+  const off = (name: string) =>
+    process.env[name]?.trim().toLowerCase() === 'false';
   if (
-    process.env.AI_ALLOW_CROSS_REGION !== 'true' ||
-    process.env.LABEL_EXTERNAL_AI !== 'true' ||
-    process.env.LABEL_PROCESSING_APPROVED !== 'true'
+    off('LABEL_EXTERNAL_AI') ||
+    off('AI_ALLOW_CROSS_REGION') ||
+    off('LABEL_PROCESSING_APPROVED')
   )
     return;
   const prefix = 'LABEL_' + p.toUpperCase() + '_';
@@ -287,6 +297,11 @@ export async function dispatch(
     });
   let res = await post(body);
   if (!res.ok) {
+    const failed = (status: number) => ({
+      tokens: 0,
+      body: null,
+      reason: httpReason(status),
+    });
     const errText = await res.text().catch(() => '');
     if (
       provider === 'groq' &&
@@ -304,9 +319,9 @@ export async function dispatch(
       delete stripped.reasoning_effort;
       delete stripped.response_format;
       res = await post(stripped);
-      if (!res.ok) return { tokens: 0, body: null };
+      if (!res.ok) return failed(res.status);
     } else {
-      return { tokens: 0, body: null };
+      return failed(res.status);
     }
   }
   const value = response.parse(await res.json()),
@@ -315,7 +330,17 @@ export async function dispatch(
   const text = gem
     ? value.candidates?.[0]?.content?.parts[0]?.text
     : value.choices?.[0]?.message.content;
-  return { tokens, body: parseAiJson(text) };
+  return { tokens, body: parseAiJson(text), reason: undefined };
+}
+/** A short, document-free reason a provider call failed, for the provider
+ * test and server logs. Never includes the bill or the provider's reply. */
+export function httpReason(status: number): string {
+  if (status === 401 || status === 403) return 'key_rejected';
+  if (status === 404) return 'model_not_found';
+  if (status === 429) return 'out_of_credit_or_busy';
+  if (status === 400 || status === 422) return 'request_refused';
+  if (status >= 500) return 'provider_down';
+  return 'http_' + status;
 }
 function consent(s: Shop) {
   if (s.level !== 'full' || !s.config.consent)
@@ -350,7 +375,11 @@ async function vision(
   test: boolean,
 ) {
   const enabled = resolveVisionOrder().filter((p) => configuration(p)),
-    signal = AbortSignal.timeout(45000);
+    deadline = boundedMs(process.env.AI_DEADLINE_MS, 100000),
+    signal = AbortSignal.timeout(deadline),
+    // One slow provider must not use up the whole reading time.
+    perProvider = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 40000);
+  const reasons: Partial<Record<Vision, string>> = {};
   let model: string | undefined;
   const send = async (a: Attempt) => {
     const cfg = configuration(a.provider);
@@ -364,27 +393,49 @@ async function vision(
       let tokens = 0,
         body: unknown = null,
         ok = false;
+      const attemptSignal = AbortSignal.any([
+        signal,
+        AbortSignal.timeout(perProvider),
+      ]);
       try {
         if (discover) {
           const res = await fetch(google, {
             headers: { 'x-goog-api-key': cfg.key },
-            signal,
+            signal: attemptSignal,
             redirect: 'error',
           });
+          if (!res.ok) reasons[a.provider] = httpReason(res.status);
           const list = z
             .object({ models: z.array(z.object({ name: z.string() })) })
             .parse(await res.json());
           model = flash(list.models.map((m) => m.name));
           ok = !!model;
         } else {
-          const result = await dispatch(a, cfg, signal);
+          const result = await dispatch(a, cfg, attemptSignal);
           tokens = result.tokens;
           body = result.body;
           ok = billDraft.safeParse(body).success;
+          reasons[a.provider] = ok
+            ? undefined
+            : (result.reason ??
+              (body === 'unsupported' ? undefined : 'unreadable_reply'));
         }
       } catch {
         /* Never propagate or log upstream documents. */
+        reasons[a.provider] = attemptSignal.aborted
+          ? 'timed_out'
+          : 'network_error';
       }
+      if (!ok && reasons[a.provider])
+        process.stderr.write(
+          'AI provider ' +
+            a.provider +
+            ' (' +
+            (discover ? 'models.list' : cfg.model) +
+            ') failed: ' +
+            reasons[a.provider] +
+            '\n',
+        );
       const ms = Date.now() - start,
         cost = Number(
           (BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n,
@@ -411,7 +462,16 @@ async function vision(
   };
   if (!enabled.length) return fail('AI_UNAVAILABLE');
   const data = image.toString('base64');
-  if (test) return probe(enabled, send, data);
+  if (test) {
+    const result = await probe(enabled, send, data);
+    // true when the provider read the sample bill, otherwise why it didn't.
+    return Object.fromEntries(
+      Object.entries(result).map(([p, ok]) => [
+        p,
+        ok ? true : (reasons[p as Vision] ?? 'wrong_answer'),
+      ]),
+    );
+  }
   const { width, height } = await sharp(image).metadata();
   const stripCount = height > width * 1.8 ? 3 : 2;
   const overlap = Math.floor(height * 0.15);
@@ -461,12 +521,19 @@ export async function photos(
   ) {
     const bucket =
       process.env.LABEL_PRIVATE_BUCKET ?? process.env.MBA_FILES_BUCKET;
-    const id = x.action === 'upload' || x.action === 'probe' ? v7() : x.id;
+    const inline = x.action === 'read' && !x.id ? x.data : undefined;
+    if (x.action === 'read' && !x.id && !x.data)
+      return fail('INVALID_PHOTO', 422);
+    const id =
+      x.action === 'upload' || x.action === 'probe' || inline
+        ? v7()
+        : (x.id as string);
     let kept = false;
     const ref = await run(async (s) => {
       const { org, user, tx } = s;
       if (x.action === 'read' || x.action === 'probe') consent(s);
-      if (x.action !== 'probe' && !bucket) return fail('STORAGE_UNAVAILABLE');
+      if (x.action !== 'probe' && !inline && !bucket)
+        return fail('STORAGE_UNAVAILABLE');
       const object = 'org/' + org.toLowerCase() + '/bills/' + id + '.jpg';
       if (x.action !== 'photo') {
         if (
@@ -483,7 +550,7 @@ export async function photos(
         await tx.execute(
           sql`insert into purchase_photo(id,org_id,created_by,object_key,expires_at,keep,ready)values(${id},${org},${user},${object},now()+interval '90 days',false,false)`,
         );
-      else if (x.action !== 'probe') {
+      else if (x.action !== 'probe' && !inline) {
         const current = (
           await tx.execute<{ keep: boolean }>(
             sql`select keep from purchase_photo where id=${id} and object_key=${object} and ready and (keep or expires_at>now()) for update`,
@@ -499,6 +566,13 @@ export async function photos(
       return { Bucket: bucket, Key: object };
     });
     if (x.action === 'keep') return { ok: true };
+    if (inline)
+      return vision(
+        run,
+        await cleanPhoto(inline).catch(() => fail('INVALID_PHOTO', 422)),
+        x.action === 'read' ? x.expected : 0,
+        false,
+      );
     if (x.action === 'probe') {
       const sample = await sharp(
         Buffer.from(

@@ -23,18 +23,35 @@ start or finish one.
 6. **Money and tax stay deterministic.** AI suggests; rules in
    `@mba/erp-core` compute and post.
 
+## Supplier review
+
+Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
+
 ## Migrations
 
-| Number | Feature              | Status        |
-| ------ | -------------------- | ------------- |
-| 0021   | Franchise sales      | live verified |
-| 0022   | Stock count          | live verified |
-| 0023   | Loyalty points       | live verified |
-| 0024   | Shopper consent      | live verified |
-| 0025   | Offline counter      | live verified |
-| 0026   | Card and UPI payouts | live verified |
-| 0027   | Shopper privacy      | live verified |
-| 0028   | next free            |               |
+| Number | Feature                | Status        |
+| ------ | ---------------------- | ------------- |
+| 0021   | Franchise sales        | live verified |
+| 0022   | Stock count            | live verified |
+| 0023   | Loyalty points         | live verified |
+| 0024   | Shopper consent        | live verified |
+| 0025   | Offline counter        | live verified |
+| 0026   | Card and UPI payouts   | live verified |
+| 0027   | Shopper privacy        | live verified |
+| 0028   | One item list          | live verified |
+| 0029   | Data breach register   | live verified |
+| 0030   | Salespeople            | live verified |
+| 0031   | Warehouse bins         | live verified |
+| 0032   | E-invoice addresses    | live verified |
+| 0033   | Connections            | live verified |
+| 0034   | Payment links          | live verified |
+| 0035   | WhatsApp messages      | live verified |
+| 0036   | Shipments              | live verified |
+| 0037   | Website sales in ERP   | live verified |
+| 0038   | Billing counter in ERP | live verified |
+| 0039   | Shared workspace       | live verified |
+| 0040   | GST set-up and staff   | live verified |
+| 0041   | next free              |               |
 
 ## Scheduled reports
 
@@ -42,11 +59,18 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
-| Item                         | Agent | Branch                 |
-| ---------------------------- | ----- | ---------------------- |
-| Command bar and report links | Codex | `feat/erp-command-bar` |
+| Item                                | Agent  | Branch                       |
+| ----------------------------------- | ------ | ---------------------------- |
+| Command bar and report links        | Codex  | `feat/erp-command-bar`       |
+| Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
+| Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
+| Data breach register (DPDP rule 7)  | Claude | `feat/erp-breach-register`   |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
+
+Claude linked the shop's billing and label items to the ERP item master (#62, merged). Migration 0028 (one unique index) still needs to run on production.
+
+Claude is adding label printing from ERP items and goods receipts on `feat/erp-print-labels`. It uses the Labels print queue (`print_job`, `counter_printer`). No migration.
 
 ## Lanes for what's next
 
@@ -76,6 +100,8 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0027 on Neon main. The next migration number remains 0028.
+Verified through 0040 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0040 on 25 December, each with the owner's approval). The next free number is 0041.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
+
+Codex implemented simulated invoice registration recovery in `feat/erp-irp-recovery`. No provider calls or migration.

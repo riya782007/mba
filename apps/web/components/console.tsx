@@ -27,6 +27,7 @@ import {
 import type { z } from 'zod';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { InstallApp } from './install-app';
 import { PlansShowcase } from './plans-showcase';
 
 const money = (value: number) =>
@@ -263,7 +264,7 @@ function Prices({
             {t(p.code === 'build' ? 'once' : 'month')} · {money(p.net)}
           </p>
           <strong>{money(p.amount)}</strong>
-          <p>{t('total')}</p>
+          <p>{t(p.amount === p.net ? 'totalNoGst' : 'total')}</p>
           {send &&
             (shop ? (
               <button
@@ -607,6 +608,7 @@ export function Console({ data }: { data: Dashboard }) {
           </button>
           <a href="/website?shop=support">{t('website')} · DNS</a>
           <a href="/account">{t('account')}</a>
+          <InstallApp className="install-app" />
         </div>
       </header>
       <nav>

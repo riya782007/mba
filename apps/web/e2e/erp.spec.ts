@@ -20,6 +20,12 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     headers: { 'x-playwright-fixture': '1' },
   });
   await page.reload();
+  // A new shop sees what is left to set up, starting with the next step.
+  const guide = page.getByRole('region', { name: 'Get your shop ready' });
+  await expect(guide.getByText('5 of 8 done.', { exact: false })).toBeVisible();
+  await expect(guide.getByRole('link', { name: 'Open Labels' })).toHaveClass(
+    /primary/,
+  );
   const tabs: [string, string][] = [
     ['Legal entities', 'Add legal entity'],
     ['Stores & warehouses', 'Add store or warehouse'],
@@ -47,6 +53,27 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     .analyze();
   expect(axe.violations).toEqual([]);
 
+  // Goods beyond clothing get their own GST rate, and a unit can say it is
+  // not registered for GST.
+  await page
+    .getByRole('button', { name: 'Legal entities', exact: true })
+    .click();
+  const rates = page.getByRole('region', { name: 'GST rates' });
+  await rates.getByLabel('HSN').fill('7113');
+  await rates.getByLabel('GST rate %').fill('3');
+  await rates.getByRole('button', { name: 'Add rate' }).click();
+  await expect(rates.getByText('HSN 7113')).toBeVisible();
+  await expect(rates.getByText('GST rate saved')).toBeVisible();
+  await expect(
+    page
+      .locator('form', { hasText: 'Add legal entity' })
+      .getByLabel('GST registration'),
+  ).toHaveValue('regular');
+  await page.screenshot({
+    path: info.outputPath('gst-rates.png'),
+    fullPage: true,
+  });
+
   // GST Rule 46: the numbering form refuses numbers longer than 16 characters.
   await page
     .getByRole('button', { name: 'Document numbers', exact: true })
@@ -63,6 +90,17 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
   await page.getByLabel('MRP ₹').fill('2999');
   await expect(page.getByText('12 SKUs will be created')).toBeVisible();
   await expect(page.getByText(/18% GST/)).toBeVisible();
+
+  // Labels for a style's items go to a label counter's print queue.
+  await page.getByRole('button', { name: /TEE101 Crew Neck Tee/ }).click();
+  await page.getByLabel('Labels for TEE101-M-BLACK').fill('3');
+  await expect(
+    page.getByRole('button', { name: 'Print labels for TEE101' }),
+  ).toHaveText('Print 5 labels');
+  await page.getByRole('button', { name: 'Print labels for TEE101' }).click();
+  await expect(
+    page.getByText('Sent 5 labels to the Main counter queue.'),
+  ).toBeVisible();
 
   // E10: import from Excel. Cells pasted from Excel are checked by the server
   // first; nothing is imported while any row has an error.
@@ -122,6 +160,15 @@ test('ERP is a paid add-on and every setup and stock screen fits phones and desk
     path: info.outputPath('po-list-rate.png'),
     fullPage: true,
   });
+
+  // A goods receipt prints one label a piece on the label printer.
+  await page.getByRole('button', { name: 'Labels for MUM/2627/00030' }).click();
+  await page
+    .getByRole('button', { name: 'Print labels for MUM/2627/00030' })
+    .click();
+  await expect(
+    page.getByText('Sent 6 labels to the Main counter queue.'),
+  ).toBeVisible();
 
   // Alternate-item receipt: off-white tees arrive for the black ones ordered.
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
@@ -268,6 +315,8 @@ test('offline counter: bills with no internet and sends them later', async ({
   page,
   context,
 }, info) => {
+  // Many steps with the network on and off; it has run past 30 s on CI.
+  test.slow();
   await signIn(page);
   await page.request.post('http://127.0.0.1:3101/test/erp', {
     headers: { 'x-playwright-fixture': '1' },
@@ -287,6 +336,22 @@ test('offline counter: bills with no internet and sends them later', async ({
   ).toBeVisible();
   await expect(panel.getByText(/copy of 3 items/)).toBeVisible();
 
+  // The page is kept on this device so it can reopen with no internet.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+        const cache = await caches.open('mba-erp-shell-v2');
+        const files = performance
+          .getEntriesByType('resource')
+          .map((e) => e.name)
+          .filter((u) => new URL(u).pathname.startsWith('/_next/static/'));
+        for (const f of files) if (!(await cache.match(f))) return false;
+        return Boolean(await cache.match(location.href));
+      }),
+    )
+    .toBe(true);
+
   // The internet drops: the counter keeps billing from its saved copy.
   await context.setOffline(true);
   await expect(panel.getByText(/^Offline: bills are kept/)).toBeVisible();
@@ -304,6 +369,16 @@ test('offline counter: bills with no internet and sends them later', async ({
     page.getByText(/^Saved on this device with no internet/),
   ).toBeVisible();
   await expect(panel.getByText(/1 bills waiting to be sent/)).toBeVisible();
+  // The shopper still gets a full tax invoice, built on this device.
+  const offPaper = page.getByRole('article', { name: 'Tax invoice' });
+  await expect(offPaper.getByText('TAX INVOICE')).toBeVisible();
+  await expect(offPaper.getByText('GSTIN 27AAPFU0939F1ZV')).toBeVisible();
+  await expect(offPaper.getByText('12 Link Road, Andheri West')).toBeVisible();
+  await expect(offPaper.getByText(/^HSN 6109/)).toBeVisible();
+  await expect(
+    offPaper.getByText('Billed with no internet on this counter.'),
+  ).toBeVisible();
+  await expect(offPaper.getByText(/^Rupees .+ only$/)).toBeVisible();
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);
@@ -316,6 +391,20 @@ test('offline counter: bills with no internet and sends them later', async ({
   ).toEqual([]);
   await page.screenshot({
     path: info.outputPath('offline-receipt.png'),
+    fullPage: true,
+  });
+
+  // The page is reopened with the internet still down: billing carries on.
+  await page.reload();
+  await expect(
+    page.getByText(/^No internet\. The billing counter works from this device/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Legal entities', exact: true }),
+  ).toBeHidden();
+  await expect(panel.getByText(/1 bills waiting to be sent/)).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('offline-reopened.png'),
     fullPage: true,
   });
 
@@ -394,6 +483,17 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await page.getByRole('button', { name: /TEE101-M-BLACK/ }).click();
   await page.getByRole('spinbutton', { name: 'Quantity' }).fill('2');
   await expect(page.getByText('Offer TEE2')).toBeVisible();
+  // The bill can wait while the next shopper pays, then come back.
+  await page.getByRole('button', { name: 'Hold bill' }).click();
+  const onHold = page.getByRole('region', { name: 'Bills on hold' });
+  await expect(onHold.getByText(/^2 pieces · held at /)).toBeVisible();
+  await expect(page.getByText('Nothing on the bill yet.')).toBeVisible();
+  await onHold.getByRole('button', { name: 'Resume' }).click();
+  await expect(onHold).toBeHidden();
+  await expect(page.getByRole('spinbutton', { name: 'Quantity' })).toHaveValue(
+    '2',
+  );
+  await expect(page.getByText('Offer TEE2')).toBeVisible();
   // The customer pays ₹120 of it with points.
   await page.getByLabel('Customer mobile (optional)').fill('9876543210');
   // The privacy notice shows before the number is used.
@@ -402,6 +502,11 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await expect(
     page.getByRole('spinbutton', { name: 'Points', exact: true }),
   ).toHaveValue('120.00');
+  // The bill names who served the shopper.
+  await page
+    .getByLabel('Salesperson')
+    .selectOption({ label: 'RK · Ravi Kumar' });
+  await expect(page.getByText(/· RK$/)).toBeVisible();
   await page.getByRole('spinbutton', { name: 'Cash', exact: true }).focus();
   await page.getByLabel('Cash handed over (₹)').fill('1500');
   await expect(page.getByText('Change to return')).toBeVisible();
@@ -418,6 +523,29 @@ test('store counter: promotions, a bill with change, a return and the day end', 
       '120 points used · 65 points earned · balance 65 points (₹65.00)',
     ),
   ).toBeVisible();
+  // The printed bill is a GST tax invoice.
+  const paper = page.getByRole('article', { name: 'Tax invoice' });
+  await expect(paper.getByText('TAX INVOICE', { exact: true })).toBeVisible();
+  await expect(paper.getByText('GSTIN 27AAPFU0939F1ZV')).toBeVisible();
+  await expect(paper.getByText(/^HSN 6109 · GST 5%/)).toBeVisible();
+  await expect(
+    paper.getByText('Rupees one thousand four hundred and thirty-eight only'),
+  ).toBeVisible();
+  await expect(paper.getByText('XXXXXX3210')).toBeVisible();
+  // Paper width and where bills print are set once on this counter.
+  await page.getByText('Printer: print box · 80 mm').click();
+  await page.getByLabel('Printer paper').selectOption('58mm');
+  await expect(paper).toHaveAttribute('data-width', '58mm');
+  await expect(
+    page.getByLabel('Print to').locator('option', {
+      hasText: 'Receipt printer through QZ Tray',
+    }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole('button', { name: 'Print invoice' }),
+  ).toBeVisible();
+  await fits();
+  await axe();
   await page.screenshot({
     path: info.outputPath('counter-receipt.png'),
     fullPage: true,
@@ -462,6 +590,9 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   await page.getByLabel('Cash sent to bank (₹)').fill('2344');
   await page.getByLabel('Float kept for tomorrow (₹)').fill('2000');
   await expect(page.getByText('Short (−) / excess').last()).toBeVisible();
+  // A reprint from the day's bills says DUPLICATE.
+  await page.getByRole('button', { name: 'Print copy' }).click();
+  await expect(page.getByText('TAX INVOICE · DUPLICATE')).toBeVisible();
   await fits();
   await axe();
   await page.screenshot({
@@ -524,8 +655,29 @@ test('sales and distribution: credit hold, pick and dispatch, invoices, credit n
   await expect(
     page.getByRole('heading', { name: 'Money received from a customer' }),
   ).toBeVisible();
+  // E-invoice JSON: missing address first, then a download once it's added.
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page.getByRole('button', { name: 'E-invoice JSON' }).first().click();
+  await expect(
+    page.getByRole('heading', { name: "INV/00031 can't be e-invoiced yet" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('The customer: add a 6-digit PIN code.'),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Customers', exact: true }).click();
   await expect(page.getByText('Bengaluru Traders')).toBeVisible();
+  await page.getByText('Add e-invoice address').first().click();
+  const address = page.getByRole('form', { name: 'E-invoice address' });
+  await address.getByLabel('Billing address').fill('12 MG Road');
+  await address.getByLabel('Town or city').fill('Bengaluru');
+  await address.getByLabel('PIN code').fill('560001');
+  await address.getByRole('button', { name: 'Save address' }).click();
+  await expect(page.getByText('Address saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'E-invoice JSON' }).first().click();
+  expect((await download).suggestedFilename()).toBe('einvoice-INV_00031.json');
+  await page.getByRole('button', { name: 'Customers', exact: true }).click();
   await page.getByRole('button', { name: 'Price lists', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'New price list' }),
@@ -629,7 +781,7 @@ test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', asy
           docdata: {
             b2b: [
               {
-                ctin: '33AAPFU0939F1ZW',
+                ctin: '33AAPFU0939F1Z2',
                 inv: [
                   {
                     inum: 'TK/2026/0042',
@@ -653,7 +805,7 @@ test('GST returns: GSTR-1 tables, GSTR-3B set-off and a GSTR-2B file match', asy
       }),
     ),
   });
-  await expect(page.getByText('Filed by vendor, not in books')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'In file only' })).toBeVisible();
   await expect(
     page.getByRole('cell', { name: 'TK/2026/0042 · Tiruppur Knits' }),
   ).toBeVisible();
@@ -1017,6 +1169,45 @@ test('workbook import checks values, protects barcodes and invalidates the previ
   await page.getByLabel('Or paste cells from Excel').fill('different');
   await expect(upload).toHaveValue('');
   await expect(save).toHaveCount(0);
+
+  // One item list: shop items from billing and labels come in once.
+  const shopItems = page.getByRole('region', { name: 'Bring in shop items' });
+  await shopItems.getByRole('button', { name: 'Check shop items' }).click();
+  await expect(
+    shopItems.getByText(/Enter the HSN code to use for items/),
+  ).toBeVisible();
+  await shopItems.getByLabel('HSN code for items that have none').fill('7117');
+  await shopItems.getByRole('button', { name: 'Check shop items' }).click();
+  // Two shop items share a cell: that style waits; the pearl drop comes in.
+  await expect(
+    shopItems.getByText(/Items with problems are skipped/),
+  ).toBeVisible();
+  await expect(
+    shopItems.getByRole('cell', { name: 'Kundan Choker' }).first(),
+  ).toBeVisible();
+  const bring = shopItems.getByRole('button', {
+    name: 'Bring in 1 and link 0',
+  });
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('shop-items.png'),
+    fullPage: true,
+  });
+  await bring.click();
+  await expect(
+    shopItems.getByText(
+      'Items brought in: 1. Linked to items already here: 0. Still to bring in: 2.',
+    ),
+  ).toBeVisible();
 });
 
 test('management dashboard: compare, drill down, export, recover and switch languages', async ({
@@ -1035,6 +1226,24 @@ test('management dashboard: compare, drill down, export, recover and switch lang
   const apply = dash.getByRole('button', { name: 'Update', exact: true });
   await expect(
     dash.getByText('₹6,70,000.00', { exact: true }).first(),
+  ).toBeVisible();
+  // Plain facts first; an AI note only when asked for.
+  const brief = dash.getByRole('region', { name: 'What changed' });
+  await expect(
+    brief.getByText(
+      'Sales were ₹6,700, 12% up on ₹6,000 in the period before.',
+    ),
+  ).toBeVisible();
+  await expect(brief.getByText('Needs a look')).toBeVisible();
+  await expect(brief.getByText(/Written by AI/)).toHaveCount(0);
+  await brief.getByRole('button', { name: 'Write a summary with AI' }).click();
+  await expect(
+    brief.getByText(
+      'Sales were ₹6,700, 12% up on the period before. 1 sale from the website or billing counter still needs recording.',
+    ),
+  ).toBeVisible();
+  await expect(
+    brief.getByText(/Written by AI from the points below/),
   ).toBeVisible();
   await dash.getByLabel('Legal entity').selectOption({ label: 'MH' });
   await dash
@@ -1330,4 +1539,614 @@ test('shopper privacy: notice, requests and retention', async ({
   });
   await card.getByRole('button', { name: 'Erase 2 shoppers' }).click();
   await expect(card.getByText('2 shoppers erased')).toBeVisible();
+});
+
+test('data breach: tell the Board and shoppers, full report within 72 hours', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Data breaches' }),
+  });
+  await expect(card.getByText('No open breaches.')).toBeVisible();
+  await card.getByText('Record a breach').click();
+  await card
+    .getByLabel('What happened (how, how much, when and where)')
+    .fill('A counter tablet with the shopper list was stolen at MUM1.');
+  await card.getByLabel('Which personal data').fill('Mobile numbers and names');
+  await card.getByLabel('Shoppers affected (if known)').fill('140');
+  await card
+    .getByLabel('What it may mean for shoppers')
+    .fill('Shoppers may get calls from strangers.');
+  await card
+    .getByLabel('What you have done to limit it')
+    .fill('Tablet locked and wiped remotely.');
+  await card
+    .getByLabel('What shoppers can do')
+    .fill('Ignore calls asking for OTPs or payments.');
+  await card.getByRole('button', { name: 'Record breach' }).click();
+  await expect(
+    card.getByText(/^Breach recorded\. Tell the Board/),
+  ).toBeVisible();
+
+  const breach = card.getByRole('article', {
+    name: 'A counter tablet with the shopper list was stolen at MUM1.',
+  });
+  await expect(breach.getByText(/hours left\)/)).toBeVisible();
+  await breach.getByRole('button', { name: 'I told the Board' }).click();
+  await expect(card.getByText('Board told: recorded')).toBeVisible();
+  await expect(breach.getByText(/^Board told /)).toBeVisible();
+  await breach.getByLabel('Shoppers told', { exact: true }).fill('138');
+  await breach.getByRole('button', { name: 'I told the shoppers' }).click();
+  await expect(breach.getByText(/^138 shoppers told /)).toBeVisible();
+
+  await breach.getByText('Message for shoppers').click();
+  await expect(
+    breach.getByRole('textbox', { name: 'Message for shoppers' }),
+  ).toHaveValue(/What you can do: Ignore calls asking for OTPs or payments\./);
+  await breach.getByText('Full report for the Board').click();
+  const send = breach.getByRole('button', { name: 'I sent the full report' });
+  await expect(send).toBeDisabled();
+  await breach
+    .getByLabel('What caused it')
+    .fill('The tablet was left unlocked at the counter.');
+  await breach
+    .getByLabel('What stops it happening again')
+    .fill('Screen lock after one minute; shopper list off tablets.');
+  await expect(
+    breach.getByRole('textbox', { name: 'Report text' }),
+  ).toHaveValue(/Cause: The tablet was left unlocked at the counter\./);
+  await send.click();
+  await expect(card.getByText('Full report: recorded')).toBeVisible();
+  await expect(breach.getByText('Reported', { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('breach.png'),
+    fullPage: true,
+  });
+  await breach
+    .getByLabel('Outcome', { exact: true })
+    .fill('Board acknowledged the report.');
+  await breach.getByRole('button', { name: 'Close breach' }).click();
+  await expect(card.getByText('Breach closed')).toBeVisible();
+  await expect(card.getByText('No open breaches.')).toBeVisible();
+});
+
+test('salespeople: keep the list and see what each one sold', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Salespeople' }),
+  });
+  await expect(card.getByText('Ravi Kumar')).toBeVisible();
+  await card.getByLabel('Code').fill('an 1');
+  await expect(card.getByLabel('Code')).toHaveValue('AN1');
+  await card.getByLabel('Name').fill('Anita Rao');
+  await card.getByRole('button', { name: 'Add salesperson' }).click();
+  await expect(card.getByText('Salesperson added')).toBeVisible();
+  await expect(card.getByText('Anita Rao')).toBeVisible();
+  await card.getByLabel('Code').fill('RK');
+  await card.getByLabel('Name').fill('Someone Else');
+  await card.getByRole('button', { name: 'Add salesperson' }).click();
+  await expect(card.getByText('This code is already used.')).toBeVisible();
+  await card.getByRole('button', { name: 'Mark AN1 as left' }).click();
+  await expect(
+    card.getByRole('button', { name: 'Bring back AN1' }),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Reports', exact: true }).click();
+  const report = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Sales by salesperson' }),
+  });
+  await report.getByRole('button', { name: 'Show sales' }).click();
+  const table = report.getByRole('region', { name: 'Sales by salesperson' });
+  await expect(
+    table.getByRole('row', { name: /RK · Ravi Kumar/ }),
+  ).toContainText('₹2,490.00');
+  await expect(
+    table.getByRole('row', { name: /No salesperson/ }),
+  ).toContainText('₹495.00');
+  await report.getByLabel('Start date').fill('2026-12-31');
+  await report.getByLabel('End date').fill('2026-12-01');
+  await report.getByRole('button', { name: 'Show sales' }).click();
+  await expect(
+    report.getByText('The end date is before the start date.'),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({
+    path: info.outputPath('salespeople.png'),
+    fullPage: true,
+  });
+});
+
+test('connections: paste keys, test them and never see them again', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Connections', exact: true }),
+  });
+  const razorpay = card.getByRole('group', { name: 'Razorpay' });
+  await expect(razorpay.getByText('Not connected')).toBeVisible();
+  await razorpay.getByRole('button', { name: 'Connect' }).click();
+  const keys = razorpay.getByRole('form', { name: 'Razorpay keys' });
+  await keys.getByLabel('Key ID').fill('rzp_test_ABCDEF1234');
+  await keys.getByLabel('Key secret').fill('wrong-secret');
+  await expect(keys.getByLabel('Key secret')).toHaveAttribute(
+    'type',
+    'password',
+  );
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(razorpay.getByRole('status')).toHaveText(
+    'The service refused these keys. Check them and save again.',
+  );
+  await keys.getByLabel('Key secret').fill('right-secret');
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(razorpay.getByRole('status')).toHaveText('Connected and tested');
+  await expect(razorpay.getByText('Connected · rzp_test_…1234')).toBeVisible();
+  await expect(card.getByText('right-secret')).toHaveCount(0);
+  await razorpay.getByRole('button', { name: 'Test again' }).click();
+  await expect(razorpay.getByRole('status')).toHaveText('Connected and tested');
+  page.once('dialog', (d) => void d.accept());
+  await razorpay.getByRole('button', { name: 'Remove' }).click();
+  await expect(razorpay.getByText('Not connected')).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
+test("payment links: make one with the shop's Razorpay and book the receipt", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await page.getByRole('button', { name: 'Switch on finance' }).click();
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page
+    .getByRole('button', { name: 'Payment link', exact: true })
+    .first()
+    .click();
+  const card = page.getByRole('region', { name: /^Payment link for / });
+  await expect(card.getByLabel('Paid into')).toHaveValue(/7777/);
+  await card.getByRole('button', { name: 'Make payment link' }).click();
+  await expect(card.getByRole('status')).toHaveText(
+    'Connect Razorpay first, on Setup › Stores & warehouses › Connections.',
+  );
+
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const razorpay = page.getByRole('group', { name: 'Razorpay' });
+  await razorpay.getByRole('button', { name: 'Connect' }).click();
+  const keys = razorpay.getByRole('form', { name: 'Razorpay keys' });
+  await keys.getByLabel('Key ID').fill('rzp_test_ABCDEF1234');
+  await keys.getByLabel('Key secret').fill('right-secret');
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(razorpay.getByRole('status')).toHaveText('Connected and tested');
+
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page
+    .getByRole('button', { name: 'Payment link', exact: true })
+    .first()
+    .click();
+  await card.getByRole('button', { name: 'Make payment link' }).click();
+  await expect(card.getByRole('status')).toHaveText(
+    'Link made. Copy it and send it to the customer.',
+  );
+  await expect(card.getByLabel('Link')).toHaveValue(
+    'https://rzp.io/rzp/AbCd1234',
+  );
+  await expect(card.getByText('Waiting for payment')).toBeVisible();
+  await card.getByRole('button', { name: 'Check payment' }).click();
+  await expect(card.getByRole('status')).toHaveText('Not paid yet.');
+  await card.getByRole('button', { name: 'Check payment' }).click();
+  await expect(card.getByRole('status')).toHaveText(
+    'Paid. Receipt RC/00006 is in the books.',
+  );
+  await expect(card.getByText('Paid, receipt RC/00006')).toBeVisible();
+  await expect(
+    card.getByRole('button', { name: 'Make payment link' }),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
+test("WhatsApp: send a GST invoice from the shop's own number", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page.getByRole('button', { name: 'Send on WhatsApp' }).first().click();
+  await expect(page.getByText('Connect WhatsApp first').first()).toBeVisible();
+
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const whatsapp = page.getByRole('group', { name: 'WhatsApp' });
+  await whatsapp.getByRole('button', { name: 'Connect' }).click();
+  const keys = whatsapp.getByRole('form', { name: 'WhatsApp keys' });
+  await expect(keys.getByLabel('Bill message template')).toHaveAttribute(
+    'placeholder',
+    'bill_ready',
+  );
+  await keys.getByLabel('Phone number ID').fill('123456789012345');
+  await keys.getByLabel('Access token').fill('EAAG' + 'x'.repeat(40));
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(whatsapp.getByRole('status')).toHaveText('Connected and tested');
+
+  await page
+    .getByRole('button', { name: 'Sales & distribution', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+  await page.getByRole('button', { name: 'Send on WhatsApp' }).first().click();
+  await expect(page.getByText('Sent on WhatsApp to …3210')).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
+test("Shiprocket: book a challan with the shop's own account and track it", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const toInvoices = async () => {
+    await page
+      .getByRole('button', { name: 'Sales & distribution', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Invoices & credit notes' }).click();
+    await page
+      .getByRole('button', { name: 'Ship', exact: true })
+      .first()
+      .click();
+  };
+  const fill = async () => {
+    const parcel = page.getByRole('form', { name: 'Parcel details' });
+    await parcel.getByLabel('Weight (grams)').fill('800');
+    await parcel.getByLabel('Length (cm)').fill('30');
+    await parcel.getByLabel('Breadth (cm)').fill('20');
+    await parcel.getByLabel('Height (cm)').fill('10');
+    await parcel.getByRole('button', { name: 'Book with Shiprocket' }).click();
+  };
+  await toInvoices();
+  const panel = page.getByRole('group', { name: 'Shipping DC/00011' });
+  await fill();
+  await expect(panel.getByRole('status')).toHaveText(
+    'Connect Shiprocket first, on Setup › Stores & warehouses › Connections.',
+  );
+
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const shiprocket = page.getByRole('group', { name: 'Shiprocket' });
+  await shiprocket.getByRole('button', { name: 'Connect' }).click();
+  const keys = shiprocket.getByRole('form', { name: 'Shiprocket keys' });
+  await expect(keys.getByLabel('Pickup address name')).toHaveAttribute(
+    'placeholder',
+    'Primary',
+  );
+  await keys.getByLabel('API user email').fill('api@example.com');
+  await keys.getByLabel('API user password').fill('secret-pass');
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(shiprocket.getByRole('status')).toHaveText(
+    'Connected and tested',
+  );
+
+  await toInvoices();
+  await fill();
+  await expect(panel.getByRole('status')).toHaveText(
+    'Booked with Delhivery, AWB AWB77001. Pickup requested.',
+  );
+  await expect(panel.getByText(/Booked, waiting for pickup/)).toBeVisible();
+  await panel.getByRole('button', { name: 'Check status' }).click();
+  await expect(panel.getByText(/On the way/)).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
+test('sales from other counters: pick where each one lands and record a waiting order', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const card = page.getByRole('region', { name: 'Sales from other counters' });
+  await expect(card.getByText('0 recorded, 1 waiting.')).toBeVisible();
+  const waiting = card.getByRole('list', { name: 'Sales not recorded' });
+  await expect(waiting.getByText('CM/26-27/Website/0007')).toBeVisible();
+  await expect(
+    waiting.getByText(/An item on this order is not in the ERP yet/),
+  ).toBeVisible();
+  // A return without its bill can't be retried: it is listed to do by hand.
+  const byHand = card.getByRole('list', { name: 'Record these by hand' });
+  await expect(
+    byHand.getByText('Credit note OR/26-27/Main/0002'),
+  ).toBeVisible();
+  await expect(byHand.getByRole('button')).toHaveCount(0);
+  await waiting.getByRole('button', { name: 'Try again' }).click();
+  await expect(card.getByRole('status')).toHaveText(
+    'Website sales are switched off. Switch them on above.',
+  );
+  const setting = card.getByRole('form', { name: 'Website sales setting' });
+  // Only places that hold stock are offered.
+  await expect(
+    setting.getByRole('option', { name: 'NSK1 · Nashik Franchise' }),
+  ).toHaveCount(0);
+  await setting
+    .getByLabel('Store or warehouse')
+    .selectOption({ label: 'WH1 · Bhiwandi Warehouse' });
+  await setting.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByRole('status')).toHaveText('Saved.');
+  const counter = card.getByRole('form', {
+    name: 'Billing counter sales setting',
+  });
+  await counter
+    .getByLabel('Store or warehouse')
+    .selectOption({ label: 'MUM1 · Andheri West' });
+  await counter.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByRole('status')).toHaveText('Saved.');
+  await expect(counter.getByLabel('Store or warehouse')).toHaveValue(
+    '22222222-2222-4222-8222-222222222222',
+  );
+  await waiting.getByRole('button', { name: 'Try again' }).click();
+  await expect(card.getByRole('status')).toHaveText('Recorded.');
+  await expect(card.getByText('1 recorded, 0 waiting.')).toBeVisible();
+  await card.getByText('Recently recorded').click();
+  await expect(
+    card.getByText('WB/0001 · CM/26-27/Website/0007 · ₹1,899'),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+});
+
+test('bins: put stock away, move it and pick it out', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Stock', exact: true }).click();
+  const card = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Bins', exact: true }),
+  });
+  await expect(card.getByText('No bins here yet.')).toBeVisible();
+  await card.getByLabel('Bin code').fill('a-01');
+  await expect(card.getByLabel('Bin code')).toHaveValue('A-01');
+  await card.getByLabel('Zone (optional)').fill('Rack A');
+  await card.getByRole('button', { name: 'Add bin' }).click();
+  await expect(card.getByText('Bin added')).toBeVisible();
+  await card.getByLabel('Bin code').fill('A-01');
+  await card.getByRole('button', { name: 'Add bin' }).click();
+  await expect(
+    card.getByText('This bin code is already used here.'),
+  ).toBeVisible();
+
+  const move = async (from: string, to: string, qty: string) => {
+    // By role: a label's text also takes in the options of the dropdown it wraps.
+    await card
+      .getByRole('combobox', { name: 'Item', exact: true })
+      .selectOption({
+        label: 'TEE101-M-BLACK',
+      });
+    await card
+      .getByRole('combobox', { name: 'From', exact: true })
+      .selectOption({ label: from });
+    await card
+      .getByRole('combobox', { name: 'To', exact: true })
+      .selectOption({ label: to });
+    await card.getByLabel('Pieces', { exact: true }).fill(qty);
+    await card.getByRole('button', { name: 'Move', exact: true }).click();
+  };
+  await move('Not in a bin (12)', 'A-01', '20');
+  await expect(
+    card.getByText('Not that many pieces are waiting to be put away.'),
+  ).toBeVisible();
+  await move('Not in a bin (12)', 'A-01', '3');
+  await expect(card.getByText('Stock moved')).toBeVisible();
+  const where = card.getByRole('region', { name: 'Stock by bin' });
+  await expect(
+    where.getByRole('row', { name: /TEE101-M-BLACK/ }),
+  ).toContainText('A-01: 3');
+  await card.getByRole('button', { name: 'Switch off bin A-01' }).click();
+  await expect(
+    card.getByText('Empty the bin before switching it off.'),
+  ).toBeVisible();
+  await move('A-01 (3)', 'Pick out of the bin', '3');
+  await expect(card.getByText('Stock moved')).toBeVisible();
+  await card.getByRole('button', { name: 'Switch off bin A-01' }).click();
+  await expect(
+    card.getByRole('button', { name: 'Switch on bin A-01' }),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('main')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await page.screenshot({ path: info.outputPath('bins.png'), fullPage: true });
+});
+
+test('team workspace: read a mention, add a task about an item and mark it done', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  // The tab shows the waiting note from any screen.
+  await expect(
+    page.getByRole('button', { name: 'Team 1 new', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Team 1 new', exact: true }).click();
+  const space = page.getByRole('region', { name: 'Team workspace' });
+  await expect(
+    space.getByText('Customer asked for a GST copy of this bill.'),
+  ).toBeVisible();
+  await expect(space.getByText('New', { exact: true })).toBeVisible();
+  await expect(space.getByRole('button', { name: 'For me (1)' })).toBeVisible();
+  await space.getByRole('radio', { name: 'Task' }).check();
+  await space.getByLabel('Message').fill('Count the TEE stock before Friday.');
+  await space.getByLabel('About').selectOption({ label: 'Item' });
+  await space.getByLabel('Number or code').fill('NOPE');
+  await space.getByLabel('Assign to').selectOption({ label: 'Asha' });
+  await space.getByLabel('Due').fill('2026-12-27');
+  await space.getByRole('button', { name: 'Add task' }).click();
+  await expect(space.getByRole('alert')).toHaveText(
+    'No document with that number or code was found.',
+  );
+  await space.getByLabel('Number or code').fill('TEE');
+  await space.getByRole('button', { name: 'Add task' }).click();
+  const task = space
+    .getByRole('listitem')
+    .filter({ hasText: 'Count the TEE stock before Friday.' });
+  await expect(task).toContainText('Assigned to Asha');
+  await expect(task).toContainText('Due 2026-12-27');
+  await expect(space.getByText('New', { exact: true })).toHaveCount(0);
+  await task.getByRole('button', { name: 'Mark done' }).click();
+  await expect(task).toContainText('Done by You');
+  await space.getByRole('button', { name: 'Open tasks' }).click();
+  await expect(task).toHaveCount(0);
+  await space.getByRole('button', { name: 'Everything' }).click();
+  await space.getByRole('button', { name: 'Bill MB/00001' }).click();
+  await expect(space.getByRole('listitem')).toHaveCount(1);
+  await space.getByRole('button', { name: 'Show all' }).click();
+  await expect(space.getByRole('listitem')).toHaveCount(2);
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await space.screenshot({ path: info.outputPath('workspace.png') });
+});
+
+test('team notes on an item: read none, add one and tell a teammate', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page.getByRole('button', { name: 'Items', exact: true }).click();
+  await page.getByRole('button', { name: /TEE101 Crew Neck Tee/ }).click();
+  const notes = page.getByRole('region', { name: 'Team notes on TEE101' });
+  await expect(notes.getByText('No notes yet.')).toBeVisible();
+  await notes.getByLabel('Add a note').fill('Restock the black tees in M.');
+  await notes.getByRole('checkbox', { name: 'Asha' }).check();
+  await notes.getByRole('button', { name: 'Save note' }).click();
+  await expect(notes.getByText('Restock the black tees in M.')).toBeVisible();
+  await expect(notes.getByLabel('Add a note')).toHaveValue('');
+  // The note also shows in the team workspace, linked to the item.
+  await page.getByRole('button', { name: /^Team/ }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Team workspace' })
+      .getByRole('button', { name: 'Item TEE101' }),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
 });

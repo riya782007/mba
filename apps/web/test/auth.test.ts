@@ -218,12 +218,26 @@ describe('Cognito managed login and BFF', () => {
       httpOnly: true,
       sameSite: 'lax',
       path: '/',
-      maxAge: 600,
+      maxAge: 1800,
     });
+    // A stale or mismatched sign-in starts again once, without using the code.
     const stale = await callback(
       request('/auth/callback?state=wrong&code=single-use', flow.start),
     );
-    expect(stale.status).toBe(400);
+    expect(stale.status).toBe(303);
+    expect(stale.headers.get('location')).toBe(
+      web + '/auth/login?returnTo=%2Faccount',
+    );
+    expect(stale.cookies.get('__Host-mba-auth-retry')?.value).toBe('1');
+    // A second failure shows a page to sign in again, never a loop or JSON.
+    const again = await callback(
+      new NextRequest(web + '/auth/callback?state=wrong&code=single-use', {
+        headers: { cookie: '__Host-mba-auth-retry=1' },
+      }),
+    );
+    expect(again.status).toBe(400);
+    expect(again.headers.get('content-type')).toContain('text/html');
+    expect(await again.text()).toContain('Sign in again');
     expect(tokenCalls).toBe(0);
     const signed = await callback(request(flow.url, flow.start));
     expect(signed.headers.get('location')).toBe(web + '/account');

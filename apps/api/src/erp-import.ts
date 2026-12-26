@@ -1,6 +1,8 @@
 import type { ErpCommand } from '@mba/contracts';
 import type { ScopedTransaction } from '@mba/db';
 import {
+  catalogueRows,
+  type CatalogueVariant,
   ErpError,
   type ExistingMaster,
   type ExistingStyle,
@@ -19,7 +21,9 @@ import { fail } from './billing-book';
 
 type Ctx = { tx: ScopedTransaction; org: string; user: string; role: string };
 type Cmd = Extract<ErpCommand, { action: 'importItems' }>;
+type CatalogueCmd = Extract<ErpCommand, { action: 'catalogueImport' }>;
 
+const IMPORT_MAX = 1000;
 const json = (values: Iterable<string>) => JSON.stringify([...new Set(values)]);
 
 async function existing(tx: ScopedTransaction, rows: readonly ImportRow[]) {
@@ -93,4 +97,110 @@ export async function importItems(c: Ctx, x: Cmd) {
     );
   }
   return { committed: true, summary: plan.summary };
+}
+
+// One item list: the shop's catalogue variants (made from supplier bills and
+// used by billing and labels) become ERP items, 1,000 at a time, each linked
+// to its variant. Rows with a problem are listed and skipped (their style
+// waits whole); the rest come in. A variant whose item is already in the
+// master is linked to it. Running it again picks up the next ones.
+export async function catalogueImport(c: Ctx, x: CatalogueCmd) {
+  const billingHsn = (
+    await c.tx.execute<{ hsn: string | null }>(
+      sql`select config->'tax'->>'hsn' hsn from billing_settings limit 1`,
+    )
+  ).rows[0]?.hsn;
+  const hsn = x.hsn ?? billingHsn ?? null;
+  if (!hsn || !/^[0-9]{4}([0-9]{2}){0,2}$/.test(hsn))
+    fail('DEFAULT_HSN_REQUIRED');
+  const waiting =
+    (
+      await c.tx.execute<{ n: number }>(
+        sql`select count(*)::int n from variant v where not exists(select 1 from erp_item i where i.variant_id=v.id)`,
+      )
+    ).rows[0]?.n ?? 0;
+  const variants = (
+    await c.tx.execute<CatalogueVariant>(
+      sql`select v.id variant,p.id product,p.article,p.name,p.unit,v.size,v.colour,v.sku,v.rate_paise::int rate,p.details->>'hsn' hsn
+          from variant v join product p on p.id=v.product_id
+          where not exists(select 1 from erp_item i where i.variant_id=v.id)
+          order by p.article,p.id,v.colour,v.size,v.id limit ${IMPORT_MAX}`,
+    )
+  ).rows;
+  if (!variants.length)
+    return { committed: false, waiting: 0, hsn, summary: null, results: [] };
+  const rows = catalogueRows(variants, hsn);
+  let plan;
+  try {
+    plan = planItemImport(rows, await existing(c.tx, rows));
+  } catch (e) {
+    if (e instanceof ErpError) fail(e.code);
+    throw e;
+  }
+  const variantAt = (line: number) => variants[line - 2]?.variant as string;
+  const failed = new Set(
+    plan.results.filter((r) => r.status === 'error').map((r) => r.styleCode),
+  );
+  const newItems = plan.newItems.filter((i) => !failed.has(i.styleCode));
+  // Cells already in the master: link the item to its variant if it has none.
+  const links = plan.results
+    .filter((r) => r.status === 'exists' && r.sku)
+    .map((r) => ({ sku: r.sku as string, variant: variantAt(r.line) }));
+  const results = plan.results
+    .filter((r) => r.status === 'error' || r.warnings.length)
+    .slice(0, 200)
+    .map((r) => ({
+      ...r,
+      article: variants[r.line - 2]?.article ?? '',
+      name: variants[r.line - 2]?.name ?? '',
+    }));
+  const summary = {
+    ...plan.summary,
+    newItems: newItems.length,
+    newStyles: plan.newStyles.length,
+  };
+  if (x.dryRun) return { committed: false, waiting, hsn, summary, results };
+  if (!newItems.length && !links.length) fail('NOTHING_TO_IMPORT');
+
+  const styleIds = new Map<string, string>(
+    (
+      await c.tx.execute<{ code: string; id: string }>(
+        sql`select code,id from erp_style where code = any(array(select jsonb_array_elements_text(${json(newItems.map((i) => i.styleCode))}::jsonb)))`,
+      )
+    ).rows.map((r) => [r.code, r.id]),
+  );
+  for (const s of plan.newStyles) {
+    const id = v7();
+    styleIds.set(s.code, id);
+    await c.tx.execute(
+      sql`insert into erp_style(id,org_id,created_by,updated_by,code,name,hsn,uom,department,category,brand)values(${id},${c.org},${c.user},${c.user},${s.code},${s.name},${s.hsn},${s.uom},${s.department},${s.category},${s.brand})`,
+    );
+  }
+  for (let at = 0; at < newItems.length; at += 200) {
+    const values = newItems.slice(at, at + 200).map((i) => {
+      const style = styleIds.get(i.styleCode);
+      if (!style) throw new Error('style missing for planned item');
+      return sql`(${v7()},${c.org},${c.user},${c.user},${style},${i.size},${i.colour},${i.sku},${i.barcode},${i.mrp},${i.rsp},${i.wsp},${variantAt(i.row)})`;
+    });
+    await c.tx.execute(
+      sql`insert into erp_item(id,org_id,created_by,updated_by,style_id,size,colour,sku,barcode,mrp,rsp,wsp,variant_id)values${sql.join(values, sql`,`)}`,
+    );
+  }
+  let linked = 0;
+  for (const l of links)
+    linked +=
+      (
+        await c.tx.execute(
+          sql`update erp_item set variant_id=${l.variant},version=version+1,updated_at=now(),updated_by=${c.user}
+            where sku=${l.sku} and variant_id is null`,
+        )
+      ).rowCount ?? 0;
+  return {
+    committed: true,
+    waiting: waiting - newItems.length - linked,
+    hsn,
+    // A cell whose item already stands for another variant stays unlinked.
+    summary: { ...summary, linked, notLinked: links.length - linked },
+    results,
+  };
 }

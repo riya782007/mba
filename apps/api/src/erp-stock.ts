@@ -14,6 +14,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
+import { purchaseRules } from './erp-gst-rates';
 import { listRates } from './erp-vendor-prices';
 
 // ERP E1: vendors, purchase orders, goods receipts, stock transfers and the
@@ -322,13 +323,14 @@ export async function po(c: Ctx, x: Cmd<'po'>) {
     sql`insert into erp_po(id,org_id,created_by,updated_by,ou_id,site_id,vendor_id,doc_no,doc_date)values(${id},${c.org},${c.user},${c.user},${x.unit},${x.site},${x.vendor},${no},${x.date})`,
   );
   let n = 0;
+  const taxRules = await purchaseRules(c);
   for (const l of x.lines) {
     const listed = list.get(l.item)?.rate ?? null;
     const rate = l.rate ?? listed;
     if (rate === null) fail('RATE_REQUIRED');
     let tax: number | null = null;
     try {
-      tax = rateFor(meta.get(l.item)?.hsn as string, rate, x.date);
+      tax = rateFor(meta.get(l.item)?.hsn as string, rate, x.date, taxRules);
     } catch {
       tax = null; // HSN outside the seeded rate master: taken from the vendor invoice
     }
@@ -710,12 +712,23 @@ export async function lookup(c: Ctx, x: Cmd<'lookup'>) {
     order by (i.barcode=${code}) desc nulls last, i.sku`,
   );
   if (exact.length) return { items: exact };
+  // First letters of each word also match: "kp" finds Kundan Pendant.
+  const initials = /^[a-z]{2,6}$/i.test(x.q.trim());
+  // Partial search: match style names once, then walk the shop's items in
+  // SKU order and stop at 20. Joining items to styles first let the planner
+  // compare every item with every style when a big import had left the row
+  // counts stale (50,000 items x 5,000 styles timed out).
   return {
     items: await rows(
       c.tx,
-      sql`select ${fields} ${source}
-      and (starts_with(i.sku,${code}) or strpos(lower(s.name),lower(${x.q}))>0)
-      order by i.sku limit 20`,
+      sql`select ${fields} from (
+        select * from erp_item i where i.org_id=${c.org} and i.active
+          and (starts_with(i.sku,${code}) or i.style_id in (
+            select id from erp_style where org_id=${c.org} and (strpos(lower(name),lower(${x.q}))>0
+              or (${initials}::boolean and starts_with(lower(regexp_replace(btrim(name),'([[:alnum:]])[[:alnum:]]*[^[:alnum:]]*',${'\\1'},'g')),lower(${x.q}))))))
+        order by i.sku limit 20) i
+      join erp_style s on s.org_id=i.org_id and s.id=i.style_id
+      order by i.sku`,
     ),
   };
 }

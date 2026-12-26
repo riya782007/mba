@@ -477,20 +477,29 @@ export function sheetOverflow(cfg: RackLabelCfg): string | null {
     : null;
 }
 export function rackCode(floor: string, rack: string, box: string) {
-  const clean = (s: string) =>
+  // Shops type racks the way they label them: "R1", "A-12", "TEST-R01", "B7".
+  // A leading F/R/B before digits is the shop's own prefix, so it is dropped
+  // instead of doubled (R1 used to become RR1). Dashes inside a code are kept;
+  // ~ and | stay out because they separate fields on product labels.
+  const clean = (s: string, letter: string) =>
     s
       .trim()
       .toUpperCase()
+      .replace(/\s+/g, '')
+      .replace(new RegExp('^' + letter + '(?=\\d)'), '')
       .replace(/^0+(?=\d)/, '');
-  const f = clean(floor),
-    r = clean(rack),
-    b = clean(box);
-  if (!f || !r || ![f, r, b].every((v) => /^[A-Z0-9]{0,16}$/.test(v)))
+  const f = clean(floor, 'F'),
+    r = clean(rack, 'R'),
+    b = clean(box, 'B');
+  const ok = (v: string) => /^[A-Z0-9](?:[A-Z0-9-]{0,14}[A-Z0-9])?$/.test(v);
+  if (!f || !r || !ok(f) || !ok(r) || (b !== '' && !ok(b)))
     throw new Error('INVALID_RACK');
+  const numbered = (prefix: string, v: string) =>
+    /^\d+$/.test(v) ? prefix + v.padStart(2, '0') : v;
   return [
-    f === 'G' || f === 'GD' ? f : 'F' + f,
-    'R' + r.padStart(2, '0'),
-    b && 'B' + b.padStart(2, '0'),
+    f === 'G' || f === 'GD' || !/^\d+$/.test(f) ? f : 'F' + f,
+    numbered('R', r),
+    b && numbered('B', b),
   ]
     .filter(Boolean)
     .join('-');

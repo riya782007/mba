@@ -197,6 +197,104 @@
       "when": 1799000000000,
       "tag": "0027_erp_privacy",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1799100000000,
+      "tag": "0028_erp_item_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1799200000000,
+      "tag": "0029_erp_privacy_breach",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1799300000000,
+      "tag": "0030_erp_salespeople",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1799400000000,
+      "tag": "0031_erp_bins",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1799500000000,
+      "tag": "0032_erp_einvoice_address",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1799600000000,
+      "tag": "0033_erp_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1799700000000,
+      "tag": "0034_erp_payment_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1799800000000,
+      "tag": "0035_erp_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1799900000000,
+      "tag": "0036_erp_shipments",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1800000000000,
+      "tag": "0037_erp_channel_sales",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1800100000000,
+      "tag": "0038_erp_billing_sales",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1800200000000,
+      "tag": "0039_erp_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1800300000000,
+      "tag": "0040_gst_and_staff",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1800400000000,
+      "tag": "0041_erp_website",
+      "breakpoints": true
     }
   ]
 }

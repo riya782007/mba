@@ -87,9 +87,14 @@ export class ConsoleController {
     const user = (await this.auth.accounts.get(req.principal.identity.sub)).id,
       platform = platformId(),
       id = v7();
-    return this.db.withTenant({ userId: user, orgId: id }, (tx) =>
-      createShop({ tx, user, platform, request: req.id }, id, x),
-    );
+    return this.db.withTenant({ userId: user, orgId: id }, async (tx) => {
+      const c = { tx, user, platform, request: req.id };
+      const shop = await createShop(c, id, x);
+      // A new shop opens with its own website already live.
+      // Loaded here: the website modules import this file's database token.
+      if (shop.created) await (await import('./website-auto')).autoSite(c, id);
+      return shop;
+    });
   }
   @Get('console') index(@Req() req: AccountRequest) {
     return this.run(req, async (c) => dashboard.parse(await list(c)));
