@@ -41,6 +41,7 @@ import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { prepare, receive, type Remote } from './razorpay';
 import {
+  audit,
   type Context,
   inShop,
   list,
@@ -53,6 +54,7 @@ import {
   summary,
   trial,
 } from './shop';
+import { billingPage } from './shop-billing';
 export const databaseToken = Symbol('databaseProbe');
 type Database = ReturnType<typeof createDatabase>;
 @Controller('me')
@@ -139,6 +141,13 @@ export class ConsoleController {
       });
     });
   }
+  // One shop's plan, payments, this month's usage and the terms its owner agreed to.
+  @Get('plan/:id') plan(
+    @Req() req: AccountRequest,
+    @Param('id', new ZodValidationPipe(z.uuid())) id: string,
+  ) {
+    return this.run(req, (c) => billingPage(c, id));
+  }
   @Post('console') @HttpCode(200) change(
     @Req() req: AccountRequest,
     @Body(new ZodValidationPipe(command)) x: Command,
@@ -157,16 +166,18 @@ export class ConsoleController {
     const digest = createHash('sha256').update(JSON.stringify(x)).digest('hex');
     const pending = await this.run(req, async (c) => {
       const { tx, user, platform } = c;
+      let owner = false;
       if ('action' in x) await staff(c);
       else
-        await inShop(c, x.shop, async () => {
+        owner = await inShop(c, x.shop, async () => {
           const allowed = await tx.execute(
             sql`select 1 from org_member where user_id=${user} and role='owner'`,
           );
           if (allowed.rowCount) await member(c, x.shop, true);
           return !!allowed.rowCount;
-        }).then(async (owner) => {
-          if (!owner) await staff(c);
+        }).then(async (mine) => {
+          if (!mine) await staff(c);
+          return mine;
         });
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${key.data},0))`,
@@ -183,6 +194,11 @@ export class ConsoleController {
           throw new AccountProblem(409, 'RECONCILIATION_REQUIRED');
         return result.parse(existing.response_body);
       }
+      // The owner's tick on the plans page, kept once per checkout with the shop's own records.
+      if (!('action' in x) && owner)
+        await inShop(c, x.shop, () =>
+          audit(c, 'terms.accept', x.shop, { version: x.terms }, x.shop),
+        );
       const op =
         'action' in x && x.action !== 'pause' && x.action !== 'change'
           ? await local(c, x)

@@ -21,7 +21,14 @@ const id = z.uuid(),
   text = z.string().trim().min(1).max(200);
 const shop = { shop: id };
 const tier = code.exclude(['website', 'build']);
-export const checkout = z.strictObject({ ...shop, code, version });
+/** The terms a shop owner agrees to when paying. Bump it whenever the Terms page changes. */
+export const TERMS_VERSION = '2026-12-26';
+export const checkout = z.strictObject({
+  ...shop,
+  code,
+  version,
+  terms: z.literal(TERMS_VERSION),
+});
 export const businessKind = z.enum([
   'retailer',
   'wholesaler',
@@ -112,6 +119,32 @@ export const access = z.object({
   owner: z.boolean(),
   suspended: z.boolean().default(false),
 });
+/** What one shop's owner sees on its Plan and billing page. */
+export const billingView = z.object({
+  shop: access,
+  subscriptions: z.array(
+    z.object({
+      id,
+      code,
+      status: z.string(),
+      method: z.string(),
+      amount: z.int(),
+      periodEnd: z.string().nullable(),
+      accessEnd: z.string().nullable(),
+      next: code.nullable(),
+      invoice: z.string().nullable(),
+      date: z.string(),
+    }),
+  ),
+  usage: z.array(z.object({ metric: z.string(), units: z.int() })),
+  terms: z.object({
+    current: z.string(),
+    accepted: z.string().nullable(),
+    at: z.string().nullable(),
+  }),
+  prices: z.array(price),
+});
+export type BillingView = z.infer<typeof billingView>;
 export const membership = z.object({
   shops: z.array(access),
   prices: z.array(price),

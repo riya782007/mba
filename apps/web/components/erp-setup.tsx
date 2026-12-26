@@ -399,14 +399,14 @@ export function ErpSetup({ org }: { org: string }) {
           <small>{bi('Retail ERP', 'रिटेल ERP')}</small>
           <h1>
             {bi(
-              'Multi-store ERP is a paid add-on',
-              'मल्टी-स्टोर ERP एक पेड ऐड-ऑन है',
+              'Your free ERP trial has ended',
+              'आपका फ्री ERP ट्रायल खत्म हो गया है',
             )}
           </h1>
           <p>
             {bi(
-              '₹10,000/month alone, or ₹12,000/month with AI labels, billing and stock. GST entities, stores and warehouses, size × colour items, period locks, then purchasing, finance and promotions.',
-              'अकेले ₹10,000/माह, या AI लेबल, बिलिंग व स्टॉक के साथ ₹12,000/माह। GST इकाइयाँ, स्टोर व गोदाम, साइज़ × रंग आइटम, पीरियड लॉक, फिर खरीद, अकाउंट और ऑफ़र।',
+              'Your ERP data is safe. Choose a plan to keep using it: ₹10,000/month alone, or ₹12,000/month with AI labels, billing and stock.',
+              'आपका ERP डेटा सुरक्षित है। इसे इस्तेमाल करते रहने के लिए प्लान चुनें: अकेले ₹10,000/माह, या AI लेबल, बिलिंग व स्टॉक के साथ ₹12,000/माह।',
             )}
           </p>
           <a className="primary" href="/plans">
