@@ -4,6 +4,7 @@ import './landing.css';
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { InstallApp } from './install-app';
 import {
   ArrowSwap,
   OdometerNumber,
@@ -381,6 +382,10 @@ export function LandingShowcase({
                   <span>{signInLabel}</span>
                   <ArrowSwap />
                 </a>
+                <InstallApp
+                  locale={locale}
+                  className="ed-outline-cta install-app"
+                />
               </div>
             </div>
             {heroMedia}
