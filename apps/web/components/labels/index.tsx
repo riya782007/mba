@@ -289,18 +289,21 @@ export function Workspace({ org }: { org: string }) {
     const jobs = expandJobs(job.snapshot)
       .slice(answer.from, answer.to)
       .map((j, i) => ({ ...j, copies: 1, labelIndex: answer.from + i }));
-    const cfg = layout(shop, answer.profile);
-    const transport = cfg.transport ?? cfg.output ?? 'browser';
+    const printCfg = layout(shop, answer.profile);
+    const transport = printCfg.transport ?? printCfg.output ?? 'browser';
     try {
       if (transport === 'serial') {
         await printWebSerialRaw(
-          await buildDirectPrintJob(cfg, jobs),
-          cfg.baudRate ?? 9600,
+          await buildDirectPrintJob(printCfg, jobs),
+          printCfg.baudRate ?? 9600,
         );
-      } else if (transport === 'qz' && cfg.qzPrinter) {
-        await printQzRaw(cfg.qzPrinter, await buildDirectPrintJob(cfg, jobs));
+      } else if (transport === 'qz' && printCfg.qzPrinter) {
+        await printQzRaw(
+          printCfg.qzPrinter,
+          await buildDirectPrintJob(printCfg, jobs),
+        );
       } else {
-        flushSync(() => spool({ cfg, jobs }));
+        flushSync(() => spool({ cfg: printCfg, jobs }));
         await printDocument(document, frame);
       }
     } catch {
