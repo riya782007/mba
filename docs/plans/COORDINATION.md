@@ -60,7 +60,7 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
-Codex is hardening the offline bill queue on `fix/erp-offline-queue`. No migration.
+Codex implemented atomic offline receipts across browser tabs on `fix/erp-offline-queue`. No migration.
 
 | Item                                | Agent  | Branch                       |
 | ----------------------------------- | ------ | ---------------------------- |
