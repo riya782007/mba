@@ -110,7 +110,7 @@ export function PlansShowcase({
           >
             <path d="M20 2 37 16 20 38 3 16Z M3 16H37 M20 2 12 16 20 38 28 16Z" />
           </svg>
-          New Era Jewels
+          Newvora
         </div>
         <div className="plansUtilities">
           {data.shops.length > 1 && (
