@@ -613,7 +613,13 @@
     "next": "Next",
     "apply": "Credit applied",
     "discard": "Discard provisional bill",
-    "discardAsk": "Discard this provisional bill after checking the sales register?"
+    "discardAsk": "Discard this provisional bill after checking the sales register?",
+    "keys": "Keyboard keys",
+    "keyScan": "Scan or search",
+    "keyCustomer": "Customer",
+    "keyStaff": "Salesperson",
+    "keySave": "Save the bill",
+    "keyClear": "Clear the search"
   },
   "catalogue": {
     "catalogue": "Catalogue",

@@ -54,6 +54,7 @@ export function Counter({ org }: { org: string }) {
   const [view, set] = useState<BillingView>(),
     [tab, go] = useState('counter'),
     [large, scale] = useState(false),
+    [added, markAdded] = useState(''),
     [notice, say] = useState(''),
     [doc, select] = useState<string>(),
     [busy, wait] = useState(false);
@@ -62,6 +63,21 @@ export function Counter({ org }: { org: string }) {
     [sound, setSound] = useState(false),
     [highlight, highlightItem] = useState(-1);
   useEffect(() => setSound(isSfxEnabled()), []);
+  // A short glow on the bill line a scan just added or increased, so the
+  // cashier sees it landed without reading the list.
+  useEffect(() => {
+    if (!added) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document
+      .querySelector<HTMLElement>('.pos .row.just-added')
+      ?.animate(
+        [
+          { backgroundColor: 'var(--pos-added, #d8efe1)' },
+          { backgroundColor: 'transparent' },
+        ],
+        { duration: 700, easing: 'ease-out' },
+      );
+  }, [added]);
   useEffect(() => {
     if (!dirty) return;
     const guard = (e: BeforeUnloadEvent) => {
@@ -261,6 +277,14 @@ export function Counter({ org }: { org: string }) {
       e.preventDefault();
       el('staff')?.focus();
     }
+    if (e.key === 'F8') {
+      e.preventDefault();
+      el('payfull')?.click();
+    }
+    if (e.key === 'F9') {
+      e.preventDefault();
+      el('splitpay')?.click();
+    }
     if (e.key === 'F10') {
       e.preventDefault();
       el('finish')?.click();
@@ -376,6 +400,7 @@ export function Counter({ org }: { org: string }) {
             );
       return { ...old, lines };
     });
+    markAdded([p.variant, p.rack, raw ?? ''].join('|') + '|' + Date.now());
     search('');
     highlightItem(-1);
     setLastFailedScan('');
@@ -561,22 +586,11 @@ export function Counter({ org }: { org: string }) {
     <main className={'pos' + (large ? ' big' : '')} onKeyDown={shortcut}>
       <header>
         <div className="pos-inner">
-          <a href="/plans" className="wordmark">
-            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-              <path fill="currentColor" d="M7 3h14l7 9-14 14L0 12z" />
-              <path
-                stroke="var(--background)"
-                fill="none"
-                d="M0 12h28M7 3l7 22 7-22M7 12l7-9 7 9"
-              />
-            </svg>
-            New Era Jewels
-          </a>
+          <span className="wordmark">
+            <SymbolIcon name="seller" size={22} />
+            {v.shop}
+          </span>
           <div className="tools">
-            <span className="shop-name">
-              <SymbolIcon name="seller" size={17} />
-              {v.shop}
-            </span>
             <span className="online" data-online={online}>
               {t(online ? 'connected' : 'offline')}
             </span>
@@ -1001,7 +1015,13 @@ export function Counter({ org }: { org: string }) {
                     const p = find(l);
                     return (
                       <div
-                        className="row"
+                        className={
+                          added.startsWith(
+                            [l.variant, l.rack, l.scan ?? ''].join('|') + '|',
+                          )
+                            ? 'row just-added'
+                            : 'row'
+                        }
                         key={[i, l.variant, l.rack, l.scan].join('-')}
                       >
                         <div className="item">
@@ -1155,8 +1175,9 @@ export function Counter({ org }: { org: string }) {
                             },
                           ])
                         }
+                        id="payfull"
                       >
-                        {t('full')}
+                        {t('full')} <kbd aria-hidden="true">F8</kbd>
                       </button>
                     </div>
                     {payments.map((p, i) => (
@@ -1201,6 +1222,7 @@ export function Counter({ org }: { org: string }) {
                       </div>
                     ))}
                     <button
+                      id="splitpay"
                       className="split"
                       onClick={() =>
                         pay([
@@ -1209,7 +1231,7 @@ export function Counter({ org }: { org: string }) {
                         ])
                       }
                     >
-                      ＋ {t('split')}
+                      ＋ {t('split')} <kbd aria-hidden="true">F9</kbd>
                     </button>
                     <div className="pair">
                       <span>{t(due < 0 ? 'change' : 'due')}</span>
@@ -1272,6 +1294,29 @@ export function Counter({ org }: { org: string }) {
                   {t(action)} <kbd aria-hidden="true">F10</kbd>
                 </button>
               </div>
+              <details className="pos-keys">
+                <summary>{t('keys')}</summary>
+                <dl>
+                  {(
+                    [
+                      ['F2', 'keyScan'],
+                      ['F3', 'keyCustomer'],
+                      ['F4', 'keyStaff'],
+                      ['F8', 'full'],
+                      ['F9', 'split'],
+                      ['F10', 'keySave'],
+                      ['Esc', 'keyClear'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div key={key}>
+                      <dt>
+                        <kbd>{key}</kbd>
+                      </dt>
+                      <dd>{t(label)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
               {(current || input.lines.length > 0) && (
                 <button
                   className="split"
