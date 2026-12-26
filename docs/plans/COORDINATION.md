@@ -63,12 +63,15 @@ Codex is hardening the offline bill queue on `fix/erp-offline-queue`. No migrati
 
 | Item                                | Agent  | Branch                       |
 | ----------------------------------- | ------ | ---------------------------- |
+| Billing POS workspace and settings  | Codex  | `feat/pos-workspace`         |
 | Command bar and report links        | Codex  | `feat/erp-command-bar`       |
 | Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
 | Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
 | Data breach register (DPDP rule 7)  | Claude | `feat/erp-breach-register`   |
 
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
+
+Codex is improving the purchase reader and printer setup on `feat/purchase-review-desk`. No migration.
 
 Claude linked the shop's billing and label items to the ERP item master (#62, merged). Migration 0028 (one unique index) still needs to run on production.
 
