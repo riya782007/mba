@@ -28,7 +28,7 @@ import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { GstRatesCard } from './erp-gst-rates';
 import { SetupGuide } from './erp-guide';
-import { CatalogueCard, ImportCard } from './erp-import';
+import { CatalogueCard, ImportCard, WebsiteItemsCard } from './erp-import';
 import { ItemLabels } from './erp-labels';
 import { LoyaltyCard } from './erp-loyalty';
 import {
@@ -1522,6 +1522,7 @@ function ItemsTab({
       </form>
       <ImportCard bi={bi} call={call} done={refresh} />
       <CatalogueCard bi={bi} call={call} done={refresh} />
+      <WebsiteItemsCard bi={bi} call={call} />
     </div>
   );
 }

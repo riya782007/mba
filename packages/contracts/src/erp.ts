@@ -277,6 +277,13 @@ export const erpCommand = z.discriminatedUnion('action', [
       .regex(/^[0-9]{4}([0-9]{2}){0,2}$/)
       .optional(),
   }),
+  // ERP items on the shop website and shared catalogue: a dry run counts
+  // what would be put up; a run puts up to 500 items up and links them.
+  z.strictObject({
+    action: z.literal('websitePublish'),
+    dryRun: z.boolean(),
+    items: z.array(z.uuid()).min(1).max(500).optional(),
+  }),
   // ERP items on the shop's label printers (the Labels print queue).
   z.strictObject({ action: z.literal('labelCounters') }),
   // The first-day setup guide: what the shop has set up so far.

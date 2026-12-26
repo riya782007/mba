@@ -3907,6 +3907,43 @@ describe('authenticated account API', () => {
     ).lines as { credit: string; debit: string }[];
     expect(openingLedger).toMatchObject([{ credit: '250000', debit: '0' }]);
 
+    // Step C: ERP items on the website, with ERP stock in whole pieces.
+    const plan = await ok({ action: 'websitePublish', dryRun: true });
+    expect(plan).toMatchObject({ linked: 0, available: true });
+    expect(plan.ready).toBeGreaterThan(0);
+    const put = await ok({ action: 'websitePublish', dryRun: false });
+    expect(put.published).toBe(plan.ready);
+    expect(put.left).toBe(0);
+    expect((await ok({ action: 'websitePublish', dryRun: true })).linked).toBe(
+      plan.ready,
+    );
+    const mirror = () =>
+      db.withTenant(
+        { orgId: shop, userId: me.id },
+        async (tx) =>
+          (
+            await tx.execute<{ sku: string; site: number; erp: number }>(
+              sql`select v.sku,coalesce(s.pieces,0)::int site,
+              floor(coalesce((select sum(qty_left) from erp_stock_layer l where l.item_id=i.id),0)/1000)::int erp
+              from erp_item i join variant v on v.id=i.variant_id
+              left join stock s on s.variant_id=v.id and s.rack_id=(select id from rack where code='ERP')
+              order by v.sku`,
+            )
+          ).rows,
+      );
+    const listed = await mirror();
+    expect(listed.length).toBe(plan.ready);
+    for (const r of listed) expect(r.site).toBe(r.erp);
+    expect(listed.find((r) => r.sku === sku)?.site).toBeGreaterThanOrEqual(10);
+    // Every website piece is in the catalogue ledger.
+    expect(
+      await db.withTenant(
+        { orgId: shop, userId: me.id },
+        async (tx) =>
+          (await tx.execute(sql`select * from stock_integrity`)).rows,
+      ),
+    ).toEqual([]);
+
     // E14: a shop-in-shop counter in a department store that keeps 25%.
     const counter = (
       await ok({
@@ -4262,6 +4299,9 @@ describe('authenticated account API', () => {
         (await tx.execute(sql`select * from erp_stock_mismatches()`)).rows,
       ).toEqual([]);
     });
+    // After shop-in-shop sales, returns and transfers, the website still
+    // shows exactly the ERP's whole pieces.
+    for (const r of await mirror()) expect(r.site).toBe(r.erp);
     vi.unstubAllEnvs();
   }, 90000);
   it('ERP connections: keys sealed, tested on save, never returned', async () => {

@@ -622,3 +622,111 @@ export function CatalogueCard({
     </section>
   );
 }
+
+type WebsiteCounts = {
+  ready: number;
+  linked: number;
+  unpriced: number;
+  available?: boolean;
+  published?: number;
+  left?: number;
+};
+
+/** Step C: the ERP's items and stock on the shop website and shared catalogue. */
+export function WebsiteItemsCard({ bi, call }: { bi: Bi; call: Call }) {
+  const [counts, setCounts] = useState<WebsiteCounts>(),
+    [msg, say] = useState(''),
+    [busy, wait] = useState(false);
+  const load = async () => {
+    try {
+      setCounts(
+        (await call({
+          action: 'websitePublish',
+          dryRun: true,
+        })) as WebsiteCounts,
+      );
+    } catch {
+      setCounts(undefined);
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+  const publish = async () => {
+    wait(true);
+    say('');
+    try {
+      const r = (await call({
+        action: 'websitePublish',
+        dryRun: false,
+      })) as WebsiteCounts;
+      say(
+        bi(
+          `Put on the website: ${r.published ?? 0} items. Still to put up: ${r.left ?? 0}. Their stock now follows the ERP.`,
+          `वेबसाइट पर डाले गए: ${r.published ?? 0} आइटम। अभी बाकी: ${r.left ?? 0}। इनका स्टॉक अब ERP के साथ चलता है।`,
+        ),
+      );
+      await load();
+    } catch (e) {
+      const code = e instanceof AccountRequestError ? e.code : 'SAVE_FAILED';
+      say(
+        code === 'WEBSITE_LINK_NOT_READY'
+          ? bi(
+              'This is switched on with the next update. Please try again later today.',
+              'यह अगले अपडेट के साथ चालू होगा। कृपया आज बाद में फिर कोशिश करें।',
+            )
+          : importMessage(bi, code),
+      );
+    } finally {
+      wait(false);
+    }
+  };
+  if (!counts) return null;
+  return (
+    <section
+      className="nejCard erpImport"
+      aria-busy={busy}
+      aria-labelledby="erp-website-title"
+    >
+      <h3 id="erp-website-title">
+        {bi('Put items on your website', 'आइटम अपनी वेबसाइट पर डालें')}
+      </h3>
+      <p>
+        {bi(
+          'ERP items show on your shop website and shared catalogue pages, with the ERP price. Stock on the website follows ERP stock after every bill, receipt or transfer.',
+          'ERP के आइटम आपकी दुकान की वेबसाइट और शेयर किए गए कैटलॉग पर ERP की कीमत के साथ दिखते हैं। हर बिल, माल आने या ट्रांसफ़र के बाद वेबसाइट का स्टॉक ERP के स्टॉक के साथ बदलता है।',
+        )}
+      </p>
+      <dl className="erpImportSummary">
+        <div>
+          <dt>{bi('On the website', 'वेबसाइट पर')}</dt>
+          <dd>{counts.linked}</dd>
+        </div>
+        <div>
+          <dt>{bi('Ready to put up', 'डालने के लिए तैयार')}</dt>
+          <dd>{counts.ready}</dd>
+        </div>
+        <div>
+          <dt>{bi('Need a selling price', 'बिक्री कीमत चाहिए')}</dt>
+          <dd>{counts.unpriced}</dd>
+        </div>
+      </dl>
+      <div className="erpImportActions">
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || counts.ready === 0}
+          onClick={() => void publish()}
+        >
+          {bi(
+            `Put ${Math.min(counts.ready, 500)} items on the website`,
+            `${Math.min(counts.ready, 500)} आइटम वेबसाइट पर डालें`,
+          )}
+        </button>
+      </div>
+      <p role="status" aria-live="polite">
+        {msg}
+      </p>
+    </section>
+  );
+}

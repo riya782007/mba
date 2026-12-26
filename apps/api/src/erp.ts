@@ -56,6 +56,7 @@ import * as sis from './erp-sis';
 import * as stock from './erp-stock';
 import * as tdsReport from './erp-tds';
 import * as vendorPrices from './erp-vendor-prices';
+import * as website from './erp-website';
 import * as whatsappRules from './erp-whatsapp';
 import * as workspaceRules from './erp-workspace';
 import { AccountProblem, ZodValidationPipe } from './errors';
@@ -420,6 +421,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return itemImport.importItems(c, x);
     case 'catalogueImport':
       return itemImport.catalogueImport(c, x);
+    case 'websitePublish':
+      return website.websitePublish(c, x);
     case 'labelCounters':
       return labels.labelCounters(c);
     case 'setupGuide':
@@ -775,6 +778,7 @@ export class Erp {
           const dryRun =
             (x.action === 'importItems' ||
               x.action === 'catalogueImport' ||
+              x.action === 'websitePublish' ||
               x.action === 'openingStock' ||
               x.action === 'stockCount' ||
               x.action === 'sisSale' ||
@@ -789,6 +793,9 @@ export class Erp {
           // Stock documents post their journals in the same transaction once
           // finance is switched on (a no-op before that).
           if (write) await finance.drain(ctx);
+          // Items linked to the website show ERP stock there.
+          if (write && x.action !== 'websitePublish')
+            await website.syncWebsiteStock(ctx);
           // Reading shoppers' personal data is logged too (DPDP Rules keep
           // processing logs for a year); the number itself is not logged.
           if (write || PERSONAL_READS.has(x.action))
