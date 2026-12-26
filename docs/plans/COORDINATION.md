@@ -60,6 +60,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
+Codex is stabilizing supplier product identity across catalogue imports on `fix/catalogue-identity`. No migration.
+
 | Item                                | Agent  | Branch                       |
 | ----------------------------------- | ------ | ---------------------------- |
 | Billing POS workspace implemented   | Codex  | `feat/pos-workspace`         |
