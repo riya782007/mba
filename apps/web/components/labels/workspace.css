@@ -1053,3 +1053,82 @@
     }
   }
 }
+@media screen {
+  .labels .preference-links {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .labels .settings-head {
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  .labels .setupWizard > .code-mode {
+    margin: 0;
+  }
+  @media (min-width: 901px) {
+    .labels .setupWizard {
+      grid-template-rows: auto max-content 1fr;
+    }
+    .labels .setupWizard > .code-mode {
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .labels .studio-preview {
+      grid-column: 1;
+      grid-row: 2 / 4;
+    }
+  }
+  @media (max-width: 900px) {
+    .labels .settings-head {
+      gap: 0.5rem;
+    }
+    .labels .settings-head h1 {
+      font-size: 1.05rem;
+    }
+    .labels .settings-head .expert-help {
+      margin: 0;
+    }
+    .labels .settings-head .expert-help nav {
+      gap: 0.35rem;
+    }
+    .labels .settings-head .expert-help a,
+    .labels .preference-links button {
+      font-size: 0.81rem;
+      padding: 0.4rem 0.55rem;
+      min-height: 40px;
+    }
+    .labels .setupWizard > .code-mode {
+      margin-top: 0.75rem;
+    }
+    .labels .setupWizard > .flexLine p {
+      display: none;
+    }
+    .labels .setupWizard > .flexLine .flexLine {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
+    }
+    .labels .setupWizard > .flexLine .flexLine button {
+      font-size: 0.85rem;
+      padding: 0.3rem;
+    }
+  }
+}
+.labels button.bill-jump {
+  display: none;
+}
+@media screen and (max-width: 760px) {
+  .labels .desk-title span {
+    display: none;
+  }
+  .labels button.bill-jump {
+    display: inline-flex;
+    font-size: 0.8rem;
+    padding: 0.4rem 0.5rem;
+    color: var(--accent);
+  }
+  .labels h2 button.bill-jump {
+    float: right;
+  }
+}

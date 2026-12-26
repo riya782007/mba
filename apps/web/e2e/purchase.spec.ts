@@ -225,6 +225,15 @@ test('choose a barcode sheet, compare a local photo, and scan back an exact test
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const studio = page.locator('.setupWizard');
   const select = page.getByLabel('Sticker preset / roll size');
+  await expect(studio.getByRole('button', { name: /Code 128/ })).toBeInViewport(
+    { ratio: 0.9 },
+  );
+  await page.getByRole('button', { name: 'Racks', exact: true }).click();
+  await expect(page.getByLabel('Rack code')).toBeFocused();
+  await page
+    .getByRole('button', { name: 'Size & printer', exact: true })
+    .click();
+  await expect(select).toBeFocused();
   await studio.getByRole('button', { name: /Code 128/ }).click();
   await select.selectOption('die-65');
   await expect(studio).toContainText('37.8 × 21.2 mm');
@@ -232,6 +241,10 @@ test('choose a barcode sheet, compare a local photo, and scan back an exact test
   await page.getByLabel('Scan test sticker').fill('OTHER');
   await expect(studio).toContainText('Mismatch.');
   await page.getByLabel('Scan test sticker').fill('ABC123DEF456');
+  await expect(studio).toContainText('Code matches the sample');
+  await page.getByLabel('Pieces per test sticker').fill('12');
+  await expect(page.getByLabel('Scan test sticker')).toHaveValue('');
+  await page.getByLabel('Scan test sticker').fill('BOX:ABC123DEF456:12');
   await expect(studio).toContainText('Code matches the sample');
   await studio.getByRole('button', { name: /EAN-13/ }).click();
   await page.getByLabel('Sample SKU or EAN').fill('8901234567891');
@@ -245,13 +258,11 @@ test('choose a barcode sheet, compare a local photo, and scan back an exact test
   const img = await page.evaluate(
     () => document.createElement('canvas').toDataURL().split(',')[1] ?? '',
   );
-  await page
-    .getByLabel('Sticker photo')
-    .setInputFiles({
-      name: 'sample.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(img, 'base64'),
-    });
+  await page.getByLabel('Sticker photo').setInputFiles({
+    name: 'sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(img, 'base64'),
+  });
   await expect(page.getByAltText('Existing sticker')).toHaveAttribute(
     'src',
     /^blob:/,

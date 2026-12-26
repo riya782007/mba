@@ -324,6 +324,16 @@ export function Workspace({ org }: { org: string }) {
     paste('');
     say('');
   };
+  function jumpTo(id: string) {
+    requestAnimationFrame(() => {
+      const field = document.getElementById(id);
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({
+        block: id.startsWith('bill-') ? 'start' : 'center',
+        behavior: 'instant',
+      });
+    });
+  }
   const d = device.profile;
   const enabled = {
     purchase: can.read || can.save,
@@ -397,7 +407,16 @@ export function Workspace({ org }: { org: string }) {
           <div className="billSplit">
             <aside>
               <div className="desk-title">
-                <h1>{t('photo')}</h1>
+                <h1 tabIndex={-1} id="bill-photo">
+                  {t('photo')}
+                </h1>
+                <button
+                  className="bill-jump"
+                  type="button"
+                  onClick={() => jumpTo('bill-review')}
+                >
+                  {t('lines')} ↓
+                </button>
                 <span>{bi('AI reader', 'AI रीडर')}</span>
               </div>
               <p>{t('guide')}</p>
@@ -670,8 +689,15 @@ export function Workspace({ org }: { org: string }) {
             </aside>
             <div className="billContent">
               <div className="flexLine">
-                <h2>
+                <h2 id="bill-review" tabIndex={-1}>
                   {t('lines')} <span>{data.lines.length}</span>
+                  <button
+                    type="button"
+                    className="bill-jump"
+                    onClick={() => jumpTo('bill-photo')}
+                  >
+                    {t('photo')} ↑
+                  </button>
                 </h2>
                 <button
                   type="button"
@@ -778,7 +804,14 @@ export function Workspace({ org }: { org: string }) {
                 </label>
               </div>
               {!state.racks.length && can.design && (
-                <button onClick={() => go('settings')}>{t('addRack')}</button>
+                <button
+                  onClick={() => {
+                    go('settings');
+                    jumpTo('rack-code');
+                  }}
+                >
+                  {t('addRack')}
+                </button>
               )}
               <div className="match-strip">
                 {data.supplier &&
@@ -1404,37 +1437,21 @@ export function Workspace({ org }: { org: string }) {
           <div className="single label-preferences">
             <div className="settings-head">
               <h1>{t('settings')}</h1>
+              <div className="preference-links">
+                <button type="button" onClick={() => jumpTo('label-roll')}>
+                  {bi('Size & printer', 'आकार और प्रिंटर')}
+                </button>
+                <button type="button" onClick={() => jumpTo('rack-code')}>
+                  {bi('Racks', 'रैक')}
+                </button>
+                {config && (
+                  <button type="button" onClick={() => jumpTo('shop-rules')}>
+                    {bi('Shop rules', 'दुकान नियम')}
+                  </button>
+                )}
+              </div>
               <ExpertHelp topic="labels" compact />
             </div>
-            <form
-              className="flexLine"
-              onSubmit={form((f) =>
-                act({
-                  action: 'rack',
-                  code: f.get('floor')
-                    ? rackCode(
-                        String(f.get('floor')),
-                        String(f.get('rack')),
-                        String(f.get('box')),
-                      )
-                    : String(f.get('rack')),
-                }),
-              )}
-            >
-              <label>
-                {t('code')}
-                <input name="rack" required />
-              </label>
-              <label>
-                {t('floor')}
-                <input name="floor" placeholder={t('floorHint')} />
-              </label>
-              <label>
-                {t('boxNumber')}
-                <input name="box" placeholder={t('boxHint')} />
-              </label>
-              <button>{t('addRack')}</button>
-            </form>
             <LabelStudio
               shop={shop}
               counter={counter}
@@ -1463,6 +1480,35 @@ export function Workspace({ org }: { org: string }) {
               onWork={work}
               onSay={say}
             />
+            <form
+              className="flexLine"
+              onSubmit={form((f) =>
+                act({
+                  action: 'rack',
+                  code: f.get('floor')
+                    ? rackCode(
+                        String(f.get('floor')),
+                        String(f.get('rack')),
+                        String(f.get('box')),
+                      )
+                    : String(f.get('rack')),
+                }),
+              )}
+            >
+              <label>
+                {t('code')}
+                <input id="rack-code" name="rack" required />
+              </label>
+              <label>
+                {t('floor')}
+                <input name="floor" placeholder={t('floorHint')} />
+              </label>
+              <label>
+                {t('boxNumber')}
+                <input name="box" placeholder={t('boxHint')} />
+              </label>
+              <button>{t('addRack')}</button>
+            </form>
             <details style={{ marginBlock: '10px' }}>
               <summary>
                 {bi(
@@ -1494,6 +1540,8 @@ export function Workspace({ org }: { org: string }) {
             {config && (
               <form
                 key={'shop' + version}
+                id="shop-rules"
+                tabIndex={-1}
                 onSubmit={form(async (f) => {
                   const grants = Object.fromEntries(
                     roles.map((r) => [r, f.getAll(r)]),
