@@ -20,6 +20,7 @@ import {
   rupees,
 } from './common';
 import { Paper } from './paper';
+import { SymbolIcon } from './symbol';
 
 const day = (date: string) =>
   new Date(date).toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
@@ -216,9 +217,13 @@ export function History({
     void refresh(q, before).catch(() => error(true));
   };
   return (
-    <article className="box">
+    <article className="box register">
       <div className="bar">
-        <h1>{t(orders ? 'orders' : 'history')}</h1>
+        <h1>
+          <SymbolIcon name={orders ? 'orders' : 'history'} />
+          {t(orders ? 'orders' : 'history')}
+          <small title={t('salesCount')}>{docs.length}</small>
+        </h1>
         {v.actions.includes('export') && (
           <button
             onClick={() =>
@@ -263,7 +268,7 @@ export function History({
           {t('endDate')}
           <input type="date" onChange={(e) => until(e.target.value)} />
         </label>
-        <button>{t('find')}</button>
+        <button className="find-records">{t('find')}</button>
       </form>
       {!orders && baseDocs.length > 0 && (
         <details className="auditGuard">
@@ -433,7 +438,9 @@ export function History({
             <small>{d.snapshot.salesperson}</small>
           </span>
           <span>
-            {t(d.state)}{' '}
+            <span className="doc-state" data-state={d.state}>
+              {t(d.state)}
+            </span>{' '}
             {d.dispatch && t(d.dispatch.delivered ? 'delivered' : 'dispatch')}
             {(() => {
               const ex = auditSummary.byDoc.get(d.id);
@@ -824,7 +831,10 @@ export function Khata({ v, run }: { v: BillingView; run: Run }) {
   return (
     <div className="work">
       <article className="box">
-        <h1>{t('ledger')}</h1>
+        <h1>
+          <SymbolIcon name="khata" />
+          {t('ledger')}
+        </h1>
         <Customer
           v={v}
           value={id}

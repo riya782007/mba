@@ -3,6 +3,7 @@
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/noto-sans-devanagari/wght.css';
 import './console.css';
+import './erp-shell.css';
 
 import { docType, siteKind } from '@mba/contracts';
 import { ErpError, fromInclusive } from '@mba/erp-core';
@@ -28,6 +29,7 @@ import { type Account, FinanceTab } from './erp-finance';
 import { GstTab } from './erp-gst';
 import { GstRatesCard } from './erp-gst-rates';
 import { SetupGuide } from './erp-guide';
+import { TodayCard } from './erp-home';
 import { CatalogueCard, ImportCard, WebsiteItemsCard } from './erp-import';
 import { ItemLabels } from './erp-labels';
 import { LoyaltyCard } from './erp-loyalty';
@@ -149,6 +151,27 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number];
 const COUNTER_TABS = new Set(['team', 'counter', 'day']);
+// Count cards only help while setting the shop up; elsewhere they push the
+// screen the user opened below the fold.
+const SETUP_TABS = new Set<string>([
+  'units',
+  'sites',
+  'series',
+  'locks',
+  'items',
+]);
+// The side menu follows a trader's day: today, sell, buy, stock, money, setup.
+const GROUPS: {
+  key: 'today' | 'sell' | 'buy' | 'stock' | 'money' | 'setup';
+  tabs: Tab[];
+}[] = [
+  { key: 'today', tabs: ['dashboard', 'team'] },
+  { key: 'sell', tabs: ['counter', 'day', 'sales', 'promotions'] },
+  { key: 'buy', tabs: ['purchase', 'vendors', 'planning'] },
+  { key: 'stock', tabs: ['items', 'stock', 'transfers', 'production'] },
+  { key: 'money', tabs: ['finance', 'books', 'gst', 'reports'] },
+  { key: 'setup', tabs: ['units', 'sites', 'series', 'locks'] },
+];
 const rupees = (v: string) => Math.round(Number(v || 0) * 100);
 const fy = (d = new Date()) => {
   const y = d.getMonth() < 3 ? d.getFullYear() - 1 : d.getFullYear();
@@ -327,7 +350,9 @@ export function ErpSetup({ org }: { org: string }) {
       const allowed = TABS.find(
         (t) => t === requested && (manages || COUNTER_TABS.has(t)),
       );
-      go(offline ? 'counter' : (allowed ?? (manages ? 'units' : 'counter')));
+      go(
+        offline ? 'counter' : (allowed ?? (manages ? 'dashboard' : 'counter')),
+      );
       remount((n) => n + 1);
     }
     restore();
@@ -399,14 +424,14 @@ export function ErpSetup({ org }: { org: string }) {
           <small>{bi('Retail ERP', 'रिटेल ERP')}</small>
           <h1>
             {bi(
-              'Multi-store ERP is a paid add-on',
-              'मल्टी-स्टोर ERP एक पेड ऐड-ऑन है',
+              'Your free ERP trial has ended',
+              'आपका फ्री ERP ट्रायल खत्म हो गया है',
             )}
           </h1>
           <p>
             {bi(
-              '₹10,000/month alone, or ₹12,000/month with AI labels, billing and stock. GST entities, stores and warehouses, size × colour items, period locks, then purchasing, finance and promotions.',
-              'अकेले ₹10,000/माह, या AI लेबल, बिलिंग व स्टॉक के साथ ₹12,000/माह। GST इकाइयाँ, स्टोर व गोदाम, साइज़ × रंग आइटम, पीरियड लॉक, फिर खरीद, अकाउंट और ऑफ़र।',
+              'Your ERP data is safe. Choose a plan to keep using it: ₹10,000/month alone, or ₹12,000/month with AI labels, billing and stock.',
+              'आपका ERP डेटा सुरक्षित है। इसे इस्तेमाल करते रहने के लिए प्लान चुनें: अकेले ₹10,000/माह, या AI लेबल, बिलिंग व स्टॉक के साथ ₹12,000/माह।',
             )}
           </p>
           <a className="primary" href="/plans">
@@ -448,6 +473,30 @@ export function ErpSetup({ org }: { org: string }) {
     gst: bi('GST returns', 'GST रिटर्न'),
     reports: bi('Reports', 'रिपोर्ट'),
   };
+  // Plain words for store types; the trade term stays in brackets.
+  const kindName: Record<(typeof siteKind.options)[number], string> = {
+    head_office: bi('Head office', 'मुख्य कार्यालय'),
+    warehouse: bi('Warehouse', 'गोदाम'),
+    distribution_center: bi('Distribution centre', 'वितरण केंद्र'),
+    store_coco: bi('Own store (COCO)', 'अपना स्टोर (COCO)'),
+    store_fofo: bi(
+      'Franchise store, in your books (FOFO)',
+      'फ़्रैंचाइज़ स्टोर, आपके खाते में (FOFO)',
+    ),
+    shop_in_shop: bi('Counter in a department store', 'डिपार्टमेंट स्टोर में काउंटर'),
+    unmanaged: bi(
+      'Franchise store, not in your books',
+      'फ़्रैंचाइज़ स्टोर, आपके खाते से बाहर',
+    ),
+  };
+  const groupName = {
+    today: bi('Today', 'आज'),
+    sell: bi('Sell', 'बिक्री'),
+    buy: bi('Buy', 'खरीद'),
+    stock: bi('Stock', 'स्टॉक'),
+    money: bi('Money', 'पैसा'),
+    setup: bi('Setup', 'सेटअप'),
+  };
   const entries = [
     ...tabs.map((t) => ({ tab: t, label: tabName[t] })),
     ...(manages
@@ -460,651 +509,696 @@ export function ErpSetup({ org }: { org: string }) {
   ];
 
   return (
-    <main className="nej" aria-busy={busy}>
-      <header>
-        <strong>{bi('Retail ERP · Setup', 'रिटेल ERP · सेटअप')}</strong>
+    <main className="nej erpShell" aria-busy={busy}>
+      <header className="erpTop">
+        <span className="erpTitle">
+          <small>{bi('Retail ERP', 'रिटेल ERP')}</small>
+          <strong>{tabName[tab]}</strong>
+        </span>
         <div>
           <CommandBar entries={entries} bi={bi} open={navigate} />
           <a href="/orgs">{bi('My shop', 'मेरी दुकान')}</a>
         </div>
       </header>
-      <nav>
-        {tabs.map((name) => (
-          <button
-            key={name}
-            aria-pressed={tab === name}
-            onClick={() => navigate(name)}
-          >
-            {tabName[name]}
-            {name === 'team' && unread > 0 && tab !== 'team' && (
-              <span className="erpTabCount">
-                {' '}
-                {bi(`${unread} new`, `${unread} नए`)}
+      <nav className="erpSide" aria-label={bi('ERP screens', 'ERP स्क्रीन')}>
+        {GROUPS.map((group) => {
+          const shown = group.tabs.filter((t) => tabs.includes(t));
+          if (!shown.length) return null;
+          return (
+            <div
+              key={group.key}
+              role="group"
+              aria-labelledby={`erp-group-${group.key}`}
+            >
+              <span id={`erp-group-${group.key}`} className="erpGroup">
+                {groupName[group.key]}
               </span>
-            )}
-          </button>
-        ))}
-      </nav>
-      <div className="nejNotice" role="status">
-        {isCode(notice) ? problemWords(notice, bi) : notice}
-      </div>
-      {offline && (
-        <p className="erpWarn" role="alert">
-          {bi(
-            'No internet. The billing counter works from this device; other screens open when the internet is back.',
-            'इंटरनेट नहीं है। बिलिंग काउंटर इस डिवाइस से चलता है; बाकी स्क्रीन इंटरनेट आने पर खुलेंगी।',
-          )}
-        </p>
-      )}
-      {manages && !offline && <ExpertHelp topic="erp" compact />}
-      {manages && !offline && (
-        <SetupGuide
-          bi={bi}
-          call={call}
-          open={(t) => navigate(t as Tab)}
-          stamp={v}
-        />
-      )}
-      {tab !== 'dashboard' && tab !== 'planning' && tab !== 'team' && (
-        <div className="nejStats">
-          {[
-            [tabName.units, v.units.length],
-            [tabName.sites, v.sites.length],
-            [bi('Styles', 'स्टाइल'), v.styles],
-            [tabName.series, v.series.length],
-          ].map(([k, n]) => (
-            <div key={String(k)}>
-              <span>{k}</span>
-              <strong>{n}</strong>
+              {shown.map((name) => (
+                <button
+                  key={name}
+                  aria-pressed={tab === name}
+                  onClick={() => navigate(name)}
+                >
+                  {tabName[name]}
+                  {name === 'team' && unread > 0 && tab !== 'team' && (
+                    <span className="erpTabCount">
+                      {' '}
+                      {bi(`${unread} new`, `${unread} नए`)}
+                    </span>
+                  )}
+                </button>
+              ))}
             </div>
-          ))}
+          );
+        })}
+      </nav>
+      <div className="erpMain">
+        <div className="nejNotice" role="status">
+          {isCode(notice) ? problemWords(notice, bi) : notice}
         </div>
-      )}
-      <fieldset key={org} disabled={busy}>
-        {manages && tab === 'dashboard' && (
-          <ManagementTab
-            key={revision}
-            bi={bi}
-            units={v.units}
-            sites={v.sites}
-            call={call}
-          />
-        )}
-        {tab === 'team' && (
-          <WorkspaceTab
-            key={revision}
-            bi={bi}
-            call={call}
-            backOffice={role !== 'manager' && role !== 'member'}
-          />
-        )}
-        {manages && tab === 'planning' && (
-          <RestockCard bi={bi} sites={v.sites} call={call} />
-        )}
-        {manages && tab === 'units' && (
-          <div className="nejGrid">
-            <section className="nejCard">
-              <h3>{tabName.units}</h3>
-              <p>
-                {bi(
-                  'One per GSTIN. Code and GSTIN cannot change after creation. A shop not registered for GST, or on the composition scheme, prints a bill of supply with no GST.',
-                  'हर GSTIN के लिए एक। बनने के बाद कोड और GSTIN नहीं बदलते। GST में पंजीकृत न हो या कंपोज़िशन योजना में हो, तो बिना GST का बिल ऑफ़ सप्लाई छपता है।',
-                )}
-              </p>
-              <div className="nejList">
-                {v.units.map((u) => (
-                  <div className="erpRow" key={u.id}>
-                    <b>{u.code}</b>
-                    <span>{u.legalName}</span>
-                    <span>{u.gstin ?? bi('No GSTIN', 'GSTIN नहीं')}</span>
-                    <span>{schemeName(u.gstScheme ?? 'regular')}</span>
-                    <span>
-                      {bi('State', 'राज्य')} {u.stateCode}
-                    </span>
-                    <details>
-                      <summary>
-                        {u.pin
-                          ? `${u.city ?? ''} ${u.pin}`
-                          : bi('Add e-invoice address', 'ई-इनवॉइस पता जोड़ें')}
-                      </summary>
-                      <form
-                        aria-label={bi('E-invoice address', 'ई-इनवॉइस पता')}
-                        onSubmit={(e) => {
-                          const { get } = form(e);
-                          void send(
-                            {
-                              action: 'unit',
-                              id: u.id,
-                              version: u.version,
-                              code: u.code,
-                              legalName: u.legalName,
-                              ...(u.gstin
-                                ? { gstin: u.gstin }
-                                : { stateCode: u.stateCode }),
-                              ...(get('address')
-                                ? { address: get('address') }
-                                : {}),
-                              ...(get('city') ? { city: get('city') } : {}),
-                              ...(get('pin') ? { pin: get('pin') } : {}),
-                            },
-                            bi('Address saved', 'पता सहेजा गया'),
-                          );
-                        }}
-                      >
-                        <Labelled label={bi('Address', 'पता')}>
-                          <input
-                            name="address"
-                            maxLength={300}
-                            defaultValue={u.address ?? ''}
-                          />
-                        </Labelled>
-                        <Labelled label={bi('Town or city', 'शहर')}>
-                          <input
-                            name="city"
-                            minLength={3}
-                            maxLength={50}
-                            defaultValue={u.city ?? ''}
-                          />
-                        </Labelled>
-                        <Labelled label={bi('PIN code', 'पिन कोड')}>
-                          <input
-                            name="pin"
-                            pattern="[1-9][0-9]{5}"
-                            maxLength={6}
-                            inputMode="numeric"
-                            defaultValue={u.pin ?? ''}
-                          />
-                        </Labelled>
-                        <button>{bi('Save address', 'पता सहेजें')}</button>
-                      </form>
-                    </details>
-                    <details>
-                      <summary>{bi('GST registration', 'GST पंजीकरण')}</summary>
-                      <form
-                        aria-label={bi('GST registration', 'GST पंजीकरण')}
-                        onSubmit={(e) => {
-                          const { get } = form(e);
-                          void send(
-                            {
-                              action: 'unit',
-                              id: u.id,
-                              version: u.version,
-                              code: u.code,
-                              legalName: u.legalName,
-                              ...(u.gstin
-                                ? { gstin: u.gstin }
-                                : { stateCode: u.stateCode }),
-                              ...(u.address ? { address: u.address } : {}),
-                              ...(u.city ? { city: u.city } : {}),
-                              ...(u.pin ? { pin: u.pin } : {}),
-                              gstScheme: get('gstScheme'),
-                            },
-                            bi('GST registration saved', 'GST पंजीकरण सहेजा गया'),
-                          );
-                        }}
-                      >
-                        <SchemePick bi={bi} value={u.gstScheme ?? 'regular'} />
-                        <button>{bi('Save', 'सहेजें')}</button>
-                      </form>
-                    </details>
-                  </div>
-                ))}
-              </div>
-            </section>
-            <form
-              className="nejCard"
-              onSubmit={(e) => {
-                const { get, el } = form(e);
-                void send(
-                  {
-                    action: 'unit',
-                    code: get('code'),
-                    legalName: get('legalName'),
-                    ...(get('gstin')
-                      ? { gstin: get('gstin') }
-                      : { stateCode: get('stateCode') }),
-                    ...(get('address') ? { address: get('address') } : {}),
-                    ...(get('city') ? { city: get('city') } : {}),
-                    ...(get('pin') ? { pin: get('pin') } : {}),
-                    gstScheme: get('gstScheme'),
-                  },
-                  bi('Legal entity saved', 'इकाई सहेजी गई'),
-                ).then((ok) => ok && el.reset());
-              }}
-            >
-              <h3>{bi('Add legal entity', 'इकाई जोड़ें')}</h3>
-              <Labelled label={bi('Code (e.g. MH)', 'कोड (जैसे MH)')}>
-                <input name="code" required maxLength={12} />
-              </Labelled>
-              <Labelled label={bi('Legal name', 'कानूनी नाम')}>
-                <input name="legalName" required maxLength={100} />
-              </Labelled>
-              <Labelled label="GSTIN">
-                <input
-                  name="gstin"
-                  maxLength={15}
-                  placeholder="27AAPFU0939F1ZV"
-                />
-              </Labelled>
-              <Labelled
-                label={bi(
-                  'State code (only if no GSTIN)',
-                  'राज्य कोड (GSTIN न हो तब)',
-                )}
-              >
-                <input name="stateCode" maxLength={2} inputMode="numeric" />
-              </Labelled>
-              <SchemePick bi={bi} value="regular" />
-              <Labelled label={bi('Address', 'पता')}>
-                <input name="address" maxLength={300} />
-              </Labelled>
-              <Labelled label={bi('Town or city', 'शहर')}>
-                <input name="city" minLength={3} maxLength={50} />
-              </Labelled>
-              <Labelled label={bi('PIN code', 'पिन कोड')}>
-                <input
-                  name="pin"
-                  pattern="[1-9][0-9]{5}"
-                  maxLength={6}
-                  inputMode="numeric"
-                />
-              </Labelled>
-              <button className="primary">{bi('Save', 'सहेजें')}</button>
-            </form>
-            <GstRatesCard bi={bi} call={call} today={todayIst()} />
-          </div>
-        )}
-
-        {tab === 'sites' && (
-          <div className="nejGrid">
-            <section className="nejCard">
-              <h3>{tabName.sites}</h3>
-              <div className="nejList">
-                {v.sites.map((s) => (
-                  <div className="erpRow" key={s.id}>
-                    <b>{s.code}</b>
-                    <span>{s.name}</span>
-                    <span>{s.kind.replace(/_/g, ' ')}</span>
-                    <span>
-                      {unitName(s.unit)} · {s.city ?? s.stateCode}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-            <form
-              className="nejCard"
-              onSubmit={(e) => {
-                const { get, el } = form(e);
-                void send(
-                  {
-                    action: 'site',
-                    unit: get('unit'),
-                    code: get('code'),
-                    name: get('name'),
-                    kind: get('kind'),
-                    stateCode: get('stateCode'),
-                    ...(get('city') ? { city: get('city') } : {}),
-                    policy: {
-                      negativeStock: get('negativeStock') === 'on',
-                      maxManualDiscountBp: Math.round(
-                        Number(get('discount') || 0) * 100,
-                      ),
-                      roundTo: get('roundTo') === 'on' ? 'rupee' : 'paise',
-                      dayEndRequired: get('dayEnd') === 'on',
-                      paymentModes: [
-                        'cash',
-                        'card',
-                        'upi',
-                        'gift_voucher',
-                        'wallet',
-                        'credit',
-                      ].filter((m) => get('mode_' + m) === 'on'),
-                      pettyCashHeads: split(get('petty')).slice(0, 30),
-                    },
-                  },
-                  bi('Site saved', 'साइट सहेजी गई'),
-                ).then((ok) => ok && el.reset());
-              }}
-            >
-              <h3>{bi('Add store or warehouse', 'स्टोर या गोदाम जोड़ें')}</h3>
-              <Labelled label={tabName.units}>
-                <select name="unit" required>
-                  {v.units.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.code} · {u.legalName}
-                    </option>
-                  ))}
-                </select>
-              </Labelled>
-              <Labelled label={bi('Code', 'कोड')}>
-                <input name="code" required maxLength={12} />
-              </Labelled>
-              <Labelled label={bi('Name', 'नाम')}>
-                <input name="name" required maxLength={80} />
-              </Labelled>
-              <Labelled label={bi('Type', 'प्रकार')}>
-                <select name="kind">
-                  {siteKind.options.map((k) => (
-                    <option key={k} value={k}>
-                      {k.replace(/_/g, ' ')}
-                    </option>
-                  ))}
-                </select>
-              </Labelled>
-              <Labelled label={bi('State code', 'राज्य कोड')}>
-                <input
-                  name="stateCode"
-                  required
-                  maxLength={2}
-                  inputMode="numeric"
-                />
-              </Labelled>
-              <Labelled label={bi('City', 'शहर')}>
-                <input name="city" maxLength={60} />
-              </Labelled>
-              <Labelled
-                label={bi(
-                  'Max manual discount at counter (%)',
-                  'काउंटर पर अधिकतम छूट (%)',
-                )}
-              >
-                <input
-                  name="discount"
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.5"
-                  defaultValue={0}
-                />
-              </Labelled>
-              <label>
-                <input name="negativeStock" type="checkbox" />{' '}
-                {bi(
-                  'Allow billing below zero stock',
-                  'शून्य से कम स्टॉक पर बिलिंग की अनुमति',
-                )}
-              </label>
-              <label>
-                <input name="roundTo" type="checkbox" defaultChecked />{' '}
-                {bi('Round bills to the rupee', 'बिल को रुपये में राउंड करें')}
-              </label>
-              <label>
-                <input name="dayEnd" type="checkbox" defaultChecked />{' '}
-                {bi(
-                  'Billing needs an open day (day-end cash count)',
-                  'बिलिंग के लिए दिन खुला होना ज़रूरी (दिन-अंत नकद गिनती)',
-                )}
-              </label>
-              <fieldset className="posChecks">
-                <legend>
-                  {bi('Payment modes at the counter', 'काउंटर पर भुगतान के तरीके')}
-                </legend>
-                {(
-                  [
-                    ['cash', 'Cash', 'नकद', true],
-                    ['card', 'Card', 'कार्ड', true],
-                    ['upi', 'UPI', 'UPI', true],
-                    ['gift_voucher', 'Gift voucher', 'गिफ़्ट वाउचर', false],
-                    ['wallet', 'Wallet', 'वॉलेट', false],
-                    ['credit', 'On account', 'उधार', false],
-                  ] as const
-                ).map(([m, en, h, on]) => (
-                  <label key={m}>
-                    <input
-                      name={'mode_' + m}
-                      type="checkbox"
-                      defaultChecked={on}
-                    />{' '}
-                    {bi(en, h)}
-                  </label>
-                ))}
-              </fieldset>
-              <Labelled
-                label={bi(
-                  'Petty cash heads, comma separated (blank = any)',
-                  'छोटे खर्च के मद, कॉमा से अलग (खाली = कोई भी)',
-                )}
-              >
-                <input name="petty" maxLength={600} />
-              </Labelled>
-              <button className="primary" disabled={!v.units.length}>
-                {bi('Save', 'सहेजें')}
-              </button>
-            </form>
-            {manages && <SalespeopleCard bi={bi} call={call} />}
-            {manages && <ConnectionsCard bi={bi} call={call} />}
-            {manages && (
-              <ChannelSalesCard bi={bi} call={call} sites={v.sites} />
+        {offline && (
+          <p className="erpWarn" role="alert">
+            {bi(
+              'No internet. The billing counter works from this device; other screens open when the internet is back.',
+              'इंटरनेट नहीं है। बिलिंग काउंटर इस डिवाइस से चलता है; बाकी स्क्रीन इंटरनेट आने पर खुलेंगी।',
             )}
-          </div>
+          </p>
         )}
-
-        {tab === 'series' && (
-          <SeriesTab v={v} bi={bi} send={send} unitName={unitName} />
+        {manages && !offline && tab === 'dashboard' && (
+          <SetupGuide
+            bi={bi}
+            call={call}
+            open={(t) => navigate(t as Tab)}
+            stamp={v}
+          />
         )}
-
-        {tab === 'locks' && (
-          <div className="nejGrid">
-            <section className="nejCard">
-              <h3>{tabName.locks}</h3>
-              <p>
-                {bi(
-                  'Nothing dated on or before the lock date can be posted. Only the owner can reopen.',
-                  'लॉक तारीख तक की कोई एंट्री पोस्ट नहीं होगी। केवल मालिक दोबारा खोल सकते हैं।',
-                )}
-              </p>
-              <div className="nejList">
-                {v.locks.map((l) => (
-                  <div className="erpRow" key={l.unit + l.module}>
-                    <b>{unitName(l.unit)}</b>
-                    <span>{l.module}</span>
-                    <span>{l.lockedThrough}</span>
-                  </div>
-                ))}
+        {SETUP_TABS.has(tab) && (
+          <div className="nejStats">
+            {[
+              [tabName.units, v.units.length],
+              [tabName.sites, v.sites.length],
+              [bi('Styles', 'स्टाइल'), v.styles],
+              [tabName.series, v.series.length],
+            ].map(([k, n]) => (
+              <div key={String(k)}>
+                <span>{k}</span>
+                <strong>{n}</strong>
               </div>
-            </section>
-            <form
-              className="nejCard"
-              onSubmit={(e) => {
-                const { get } = form(e);
-                void send(
-                  {
-                    action: 'lock',
-                    unit: get('unit'),
-                    module: get('module'),
-                    lockedThrough: get('date'),
-                  },
-                  bi('Lock saved', 'लॉक सहेजा गया'),
-                );
-              }}
-            >
-              <h3>{bi('Close a period', 'पीरियड बंद करें')}</h3>
-              <Labelled label={tabName.units}>
-                <select name="unit" required>
-                  {v.units.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.code}
-                    </option>
-                  ))}
-                </select>
-              </Labelled>
-              <Labelled label={bi('Module', 'मॉड्यूल')}>
-                <select name="module">
-                  <option value="inventory">{bi('Inventory', 'इन्वेंटरी')}</option>
-                  <option value="finance">{bi('Finance', 'फ़ाइनेंस')}</option>
-                </select>
-              </Labelled>
-              <Labelled label={bi('Locked through', 'इस तारीख तक लॉक')}>
-                <input name="date" type="date" required />
-              </Labelled>
-              <button className="primary" disabled={!v.units.length}>
-                {bi('Save', 'सहेजें')}
-              </button>
-            </form>
+            ))}
           </div>
         )}
-
-        {tab === 'items' && (
-          <ItemsTab
-            bi={bi}
-            first={styles}
-            more={moreStyles}
-            send={send}
-            call={call}
-            refresh={refresh}
-          />
-        )}
-        {tab === 'vendors' && (
-          <VendorsTab
-            bi={bi}
-            vendors={v.vendors}
-            send={send}
-            call={call}
-            styles={styles}
-          />
-        )}
-        {tab === 'purchase' && (
-          <PurchaseTab
-            bi={bi}
-            units={v.units}
-            sites={v.sites}
-            vendors={v.vendors}
-            send={send}
-            call={call}
-            pos={docs.po}
-            grcs={docs.grc}
-            reload={() => void loadDocs()}
-          />
-        )}
-        {tab === 'transfers' && (
-          <TransfersTab
-            bi={bi}
-            units={v.units}
-            sites={v.sites}
-            send={send}
-            call={call}
-            transfers={docs.transfer}
-            reload={() => void loadDocs()}
-          />
-        )}
-        {tab === 'stock' && (
-          <>
-            <StockTab bi={bi} sites={v.sites} call={call} />
-            <OpeningStockCard bi={bi} sites={v.sites} call={call} />
-            <StockCountCard bi={bi} sites={v.sites} call={call} />
-            <BinsCard bi={bi} sites={v.sites} call={call} />
-          </>
-        )}
-        {tab === 'sales' && (
-          <SalesTab
-            bi={bi}
-            units={v.units}
-            sites={v.sites}
-            accounts={v.accounts}
-            call={call}
-          />
-        )}
-        {tab === 'production' && (
-          <>
-            <ProductionTab
+        <fieldset key={org} disabled={busy}>
+          {manages && tab === 'dashboard' && (
+            <TodayCard
+              key={`today-${revision}`}
               bi={bi}
-              units={v.units}
-              sites={v.sites}
-              vendors={v.vendors}
               call={call}
+              open={(t) => navigate(t as Tab)}
             />
-            <CostSheetCard bi={bi} call={call} />
-          </>
-        )}
-        {tab === 'books' && (
-          <>
-            <BooksTab
-              bi={bi}
-              units={v.units}
-              accounts={v.accounts}
-              role={v.role}
-              call={call}
-            />
-            {v.finance && (
-              <SettlementsCard
-                bi={bi}
-                sites={v.sites}
-                accounts={v.accounts}
-                call={call}
-              />
-            )}
-          </>
-        )}
-        {tab === 'reports' && (
-          <>
-            <ReportsTab
+          )}
+          {manages && tab === 'dashboard' && (
+            <ManagementTab
               key={revision}
               bi={bi}
               units={v.units}
               sites={v.sites}
               call={call}
             />
-            <RestockCard bi={bi} sites={v.sites} call={call} />
-            <ShoppersCard bi={bi} sites={v.sites} call={call} />
-            <SalespersonSalesCard bi={bi} sites={v.sites} call={call} />
-            {manages && <PrivacyCard bi={bi} call={call} />}
-            {manages && <BreachCard bi={bi} call={call} />}
-            {manages && (
-              <details
-                className="nejCard"
-                open={showLab}
-                onToggle={(e) => setShowLab(e.currentTarget.open)}
-              >
-                <summary>{bi('Provider sandbox', 'प्रदाता सैंडबॉक्स')}</summary>
-                {showLab && <ProviderLab hi={hi} />}
-              </details>
-            )}
-          </>
-        )}
-        {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}
-        {tab === 'promotions' && (
-          <>
-            <PromotionsTab
+          )}
+          {tab === 'team' && (
+            <WorkspaceTab
+              key={revision}
               bi={bi}
-              sites={v.sites}
+              call={call}
+              backOffice={role !== 'manager' && role !== 'member'}
+            />
+          )}
+          {manages && tab === 'planning' && (
+            <RestockCard bi={bi} sites={v.sites} call={call} />
+          )}
+          {manages && tab === 'units' && (
+            <div className="nejGrid">
+              <section className="nejCard">
+                <h3>{tabName.units}</h3>
+                <p>
+                  {bi(
+                    'One per GSTIN. Code and GSTIN cannot change after creation. A shop not registered for GST, or on the composition scheme, prints a bill of supply with no GST.',
+                    'हर GSTIN के लिए एक। बनने के बाद कोड और GSTIN नहीं बदलते। GST में पंजीकृत न हो या कंपोज़िशन योजना में हो, तो बिना GST का बिल ऑफ़ सप्लाई छपता है।',
+                  )}
+                </p>
+                <div className="nejList">
+                  {v.units.map((u) => (
+                    <div className="erpRow" key={u.id}>
+                      <b>{u.code}</b>
+                      <span>{u.legalName}</span>
+                      <span>{u.gstin ?? bi('No GSTIN', 'GSTIN नहीं')}</span>
+                      <span>{schemeName(u.gstScheme ?? 'regular')}</span>
+                      <span>
+                        {bi('State', 'राज्य')} {u.stateCode}
+                      </span>
+                      <details>
+                        <summary>
+                          {u.pin
+                            ? `${u.city ?? ''} ${u.pin}`
+                            : bi('Add e-invoice address', 'ई-इनवॉइस पता जोड़ें')}
+                        </summary>
+                        <form
+                          aria-label={bi('E-invoice address', 'ई-इनवॉइस पता')}
+                          onSubmit={(e) => {
+                            const { get } = form(e);
+                            void send(
+                              {
+                                action: 'unit',
+                                id: u.id,
+                                version: u.version,
+                                code: u.code,
+                                legalName: u.legalName,
+                                ...(u.gstin
+                                  ? { gstin: u.gstin }
+                                  : { stateCode: u.stateCode }),
+                                ...(get('address')
+                                  ? { address: get('address') }
+                                  : {}),
+                                ...(get('city') ? { city: get('city') } : {}),
+                                ...(get('pin') ? { pin: get('pin') } : {}),
+                              },
+                              bi('Address saved', 'पता सहेजा गया'),
+                            );
+                          }}
+                        >
+                          <Labelled label={bi('Address', 'पता')}>
+                            <input
+                              name="address"
+                              maxLength={300}
+                              defaultValue={u.address ?? ''}
+                            />
+                          </Labelled>
+                          <Labelled label={bi('Town or city', 'शहर')}>
+                            <input
+                              name="city"
+                              minLength={3}
+                              maxLength={50}
+                              defaultValue={u.city ?? ''}
+                            />
+                          </Labelled>
+                          <Labelled label={bi('PIN code', 'पिन कोड')}>
+                            <input
+                              name="pin"
+                              pattern="[1-9][0-9]{5}"
+                              maxLength={6}
+                              inputMode="numeric"
+                              defaultValue={u.pin ?? ''}
+                            />
+                          </Labelled>
+                          <button>{bi('Save address', 'पता सहेजें')}</button>
+                        </form>
+                      </details>
+                      <details>
+                        <summary>
+                          {bi('GST registration', 'GST पंजीकरण')}
+                        </summary>
+                        <form
+                          aria-label={bi('GST registration', 'GST पंजीकरण')}
+                          onSubmit={(e) => {
+                            const { get } = form(e);
+                            void send(
+                              {
+                                action: 'unit',
+                                id: u.id,
+                                version: u.version,
+                                code: u.code,
+                                legalName: u.legalName,
+                                ...(u.gstin
+                                  ? { gstin: u.gstin }
+                                  : { stateCode: u.stateCode }),
+                                ...(u.address ? { address: u.address } : {}),
+                                ...(u.city ? { city: u.city } : {}),
+                                ...(u.pin ? { pin: u.pin } : {}),
+                                gstScheme: get('gstScheme'),
+                              },
+                              bi(
+                                'GST registration saved',
+                                'GST पंजीकरण सहेजा गया',
+                              ),
+                            );
+                          }}
+                        >
+                          <SchemePick
+                            bi={bi}
+                            value={u.gstScheme ?? 'regular'}
+                          />
+                          <button>{bi('Save', 'सहेजें')}</button>
+                        </form>
+                      </details>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <form
+                className="nejCard"
+                onSubmit={(e) => {
+                  const { get, el } = form(e);
+                  void send(
+                    {
+                      action: 'unit',
+                      code: get('code'),
+                      legalName: get('legalName'),
+                      ...(get('gstin')
+                        ? { gstin: get('gstin') }
+                        : { stateCode: get('stateCode') }),
+                      ...(get('address') ? { address: get('address') } : {}),
+                      ...(get('city') ? { city: get('city') } : {}),
+                      ...(get('pin') ? { pin: get('pin') } : {}),
+                      gstScheme: get('gstScheme'),
+                    },
+                    bi('Legal entity saved', 'इकाई सहेजी गई'),
+                  ).then((ok) => ok && el.reset());
+                }}
+              >
+                <h3>{bi('Add legal entity', 'इकाई जोड़ें')}</h3>
+                <Labelled label={bi('Code (e.g. MH)', 'कोड (जैसे MH)')}>
+                  <input name="code" required maxLength={12} />
+                </Labelled>
+                <Labelled label={bi('Legal name', 'कानूनी नाम')}>
+                  <input name="legalName" required maxLength={100} />
+                </Labelled>
+                <Labelled label="GSTIN">
+                  <input
+                    name="gstin"
+                    maxLength={15}
+                    placeholder="27AAPFU0939F1ZV"
+                  />
+                </Labelled>
+                <Labelled
+                  label={bi(
+                    'State code (only if no GSTIN)',
+                    'राज्य कोड (GSTIN न हो तब)',
+                  )}
+                >
+                  <input name="stateCode" maxLength={2} inputMode="numeric" />
+                </Labelled>
+                <SchemePick bi={bi} value="regular" />
+                <Labelled label={bi('Address', 'पता')}>
+                  <input name="address" maxLength={300} />
+                </Labelled>
+                <Labelled label={bi('Town or city', 'शहर')}>
+                  <input name="city" minLength={3} maxLength={50} />
+                </Labelled>
+                <Labelled label={bi('PIN code', 'पिन कोड')}>
+                  <input
+                    name="pin"
+                    pattern="[1-9][0-9]{5}"
+                    maxLength={6}
+                    inputMode="numeric"
+                  />
+                </Labelled>
+                <button className="primary">{bi('Save', 'सहेजें')}</button>
+              </form>
+              <GstRatesCard bi={bi} call={call} today={todayIst()} />
+            </div>
+          )}
+
+          {tab === 'sites' && (
+            <div className="nejGrid">
+              <section className="nejCard">
+                <h3>{tabName.sites}</h3>
+                <div className="nejList">
+                  {v.sites.map((s) => (
+                    <div className="erpRow" key={s.id}>
+                      <b>{s.code}</b>
+                      <span>{s.name}</span>
+                      <span>
+                        {kindName[s.kind as keyof typeof kindName] ?? s.kind}
+                      </span>
+                      <span>
+                        {unitName(s.unit)} · {s.city ?? s.stateCode}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <form
+                className="nejCard"
+                onSubmit={(e) => {
+                  const { get, el } = form(e);
+                  void send(
+                    {
+                      action: 'site',
+                      unit: get('unit'),
+                      code: get('code'),
+                      name: get('name'),
+                      kind: get('kind'),
+                      stateCode: get('stateCode'),
+                      ...(get('city') ? { city: get('city') } : {}),
+                      policy: {
+                        negativeStock: get('negativeStock') === 'on',
+                        maxManualDiscountBp: Math.round(
+                          Number(get('discount') || 0) * 100,
+                        ),
+                        roundTo: get('roundTo') === 'on' ? 'rupee' : 'paise',
+                        dayEndRequired: get('dayEnd') === 'on',
+                        paymentModes: [
+                          'cash',
+                          'card',
+                          'upi',
+                          'gift_voucher',
+                          'wallet',
+                          'credit',
+                        ].filter((m) => get('mode_' + m) === 'on'),
+                        pettyCashHeads: split(get('petty')).slice(0, 30),
+                      },
+                    },
+                    bi('Site saved', 'साइट सहेजी गई'),
+                  ).then((ok) => ok && el.reset());
+                }}
+              >
+                <h3>{bi('Add store or warehouse', 'स्टोर या गोदाम जोड़ें')}</h3>
+                <Labelled label={tabName.units}>
+                  <select name="unit" required>
+                    {v.units.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.code} · {u.legalName}
+                      </option>
+                    ))}
+                  </select>
+                </Labelled>
+                <Labelled label={bi('Code', 'कोड')}>
+                  <input name="code" required maxLength={12} />
+                </Labelled>
+                <Labelled label={bi('Name', 'नाम')}>
+                  <input name="name" required maxLength={80} />
+                </Labelled>
+                <Labelled label={bi('Type', 'प्रकार')}>
+                  <select name="kind">
+                    {siteKind.options.map((k) => (
+                      <option key={k} value={k}>
+                        {kindName[k]}
+                      </option>
+                    ))}
+                  </select>
+                </Labelled>
+                <Labelled label={bi('State code', 'राज्य कोड')}>
+                  <input
+                    name="stateCode"
+                    required
+                    maxLength={2}
+                    inputMode="numeric"
+                  />
+                </Labelled>
+                <Labelled label={bi('City', 'शहर')}>
+                  <input name="city" maxLength={60} />
+                </Labelled>
+                <Labelled
+                  label={bi(
+                    'Max manual discount at counter (%)',
+                    'काउंटर पर अधिकतम छूट (%)',
+                  )}
+                >
+                  <input
+                    name="discount"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    defaultValue={0}
+                  />
+                </Labelled>
+                <label>
+                  <input name="negativeStock" type="checkbox" />{' '}
+                  {bi(
+                    'Allow billing below zero stock',
+                    'शून्य से कम स्टॉक पर बिलिंग की अनुमति',
+                  )}
+                </label>
+                <label>
+                  <input name="roundTo" type="checkbox" defaultChecked />{' '}
+                  {bi('Round bills to the rupee', 'बिल को रुपये में राउंड करें')}
+                </label>
+                <label>
+                  <input name="dayEnd" type="checkbox" defaultChecked />{' '}
+                  {bi(
+                    'Billing needs an open day (day-end cash count)',
+                    'बिलिंग के लिए दिन खुला होना ज़रूरी (दिन-अंत नकद गिनती)',
+                  )}
+                </label>
+                <fieldset className="posChecks">
+                  <legend>
+                    {bi(
+                      'Payment modes at the counter',
+                      'काउंटर पर भुगतान के तरीके',
+                    )}
+                  </legend>
+                  {(
+                    [
+                      ['cash', 'Cash', 'नकद', true],
+                      ['card', 'Card', 'कार्ड', true],
+                      ['upi', 'UPI', 'UPI', true],
+                      ['gift_voucher', 'Gift voucher', 'गिफ़्ट वाउचर', false],
+                      ['wallet', 'Wallet', 'वॉलेट', false],
+                      ['credit', 'On account', 'उधार', false],
+                    ] as const
+                  ).map(([m, en, h, on]) => (
+                    <label key={m}>
+                      <input
+                        name={'mode_' + m}
+                        type="checkbox"
+                        defaultChecked={on}
+                      />{' '}
+                      {bi(en, h)}
+                    </label>
+                  ))}
+                </fieldset>
+                <Labelled
+                  label={bi(
+                    'Petty cash heads, comma separated (blank = any)',
+                    'छोटे खर्च के मद, कॉमा से अलग (खाली = कोई भी)',
+                  )}
+                >
+                  <input name="petty" maxLength={600} />
+                </Labelled>
+                <button className="primary" disabled={!v.units.length}>
+                  {bi('Save', 'सहेजें')}
+                </button>
+              </form>
+              {manages && <SalespeopleCard bi={bi} call={call} />}
+              {manages && <ConnectionsCard bi={bi} call={call} />}
+              {manages && (
+                <ChannelSalesCard bi={bi} call={call} sites={v.sites} />
+              )}
+            </div>
+          )}
+
+          {tab === 'series' && (
+            <SeriesTab v={v} bi={bi} send={send} unitName={unitName} />
+          )}
+
+          {tab === 'locks' && (
+            <div className="nejGrid">
+              <section className="nejCard">
+                <h3>{tabName.locks}</h3>
+                <p>
+                  {bi(
+                    'Nothing dated on or before the lock date can be posted. Only the owner can reopen.',
+                    'लॉक तारीख तक की कोई एंट्री पोस्ट नहीं होगी। केवल मालिक दोबारा खोल सकते हैं।',
+                  )}
+                </p>
+                <div className="nejList">
+                  {v.locks.map((l) => (
+                    <div className="erpRow" key={l.unit + l.module}>
+                      <b>{unitName(l.unit)}</b>
+                      <span>{l.module}</span>
+                      <span>{l.lockedThrough}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <form
+                className="nejCard"
+                onSubmit={(e) => {
+                  const { get } = form(e);
+                  void send(
+                    {
+                      action: 'lock',
+                      unit: get('unit'),
+                      module: get('module'),
+                      lockedThrough: get('date'),
+                    },
+                    bi('Lock saved', 'लॉक सहेजा गया'),
+                  );
+                }}
+              >
+                <h3>{bi('Close a period', 'पीरियड बंद करें')}</h3>
+                <Labelled label={tabName.units}>
+                  <select name="unit" required>
+                    {v.units.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.code}
+                      </option>
+                    ))}
+                  </select>
+                </Labelled>
+                <Labelled label={bi('Module', 'मॉड्यूल')}>
+                  <select name="module">
+                    <option value="inventory">
+                      {bi('Inventory', 'इन्वेंटरी')}
+                    </option>
+                    <option value="finance">{bi('Finance', 'फ़ाइनेंस')}</option>
+                  </select>
+                </Labelled>
+                <Labelled label={bi('Locked through', 'इस तारीख तक लॉक')}>
+                  <input name="date" type="date" required />
+                </Labelled>
+                <button className="primary" disabled={!v.units.length}>
+                  {bi('Save', 'सहेजें')}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {tab === 'items' && (
+            <ItemsTab
+              bi={bi}
+              first={styles}
+              more={moreStyles}
+              send={send}
+              call={call}
+              refresh={refresh}
+            />
+          )}
+          {tab === 'vendors' && (
+            <VendorsTab
+              bi={bi}
+              vendors={v.vendors}
+              send={send}
+              call={call}
               styles={styles}
+            />
+          )}
+          {tab === 'purchase' && (
+            <PurchaseTab
+              bi={bi}
+              units={v.units}
+              sites={v.sites}
+              vendors={v.vendors}
+              send={send}
+              call={call}
+              pos={docs.po}
+              grcs={docs.grc}
+              reload={() => void loadDocs()}
+            />
+          )}
+          {tab === 'transfers' && (
+            <TransfersTab
+              bi={bi}
+              units={v.units}
+              sites={v.sites}
+              send={send}
+              call={call}
+              transfers={docs.transfer}
+              reload={() => void loadDocs()}
+            />
+          )}
+          {tab === 'stock' && (
+            <>
+              <StockTab bi={bi} sites={v.sites} call={call} />
+              <OpeningStockCard bi={bi} sites={v.sites} call={call} />
+              <StockCountCard bi={bi} sites={v.sites} call={call} />
+              <BinsCard bi={bi} sites={v.sites} call={call} />
+            </>
+          )}
+          {tab === 'sales' && (
+            <SalesTab
+              bi={bi}
+              units={v.units}
+              sites={v.sites}
+              accounts={v.accounts}
               call={call}
             />
-            <LoyaltyCard bi={bi} call={call} />
-          </>
+          )}
+          {tab === 'production' && (
+            <>
+              <ProductionTab
+                bi={bi}
+                units={v.units}
+                sites={v.sites}
+                vendors={v.vendors}
+                call={call}
+              />
+              <CostSheetCard bi={bi} call={call} />
+            </>
+          )}
+          {tab === 'books' && (
+            <>
+              <BooksTab
+                bi={bi}
+                units={v.units}
+                accounts={v.accounts}
+                role={v.role}
+                call={call}
+              />
+              {v.finance && (
+                <SettlementsCard
+                  bi={bi}
+                  sites={v.sites}
+                  accounts={v.accounts}
+                  call={call}
+                />
+              )}
+            </>
+          )}
+          {tab === 'reports' && (
+            <>
+              <ReportsTab
+                key={revision}
+                bi={bi}
+                units={v.units}
+                sites={v.sites}
+                call={call}
+              />
+              <RestockCard bi={bi} sites={v.sites} call={call} />
+              <ShoppersCard bi={bi} sites={v.sites} call={call} />
+              <SalespersonSalesCard bi={bi} sites={v.sites} call={call} />
+              {manages && <PrivacyCard bi={bi} call={call} />}
+              {manages && <BreachCard bi={bi} call={call} />}
+              {manages && (
+                <details
+                  className="nejCard"
+                  open={showLab}
+                  onToggle={(e) => setShowLab(e.currentTarget.open)}
+                >
+                  <summary>{bi('Provider sandbox', 'प्रदाता सैंडबॉक्स')}</summary>
+                  {showLab && <ProviderLab hi={hi} />}
+                </details>
+              )}
+            </>
+          )}
+          {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}
+          {tab === 'promotions' && (
+            <>
+              <PromotionsTab
+                bi={bi}
+                sites={v.sites}
+                styles={styles}
+                call={call}
+              />
+              <LoyaltyCard bi={bi} call={call} />
+            </>
+          )}
+          {tab === 'counter' && (
+            <CounterTab
+              bi={bi}
+              sites={v.sites}
+              call={call}
+              canTest={manages}
+              privacy={v.privacy}
+            />
+          )}
+          {tab === 'day' && (
+            <DayTab
+              bi={bi}
+              sites={v.sites}
+              call={call}
+              canClose={manages || v.role === 'manager'}
+              manages={manages}
+            />
+          )}
+          {tab === 'finance' && (
+            <FinanceTab
+              bi={bi}
+              ready={v.finance}
+              isOwner={v.role === 'owner'}
+              units={v.units}
+              vendors={v.vendors}
+              accounts={v.accounts}
+              send={send}
+              call={call}
+            />
+          )}
+        </fieldset>
+        {manages && !offline && tab === 'dashboard' && (
+          <ExpertHelp topic="erp" compact />
         )}
-        {tab === 'counter' && (
-          <CounterTab
-            bi={bi}
-            sites={v.sites}
-            call={call}
-            canTest={manages}
-            privacy={v.privacy}
-          />
-        )}
-        {tab === 'day' && (
-          <DayTab
-            bi={bi}
-            sites={v.sites}
-            call={call}
-            canClose={manages || v.role === 'manager'}
-            manages={manages}
-          />
-        )}
-        {tab === 'finance' && (
-          <FinanceTab
-            bi={bi}
-            ready={v.finance}
-            isOwner={v.role === 'owner'}
-            units={v.units}
-            vendors={v.vendors}
-            accounts={v.accounts}
-            send={send}
-            call={call}
-          />
-        )}
-      </fieldset>
+      </div>
     </main>
   );
 }
