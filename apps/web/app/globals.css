@@ -8,8 +8,12 @@
   box-sizing: border-box;
 }
 html {
-  scroll-behavior: smooth;
   scroll-padding-top: 2rem;
+}
+/* Glide only on the marketing pages; working screens scroll natively so
+   jumps and keyboard scrolling feel instant. */
+html:not(:has(.erpShell)) {
+  scroll-behavior: smooth;
 }
 body {
   margin: 0;
@@ -770,6 +774,23 @@ summary:focus-visible {
 .traderConciergeBanner h3 {
   margin-bottom: 0.25rem;
 }
+/* Custom work is offered quietly, folded under the shop's own modules. */
+.traderConciergeBanner > summary {
+  grid-column: 1 / -1;
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.traderConciergeBanner:not([open]) {
+  padding-block: 0.6rem;
+}
+.traderTileGo {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent, currentColor);
+}
 .traderConciergeLinks {
   display: flex;
   flex-wrap: wrap;
@@ -940,13 +961,22 @@ summary:focus-visible {
   cursor: pointer;
   font: inherit;
 }
-.nav-install {
+/* It shares .utility with the round icon buttons, so undo their fixed 40px
+   circle: the pill grows to fit its icon and words. */
+.utility.nav-install {
+  width: auto;
+  height: 40px;
+  min-width: 40px;
+  flex-shrink: 0;
   border: 1px solid currentColor;
   border-radius: 999px;
-  padding: 0.3rem 0.7rem;
+  padding: 0 0.85rem;
   background: transparent;
   color: inherit;
   white-space: nowrap;
+}
+.utility.nav-install svg {
+  flex-shrink: 0;
 }
 .install-help {
   position: fixed;
@@ -975,8 +1005,8 @@ summary:focus-visible {
   cursor: pointer;
 }
 @media (max-width: 640px) {
-  .nav-install {
-    padding: 0.3rem 0.5rem;
+  .utility.nav-install {
+    padding: 0 0.6rem;
     font-size: 0.85rem;
   }
 }

@@ -1,0 +1,357 @@
+/*
+ * ERP app shell: a steady side menu grouped by the trader's day, a slim top
+ * bar that names the screen, and the screen itself starting at the top.
+ * Tokens here are the base for the rest of the ERP screens.
+ */
+.erpShell {
+  --erp-ok: #1d7a4d;
+  --erp-warn: #9a6200;
+  --erp-bad: #b3261e;
+  --erp-radius-s: 6px;
+  --erp-radius-m: 10px;
+  --erp-fast: 120ms;
+  --erp-slow: 180ms;
+  --erp-ease: cubic-bezier(0.2, 0, 0, 1);
+  --erp-side: 15rem;
+  width: min(1440px, 96vw);
+  display: grid;
+  grid-template-columns: var(--erp-side) minmax(0, 1fr);
+  grid-template-areas:
+    'top top'
+    'side main';
+  column-gap: 2rem;
+  align-items: start;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+[data-theme='dark'] .erpShell {
+  --erp-ok: #7ad3a5;
+  --erp-warn: #f0c063;
+  --erp-bad: #ff9a8f;
+}
+
+/* Top bar: stays in view, names the screen the user is on. */
+.erpShell > header.erpTop {
+  grid-area: top;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 0.7rem 0;
+  background: var(--background);
+}
+.erpTitle {
+  display: grid;
+  line-height: 1.2;
+}
+.erpTitle small {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #5b6660);
+}
+.erpTitle strong {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+/* Side menu. */
+.erpShell > nav.erpSide {
+  grid-area: side;
+  position: sticky;
+  top: 4.75rem;
+  max-height: calc(100dvh - 5.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 1rem;
+  padding: 1rem 0.25rem 2rem 0;
+  white-space: normal;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.erpShell > nav.erpSide:hover,
+.erpShell > nav.erpSide:focus-within {
+  scrollbar-color: var(--line) transparent;
+}
+.erpSide > [role='group'] {
+  display: grid;
+  gap: 2px;
+}
+.erpGroup {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted, #5b6660);
+  padding: 0 0.75rem 0.25rem;
+}
+.erpShell .erpSide button {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 40px;
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--erp-radius-s);
+  font-weight: 500;
+  color: var(--foreground);
+  transition:
+    background-color var(--erp-fast) var(--erp-ease),
+    color var(--erp-fast) var(--erp-ease);
+}
+.erpShell .erpSide button:hover {
+  background: var(--tint);
+}
+.erpShell .erpSide button[aria-pressed='true'] {
+  background: var(--gem);
+  color: var(--background);
+  font-weight: 600;
+}
+.erpShell .erpTabCount {
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.erpMain {
+  grid-area: main;
+  min-width: 0;
+  padding-top: 1rem;
+}
+
+/* Calm, readable scrollbars inside the ERP. */
+.erpShell :is(ul, ol, div, section)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.erpShell :is(ul, ol, div, section)::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 8px;
+}
+
+/* Setup guide: the bar shows progress even at zero. */
+.erpShell .erpGuide progress {
+  appearance: none;
+  height: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--tint);
+  overflow: hidden;
+}
+.erpShell .erpGuide progress::-webkit-progress-bar {
+  background: var(--tint);
+}
+.erpShell .erpGuide progress::-webkit-progress-value {
+  background: var(--gem);
+  border-radius: 6px;
+}
+.erpShell .erpGuide progress::-moz-progress-bar {
+  background: var(--gem);
+}
+
+/* Team workspace: Note / Task choices sit on one line. */
+.erpShell .erpWsKind label {
+  white-space: nowrap;
+}
+.erpShell .erpWsKind input {
+  width: auto;
+  min-height: 0;
+}
+
+/* Amounts line up in columns everywhere. */
+.erpShell :is(td, th, output, strong, b) {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Focus is always visible for keyboard users. */
+.erpShell :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--gem);
+  outline-offset: 2px;
+}
+
+/* Tablets and phones: the menu becomes a row above the screen. */
+@media (max-width: 960px) {
+  .erpShell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'top'
+      'side'
+      'main';
+  }
+  .erpShell > nav.erpSide {
+    position: static;
+    max-height: none;
+    display: flex;
+    gap: 0.75rem;
+    overflow-x: auto;
+    padding: 0.25rem 0 0.5rem;
+    scrollbar-width: none;
+  }
+  .erpSide > [role='group'] {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .erpShell .erpSide button {
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .erpShell * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Fold-out sections keep a comfortable touch target at the smaller size. */
+.erpShell summary {
+  min-height: 32px;
+  padding-block: 0.3rem;
+  cursor: pointer;
+}
+
+/* Home: "Aaj ka hisaab". Big figures, plain words, what is waiting. */
+.erpToday {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: var(--erp-radius-m);
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+.erpTodayHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.erpTodayHead h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.erpTodayHead span {
+  color: var(--muted, #5b6660);
+  font-size: 0.875rem;
+}
+.erpTodayFigures {
+  display: grid;
+  grid-template-columns: 2fr repeat(3, 1fr);
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.erpTodayFigures > div {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--erp-radius-m);
+  background: var(--background);
+}
+.erpTodayFigures dt {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted, #5b6660);
+}
+.erpTodayFigures dd {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.erpTodayFigures .erpTodayMain {
+  background: var(--gem);
+  border-color: var(--gem);
+  color: var(--background);
+}
+.erpTodayFigures .erpTodayMain dt,
+.erpTodayFigures .erpTodayMain .erpTodayNote {
+  color: inherit;
+  opacity: 0.85;
+}
+.erpTodayFigures .erpTodayMain dd {
+  font-size: 2rem;
+}
+.erpTodayFigures .erpTodayMain dd.erpTodayNote {
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.erpTodayStores,
+.erpTodayWaits {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.erpTodayStores li,
+.erpTodayWaits li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.erpToday h3 {
+  font-size: 1rem;
+  margin: 0.5rem 0;
+}
+.erpTodayWaits li span::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 0.6rem;
+  border-radius: 50%;
+  background: var(--erp-warn);
+}
+.erpTodayClear {
+  color: var(--erp-ok);
+  font-weight: 600;
+}
+.erpTodaySkeleton {
+  height: 7rem;
+  border-radius: var(--erp-radius-m);
+  background: var(--tint);
+}
+@media (max-width: 760px) {
+  .erpTodayFigures {
+    grid-template-columns: 1fr 1fr;
+  }
+  .erpTodayFigures .erpTodayMain {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Forms: fields as wide as what goes in them, not the whole card. */
+.erpShell :is(input[type='date'], input[type='month']) {
+  max-width: 13rem;
+}
+.erpShell input[type='number'] {
+  max-width: 14rem;
+}
+.erpShell textarea {
+  line-height: 1.5;
+}
+.erpShell :is(input, select, textarea) {
+  transition: border-color var(--erp-fast) var(--erp-ease);
+}
+.erpShell :is(input, select, textarea):hover {
+  border-color: color-mix(in srgb, var(--gem) 45%, var(--line));
+}
+
+/* Tables: a quiet highlight on the row under the pointer. */
+.erpShell .erpMain tbody tr:hover {
+  background: color-mix(in srgb, var(--tint) 55%, transparent);
+}
+@media print {
+  .erpShell > header.erpTop,
+  .erpShell > nav.erpSide {
+    display: none;
+  }
+  .erpShell {
+    display: block;
+  }
+}

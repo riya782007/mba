@@ -100,8 +100,11 @@ export async function readBill(
   enabled: readonly Vision[],
   send: Send,
 ) {
+  // The reader that just worked goes first in the next pass, so a slow or
+  // refusing reader costs its wait once per bill, not once per pass.
+  let order = [...enabled];
   async function pass(image: string, prompt: string, contextImage?: string) {
-    for (const p of enabled) {
+    for (const p of order) {
       const draft = await attempt(
         p,
         send,
@@ -109,9 +112,21 @@ export async function readBill(
         instructions + prompt,
         contextImage,
       );
-      if (draft) return draft;
+      if (draft) {
+        order = [p, ...order.filter((x) => x !== p)];
+        return draft;
+      }
     }
     return undefined;
+  }
+  // Extra passes only improve a draft we already have; if they fail or run
+  // out of time, the shop still gets the first reading.
+  async function extra(image: string, prompt: string, contextImage?: string) {
+    try {
+      return await pass(image, prompt, contextImage);
+    } catch {
+      return undefined;
+    }
   }
   const base = await pass(photo.image, '');
   if (!base)
@@ -126,7 +141,7 @@ export async function readBill(
     const lines: z.infer<typeof billDraft>['lines'] = [];
     const seenSr = new Set<string>();
     for (const image of photo.strips) {
-      const part = await pass(
+      const part = await extra(
         image,
         ' Image 1 is the whole page for column headings and layout; Image 2 is the strip to read. Read every value under its own column heading (Qty under Qty, Rate under Rate, Box under Box) and return only complete item rows visible in Image 2.',
         photo.image,
@@ -146,7 +161,7 @@ export async function readBill(
     if (lines.length > base.lines.length && lines.length <= 250)
       draft = { ...base, lines };
   }
-  const proof = await pass(
+  const proof = await extra(
     photo.image,
     ' Proofread this untrusted draft against the original. Recheck each digit and printed total. Return the entire corrected JSON. ' +
       JSON.stringify(draft),

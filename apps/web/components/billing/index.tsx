@@ -13,7 +13,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 
-import { playSfx } from '../../lib/sfx';
+import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ThemeToggle } from '../theme-toggle';
 import {
@@ -32,7 +32,9 @@ import { useHidWedge } from './hid-wedge';
 import { History, Khata, Receipt } from './history';
 import { type Pending, pending } from './outbox';
 import { Camera } from './scanner';
-import { Settings } from './settings';
+import { type Section, Settings } from './settings';
+import { itemMatches } from './suggestions';
+import { SymbolIcon } from './symbol';
 
 type Kind = 'cash' | 'gst' | 'estimate' | 'order' | 'openReturn';
 type Edit = { action: 'convert' | 'replace' | 'edit'; doc: DocumentRow };
@@ -52,9 +54,39 @@ export function Counter({ org }: { org: string }) {
   const [view, set] = useState<BillingView>(),
     [tab, go] = useState('counter'),
     [large, scale] = useState(false),
+    [added, markAdded] = useState(''),
     [notice, say] = useState(''),
     [doc, select] = useState<string>(),
     [busy, wait] = useState(false);
+  const [section, openSection] = useState<Section>('seller'),
+    [dirty, mark] = useState(false),
+    [sound, setSound] = useState(false),
+    [highlight, highlightItem] = useState(-1);
+  useEffect(() => setSound(isSfxEnabled()), []);
+  // A short glow on the bill line a scan just added or increased, so the
+  // cashier sees it landed without reading the list.
+  useEffect(() => {
+    if (!added) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document
+      .querySelector<HTMLElement>('.pos .row.just-added')
+      ?.animate(
+        [
+          { backgroundColor: 'var(--pos-added, #d8efe1)' },
+          { backgroundColor: 'transparent' },
+        ],
+        { duration: 700, easing: 'ease-out' },
+      );
+  }, [added]);
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
   const url = '/api/me/billing/' + org;
   const [input, edit] = useState(blank),
     [current, link] = useState<Edit>(),
@@ -108,6 +140,8 @@ export function Counter({ org }: { org: string }) {
     type('cash');
     order('cod');
     search('');
+    highlightItem(-1);
+    setLastFailedScan('');
     chooseRack(null);
     explain('');
     payout('');
@@ -243,12 +277,22 @@ export function Counter({ org }: { org: string }) {
       e.preventDefault();
       el('staff')?.focus();
     }
+    if (e.key === 'F8') {
+      e.preventDefault();
+      el('payfull')?.click();
+    }
+    if (e.key === 'F9') {
+      e.preventDefault();
+      el('splitpay')?.click();
+    }
     if (e.key === 'F10') {
       e.preventDefault();
       el('finish')?.click();
     }
     if (e.key === 'Escape') {
       search('');
+      highlightItem(-1);
+      setLastFailedScan('');
       chooseRack(null);
       video(false);
     }
@@ -304,6 +348,8 @@ export function Counter({ org }: { org: string }) {
     explain('');
     payout('');
     search('');
+    highlightItem(-1);
+    setLastFailedScan('');
     select(undefined);
     go('counter');
     pay([]);
@@ -312,12 +358,10 @@ export function Counter({ org }: { org: string }) {
   }
   const find = (l: Line) =>
     products.find((s) => s.variant === l.variant && s.rack === l.rack);
-  const matches = products.filter((p) =>
-    [p.name, p.sku, p.article, p.colour]
-      .join(' ')
-      .toLowerCase()
-      .includes(q.toLowerCase().trim()),
-  );
+  const matches = bundle
+    ? products.filter((p) => p.sku === bundle.sku)
+    : itemMatches(products, q);
+  const suggested = q.trim() ? matches.slice(0, 6) : [];
   const change = (i: number, p: Partial<Line>) =>
     patch({ lines: input.lines.map((l, j) => (i === j ? { ...l, ...p } : l)) });
   const add = (p: RackStock, raw?: string, pack = 1, price?: number) => {
@@ -356,7 +400,10 @@ export function Counter({ org }: { org: string }) {
             );
       return { ...old, lines };
     });
+    markAdded([p.variant, p.rack, raw ?? ''].join('|') + '|' + Date.now());
     search('');
+    highlightItem(-1);
+    setLastFailedScan('');
     chooseRack(null);
     say('');
     document.getElementById('scan')?.focus();
@@ -440,6 +487,11 @@ export function Counter({ org }: { org: string }) {
     }
   };
   wedgeLookupRef.current = lookup;
+  function pickItem(p: RackStock) {
+    if (bundle && p.sku === bundle.sku)
+      add(p, bundle.raw || undefined, bundle.pieces, bundle.rate);
+    else add(p);
+  }
   const client = v.customers.find((c) => c.id === input.customer);
   const taxed = kind === 'gst' || kind === 'order';
   const totals = (() => {
@@ -521,7 +573,10 @@ export function Counter({ org }: { org: string }) {
           ? 'issue'
           : 'finish';
   const nextTab = (k: string) => {
-    if (busy) return;
+    if (busy || (tab === k && !doc)) return;
+    if (dirty && !window.confirm(t('leavePrefs'))) return;
+    mark(false);
+    openSection('seller');
     select(undefined);
     go(k);
 
@@ -530,61 +585,73 @@ export function Counter({ org }: { org: string }) {
   return (
     <main className={'pos' + (large ? ' big' : '')} onKeyDown={shortcut}>
       <header>
-        <a href="/plans" className="wordmark">
-          <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-            <path fill="currentColor" d="M7 3h14l7 9-14 14L0 12z" />
-            <path
-              stroke="var(--background)"
-              fill="none"
-              d="M0 12h28M7 3l7 22 7-22M7 12l7-9 7 9"
-            />
-          </svg>
-          New Era Jewels
-        </a>
-        <div className="tools">
-          <span>{v.shop}</span>
-          <button
-            aria-pressed={large}
-            onClick={() => scale(!large)}
-            aria-label={'A+ ' + t('large')}
-          >
-            A+
-          </button>
-          <a
-            href={
-              '/' +
-              (locale === 'hi' ? 'en' : 'hi') +
-              '/billing?shop=' +
-              encodeURIComponent(org)
-            }
-          >
-            {locale === 'hi' ? 'EN' : 'हिंदी'}
-          </a>
-          <ThemeToggle initialTheme="light" />
+        <div className="pos-inner">
+          <span className="wordmark">
+            <SymbolIcon name="seller" size={22} />
+            {v.shop}
+          </span>
+          <div className="tools">
+            <span className="online" data-online={online}>
+              {t(online ? 'connected' : 'offline')}
+            </span>
+            <button
+              aria-label={t('sound')}
+              title={t('sound')}
+              aria-pressed={sound}
+              onClick={() => {
+                setSfxEnabled(!sound);
+                setSound(!sound);
+                if (!sound) playSfx('tap');
+              }}
+            >
+              <SymbolIcon name={sound ? 'sound' : 'muted'} />
+            </button>
+            <button
+              aria-pressed={large}
+              onClick={() => scale(!large)}
+              aria-label={'A+ ' + t('large')}
+            >
+              A+
+            </button>
+            <a
+              href={
+                '/' +
+                (locale === 'hi' ? 'en' : 'hi') +
+                '/billing?shop=' +
+                encodeURIComponent(org)
+              }
+            >
+              {locale === 'hi' ? 'EN' : 'हिंदी'}
+            </a>
+            <ThemeToggle initialTheme="light" />
+          </div>
         </div>
       </header>
       <nav>
-        {['counter', 'history', 'orders', 'khata', 'settings']
-          .filter((k) =>
-            k === 'counter'
-              ? v.active && (can('sell') || can('estimate'))
-              : k === 'settings'
-                ? v.active && can(k)
-                : can('history'),
-          )
-          .map((k) => (
-            <button
-              disabled={busy}
-              key={k}
-              aria-pressed={tab === k}
-              onClick={() => nextTab(k)}
-            >
-              {t(k)}
-            </button>
-          ))}
-        <span className="online">
-          {online ? '●' : '○'} {t(online ? 'connected' : 'offline')}
-        </span>
+        <div className="pos-inner">
+          {(['counter', 'history', 'orders', 'khata', 'settings'] as const)
+            .filter((k) =>
+              k === 'counter'
+                ? v.active && (can('sell') || can('estimate'))
+                : k === 'settings'
+                  ? v.active && can(k)
+                  : can('history'),
+            )
+            .map((k) => (
+              <button
+                disabled={busy}
+                key={k}
+                aria-pressed={tab === k}
+                onClick={() => nextTab(k)}
+              >
+                <SymbolIcon name={k} />
+                {t(k)}
+                {k === 'counter' && input.lines.length > 0 && (
+                  <span aria-hidden="true">{input.lines.length}</span>
+                )}
+              </button>
+            ))}
+        </div>
       </nav>
       {queue.length > 0 && (
         <div className="notice">
@@ -622,13 +689,19 @@ export function Counter({ org }: { org: string }) {
         </div>
       )}
       {(!v.active || notice || busy) && (
-        <p role="status" className="notice">
+        <p
+          role="status"
+          className="notice"
+          data-level={
+            busy ? 'pending' : notice === t('saved') ? 'ok' : 'attention'
+          }
+        >
           {!v.active ? t('onlyHistory') : busy ? t('working') : notice}
         </p>
       )}
       <fieldset disabled={busy}>
         {tab === 'counter' && v.active && (
-          <div className="work" key={epoch}>
+          <div className="work sale" key={epoch}>
             <article>
               <div className="bar">
                 <h1>{title}</h1>
@@ -660,8 +733,8 @@ export function Counter({ org }: { org: string }) {
                     ))}
                 </div>
               </div>
-              <div className="box">
-                <div className="fields">
+              <div className="box basket">
+                <div className="fields buyer-fields">
                   <Customer
                     v={v}
                     value={input.customer}
@@ -783,22 +856,80 @@ export function Counter({ org }: { org: string }) {
                   <input
                     id="scan"
                     value={q}
-                    placeholder={t('search')}
+                    placeholder={t('searchHint')}
+                    role="combobox"
+                    aria-autocomplete="list"
+                    autoComplete="off"
+                    aria-expanded={!!suggested.length}
+                    aria-controls={suggested.length ? 'pos-results' : undefined}
+                    aria-activedescendant={
+                      suggested[highlight] ? 'match-' + highlight : undefined
+                    }
                     aria-label={t('search')}
                     onChange={(e) => {
                       chooseRack(null);
                       search(e.target.value);
+                      highlightItem(-1);
+                      setLastFailedScan('');
                     }}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (
+                        suggested.length &&
+                        (e.key === 'ArrowDown' || e.key === 'ArrowUp')
+                      ) {
+                        e.preventDefault();
+                        const next =
+                          e.key === 'ArrowDown'
+                            ? (highlight + 1) % suggested.length
+                            : highlight <= 0
+                              ? suggested.length - 1
+                              : highlight - 1;
+                        highlightItem(next);
+                        document
+                          .getElementById('match-' + next)
+                          ?.scrollIntoView({
+                            block: 'nearest',
+                            behavior: 'instant',
+                          });
+                      }
                       if (e.key === 'Enter') {
                         e.preventDefault();
-                        lookup(e.currentTarget.value);
+                        const selected = suggested[highlight];
+                        if (selected) pickItem(selected);
+                        else lookup(e.currentTarget.value);
                       }
                     }}
                   />
                   <kbd>F2</kbd>
-                  <button onClick={() => video(!camera)}>{t('scan')}</button>
+                  <button onClick={() => video(!camera)}>
+                    <SymbolIcon name="scanner" />
+                    {t('scan')}
+                  </button>
                 </div>
+                {!!suggested.length && (
+                  <div role="listbox" id="pos-results" aria-label={t('stock')}>
+                    {suggested.map((p, i) => (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        id={'match-' + i}
+                        role="option"
+                        aria-selected={highlight === i}
+                        key={p.variant + p.rack}
+                        onClick={() => pickItem(p)}
+                      >
+                        <span>
+                          <b>{p.name}</b> · {p.article} {p.colour}
+                        </span>
+                        <small>
+                          {p.location} · {p.pieces}
+                        </small>
+                        <b>{rupees(priceOf(p))}</b>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {lastFailedScan && can('settings') && (
                   <div className="fields" style={{ marginTop: '6px' }}>
                     <small>
@@ -865,6 +996,7 @@ export function Counter({ org }: { org: string }) {
                 )}
                 <div className="bar">
                   <h2>
+                    <SymbolIcon name="cart" />
                     {t('cart')} · {input.lines.length}
                   </h2>
                   <b>
@@ -872,13 +1004,24 @@ export function Counter({ org }: { org: string }) {
                     {t('pieces')}
                   </b>
                 </div>
-                {!input.lines.length && <p className="empty">{t('empty')}</p>}
+                {!input.lines.length && (
+                  <p className="empty">
+                    <SymbolIcon name="scanner" size={25} />
+                    {t('empty')}
+                  </p>
+                )}
                 <div className="rows">
                   {input.lines.map((l, i) => {
                     const p = find(l);
                     return (
                       <div
-                        className="row"
+                        className={
+                          added.startsWith(
+                            [l.variant, l.rack, l.scan ?? ''].join('|') + '|',
+                          )
+                            ? 'row just-added'
+                            : 'row'
+                        }
                         key={[i, l.variant, l.rack, l.scan].join('-')}
                       >
                         <div className="item">
@@ -945,19 +1088,8 @@ export function Counter({ org }: { org: string }) {
               </div>
               <div className="tiles">
                 {matches.slice(0, 30).map((p) => (
-                  <button
-                    key={p.variant + p.rack}
-                    onClick={() =>
-                      bundle && p.sku === bundle.sku
-                        ? add(
-                            p,
-                            bundle.raw || undefined,
-                            bundle.pieces,
-                            bundle.rate,
-                          )
-                        : add(p)
-                    }
-                  >
+                  <button key={p.variant + p.rack} onClick={() => pickItem(p)}>
+                    <i aria-hidden="true">+</i>
                     <b>{p.name}</b>
                     <small>
                       {p.article} · {p.colour}
@@ -977,8 +1109,17 @@ export function Counter({ org }: { org: string }) {
               </div>
               {!matches.length && <p>{t('out')}</p>}
             </article>
-            <aside className="box">
-              <h2>{t('summary')}</h2>
+            <a className="jump" href="#checkout">
+              <span>
+                {t('billReview')} · {input.lines.length}
+              </span>
+              <b>{rupees(totals?.grand ?? 0)} →</b>
+            </a>
+            <aside className="box checkout" id="checkout" tabIndex={-1}>
+              <h2>
+                <SymbolIcon name="history" />
+                {t('summary')}
+              </h2>
               <div className="pair">
                 <span>{t('goods')}</span>
                 <strong>{rupees(totals?.goods ?? 0)}</strong>
@@ -1034,8 +1175,9 @@ export function Counter({ org }: { org: string }) {
                             },
                           ])
                         }
+                        id="payfull"
                       >
-                        {t('full')}
+                        {t('full')} <kbd aria-hidden="true">F8</kbd>
                       </button>
                     </div>
                     {payments.map((p, i) => (
@@ -1080,6 +1222,7 @@ export function Counter({ org }: { org: string }) {
                       </div>
                     ))}
                     <button
+                      id="splitpay"
                       className="split"
                       onClick={() =>
                         pay([
@@ -1088,7 +1231,7 @@ export function Counter({ org }: { org: string }) {
                         ])
                       }
                     >
-                      ＋ {t('split')}
+                      ＋ {t('split')} <kbd aria-hidden="true">F9</kbd>
                     </button>
                     <div className="pair">
                       <span>{t(due < 0 ? 'change' : 'due')}</span>
@@ -1129,18 +1272,51 @@ export function Counter({ org }: { org: string }) {
                   />
                 </label>
               )}
-              <button
-                id="finish"
-                className="primary"
-                disabled={
-                  !totals ||
-                  !input.salesperson.trim() ||
-                  !Number.isSafeInteger(paid)
-                }
-                onClick={submit}
-              >
-                {t(action)} <kbd aria-hidden="true">F10</kbd>
-              </button>
+              <div className="complete">
+                {input.lines.length > 0 && !input.salesperson.trim() && (
+                  <button
+                    className="staff-link"
+                    onClick={() => document.getElementById('staff')?.focus()}
+                  >
+                    {t('enterStaff')} <kbd>F4</kbd>
+                  </button>
+                )}
+                <button
+                  id="finish"
+                  className="primary"
+                  disabled={
+                    !totals ||
+                    !input.salesperson.trim() ||
+                    !Number.isSafeInteger(paid)
+                  }
+                  onClick={submit}
+                >
+                  {t(action)} <kbd aria-hidden="true">F10</kbd>
+                </button>
+              </div>
+              <details className="pos-keys">
+                <summary>{t('keys')}</summary>
+                <dl>
+                  {(
+                    [
+                      ['F2', 'keyScan'],
+                      ['F3', 'keyCustomer'],
+                      ['F4', 'keyStaff'],
+                      ['F8', 'full'],
+                      ['F9', 'split'],
+                      ['F10', 'keySave'],
+                      ['Esc', 'keyClear'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div key={key}>
+                      <dt>
+                        <kbd>{key}</kbd>
+                      </dt>
+                      <dd>{t(label)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
               {(current || input.lines.length > 0) && (
                 <button
                   className="split"
@@ -1174,7 +1350,17 @@ export function Counter({ org }: { org: string }) {
             />
           ))}
         {tab === 'khata' && <Khata v={v} run={run} />}
-        {tab === 'settings' && <Settings key={v.version} v={v} run={run} />}
+        {tab === 'settings' && (
+          <Settings
+            key={v.version}
+            v={v}
+            run={run}
+            active={section}
+            open={openSection}
+            dirty={dirty}
+            mark={mark}
+          />
+        )}
       </fieldset>
     </main>
   );

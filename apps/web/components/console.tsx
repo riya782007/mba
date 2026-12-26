@@ -13,6 +13,7 @@ import {
   feature,
   membership,
   result,
+  TERMS_VERSION,
 } from '@mba/contracts';
 import { format } from '@mba/money';
 import { useRouter } from 'next/navigation';
@@ -269,7 +270,12 @@ function Prices({
             (shop ? (
               <button
                 onClick={() =>
-                  void send({ shop, code: p.code, version: p.version })
+                  void send({
+                    shop,
+                    code: p.code,
+                    version: p.version,
+                    terms: TERMS_VERSION,
+                  })
                 }
               >
                 {t('checkout')}

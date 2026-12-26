@@ -22,12 +22,23 @@ it('rejects unusable answers and retries Groq once without JSON mode', async () 
   );
   const result = await readBill(photo, providers, invoke);
   expect(result.lines).toHaveLength(1);
+  // The proofreading pass starts with Groq, the reader that just worked.
   expect(invoke.mock.calls.map(([a]) => a.provider)).toEqual([
     ...providers,
     'groq',
-    ...providers,
+    'groq',
     'groq',
   ]);
+});
+it('keeps the first reading when a later pass runs out of time', async () => {
+  let calls = 0;
+  const invoke = vi.fn(async () => {
+    calls += 1;
+    if (calls > 1) throw new Error('AI_TIMEOUT');
+    return bill;
+  });
+  const result = await readBill(photo, ['openai'], invoke);
+  expect(result.lines).toEqual([line]);
 });
 it('reads missing lines in strips and proofreads without discarding rows', async () => {
   const invoke = vi.fn(async () => bill);

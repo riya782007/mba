@@ -1,9 +1,9 @@
 'use client';
 
-import type { Checkout, membership } from '@mba/contracts';
+import { type Checkout, type membership, TERMS_VERSION } from '@mba/contracts';
 import { format } from '@mba/money';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../lib/sfx';
@@ -47,6 +47,9 @@ export function PlansShowcase({
   const [weeklyBills, setWeeklyBills] = useState(8);
   const [dailyCounter, setDailyCounter] = useState(18);
   const [dailySales, setDailySales] = useState(42000);
+  const [agreed, setAgreed] = useState(false);
+  const [needsAgree, setNeedsAgree] = useState(false);
+  const agreeBox = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setSfx(isSfxEnabled());
@@ -63,6 +66,8 @@ export function PlansShowcase({
   const livePrice = (code: string) => data.prices.find((p) => p.code === code);
   const buildPrice = livePrice('build');
   const websitePrice = livePrice('website');
+  const erpPrice = livePrice('erp');
+  const suitePrice = livePrice('erp_suite');
 
   function toggleSfx() {
     const next = !sfx;
@@ -75,8 +80,19 @@ export function PlansShowcase({
     if (!shop) return;
     const price = livePrice(code);
     if (!price) return;
+    if (!agreed) {
+      setNeedsAgree(true);
+      agreeBox.current?.focus();
+      agreeBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     playSfx('success');
-    void send({ shop: shop.id, code: price.code, version: price.version });
+    void send({
+      shop: shop.id,
+      code: price.code,
+      version: price.version,
+      terms: TERMS_VERSION,
+    });
   }
 
   return (
@@ -315,6 +331,49 @@ export function PlansShowcase({
 
       {/* 3 Core Monthly Packages: 2k / 5k / 8k */}
       <fieldset disabled={busy} className="plansFieldset">
+        {shop?.owner && (
+          <div
+            className={'plansAgree' + (needsAgree && !agreed ? ' needed' : '')}
+          >
+            <label>
+              <input
+                ref={agreeBox}
+                type="checkbox"
+                checked={agreed}
+                aria-describedby={
+                  needsAgree && !agreed ? 'agree-hint' : undefined
+                }
+                onChange={(e) => {
+                  setAgreed(e.target.checked);
+                  if (e.target.checked) setNeedsAgree(false);
+                }}
+              />
+              <span>
+                {bi('I agree to the ', 'मैं ')}
+                <a href="/terms" target="_blank" rel="noreferrer">
+                  {bi('Terms of service', 'सेवा की शर्तों')}
+                </a>
+                {', '}
+                <a href="/privacy" target="_blank" rel="noreferrer">
+                  {bi('Privacy policy', 'गोपनीयता नीति')}
+                </a>
+                {bi(' and ', ' और ')}
+                <a href="/refunds" target="_blank" rel="noreferrer">
+                  {bi('Refund policy', 'रिफंड नीति')}
+                </a>
+                {bi('.', ' से सहमत हूँ।')}
+              </span>
+            </label>
+            {needsAgree && !agreed && (
+              <p id="agree-hint" role="alert">
+                {bi(
+                  'Tick this box to continue to payment.',
+                  'भुगतान पर जाने के लिए यह बॉक्स चुनें।',
+                )}
+              </p>
+            )}
+          </div>
+        )}
         <div className="tierGrid">
           {PACKAGE_TIERS.map((tier) => {
             const p = livePrice(tier.code);
@@ -480,6 +539,61 @@ export function PlansShowcase({
             </div>
           )}
         </section>
+
+        {/* ERP plans: stock, purchase, sales, GST and accounts for the whole business */}
+        {(erpPrice || suitePrice) && (
+          <section className="nejCard erpPlans">
+            <span className="tierBadge">{bi('Full ERP', 'पूरा ERP')}</span>
+            <h2>
+              {bi(
+                'Run purchase, stock, sales, GST and accounts in one place',
+                'खरीद, स्टॉक, बिक्री, GST और हिसाब एक जगह',
+              )}
+            </h2>
+            <div className="erpPlanRow">
+              {erpPrice && (
+                <div>
+                  <h3>{t('erp')}</h3>
+                  <p>
+                    {bi(
+                      'The ERP books: items, sites, purchase, stock, sales, GST and accounts.',
+                      'ERP बही: आइटम, साइट, खरीद, स्टॉक, बिक्री, GST और हिसाब।',
+                    )}
+                  </p>
+                  <strong>{paise(erpPrice.amount)}</strong>
+                  <span>/{bi('month', 'माह')}</span>
+                  {shop?.owner && (
+                    <button type="button" onClick={() => startPlan('erp')}>
+                      {t('checkout')} · {paise(erpPrice.amount)}
+                    </button>
+                  )}
+                </div>
+              )}
+              {suitePrice && (
+                <div>
+                  <h3>{t('erp_suite')}</h3>
+                  <p>
+                    {bi(
+                      'The ERP plus AI labels, counter billing and catalogue stock.',
+                      'ERP के साथ AI लेबल, काउंटर बिलिंग और कैटलॉग स्टॉक।',
+                    )}
+                  </p>
+                  <strong>{paise(suitePrice.amount)}</strong>
+                  <span>/{bi('month', 'माह')}</span>
+                  {shop?.owner && (
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => startPlan('erp_suite')}
+                    >
+                      {t('checkout')} · {paise(suitePrice.amount)}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       </fieldset>
 
       {/* Bespoke AI, Automation & Customizations Concierge (from newvora.in) */}
@@ -543,6 +657,16 @@ export function PlansShowcase({
           ))}
         </div>
       </section>
+      <footer className="plansFooter">
+        {shop && (
+          <a href={'/account/plan?shop=' + encodeURIComponent(shop.id)}>
+            {bi('Plan, payments and usage', 'प्लान, भुगतान और उपयोग')}
+          </a>
+        )}
+        <a href="/terms">{bi('Terms', 'शर्तें')}</a>
+        <a href="/privacy">{bi('Privacy', 'गोपनीयता')}</a>
+        <a href="/refunds">{bi('Refunds', 'रिफंड')}</a>
+      </footer>
     </main>
   );
 }

@@ -255,3 +255,70 @@ test('scan a P1 sticker ten times and reprint a paid invoice without reposting',
     page.getByRole('button', { name: /Pearl drops/ }).first(),
   ).toContainText('40');
 });
+
+test('counter shortcuts, settings edits and hidden validation stay usable on a short screen', async ({
+  page,
+}, info) => {
+  await fixture(page);
+  const desktop = info.project.name === 'desktop';
+  if (desktop) await page.setViewportSize({ width: 1366, height: 768 });
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const section = async (value: string) => {
+    if (desktop)
+      await page
+        .locator('.prefs-nav button')
+        .nth(
+          [
+            'seller',
+            'methods',
+            'pricing',
+            'scanner',
+            'printer',
+            'grants',
+          ].indexOf(value),
+        )
+        .click();
+    else await page.locator('.prefs-nav select').selectOption(value);
+  };
+  const search = page.locator('#scan');
+  await search.fill('pd');
+  await expect(page.getByRole('option', { name: /Pearl drops/ })).toBeVisible();
+  await search.press('ArrowDown');
+  await search.press('Enter');
+  await expect(page.locator('.row')).toHaveCount(1);
+  await click('Pay in full');
+  await expect(page.locator(desktop ? '#finish' : '.jump')).toBeInViewport();
+  await click('Settings');
+  await expect(
+    page.getByRole('button', { name: 'Save changes' }),
+  ).toBeInViewport();
+  if (desktop)
+    await expect(page.getByLabel('Estimate hold days')).toBeInViewport();
+  await page.getByLabel('Name', { exact: true }).fill('Marigold Jewellery');
+  await section('methods');
+  await page.getByRole('button', { name: /Add account/ }).click();
+  await section('seller');
+  await click('Save changes');
+  await expect(
+    page.getByLabel('Account', { exact: true }).last(),
+  ).toBeFocused();
+  await page.getByLabel('Account', { exact: true }).last().fill('Front desk');
+  await click('Save changes');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await section('seller');
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
+    'Marigold Jewellery',
+  );
+  for (const key of ['pricing', 'scanner', 'printer', 'grants']) {
+    await section(key);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      key,
+    ).toBeTruthy();
+  }
+  await click('Counter');
+  await expect(page.locator('.row')).toHaveCount(1);
+});

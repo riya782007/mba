@@ -51,7 +51,8 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 | 0038   | Billing counter in ERP | live verified |
 | 0039   | Shared workspace       | live verified |
 | 0040   | GST set-up and staff   | live verified |
-| 0041   | next free              |               |
+| 0041   | ERP items on website   | live verified |
+| 0042   | next free              |               |
 
 ## Scheduled reports
 
@@ -61,7 +62,7 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 | Item                                | Agent  | Branch                       |
 | ----------------------------------- | ------ | ---------------------------- |
-| Billing POS workspace and settings  | Codex  | `feat/pos-workspace`         |
+| Billing POS workspace implemented   | Codex  | `feat/pos-workspace`         |
 | Command bar and report links        | Codex  | `feat/erp-command-bar`       |
 | Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
 | Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
@@ -70,6 +71,13 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
 
 Codex is improving the purchase reader and printer setup on `feat/purchase-review-desk`. No migration.
+
+Claude finished, all merged on 26 December 2026, no further migrations:
+#91 bill photos read inline like rungnna (Bedrock in India is the reader once `AI_PROVIDER=bedrock`),
+#92 free setup call, status colours, less scrolling on labels and the counter, first-letter search,
+#93 Plan and billing page per shop, ERP plans priced and on the Plans page, ERP in the 14-day trial,
+terms tick at checkout, and draft Terms, Privacy and Refund pages. Codex's POS workspace and purchase
+desk work should build on the counter and labels changes in #92 rather than redo them.
 
 Claude linked the shop's billing and label items to the ERP item master (#62, merged). Migration 0028 (one unique index) still needs to run on production.
 
@@ -101,7 +109,7 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0040 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0040 on 25 December, each with the owner's approval). The next free number is 0041.
+Verified through 0041 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0040 on 25 December, 0041 on 26 December with a backup branch first, each with the owner's approval). The next free number is 0042.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 

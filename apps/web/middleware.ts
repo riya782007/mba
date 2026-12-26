@@ -40,6 +40,10 @@ export function middleware(request: NextRequest) {
     path === '/console' ||
     path === '/plans' ||
     path === '/account' ||
+    path === '/account/plan' ||
+    path === '/terms' ||
+    path === '/privacy' ||
+    path === '/refunds' ||
     path === '/orgs' ||
     path.startsWith('/orgs/');
   const locale = canonicalAccountRoute
@@ -70,6 +74,10 @@ export const config = {
     '/plans',
     '/',
     '/account',
+    '/account/plan',
+    '/terms',
+    '/privacy',
+    '/refunds',
     '/orgs',
     '/orgs/:path*',
     '/(en|hi)/:path*',
