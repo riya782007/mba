@@ -952,8 +952,8 @@ export function CounterTab({
         <h3>{bi('Billing counter', 'बिलिंग काउंटर')}</h3>
         <p className="erpEmpty">
           {bi(
-            'Add a store (COCO, FOFO or shop-in-shop) under Stores & warehouses first.',
-            'पहले "स्टोर व गोदाम" में एक स्टोर (COCO, FOFO या शॉप-इन-शॉप) जोड़ें।',
+            'No store yet. Add your shop under Setup › Stores & warehouses, then bill here.',
+            'अभी कोई स्टोर नहीं। सेटअप › स्टोर व गोदाम में अपनी दुकान जोड़ें, फिर यहाँ बिल बनाएँ।',
           )}
         </p>
       </section>

@@ -8,13 +8,13 @@ import { signIn } from './sign-in';
 
 const shop = '66666666-6666-4666-8666-666666666666';
 
-test('ERP is a paid add-on and every setup and stock screen fits phones and desktops', async ({
+test('ERP locks after its trial and every setup and stock screen fits phones and desktops', async ({
   page,
 }, info) => {
   await signIn(page);
   await page.goto('/erp?shop=' + shop);
   await expect(
-    page.getByRole('heading', { name: 'Multi-store ERP is a paid add-on' }),
+    page.getByRole('heading', { name: 'Your free ERP trial has ended' }),
   ).toBeVisible();
   await page.request.post('http://127.0.0.1:3101/test/erp', {
     headers: { 'x-playwright-fixture': '1' },
@@ -1218,6 +1218,20 @@ test('management dashboard: compare, drill down, export, recover and switch lang
     headers: { 'x-playwright-fixture': '1' },
   });
   await page.goto('/erp?shop=' + shop);
+  // Owners land on Home: today's figures in plain words, and what waits.
+  await expect(
+    page.getByRole('button', { name: 'Dashboard', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  const home = page.getByRole('region', { name: "Today's business" });
+  await expect(home.getByText('₹1,23,456.00')).toBeVisible();
+  await expect(
+    home.getByText(/14 bills · 1 returns · \+23% vs yesterday/),
+  ).toBeVisible();
+  await expect(home.getByText('₹2,34,000.00')).toBeVisible();
+  await home.getByRole('button', { name: 'Review' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Purchasing', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
   const dash = page.getByRole('region', {
     name: 'Management dashboard',

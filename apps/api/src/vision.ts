@@ -5,6 +5,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
+  AiError,
   type Attempt,
   billDraft,
   createVercelAwsCredentials,
@@ -37,6 +38,10 @@ const client = new S3Client({
   region: process.env.AWS_REGION || 'ap-south-1',
   ...(credentials ? { credentials } : {}),
 });
+// Readers that refused (no access, no credit, down) rest for a few minutes so
+// the next bill does not wait on them again. Per server instance, in memory.
+const REST_MS = 5 * 60000;
+const resting = new Map<Vision, number>();
 const fail = (code: string, status = 503): never => {
   throw new AccountProblem(status, code);
 };
@@ -374,16 +379,22 @@ async function vision(
   expected: number,
   test: boolean,
 ) {
-  const enabled = resolveVisionOrder().filter((p) => configuration(p)),
-    deadline = boundedMs(process.env.AI_DEADLINE_MS, 100000),
+  const ready = resolveVisionOrder().filter((p) => configuration(p)),
+    awake = ready.filter((p) => (resting.get(p) ?? 0) <= Date.now()),
+    // A reader that refused recently rests, unless every reader is resting.
+    enabled = awake.length ? awake : ready,
+    deadline = boundedMs(process.env.AI_DEADLINE_MS, 75000),
     signal = AbortSignal.timeout(deadline),
     // One slow provider must not use up the whole reading time.
-    perProvider = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 40000);
+    perProvider = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000);
   const reasons: Partial<Record<Vision, string>> = {};
   let model: string | undefined;
   const send = async (a: Attempt) => {
     const cfg = configuration(a.provider);
     if (!cfg) return null;
+    // A reader that timed out or refused on this bill is not asked again for it.
+    const before = reasons[a.provider];
+    if (before && before !== 'unreadable_reply') return null;
     if (signal.aborted) return fail('AI_TIMEOUT', 504);
     const call = async (discover: boolean) => {
       const id = await run((s) =>
@@ -420,12 +431,18 @@ async function vision(
             : (result.reason ??
               (body === 'unsupported' ? undefined : 'unreadable_reply'));
         }
-      } catch {
+      } catch (error) {
         /* Never propagate or log upstream documents. */
         reasons[a.provider] = attemptSignal.aborted
           ? 'timed_out'
-          : 'network_error';
+          : error instanceof AiError && a.provider === 'bedrock'
+            ? 'access_refused'
+            : 'network_error';
       }
+      const why = reasons[a.provider];
+      if (!ok && why && why !== 'timed_out' && why !== 'unreadable_reply')
+        resting.set(a.provider, Date.now() + REST_MS);
+      if (ok) resting.delete(a.provider);
       if (!ok && reasons[a.provider])
         process.stderr.write(
           'AI provider ' +

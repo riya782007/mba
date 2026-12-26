@@ -6,6 +6,7 @@ import {
   accountPatchSchema,
   accountViewSchema,
   billingCommand,
+  billingView,
   catalogueCommand,
   checkout,
   command,
@@ -383,6 +384,29 @@ const document = {
         },
       },
     },
+    '/v1/me/plan/{id}': {
+      get: {
+        operationId: 'shopPlan',
+        summary: "One shop's plan, payments, usage and agreed terms",
+        security: [{ accessToken: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          200: response('Plan and billing', 'BillingView'),
+          403: response(
+            'FORBIDDEN',
+            'ProblemDetails',
+            'application/problem+json',
+          ),
+        },
+      },
+    },
     '/v1/webhooks/razorpay': {
       post: {
         operationId: 'razorpayWebhook',
@@ -439,6 +463,7 @@ const document = {
       Membership: z.toJSONSchema(membership),
       Dashboard: z.toJSONSchema(dashboard),
       Result: z.toJSONSchema(result),
+      BillingView: z.toJSONSchema(billingView),
       Account: z.toJSONSchema(accountViewSchema),
       AccountBootstrap: z.toJSONSchema(accountBootstrapSchema),
       AccountPatch: z.toJSONSchema(accountPatchSchema),

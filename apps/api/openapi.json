@@ -4305,6 +4305,63 @@
         }
       }
     },
+    "/v1/me/plan/{id}": {
+      "get": {
+        "operationId": "shopPlan",
+        "summary": "One shop's plan, payments, usage and agreed terms",
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plan and billing",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "headers": {
+              "x-request-id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/webhooks/razorpay": {
       "post": {
         "operationId": "razorpayWebhook",
@@ -10044,12 +10101,17 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
+          },
+          "terms": {
+            "type": "string",
+            "const": "2026-12-26"
           }
         },
         "required": [
           "shop",
           "code",
-          "version"
+          "version",
+          "terms"
         ],
         "additionalProperties": false
       },
@@ -10684,6 +10746,260 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      },
+      "BillingView": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "shop": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "features": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "ai_labels",
+                    "billing",
+                    "catalogue_stock",
+                    "website_retail",
+                    "website_trade",
+                    "erp"
+                  ]
+                }
+              },
+              "trialEnd": {
+                "type": "string"
+              },
+              "days": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "owner": {
+                "type": "boolean"
+              },
+              "suspended": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "features",
+              "trialEnd",
+              "days",
+              "version",
+              "owner",
+              "suspended"
+            ],
+            "additionalProperties": false
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "labels",
+                    "labels_billing",
+                    "combo",
+                    "website",
+                    "build",
+                    "erp",
+                    "erp_suite"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "periodEnd": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "accessEnd": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "labels",
+                        "labels_billing",
+                        "combo",
+                        "website",
+                        "build",
+                        "erp",
+                        "erp_suite"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "invoice": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "date": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "code",
+                "status",
+                "method",
+                "amount",
+                "periodEnd",
+                "accessEnd",
+                "next",
+                "invoice",
+                "date"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "metric": {
+                  "type": "string"
+                },
+                "units": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "metric",
+                "units"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "terms": {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": "string"
+              },
+              "accepted": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "current",
+              "accepted",
+              "at"
+            ],
+            "additionalProperties": false
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "labels",
+                    "labels_billing",
+                    "combo",
+                    "website",
+                    "build",
+                    "erp",
+                    "erp_suite"
+                  ]
+                },
+                "version": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "net": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "code",
+                "version",
+                "net",
+                "amount"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "shop",
+          "subscriptions",
+          "usage",
+          "terms",
+          "prices"
         ],
         "additionalProperties": false
       },
