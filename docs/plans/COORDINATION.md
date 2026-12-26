@@ -68,9 +68,7 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 | Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
 | Data breach register (DPDP rule 7)  | Claude | `feat/erp-breach-register`   |
 
-Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
-
-Codex implemented focus on the committed quantity field after adding an item on `fix/erp-line-focus`. No migration.
+Codex has implemented keyboard line entry on `feat/erp-entry-keys`. The `fix/erp-line-focus` follow-up moves focus to quantity as soon as the selected row appears. No migration.
 
 Codex is improving the purchase reader and printer setup on `feat/purchase-review-desk`. No migration.
 
