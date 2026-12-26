@@ -1185,6 +1185,28 @@ async function route(req, res) {
             profit: 4201181,
             lockedThrough: '2027-03-31',
           });
+        // Home: today's sales, cash, dues and what is waiting.
+        case 'today':
+          return json(res, 200, {
+            today: '2026-12-26',
+            bills: 14,
+            returns: 1,
+            sales: 12345600,
+            yesterday: 10000000,
+            cash: 4500000,
+            receivable: 23400000,
+            payable: 8800000,
+            waiting: {
+              openDays: 1,
+              draftOrders: 2,
+              failedSales: 0,
+              myTasks: 0,
+            },
+            stores: [
+              { code: 'MUM1', name: 'Andheri', bills: 9, sales: 8345600 },
+              { code: 'PUN1', name: 'Kothrud', bills: 5, sales: 4000000 },
+            ],
+          });
         // The dashboard's plain-words facts, and an AI note on request.
         case 'dashboardBrief':
           return json(res, 200, {
