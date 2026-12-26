@@ -501,11 +501,15 @@ export function Workspace({ org }: { org: string }) {
                           playSfx(needsCheck ? 'warn' : 'scan');
                           say(
                             bi(
-                              'Read ' +
-                                bill.lines.length +
-                                ' rows. Check against the photo before saving.',
-                              bill.lines.length +
-                                ' पंक्तियाँ पढ़ीं। सहेजने से पहले फ़ोटो से मिलाएँ।',
+                              bill.lines.length === 1
+                                ? 'Read 1 row. Check it against the photo before saving.'
+                                : 'Read ' +
+                                    bill.lines.length +
+                                    ' rows. Check them against the photo before saving.',
+                              bill.lines.length === 1
+                                ? '1 पंक्ति पढ़ी। सहेजने से पहले फ़ोटो से मिलाएँ।'
+                                : bill.lines.length +
+                                    ' पंक्तियाँ पढ़ीं। सहेजने से पहले फ़ोटो से मिलाएँ।',
                             ),
                           );
                           if (window.innerWidth <= 760)
