@@ -1,7 +1,7 @@
 import { ownPayload, parseLabel } from '@mba/scan';
 import qrcode from 'qrcode-generator';
 
-import { barcode1dSvgPath, encodeBarcode1d } from './barcode1d';
+import { barcode1dSvgPath, encodeBarcode1d, encodeEan13 } from './barcode1d';
 import { printedCostCode } from './label-cost-code';
 import { orderedLines } from './label-order';
 import { labelRate, rateMark } from './label-tspl';
@@ -137,6 +137,10 @@ export function labelPayloadText(
   if (mode === 'sku') {
     const sku = (pp.code || pp.style || pp.id || '').trim().toUpperCase();
     if (cfg.symbology === 'code128' && (pp.pack ?? 1) > 1) {
+      if ((pp.pack ?? 1) > 9999)
+        throw new Error(
+          'Use packets of at most 9999 pieces for the ERP counter.',
+        );
       if (!/^[^:\s]+$/.test(sku))
         throw new Error(
           'Use a short SKU without spaces or colons for packet barcodes.',
@@ -266,7 +270,11 @@ export function labelArtworkGeometry(
     };
   }
 
-  const barcode1d = encodeBarcode1d(payload, symbology);
+  // EAN-13 needs at least 11 modules on the left and 7 on the right.
+  const barcode1d =
+    symbology === 'ean13'
+      ? encodeEan13(payload, 11)
+      : encodeBarcode1d(payload, symbology);
   if (
     symbology === 'ean13' &&
     (barcode1d.symbology !== 'ean13' ||

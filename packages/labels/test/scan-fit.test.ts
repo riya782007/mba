@@ -37,6 +37,9 @@ it('preserves quiet zones and whole printer dots at both resolutions', () => {
   expect(stickerProof(cfg, { ...sample, qtyOnLabel: 12 }).payload).toBe(
     'BOX:ABC123DEF456:12',
   );
+  expect(() => stickerProof(cfg, { ...sample, qtyOnLabel: 10000 })).toThrow(
+    /9999/,
+  );
   expect(() => stickerProof({ ...cfg, w: 20 }, sample)).toThrow(/does not fit/);
   expect(() =>
     stickerProof(cfg, { ...sample, p: { ...sample.p, code: 'ABC₹' } }),

@@ -19,6 +19,8 @@ import {
   roles,
   runBatches,
   settings,
+  validateLabelBitmapJob,
+  validateLabelPrint,
 } from '@mba/labels';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -270,6 +272,17 @@ export function Workspace({ org }: { org: string }) {
       playSfx('success');
   };
   async function send(job: Batch) {
+    // A real packet code can be wider than the calibration sample. Explain
+    // how to fix it here. The server rechecks the current profile at claim.
+    try {
+      validateLabelPrint(cfg, job.snapshot);
+      if (cfg.output === 'qz') validateLabelBitmapJob(cfg, job.snapshot);
+    } catch (err) {
+      showError(true);
+      playSfx('warn');
+      say(err instanceof Error ? err.message : t('warn'));
+      return;
+    }
     const answer = z
       .object({ from: z.number(), to: z.number(), profile })
       .parse(await api({ action: 'claim', id: job.id, version: job.version }));

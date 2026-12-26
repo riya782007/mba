@@ -5,6 +5,7 @@ import {
   type permissions,
   type Profile,
   purchase,
+  review as priceRow,
   type Settings,
 } from '@mba/labels';
 import { parse } from '@mba/money';
@@ -199,9 +200,15 @@ export function checkRow(line: Row, margin: number | null) {
     if (!line.cost && raw.quantity > 0 && raw.amount % raw.quantity === 0)
       hints.cost = rupees(raw.amount / raw.quantity);
   }
-  const result = checked.success
-    ? summary({ ...fresh(), lines: [line] }, margin)?.lines[0]
-    : undefined;
+  let result: ReturnType<typeof priceRow> | undefined;
+  if (checked.success) {
+    try {
+      result = priceRow(checked.data, margin);
+    } catch {
+      // An incomplete pack or price must not hide the other rows.
+      if (!bad.size) bad.add('cost');
+    }
+  }
   if (
     result?.mismatch ||
     (raw.amount !== undefined &&
