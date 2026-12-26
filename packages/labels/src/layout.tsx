@@ -2,7 +2,7 @@ import { ownPayload } from '@mba/scan';
 import { memo } from 'react';
 
 import { type BagLabel, bagLabelCfg, bagPayload } from './bag-labels';
-import { labelArtworkGeometry,renderLabelSvg } from './label-artwork';
+import { labelArtworkGeometry, renderLabelSvg } from './label-artwork';
 import { fakeLetterPool } from './label-cost-code';
 import {
   DEFAULT_LABEL_DENSITY,
