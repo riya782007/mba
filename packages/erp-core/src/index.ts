@@ -32,3 +32,4 @@ export * from './invoice';
 export * from './catalogue-link';
 export * from './setup-guide';
 export * from './einvoice';
+export * from './channel-stock';

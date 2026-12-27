@@ -62,6 +62,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 Codex implemented atomic offline receipts across browser tabs on `fix/erp-offline-queue`. No migration.
 
+Codex stabilized supplier product identity across catalogue imports on `fix/catalogue-identity`. No migration.
+
 | Item                                | Agent  | Branch                       |
 | ----------------------------------- | ------ | ---------------------------- |
 | Billing POS workspace implemented   | Codex  | `feat/pos-workspace`         |
@@ -70,9 +72,9 @@ Codex implemented atomic offline receipts across browser tabs on `fix/erp-offlin
 | Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
 | Data breach register (DPDP rule 7)  | Claude | `feat/erp-breach-register`   |
 
-Codex has implemented keyboard line entry on `feat/erp-entry-keys`.
+Codex has implemented keyboard line entry on `feat/erp-entry-keys`. The `fix/erp-line-focus` follow-up moves focus to quantity as soon as the selected row appears. No migration.
 
-Codex is improving the purchase reader and printer setup on `feat/purchase-review-desk`. No migration.
+Codex implemented purchase review, packet barcodes and printer calibration on `feat/purchase-review-desk`. No migration.
 
 Claude finished, all merged on 26 December 2026, no further migrations:
 #91 bill photos read inline like rungnna (Bedrock in India is the reader once `AI_PROVIDER=bedrock`),
@@ -86,6 +88,8 @@ Claude linked the shop's billing and label items to the ERP item master (#62, me
 Claude is adding label printing from ERP items and goods receipts on `feat/erp-print-labels`. It uses the Labels print queue (`print_job`, `counter_printer`). No migration.
 
 ## Lanes for what's next
+
+Codex implemented marketplace stock simulation (test orders and spreadsheet snapshots) in `feat/erp-channel-stock`. No migration.
 
 Codex implemented a synthetic provider test lab in `feat/erp-integration-lab`. It has no live connections or migrations.
 

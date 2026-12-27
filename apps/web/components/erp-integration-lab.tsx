@@ -14,6 +14,8 @@ import {
 } from '@mba/erp-core';
 import { useState } from 'react';
 
+import { ChannelStock } from './erp-channel-stock';
+
 const money = (n: number) =>
   '₹' +
   (n / 100).toLocaleString('en-IN', {
@@ -114,6 +116,7 @@ export function IntegrationLab({ hi = false }: { hi?: boolean }) {
     state: startLab(),
     log: [] as LabResult[],
   }));
+  const [demo, setDemo] = useState(0);
   const [quantity, setQuantity] = useState(24);
   const [destination, setDestination] = useState<'27' | '29'>('29');
   const [mode, setMode] = useState<'card' | 'upi'>('card');
@@ -128,6 +131,7 @@ export function IntegrationLab({ hi = false }: { hi?: boolean }) {
     });
   }
   function reset() {
+    setDemo((x) => x + 1);
     setRun({ state: startLab(), log: [] });
     setQuantity(24);
     setDestination('29');
@@ -219,6 +223,7 @@ export function IntegrationLab({ hi = false }: { hi?: boolean }) {
               'पहले ऑर्डर लें। स्टॉक की कमी जाँचने के लिए 40 पीस चुनें।',
             )}
       </div>
+      <ChannelStock key={demo} hi={hi} available={labAvailable(s)} />
       <div className="labGrid">
         <div>
           <h3>
