@@ -8676,6 +8676,39 @@
             "properties": {
               "action": {
                 "type": "string",
+                "const": "supplierArticle"
+              },
+              "supplier": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "article": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "colour": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "supplier",
+              "article",
+              "colour"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
                 "const": "settings"
               },
               "version": {
@@ -9253,6 +9286,23 @@
               "payload": {
                 "type": "object",
                 "properties": {
+                  "printedQuantities": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "piece",
+                        "packet",
+                        "box",
+                        "dozen"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 999999999
+                    }
+                  },
                   "expected": {
                     "type": "integer",
                     "minimum": 0,

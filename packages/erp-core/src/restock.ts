@@ -37,6 +37,8 @@ export type RestockStock = {
 export type RestockOptions = {
   windowDays: number;
   adjustForStockouts?: boolean;
+  /** Planner's scenario for the buying period, as a percentage of historical demand. */
+  demandChange?: number;
   coverDays: number;
   leadDays?: number;
   site?: string;
@@ -97,7 +99,11 @@ export function planRestock(
   opts: RestockOptions,
 ) {
   const { windowDays, coverDays, leadDays = 0 } = opts;
+  const change = opts.demandChange ?? 0;
   if (
+    !Number.isInteger(change) ||
+    change < -50 ||
+    change > 200 ||
     !Number.isInteger(windowDays) ||
     windowDays < 7 ||
     windowDays > 365 ||
@@ -155,10 +161,12 @@ export function planRestock(
         : windowDays;
     const required = (d: number) => {
       if (!s.sells || sold <= 0) return 0;
-      const divisor = BigInt(d * step);
+      const divisor = BigInt(d * step) * 100n;
       return safe(
         Number(
-          (BigInt(sold) * BigInt(coverDays + leadDays) + divisor - 1n) /
+          (BigInt(sold) * BigInt(coverDays + leadDays) * BigInt(100 + change) +
+            divisor -
+            1n) /
             divisor,
         ) * step,
       );

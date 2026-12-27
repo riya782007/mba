@@ -56,6 +56,10 @@ const WORDS: Record<string, [string, string]> = {
     'That code is already used. Pick another.',
     'यह कोड पहले से है। दूसरा चुनें।',
   ],
+  RECEIPT_REFERENCE_USED: [
+    'This supplier bill already has a receipt this financial year. Check the delivery before confirming a split.',
+    'इस वित्तीय वर्ष में इस बिल की प्राप्ति दर्ज है। अलग खेप की पुष्टि से पहले जाँचें।',
+  ],
   DUPLICATE_SKU: ['That SKU is already used.', 'यह SKU पहले से है।'],
   VERSION_CONFLICT: [
     'Someone else changed this just now. Reload and try again.',

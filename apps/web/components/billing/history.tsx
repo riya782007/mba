@@ -811,6 +811,7 @@ export function Receipt({ v, d, run, start, show, back }: ReceiptProps) {
 }
 
 export function Khata({ v, run }: { v: BillingView; run: Run }) {
+  const hi = useLocale() === 'hi';
   const t = useTranslations('pos'),
     [id, set] = useState(''),
     [value, amount] = useState(0),
@@ -848,6 +849,27 @@ export function Khata({ v, run }: { v: BillingView; run: Run }) {
           <span>{t('balance')}</span>
           <strong>{rupees(balance)}</strong>
         </div>
+        {balance > 0 &&
+          id &&
+          v.customers
+            .filter((c) => c.id === id)
+            .map((c) => (
+              <details key={id}>
+                <summary>
+                  {hi ? 'भुगतान संदेश का ड्राफ़्ट' : 'Draft payment reminder'}
+                </summary>
+                <p>
+                  {hi
+                    ? `नमस्ते ${c.name}, हमारे खाते में ${rupees(balance)} शेष है। कृपया जाँचें। भुगतान हो गया हो तो संदर्भ संख्या बताएँ। धन्यवाद।`
+                    : `Hello ${c.name}, our records show a balance of ${rupees(balance)}. Please check and share the reference if you have already paid. Thank you.`}
+                </p>
+                <small>
+                  {hi
+                    ? 'भेजने से पहले ग्राहक और नवीनतम भुगतान मिलाएँ।'
+                    : 'Check the customer and latest payments before sharing.'}
+                </small>
+              </details>
+            ))}
         {[...groups.values()].reverse().map((e) => (
           <div key={e.id} className="pair">
             <span>

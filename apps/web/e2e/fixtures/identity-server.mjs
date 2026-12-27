@@ -1227,7 +1227,17 @@ async function route(req, res) {
             summary: x.ai
               ? 'Sales were ₹6,700, 12% up on the period before. 1 sale from the website or billing counter still needs recording.'
               : null,
-            by: x.ai ? 'gemini' : null,
+            by: x.ai ? 'bedrock' : null,
+            answer: x.question
+              ? [
+                  {
+                    key: 'sales',
+                    tone: 'good',
+                    en: 'Sales were ₹6,700.',
+                    hi: 'बिक्री ₹6,700 रही।',
+                  },
+                ]
+              : undefined,
           });
         case 'report': {
           if (x.kind === 'dashboard') {
@@ -3072,6 +3082,7 @@ async function route(req, res) {
                     sku: i.sku,
                     qty: 120000,
                     received: n ? 0 : 60000,
+                    uom: 'PCS',
                     rate: 31000,
                     listRate: 30000,
                   })),

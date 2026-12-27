@@ -1,3 +1,4 @@
+import { numericDigits, PRESETS } from '@mba/labels';
 import { useEffect, useState } from 'react';
 
 type Detector = new () => {
@@ -11,14 +12,20 @@ type Format = 'code128' | 'ean13' | 'qr';
 export function StickerReference({
   hi,
   useFormat,
+  applyPreset,
 }: {
   hi: boolean;
+  applyPreset: (key: string) => void;
   useFormat: (key: Format) => void;
 }) {
   const [file, choose] = useState<File>(),
     [preview, show] = useState(''),
     [match, found] = useState<Format>(),
-    [error, fail] = useState(false);
+    [error, fail] = useState(false),
+    [width, w] = useState(''),
+    [height, h] = useState(''),
+    [across, cols] = useState('1');
+  const fit = matchingRolls(width, height, across);
   const t = (en: string, h: string) => (hi ? h : en);
   useEffect(() => {
     if (!file) return;
@@ -53,6 +60,50 @@ export function StickerReference({
           if (!invalid) choose(next);
         }}
       />
+      <div className="billGrid">
+        {(
+          [
+            [t('Measured width (mm)', 'चौड़ाई (मिमी)'), width, w],
+            [t('Height (mm)', 'ऊँचाई (मिमी)'), height, h],
+            [t('Across', 'एक पंक्ति में'), across, cols],
+          ] as const
+        ).map(([label, value, set]) => {
+          return (
+            <label key={label}>
+              {label}
+              <input
+                inputMode="decimal"
+                value={value}
+                onChange={(e) => set(numericDigits(e.target.value))}
+              />
+            </label>
+          );
+        })}
+      </div>
+      {width && height && (
+        <div className="match-strip" role="status">
+          {fit.length
+            ? fit.map((p) => (
+                <button
+                  type="button"
+                  key={p.key}
+                  onClick={() => applyPreset(p.key)}
+                >
+                  {t('Preview', 'प्रिव्यू')} · {p.name}
+                </button>
+              ))
+            : t(
+                'No exact roll match. Choose Custom and enter the measured gaps.',
+                'सही रोल नहीं मिला। कस्टम चुनें और गैप मापकर भरें।',
+              )}
+          <small>
+            {t(
+              'Match DPI to the printer. Print at 100% and scan one sample before the batch.',
+              'प्रिंटर का DPI मिलाएँ। पहले 100% पर एक नमूना प्रिंट करके स्कैन करें।',
+            )}
+          </small>
+        </div>
+      )}
       {error && (
         <p role="alert">
           {t(
@@ -124,5 +175,16 @@ export function StickerReference({
         </>
       )}
     </details>
+  );
+}
+
+export function matchingRolls(width: string, height: string, cols: string) {
+  if (![width, height, cols].every((n) => /^\d+(?:\.\d+)?$/.test(n))) return [];
+  return PRESETS.filter(
+    ({ cfg }) =>
+      cfg.mode === 'roll' &&
+      cfg.cols === Number(cols) &&
+      cfg.w === Number(width) &&
+      cfg.h === Number(height),
   );
 }

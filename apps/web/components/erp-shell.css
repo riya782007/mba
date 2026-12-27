@@ -355,3 +355,65 @@
     display: block;
   }
 }
+
+.erpShell .tradeHelp {
+  grid-column: 1/-1;
+  border: 1px solid var(--edge);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 0.55rem;
+  padding: 0.62rem 0.85rem;
+  margin: 0.45rem 0;
+  min-width: 0;
+  max-width: 100%;
+  background: color-mix(in srgb, var(--accent) 5%, var(--card));
+  overflow-wrap: anywhere;
+  font-size: 0.93rem;
+}
+.erpShell .tradeHelp summary {
+  cursor: pointer;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.erpShell .tradeHelp :is(p, small) {
+  margin: 0.4rem 0;
+  display: block;
+  line-height: 1.48;
+}
+.erpShell .tradeHelp :is(textarea, input) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.erpShell .tradeHelp input[type='checkbox'] {
+  width: auto;
+}
+.erpShell .tradeHelp textarea {
+  resize: vertical;
+  min-height: 4rem;
+}
+.erpShell .tradeHelp.training {
+  margin: 0.2rem 0;
+  padding-block: 0.45rem;
+}
+.erpShell .tradeHelp.training > div,
+.erpShell form.tradeHelp {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.erpShell .tradeHelp.training label,
+.erpShell form.tradeHelp label {
+  flex: 1 1 15rem;
+}
+.erpShell form.tradeHelp :is(small, div) {
+  flex-basis: 100%;
+}
+.erpShell .tradeHelp[open] {
+  max-height: 22rem;
+  overflow: auto;
+}
+.erpShell .tradeHelp summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

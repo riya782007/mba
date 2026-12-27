@@ -45,6 +45,7 @@
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1184.0",
     "@mba/testing": "workspace:*"
   },
   "files": [

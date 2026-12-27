@@ -41,7 +41,9 @@ it('keeps the first reading when a later pass runs out of time', async () => {
   expect(result.lines).toEqual([line]);
 });
 it('reads missing lines in strips and proofreads without discarding rows', async () => {
-  const invoke = vi.fn(async () => bill);
+  const invoke = vi.fn(async ({ image }: Attempt) =>
+    image === 'bottom' ? { lines: [{ ...line, name: 'Drop' }] } : bill,
+  );
   const result = await readBill({ ...photo, expected: 2 }, ['openai'], invoke);
   expect(invoke).toHaveBeenCalledTimes(4);
   expect(result.lines).toHaveLength(2);
@@ -159,4 +161,133 @@ it('requires a decision if a handwritten pack or selling rate changes', async ()
       rate: change.rate ? null : 2200,
     });
   }
+});
+it('recovers Hindi serial gaps even when the independent count was too low, preserving the original article', async () => {
+  const rows = ['०१', '२', '३', '४'].map((sr) => ({
+    ...line,
+    sr,
+    article: '०705',
+    quantity: '२',
+    cost: '१०,०००',
+    amount: '२०,०००',
+  }));
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({
+      lines: [rows[0], rows[1], rows[3]],
+      lineCount: '३',
+      total: '८०,०००',
+      printedQuantities: { piece: '८' },
+    })
+    .mockResolvedValueOnce({ lines: rows.slice(0, 3) })
+    .mockResolvedValueOnce({ lines: [{ ...rows[2], sr: '03' }, rows[3]] })
+    .mockResolvedValueOnce({ lines: rows });
+  const result = await readBill(photo, ['bedrock'], send);
+  expect(result).toMatchObject({
+    lineCount: 4,
+    total: 80000,
+    printedQuantities: { piece: 8 },
+  });
+  expect(result.lines.map((l) => l.sr)).toEqual(['०१', '२', '३', '४']);
+  expect(result.lines[0]).toMatchObject({
+    article: '०705',
+    quantity: 2,
+    cost: 10000,
+    amount: 20000,
+  });
+  expect(send.mock.calls.map(([a]) => [a.provider, a.image])).toEqual(
+    ['one', 'top', 'bottom', 'one'].map((x) => ['bedrock', x]),
+  );
+});
+it('keeps a missing-row warning if crops fail, and ignores sparse product codes', async () => {
+  for (const [serials, n] of [
+    [['1', '2', '4'], 4],
+    [['1', '2', '57'], 0],
+    [['1', '2', '1'], 0],
+    [['1', 'A2', '4'], 0],
+  ] as const) {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ lines: serials.map((sr) => ({ ...line, sr })) })
+      .mockResolvedValue(null);
+    const draft = await readBill(photo, ['bedrock'], send);
+    expect(draft.lineCount ?? 0).toBe(n);
+    expect(draft.lines).toHaveLength(3);
+    expect(send).toHaveBeenCalledTimes(n ? 4 : 2);
+  }
+});
+it('rejects ambiguous rupees or quantities, preserving zero and Indian grouped paise', async () => {
+  for (const cost of ['₹१०', '२.५', '२३₹', '1,00', '-2', '1e9', '9999999999']) {
+    await expect(
+      readBill(photo, ['bedrock'], async () => ({
+        lines: [{ ...line, cost }],
+      })),
+    ).rejects.toThrow('AI_BEDROCK');
+  }
+  expect(
+    await readBill(photo, ['bedrock'], async () => ({
+      lines: [line],
+      tax: '०',
+      total: '१,१२,०००',
+    })),
+  ).toMatchObject({ tax: 0, total: 112000 });
+});
+
+it('never uses ambiguous strip overlaps to clear a missing row', async () => {
+  const first = { ...line, sr: '1' };
+  const second = { ...line, sr: '2' };
+  for (const [original, top, bottom] of [
+    [[line], [line], [line]],
+    [[line], [{ ...line, name: 'New' }], [{ ...line, name: 'Other' }]],
+    [[first], [first, second], [{ ...second, name: 'Other' }]],
+    [[first, first], [first, second], [{ ...line, sr: '3' }]],
+  ] as const) {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ lineCount: 3, lines: original })
+      .mockResolvedValueOnce({ lines: top })
+      .mockResolvedValueOnce({ lines: bottom })
+      .mockResolvedValue(null);
+    const draft = await readBill(photo, ['bedrock'], send);
+    expect(draft.lines).toEqual(original);
+    expect(draft.lineCount).toBe(3);
+  }
+});
+it('never combines a different article with a printed price after proofing', async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({
+      lines: [{ ...line, article: '007', unit: 'piece' }],
+    })
+    .mockResolvedValueOnce({
+      lines: [{ ...line, article: '017', unit: 'piece' }],
+    });
+  expect((await readBill(photo, ['bedrock'], send)).lines[0]).toMatchObject({
+    article: '007',
+    unit: null,
+    cost: null,
+    quantity: null,
+  });
+});
+
+it('keeps a confirmed vendor but makes conflicting bill identities manual', async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ...bill,
+      bill: '007',
+      date: '2026-07-12',
+      supplier: 'Knits',
+    })
+    .mockResolvedValueOnce({
+      ...bill,
+      bill: '07',
+      date: '2026-12-07',
+      supplier: 'knits',
+    });
+  expect(await readBill(photo, ['bedrock'], send)).toMatchObject({
+    supplier: 'Knits',
+    bill: null,
+    date: null,
+  });
 });

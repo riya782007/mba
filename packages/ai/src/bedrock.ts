@@ -43,7 +43,9 @@ export function createBedrockClient(config: AiConfig): BedrockRuntimeClient {
   const credentials = createVercelAwsCredentials(config.roleArn);
   return new BedrockRuntimeClient({
     region: config.region,
-    maxAttempts: 3,
+    // A lost response may already be billable. Keep every application
+    // reservation to one SDK attempt, and surface failures to the caller.
+    maxAttempts: 1,
     // On Vercel, exchange the deployment's OIDC token for one-hour credentials
     // (no stored AWS keys). Elsewhere the SDK's default credential chain applies.
     // https://vercel.com/docs/oidc/aws

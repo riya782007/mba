@@ -22,14 +22,7 @@ import {
   WORKFLOW_CHAIN,
 } from '../../web/components/trader-model';
 import { media } from '../src/catalogue-media';
-import {
-  configuration,
-  dispatch,
-  normalizeMetaKey,
-  parseAiJson,
-  photos,
-  resolveVisionOrder,
-} from '../src/vision';
+import { configuration, photos, resolveVisionOrder } from '../src/vision';
 import { isPreviewMode } from '../src/website-catalogue';
 
 afterEach(() => {
@@ -45,7 +38,6 @@ describe('AWS hybrid readiness (Bedrock India vision, S3 org/ prefix, SSE-S3 def
 
     vi.stubEnv('AI_PROVIDER', 'bedrock');
     expect(configuration('bedrock')).toEqual({
-      key: 'oidc',
       model: 'in.anthropic.claude-haiku-4-5-20251001-v1:0',
       price: 12000,
     });
@@ -342,124 +334,31 @@ describe('Vyapar / Busy / Excel migration auto-mapper', () => {
   });
 });
 
-describe('Rungnna AI vision configuration & multi-image dispatch', () => {
-  it('supports GEMINI_API_KEY, OPENAI_API_KEY, GROQ_API_KEY defaults, GROQ_VISION_MODEL=off, and AI_PHOTO_ORDER', () => {
+describe('Purchase reader routing', () => {
+  it('will not send a bill or diagnostic to old provider keys even when Bedrock is unavailable', () => {
+    vi.stubEnv('AI_PHOTO_ORDER', 'gemini,openai,groq,meta');
     vi.stubEnv('AI_ALLOW_CROSS_REGION', 'true');
-    vi.stubEnv('LABEL_EXTERNAL_AI', 'true');
-    vi.stubEnv('LABEL_PROCESSING_APPROVED', 'true');
-    vi.stubEnv('GEMINI_API_KEY', 'gem-k');
-    vi.stubEnv('OPENAI_API_KEY', 'oa-k');
-    vi.stubEnv('GROQ_API_KEY', 'gq-k');
-
-    expect(configuration('gemini')).toEqual({
-      key: 'gem-k',
-      model: 'auto',
-      price: 3000,
-    });
-    expect(configuration('openai')).toEqual({
-      key: 'oa-k',
-      model: 'gpt-5.4-mini',
-      price: 10000,
-    });
-    expect(configuration('groq')).toEqual({
-      key: 'gq-k',
-      model: 'qwen/qwen3.8-27b',
-      price: 5000,
-    });
-
-    vi.stubEnv('META_API_KEY', 'LLM_12345_secretToken');
-    expect(configuration('meta')).toEqual({
-      key: 'LLM|12345|secretToken',
-      model: 'Llama-4-Maverick-17B-128E-Instruct-FP8',
-      price: 4000,
-    });
-    expect(normalizeMetaKey('LLM|99|abc')).toBe('LLM|99|abc');
-
-    vi.stubEnv('GROQ_VISION_MODEL', 'off');
-    expect(configuration('groq')).toBeUndefined();
-
-    vi.stubEnv('AI_PHOTO_ORDER', 'gemini,openai,groq');
-    expect(resolveVisionOrder()).toEqual(['gemini', 'openai', 'groq', 'meta']);
-    vi.stubEnv('AI_PROVIDER', 'bedrock');
-    expect(resolveVisionOrder()).toEqual([
-      'bedrock',
-      'gemini',
-      'openai',
-      'groq',
-      'meta',
-    ]);
-  });
-
-  it('strips <think> blocks and dispatches contextImage, reasoning_format, and reasoning_effort', async () => {
-    expect(
-      parseAiJson('<think>hidden</think>\n{"lines":[{"name":"Ring"}]}'),
-    ).toEqual({
-      lines: [{ name: 'Ring' }],
-    });
-
-    const payloads: Array<{ url: string; body: Record<string, unknown> }> = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string | URL, init?: RequestInit) => {
-        payloads.push({
-          url: String(url),
-          body: JSON.parse(String(init?.body)) as Record<string, unknown>,
-        });
-        return Response.json({
-          usage: { total_tokens: 15 },
-          choices: [{ message: { content: '{"lines":[{"name":"Ring"}]}' } }],
-        });
-      }),
-    );
-
-    await dispatch(
-      {
-        provider: 'groq',
-        image: 'strip-b64',
-        contextImage: 'whole-b64',
-        prompt: 'read strip',
-        json: true,
-      },
-      { key: 'gq', model: 'qwen/qwen3.8-27b', price: 5000 },
-      AbortSignal.timeout(500),
-    );
-    expect(payloads[0]?.body.reasoning_format).toBe('hidden');
-    expect(
-      (
-        (payloads[0]?.body.messages as Array<{ content: unknown[] }>)[0]
-          ?.content ?? []
-      ).length,
-    ).toBe(3);
-
-    await dispatch(
-      {
-        provider: 'openai',
-        image: 'whole-b64',
-        prompt: 'read bill',
-        json: true,
-      },
-      { key: 'oa', model: 'gpt-5.4-mini', price: 10000 },
-      AbortSignal.timeout(500),
-    );
-    expect(payloads[1]?.body.reasoning_effort).toBe('low');
-
-    await dispatch(
-      {
-        provider: 'meta',
-        image: 'whole-b64',
-        prompt: 'read bill',
-        json: true,
-      },
-      {
-        key: 'LLM|1|s',
-        model: 'Llama-4-Maverick-17B-128E-Instruct-FP8',
-        price: 4000,
-      },
-      AbortSignal.timeout(500),
-    );
-    expect(payloads[2]?.url).toBe(
-      'https://api.llama.com/compat/v1/chat/completions',
-    );
+    for (const key of [
+      'OPENAI_API_KEY',
+      'GEMINI_API_KEY',
+      'GROQ_API_KEY',
+      'META_API_KEY',
+    ])
+      vi.stubEnv(key, 'offline');
+    for (const mode of [undefined, 'fake', 'invalid', 'bedrock']) {
+      vi.stubEnv('AI_PROVIDER', mode);
+      expect(resolveVisionOrder()).toEqual(
+        mode === 'bedrock' ? ['bedrock'] : [],
+      );
+      for (const provider of ['gemini', 'openai', 'groq', 'meta'] as const)
+        expect(configuration(provider)).toBeUndefined();
+    }
+    vi.stubEnv('LABEL_BEDROCK_PAISE_PER_MILLION', '0');
+    expect(resolveVisionOrder()).toEqual([]);
+    vi.stubEnv('LABEL_BEDROCK_PAISE_PER_MILLION', '10000');
+    vi.stubEnv('AI_ALLOW_CROSS_REGION', 'false');
+    vi.stubEnv('AWS_REGION', 'us-east-1');
+    expect(resolveVisionOrder()).toEqual([]);
   });
 });
 

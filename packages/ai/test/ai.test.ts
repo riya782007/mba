@@ -20,6 +20,7 @@ import {
   MAX_EMBED_BATCH,
   MAX_EMBED_CHARS,
 } from '../src';
+import { createBedrockClient } from '../src/bedrock';
 
 const config: AiConfig = {
   provider: 'bedrock',
@@ -509,4 +510,13 @@ describe('invokeBedrockVision', () => {
       ),
     ).toBe('AI_THROTTLED');
   });
+});
+
+it('limits a metered Bedrock request to one SDK attempt', async () => {
+  const client = createBedrockClient(config);
+  try {
+    expect(await client.config.maxAttempts()).toBe(1);
+  } finally {
+    client.destroy();
+  }
 });
