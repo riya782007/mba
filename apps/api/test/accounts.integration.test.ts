@@ -1314,6 +1314,27 @@ describe('authenticated account API', () => {
     );
     expect(await erp({ action: 'shopLinks' })).toEqual(comparison);
     expect((await call(view)).stock).toEqual(stocks);
+    // Only a distinct count comes back. A shared registration must not
+    // disclose an identity, combine credit balances or confer consent.
+    const registration = '27AAPFU0939F1ZV';
+    await call({
+      action: 'customer',
+      name: 'Shop Buyer',
+      state: '27',
+      gstin: registration,
+    });
+    await erp({
+      action: 'customer',
+      name: 'ERP Buyer',
+      code: 'DEALER',
+      gstin: registration,
+    });
+    const common = await erp({ action: 'shopLinks' });
+    expect(common.sharedGstins).toBe(1);
+    expect(JSON.stringify(common)).not.toMatch(
+      /27AAPFU0939F1ZV|Shop Buyer|ERP Buyer/,
+    );
+
     const erpBills = () =>
       db.withTenant(
         { orgId: shop, userId: actor.id },
@@ -2906,6 +2927,21 @@ describe('authenticated account API', () => {
     expect(await ok({ action: 'shopLinks' })).toMatchObject({
       billMatches: 1,
       references: [{ bill: 'tk/881', receipt: 'GR/00001', date: '2026-12-03' }],
+    });
+    await postgres.addShopMember(shop, staff.id, 'admin');
+    identity = admin;
+    const limited = await app.inject({
+      method: 'POST',
+      url: '/v1/me/erp/' + shop,
+      headers: bearer(admin.sub),
+      payload: { action: 'shopLinks' },
+    });
+    identity = owner;
+    expect(limited.statusCode).toBe(200);
+    expect(limited.json()).toMatchObject({
+      billMatches: null,
+      references: [],
+      sharedGstins: null,
     });
     // Bins: shelf locations inside the warehouse.
     const r1 = (

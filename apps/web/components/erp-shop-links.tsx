@@ -48,7 +48,7 @@ export function ShopConnections({ bi, call, shop, owner, open }: Props) {
     <details
       className="erpLinks"
       onToggle={(e) => {
-        if (e.currentTarget.open) void check();
+        if (e.currentTarget === e.target && e.currentTarget.open) void check();
       }}
     >
       <summary>
@@ -105,9 +105,15 @@ export function ShopConnections({ bi, call, shop, owner, open }: Props) {
             <div>
               <div>
                 <h3>{bi('Stock and retail price', 'स्टॉक और खुदरा कीमत')}</h3>
-                <p>
+                <p
+                  className={
+                    review.stockGaps || review.priceGaps
+                      ? 'erpLinkFlag'
+                      : undefined
+                  }
+                >
                   {bi(
-                    `${review.stockGaps} stock differences · ${review.priceGaps} price differences`,
+                    `${review.stockGaps} stock difference${review.stockGaps === 1 ? '' : 's'} · ${review.priceGaps} price difference${review.priceGaps === 1 ? '' : 's'}`,
                     `${review.stockGaps} स्टॉक के अंतर · ${review.priceGaps} कीमत के अंतर`,
                   )}
                 </p>
@@ -121,7 +127,7 @@ export function ShopConnections({ bi, call, shop, owner, open }: Props) {
                     </summary>
                     <p>
                       {bi(
-                        'Up to 25 linked items, stock first. Catalogue includes held pieces. ERP uses whole pieces across stores after shortages, with a minimum of zero. Check channel prices before changing them.',
+                        'First 25 differences. Catalogue includes held stock. ERP shows whole pieces after shortages. Channel prices may differ.',
                         'पहले स्टॉक का अंतर, अधिकतम 25 आइटम। कैटलॉग में रोका माल भी है। ERP में सभी स्टोर की कमी घटाकर पूरे पीस दिखते हैं, न्यूनतम शून्य। कीमत बदलने से पहले चैनल की दर देखें।',
                       )}
                     </p>
@@ -175,12 +181,16 @@ export function ShopConnections({ bi, call, shop, owner, open }: Props) {
                           : bi('Website', 'वेबसाइट')) +
                         ' ' +
                         (review.channels.includes(c)
-                          ? bi('on', 'चालू')
-                          : bi('off', 'बंद')),
+                          ? bi('posting on', 'पोस्टिंग चालू')
+                          : bi('posting off', 'पोस्टिंग बंद')),
                     )
                     .join(' · ')}
                 </p>
-                <p>
+                <p
+                  className={
+                    review.failed || review.skipped ? 'erpLinkFlag' : undefined
+                  }
+                >
                   {bi(
                     `${review.failed} failed · ${review.skipped} skipped`,
                     `${review.failed} विफल · ${review.skipped} छोड़ी गईं`,
@@ -216,10 +226,10 @@ export function ShopConnections({ bi, call, shop, owner, open }: Props) {
                   )}
                 </p>
                 {review.billMatches !== null && (
-                  <p>
+                  <p className={review.billMatches ? 'erpLinkFlag' : undefined}>
                     <strong>
                       {bi(
-                        `${review.billMatches} possible matches`,
+                        `${review.billMatches} possible match${review.billMatches === 1 ? '' : 'es'}`,
                         `${review.billMatches} संभावित मिलान`,
                       )}
                     </strong>{' '}
@@ -264,7 +274,7 @@ export function ShopConnections({ bi, call, shop, owner, open }: Props) {
                   <h3>{bi('Business customers', 'व्यापारी ग्राहक')}</h3>
                   <p>
                     {bi(
-                      `${review.sharedGstins} GSTINs in both Billing and ERP. Customer balances and consent stay separate.`,
+                      `${review.sharedGstins} GSTIN${review.sharedGstins === 1 ? '' : 's'} in both Billing and ERP. Customer balances and consent stay separate.`,
                       `${review.sharedGstins} GSTIN बिलिंग और ERP दोनों में हैं। ग्राहक का बकाया और सहमति अलग रहते हैं।`,
                     )}
                   </p>

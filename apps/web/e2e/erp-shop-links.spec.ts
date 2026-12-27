@@ -33,6 +33,7 @@ test('Shop connections compares on demand and sends the trader to the existing f
   await expect(card.getByText('12 · ₹725.50')).toBeVisible();
   await card.getByText('Recent bill and receipt pairs').click();
   await expect(card.getByText('GR/00001')).toBeVisible();
+  expect(checks).toBe(1);
   for (const [name, path] of [
     ['Open purchase reader', 'labels'],
     ['Open Catalogue', 'catalogue'],
@@ -47,7 +48,11 @@ test('Shop connections compares on demand and sends the trader to the existing f
   expect(
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);
-  await card.screenshot({ path: info.outputPath('review.png') });
+  await card.screenshot({
+    path: info.outputPath('review.png'),
+    scale: 'css',
+    style: '.erpTop {position:static !important}',
+  });
   const axe = await new AxeBuilder({ page })
     .include('.erpLinks')
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])

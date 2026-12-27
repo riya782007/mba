@@ -102,3 +102,38 @@
     grid-column: 1/-1;
   }
 }
+.erpShell .erpLinkRows strong {
+  font-size: 1em;
+  margin: 0;
+  letter-spacing: normal;
+  display: inline;
+}
+.erpShell .erpLinkRows li strong {
+  display: block;
+  font-size: 1.08em;
+}
+.erpShell .erpLinks .erpLinkFlag {
+  margin-block: 0.28rem;
+  background: #fff3d9;
+  color: #6a4005;
+  border-left: 3px solid #b87410;
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.94em;
+  width: fit-content;
+}
+[data-theme='dark'] .erpShell .erpLinks .erpLinkFlag {
+  color: #ffe3ac;
+  background: #412d16;
+}
+.erpLinks .erpLinkRows details > summary {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+@media (max-width: 550px) {
+  .erpShell .erpLinks :is(button, a) {
+    padding: 0.35rem 0.52rem;
+    font-size: 0.88em;
+  }
+}
