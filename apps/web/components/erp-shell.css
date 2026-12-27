@@ -358,14 +358,14 @@
 
 .erpShell .tradeHelp {
   grid-column: 1/-1;
-  border: 1px solid var(--edge);
-  border-inline-start: 3px solid var(--accent);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--gem);
   border-radius: 0.55rem;
   padding: 0.62rem 0.85rem;
   margin: 0.45rem 0;
   min-width: 0;
   max-width: 100%;
-  background: color-mix(in srgb, var(--accent) 5%, var(--card));
+  background: color-mix(in srgb, var(--tint) 42%, var(--background));
   overflow-wrap: anywhere;
   font-size: 0.93rem;
 }
@@ -414,6 +414,62 @@
   overflow: auto;
 }
 .erpShell .tradeHelp summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--gem);
   outline-offset: 3px;
+}
+
+.erpShell .invoiceCompare[open] {
+  max-height: min(32rem, 70dvh);
+  scroll-padding-top: 3rem;
+  padding-top: 0;
+}
+.erpShell .invoiceCompare[open] > summary {
+  position: sticky;
+  top: 0;
+  padding: 0.55rem 0;
+  background: color-mix(in srgb, var(--tint) 42%, var(--background));
+  border-bottom: 1px solid var(--line);
+  z-index: 1;
+}
+.erpShell .invoiceCompare textarea {
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--erp-radius-s);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.erpShell .invoiceResults > div {
+  padding-top: 0.6rem;
+}
+.erpShell .invoiceResults:focus-visible {
+  outline: 2px solid var(--gem);
+}
+.erpShell .tradeHelp .invoiceCheck {
+  --signal: var(--erp-bad);
+  background: color-mix(in srgb, var(--signal) 7%, var(--background));
+  border-inline-start: 3px solid var(--signal);
+  padding: 0.55rem 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.erpShell .invoiceCheck[data-ok='true'] {
+  --signal: var(--erp-ok);
+}
+.erpShell .invoiceCheck b {
+  color: var(--signal);
+}
+.erpShell .invoiceCheck span {
+  display: block;
+}
+.erpShell form.tradeHelp [aria-live] strong {
+  font-size: 1.04rem;
+  line-height: 1.45;
+  color: var(--foreground);
+  letter-spacing: normal;
+}
+.erpShell form.tradeHelp button {
+  background: var(--gem);
+  color: var(--background);
 }

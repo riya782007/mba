@@ -516,12 +516,14 @@ function Brief({
       )}
       {msg && <p role="status">{msg}</p>}
       <ul aria-label={bi('Facts from your figures', 'आपके आँकड़ों से तथ्य')}>
-        {v.facts.map((f) => (
-          <li key={f.key} className={'tdFact tdFact-' + f.tone}>
-            <span className="tdFactTone">{tone[f.tone]}</span>{' '}
-            {hindi ? f.hi : f.en}
-          </li>
-        ))}
+        {v.facts
+          .filter((f) => !answer.some((a) => a.key === f.key))
+          .map((f) => (
+            <li key={f.key} className={'tdFact tdFact-' + f.tone}>
+              <span className="tdFactTone">{tone[f.tone]}</span>{' '}
+              {hindi ? f.hi : f.en}
+            </li>
+          ))}
       </ul>
     </section>
   );

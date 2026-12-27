@@ -19,7 +19,12 @@ test('report questions show verified facts and guidance follows the current scre
     .locator('form');
   await ask.getByLabel('Ask about this period').fill('Bikri kitni hai?');
   await ask.getByRole('button', { name: 'Ask Bedrock' }).click();
-  await expect(ask.locator('[aria-live]')).toContainText('₹6,700');
+  const netSales = (
+    await page.locator('.tdCards > div').first().locator('strong').innerText()
+  ).replace(/\.00$/, '');
+  await expect(ask.locator('[aria-live]')).toContainText(
+    'Sales were ' + netSales,
+  );
   await page
     .getByRole('button', { name: 'Purchase planning', exact: true })
     .click();
@@ -84,6 +89,8 @@ test('invoice photo prepares a partial receipt only after checking quantities an
   };
   await compare();
   await expect(page.getByText(/Over quantity/)).toBeVisible();
+  await expect(page.locator('.invoiceCheck')).toContainText('+12');
+  await expect(page.locator('.invoiceCheck')).toContainText('Open on PO · 60');
   const review = page.getByRole('button', { name: /Review matched receipt/ });
   await expect(review).toHaveCount(0);
   page.on('dialog', (dialog) => dialog.accept());

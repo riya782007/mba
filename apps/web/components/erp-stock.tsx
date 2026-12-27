@@ -546,6 +546,7 @@ export function PurchaseTab({
     [against, setAgainst] = useState<Po>(),
     [pricing, setPricing] = useState(false),
     [labelFor, setLabelFor] = useState<string>();
+  const comparison = useRef<HTMLDivElement>(null);
   const [fromPhoto, asPieces] = useState(false);
   const [invoice, setInvoice] = useState(''),
     [ref, setRef] = useState(''),
@@ -859,7 +860,7 @@ export function PurchaseTab({
             </label>
           </details>
         )}
-        <details className="tradeHelp">
+        <details className="tradeHelp invoiceCompare">
           <summary>
             {bi(
               'Match supplier invoice to open orders',
@@ -892,6 +893,13 @@ export function PurchaseTab({
               setRef(number);
               confirmSplit('');
               asPieces(true);
+              requestAnimationFrame(() => {
+                comparison.current?.focus({ preventScroll: true });
+                comparison.current?.scrollIntoView({
+                  block: 'center',
+                  behavior: 'instant',
+                });
+              });
             }}
           />
           <label>
@@ -909,95 +917,122 @@ export function PurchaseTab({
               }}
             />
           </label>
-          {invoice.trim() &&
-            (!invoiceLines.length ? (
-              <p role="alert">
-                {bi(
-                  'Check columns, numbers or repeated SKUs.',
-                  'कॉलम, अंक और दोहराए SKU जाँचें।',
-                )}
-              </p>
-            ) : !candidates.length ? (
-              <p>
-                {bi(
-                  'No matching open lines among recent orders for this entity and vendor.',
-                  'इस इकाई और वेंडर के हाल के ऑर्डर में मिलान नहीं मिला।',
-                )}
-              </p>
-            ) : (
-              candidates.slice(0, 5).map(({ p, checks }) => (
-                <div key={p.id}>
-                  <b>
-                    {p.docNo} · {sites.find((s) => s.id === p.site)?.code} ·{' '}
-                    {p.date}
-                  </b>
-                  {checks.map(({ row, issue, line, remaining }) => (
-                    <p key={row.sku}>
-                      {row.sku} · {pcs(row.qty)} × {rupees(row.rate)} ·{' '}
-                      {
-                        {
-                          ok: bi('Match', 'मिलान'),
-                          ambiguous: bi('Several lines', 'कई पंक्तियाँ'),
-                          missing: bi('No open line', 'पंक्ति बाकी नहीं'),
-                          excess: bi('Over quantity', 'अधिक मात्रा'),
-                          price: bi('Rate differs', 'दर अलग'),
-                        }[issue]
-                      }
-                      {line && issue !== 'ok'
-                        ? ' · PO ' + pcs(remaining) + ' × ' + rupees(line.rate)
-                        : ''}
-                    </p>
-                  ))}
-                  {fromPhoto &&
-                    checks.some((c) => c.line && c.line.uom !== 'PCS') && (
-                      <p role="alert">
-                        {bi(
-                          'Check the order units. Photo comparison requires PCS.',
-                          'ऑर्डर की इकाई जाँचें। फ़ोटो मिलान के लिए PCS चाहिए।',
+          <div
+            ref={comparison}
+            tabIndex={-1}
+            className="invoiceResults"
+            aria-live="polite"
+          >
+            {invoice.trim() &&
+              (!invoiceLines.length ? (
+                <p role="alert">
+                  {bi(
+                    'Check columns, numbers or repeated SKUs.',
+                    'कॉलम, अंक और दोहराए SKU जाँचें।',
+                  )}
+                </p>
+              ) : !candidates.length ? (
+                <p>
+                  {bi(
+                    'No matching open lines among recent orders for this entity and vendor.',
+                    'इस इकाई और वेंडर के हाल के ऑर्डर में मिलान नहीं मिला।',
+                  )}
+                </p>
+              ) : (
+                candidates.slice(0, 5).map(({ p, checks }) => (
+                  <div key={p.id}>
+                    <b>
+                      {p.docNo} · {sites.find((s) => s.id === p.site)?.code} ·{' '}
+                      {p.date}
+                    </b>
+                    {checks.map(({ row, issue, line, remaining }) => (
+                      <p
+                        key={row.sku}
+                        className="invoiceCheck"
+                        data-ok={issue === 'ok'}
+                      >
+                        <b>
+                          {
+                            {
+                              ok: bi('Match', 'मिलान'),
+                              ambiguous: bi('Several lines', 'कई पंक्तियाँ'),
+                              missing: bi('No open line', 'पंक्ति बाकी नहीं'),
+                              excess: bi('Over quantity', 'अधिक मात्रा'),
+                              price: bi('Rate differs', 'दर अलग'),
+                            }[issue]
+                          }
+                          {issue === 'excess' &&
+                            ' · +' + pcs(row.qty - remaining)}
+                        </b>
+                        <span>
+                          {row.sku} · {pcs(row.qty)} × {rupees(row.rate)}
+                        </span>
+                        {line && issue !== 'ok' && (
+                          <span>
+                            {bi('Open on PO', 'ऑर्डर में बाकी')} · {pcs(remaining)}{' '}
+                            × {rupees(line.rate)}
+                          </span>
                         )}
                       </p>
-                    )}
-                  {checks.every(
-                    (c) =>
-                      c.issue === 'ok' && (!fromPhoto || c.line?.uom === 'PCS'),
-                  ) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (
-                          lines.length &&
-                          !window.confirm(
-                            bi('Replace the draft lines?', 'ड्राफ़्ट पंक्तियाँ बदलें?'),
+                    ))}
+                    {fromPhoto &&
+                      checks.some((c) => c.line && c.line.uom !== 'PCS') && (
+                        <p role="alert">
+                          {bi(
+                            'Check the order units. Photo comparison requires PCS.',
+                            'ऑर्डर की इकाई जाँचें। फ़ोटो मिलान के लिए PCS चाहिए।',
+                          )}
+                        </p>
+                      )}
+                    {checks.every(
+                      (c) =>
+                        c.issue === 'ok' &&
+                        (!fromPhoto || c.line?.uom === 'PCS'),
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            lines.length &&
+                            !window.confirm(
+                              bi(
+                                'Replace the draft lines?',
+                                'ड्राफ़्ट पंक्तियाँ बदलें?',
+                              ),
+                            )
                           )
-                        )
-                          return;
-                        setAgainst(p);
-                        confirmSplit('');
-                        setLines(
-                          checks.flatMap(({ line, row }) =>
-                            line
-                              ? [
-                                  {
-                                    item: line.item,
-                                    sku: line.sku,
-                                    qty: String(row.qty / 1000),
-                                    rate: String(row.rate / 100),
-                                    poLine: line.id,
-                                    ordered: { item: line.item, sku: line.sku },
-                                  },
-                                ]
-                              : [],
-                          ),
-                        );
-                      }}
-                    >
-                      {bi('Review matched receipt', 'मिलान की समीक्षा')} ·{' '}
-                      {p.docNo}
-                    </button>
-                  )}
-                </div>
-              ))
-            ))}
+                            return;
+                          setAgainst(p);
+                          confirmSplit('');
+                          setLines(
+                            checks.flatMap(({ line, row }) =>
+                              line
+                                ? [
+                                    {
+                                      item: line.item,
+                                      sku: line.sku,
+                                      qty: String(row.qty / 1000),
+                                      rate: String(row.rate / 100),
+                                      poLine: line.id,
+                                      ordered: {
+                                        item: line.item,
+                                        sku: line.sku,
+                                      },
+                                    },
+                                  ]
+                                : [],
+                            ),
+                          );
+                        }}
+                      >
+                        {bi('Review matched receipt', 'मिलान की समीक्षा')} ·{' '}
+                        {p.docNo}
+                      </button>
+                    )}
+                  </div>
+                ))
+              ))}
+          </div>
         </details>
         <Lines
           key={[vendor, date, against?.id].join(':')}
