@@ -60,6 +60,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
+Codex is building AWS-only assistance across purchase review, labels and ERP workflows on `feat/aws-erp-assistance`. Suggestions only, no migration.
+
 Codex stabilized supplier product identity across catalogue imports on `fix/catalogue-identity`. No migration.
 
 | Item                                | Agent  | Branch                       |
