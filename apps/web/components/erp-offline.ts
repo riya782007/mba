@@ -214,9 +214,9 @@ export function labelScan(
       return null;
     }
   }
-  if (!/^(RJ1\||RJ2-|https?:\/\/|\/p\/)|~/i.test(t)) return null;
+  if (!/^(BOX:|RJ1\||RJ2-|https?:\/\/|\/p\/)|~/i.test(t)) return null;
   const r = scan(t);
-  return r.kind === 'item' && r.code
+  return (r.kind === 'item' || r.kind === 'box') && r.code
     ? { code: r.code, pieces: pieces(r.pieces) }
     : null;
 }
