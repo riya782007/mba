@@ -1,6 +1,13 @@
 'use client';
 
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 export type EntryItem = {
   id: string;
@@ -63,6 +70,17 @@ export function LineEntry({ bi, call, sales, pick, children }: Props) {
         .getElementById(list + index)
         ?.scrollIntoView({ block: 'nearest' });
   }, [index, items, list]);
+  // A lookup can finish before the parent commits its new line. Focus only
+  // after React has mounted that row, including when an existing SKU is picked.
+  const focusRow = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (focusRow.current === null || adding) return;
+    const row = root.current?.querySelectorAll('.erpLine')[focusRow.current];
+    const quantity = row?.querySelector<HTMLInputElement>('input');
+    if (!quantity || quantity.matches(':disabled')) return;
+    focusRow.current = null;
+    edit(quantity);
+  });
   async function add(item: EntryItem) {
     if (adding) return;
     setAdding(true);
@@ -70,14 +88,8 @@ export function LineEntry({ bi, call, sales, pick, children }: Props) {
     try {
       const row = await pick(item);
       if (row < 0) return;
+      focusRow.current = row;
       search('');
-      requestAnimationFrame(() =>
-        edit(
-          root.current?.querySelectorAll<HTMLInputElement>(
-            '.erpLine input:first-of-type',
-          )[row],
-        ),
-      );
     } catch {
       say(
         bi(

@@ -101,3 +101,62 @@ test('provider sandbox stays local through replay, timeout, withdrawal and reset
     await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
   ).toBe(true);
 });
+
+test('marketplaces share available units and reduce listings before a simulated increase', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=66666666-6666-4666-8666-666666666666&tab=reports');
+  await page.locator('summary').filter({ hasText: 'Provider sandbox' }).click();
+  const lab = page.getByRole('region', { name: 'Provider sandbox' });
+  const click = (name: string) =>
+    lab.getByRole('button', { name, exact: true }).click();
+  const calls: string[] = [];
+  page.on('request', (req) => {
+    if (['xhr', 'fetch'].includes(req.resourceType())) calls.push(req.url());
+  });
+  await lab
+    .locator('summary')
+    .filter({ hasText: 'Marketplace stock sync' })
+    .click();
+  await expect(lab.getByText('TEE-104 · 34 available')).toBeVisible();
+  await click('Import order');
+  await click('Replay order');
+  await expect(lab.getByText('TEE-104 · 10 available')).toBeVisible();
+  await expect(lab.getByText(/24 excess units listed/)).toBeVisible();
+  await click('Simulate reductions');
+  await expect(lab.getByText(/Listings in sync/)).toBeVisible();
+  await click('Cancel order');
+  await expect(lab.getByText(/3 to increase/)).toBeVisible();
+  await click('Paste sample stock');
+  const csv = lab.getByLabel(/Stock snapshot/);
+  const header = 'SKU,Stock,Reserved,Buffer,Amazon,Flipkart,Myntra\n';
+  await csv.fill(header + 'A,5,1,0,9,0,\na,1,0,0,1,1,1');
+  await expect(lab.getByRole('alert')).toContainText('Row 3');
+  await expect(
+    lab.getByRole('button', { name: /Simulate reductions/ }),
+  ).toHaveCount(0);
+  await csv.fill(header + 'A,5,1,0,9,0,\nB,1,0,0,1,1,1');
+  await click('Simulate reductions');
+  await expect(csv).toHaveValue(header + 'A,5,1,0,2,0,\nB,1,0,0,1,0,0');
+  await click('Simulate increases');
+  await expect(csv).toHaveValue(header + 'A,5,1,0,2,2,\nB,1,0,0,1,0,0');
+  await expect(lab.getByText(/Listings in sync/)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('.channelStock')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+  await click('Reset demo');
+  await expect(csv).toHaveCount(0);
+  expect(calls).toEqual([]);
+});

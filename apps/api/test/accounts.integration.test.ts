@@ -2598,6 +2598,40 @@ describe('authenticated account API', () => {
         waiting: 0,
         summary: { newItems: 0, linked: 1 },
       });
+      // A manual ERP cell now accepts the previously printed shelf code too.
+      expect(
+        (await erp({ action: 'lookup', q: 'KND101B' })).json().items,
+      ).toEqual([expect.objectContaining({ sku: 'KND-101-FREE-BLUEGOLD' })]);
+      // Only the second supplier delivers again. The first supplier already
+      // has blue, so a fresh per-batch suffix would cross their stock.
+      const other = (await catalogue({ action: 'view' })).items.find(
+        (i: { sku: string }) => i.sku === 'OTH101R',
+      )?.product;
+      expect(other).toBeTruthy();
+      await made('OTH101B', 'Blue', 'Other', other);
+      await made('THIRD101B', 'Blue', 'Third');
+      const check = async (dryRun: boolean) =>
+        (await erp({ action: 'catalogueImport', hsn: '7117', dryRun })).json();
+      expect(await check(true)).toMatchObject({
+        waiting: 2,
+        summary: { newItems: 2, newStyles: 1, existing: 0 },
+      });
+      expect(await check(false)).toMatchObject({
+        waiting: 0,
+        summary: { newItems: 2, linked: 0 },
+      });
+      for (const [q, sku] of [
+        ['OTH101B', 'KND-101-2-FREE-BLUEGOLD'],
+        ['THIRD101B', 'KND-101-3-FREE-BLUEGOLD'],
+      ]) {
+        expect((await erp({ action: 'lookup', q })).json().items).toEqual([
+          expect.objectContaining({ sku }),
+        ]);
+      }
+      expect(await check(false)).toMatchObject({
+        committed: false,
+        waiting: 0,
+      });
     }
     vi.unstubAllEnvs();
   }, 60000);

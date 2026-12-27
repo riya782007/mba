@@ -50,6 +50,11 @@ export const PROFILE_PRESET_KEYS = [
   'a4-48',
   'a4-40',
   'a4-24',
+  'die-65',
+  'die-48',
+  'die-40',
+  'die-24',
+  'die-64',
   'custom',
 ] as const;
 
