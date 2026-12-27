@@ -58,7 +58,7 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 
 Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migration.
 
-Codex is unifying role-aware shop links across the workspace and console on `fix/shop-navigation`. No migration.
+Codex unified role-aware shop links across the workspace and console on `fix/shop-navigation`. No migration.
 
 ## In progress
 

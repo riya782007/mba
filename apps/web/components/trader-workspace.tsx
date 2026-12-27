@@ -6,58 +6,11 @@ import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 
 import { playSfx } from '../lib/sfx';
+import { selectedShops, shopModules } from '../lib/shop-navigation';
 import { accountRequest } from './account/client';
 import { CUSTOM_AUTOMATIONS, NEWVORA_CONTACT } from './trader-model';
 
 type AccessData = z.infer<typeof membership>;
-
-const MODULES = [
-  {
-    key: 'ai_labels',
-    href: '/labels',
-    tier: '₹2,000/mo',
-    titleEn: 'AI Labels',
-    titleHi: 'AI लेबल',
-    descEn: 'Bill photo -> barcode tags in 60s',
-    descHi: 'बिल फोटो से 60 सेकंड में स्टिकर',
-  },
-  {
-    key: 'billing',
-    href: '/billing',
-    tier: '₹5,000/mo',
-    titleEn: 'Counter Billing POS',
-    titleHi: 'काउंटर बिलिंग POS',
-    descEn: '1-scan GST, estimates & staff leak guard',
-    descHi: '1-स्कैन GST बिल व स्टाफ छूट सुरक्षा',
-  },
-  {
-    key: 'catalogue_stock',
-    href: '/catalogue',
-    tier: '₹8,000/mo',
-    titleEn: 'Catalogue & Stock',
-    titleHi: 'कैटलॉग व स्टॉक',
-    descEn: 'Live rack ledger + Vyapar/Excel import',
-    descHi: 'लाइव रैक स्टॉक व Vyapar इम्पोर्ट',
-  },
-  {
-    key: 'website_retail',
-    href: '/website',
-    tier: '₹15k + ₹2k/mo',
-    titleEn: 'Online Storefront',
-    titleHi: 'ऑनलाइन वेबसाइट',
-    descEn: 'Live preview + shareable jewellery lookbook',
-    descHi: 'लाइव प्रीव्यू व शेयर योग्य कैटलॉग',
-  },
-  {
-    key: 'erp',
-    href: '/erp',
-    tier: '₹10,000/mo',
-    titleEn: 'Retail ERP',
-    titleHi: 'रिटेल ERP',
-    descEn: 'Multi-store, GST entities, size-colour items',
-    descHi: 'मल्टी-स्टोर, GST इकाइयाँ, साइज़-रंग आइटम',
-  },
-] as const;
 
 export function TraderWorkspace({
   selectedShopId,
@@ -89,12 +42,8 @@ export function TraderWorkspace({
 
   if (!access || access.shops.length === 0) return null;
 
-  const visibleShops = selectedShopId
-    ? access.shops.filter((shop) => shop.id === selectedShopId)
-    : selectedShopName
-      ? access.shops.filter((shop) => shop.name === selectedShopName)
-      : access.shops;
-  const shops = visibleShops.length > 0 ? visibleShops : access.shops;
+  const shops = selectedShops(access.shops, selectedShopId, selectedShopName);
+  if (!shops.length) return null;
 
   return (
     <section
@@ -131,36 +80,29 @@ export function TraderWorkspace({
           </div>
 
           <div className="traderModuleGrid">
-            {MODULES.map((m) => {
-              const unlocked =
-                m.key === 'website_retail'
-                  ? shop.features.includes('website_retail') ||
-                    shop.features.includes('website_trade')
-                  : shop.features.includes(m.key);
-              const canOpen =
-                unlocked || m.key === 'billing' || m.key === 'website_retail';
+            {shopModules(shop, locale).map((m) => {
               return (
                 <a
                   key={m.key}
-                  href={
-                    canOpen
-                      ? `${m.href}?shop=${encodeURIComponent(shop.id)}`
-                      : '/plans'
-                  }
-                  className={'traderTile' + (unlocked ? ' activeTile' : '')}
+                  href={m.href}
+                  className={'traderTile' + (m.active ? ' activeTile' : '')}
                   onClick={() => playSfx('tap')}
                 >
                   <div className="traderTileTop">
                     <strong>{bi(m.titleEn, m.titleHi)}</strong>
                     <span>
-                      {unlocked
+                      {m.active
                         ? bi('Active ✓', 'सक्रिय ✓')
-                        : `${t('unlock')} · ${m.tier}`}
+                        : m.available
+                          ? m.key === 'billing'
+                            ? bi('History', 'इतिहास')
+                            : bi('Setup', 'सेटअप')
+                          : t('unlock')}
                     </span>
                   </div>
                   <p>{bi(m.descEn, m.descHi)}</p>
                   <span className="traderTileGo" aria-hidden="true">
-                    {canOpen
+                    {m.available
                       ? bi('Open →', 'खोलें →')
                       : bi('See plans →', 'प्लान देखें →')}
                   </span>
