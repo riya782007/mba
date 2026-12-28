@@ -64,6 +64,8 @@ Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDR
 
 Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migration.
 
+Codex unified role-aware shop links across the workspace and console on `fix/shop-navigation`. No migration.
+
 ## In progress
 
 Codex implemented [AWS-only bill and dashboard assistance plus local shop checks](../erp/aws-assistance.md) on `feat/aws-erp-assistance`. No migration. Keep money, tax, stock and printing behind the existing reviews. Bedrock access, handwriting accuracy and printer hardware need pilot verification before release.
