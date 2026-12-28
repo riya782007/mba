@@ -68,6 +68,8 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
+Codex is retesting the store pilot on `fix/store-pilot-labels`. Focus areas include rack setup, label proofs, recovery after partial printing and offline checks. No migration.
+
 Codex implemented atomic offline receipts across browser tabs on `fix/erp-offline-queue`. No migration.
 
 Codex implemented [AWS-only bill and dashboard assistance plus local shop checks](../erp/aws-assistance.md) on `feat/aws-erp-assistance`. No migration. Keep money, tax, stock and printing behind the existing reviews. Bedrock access, handwriting accuracy and printer hardware need pilot verification before release.
