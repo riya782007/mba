@@ -1,9 +1,11 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { useEffect, useState } from 'react';
 
 import { AccountRequestError } from './account/client';
+import { labelHref } from './labels/destination';
 
 // Print ERP items on the shop's label printers. A batch goes into one label
 // counter's queue on the Labels page, which prints it with the printer setup
@@ -17,9 +19,16 @@ export type LabelRequest =
 
 /** The Labels page for the shop this ERP screen is showing. Without the shop
  * in the address, Labels can't tell which shop is meant. */
-export function useLabelsHref() {
+export function useLabelsHref(sent?: { counter: string; job: string }) {
+  const locale = useLocale();
   const shop = useSearchParams().get('shop');
-  return shop ? '/labels?shop=' + encodeURIComponent(shop) : '/labels';
+  return shop
+    ? labelHref(
+        locale,
+        shop,
+        sent ? { tab: 'queue', ...sent } : { tab: 'settings' },
+      )
+    : '/orgs';
 }
 
 export function labelMessage(bi: Bi, code: string) {
@@ -88,7 +97,8 @@ export function LabelSend({
   name: string;
 }) {
   const counters = useLabelCounters(call);
-  const labelsHref = useLabelsHref();
+  const [sent, setSent] = useState<{ counter: string; job: string }>();
+  const labelsHref = useLabelsHref(sent);
   const [counter, setCounter] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, say] = useState('');
@@ -114,6 +124,7 @@ export function LabelSend({
   return (
     <div className="erpFilters">
       <select
+        disabled={busy}
         value={counter}
         onChange={(e) => setCounter(e.target.value)}
         aria-label={bi('Label counter for ', 'लेबल काउंटर: ') + name}
@@ -124,15 +135,21 @@ export function LabelSend({
       </select>
       <button
         type="button"
-        disabled={busy || !request || count === 0}
+        disabled={busy || !counter || !request || count === 0}
         aria-label={bi('Print labels for ', 'लेबल छापें: ') + name}
         onClick={() => {
           if (!request) return;
           setBusy(true);
+          setSent(undefined);
           say('');
           void call({ action: 'labelPrint', counter, ...request })
             .then((r) => {
-              const { total } = r as { total: number };
+              const {
+                total,
+                id,
+                counter: accepted,
+              } = r as { total: number; id: string; counter: string };
+              setSent({ job: id, counter: accepted });
               say(
                 bi(
                   `Sent ${total} labels to the ${counter} queue. Print them from the Labels page.`,
@@ -156,7 +173,7 @@ export function LabelSend({
           : bi(`Print ${count} labels`, `${count} लेबल छापें`)}
       </button>
       {note && <small role="status">{note}</small>}
-      {note && <a href={labelsHref}>{bi('Open Labels', 'लेबल खोलें')}</a>}
+      {sent && <a href={labelsHref}>{bi('Open Labels', 'लेबल खोलें')}</a>}
     </div>
   );
 }
