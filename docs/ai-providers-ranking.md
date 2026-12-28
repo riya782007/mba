@@ -4,7 +4,13 @@
 
 ---
 
-## 1. Configured & Active Providers Ranked by Performance, Utility & Capability
+## Current runtime
+
+[Shop assistance and AWS rollout](erp/aws-assistance.md) describes the AWS-only policy.
+Earlier account status, pricing, credits and comparisons below are historical and unverified.
+The bill reader and dashboard have no external fallback.
+
+## 1. Historical provider comparison
 
 | Rank  | Provider                                              | Key Env Var (`mba-api`)                                                | Model Used in `mba`                                                                                                | Vision / Bill OCR Capability                                                                    | Live Probe Result                                                                          | Latency & Quota / Cost                                                | Data Residency                                                    | Best Utility Role in `mba`                                                                   |
 | :---: | :---------------------------------------------------- | :--------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- | :-------------------------------------------------------------------- | :---------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
@@ -16,17 +22,10 @@
 
 ---
 
-## 2. Active Fallback Chain in `mba`
+## 2. Reader configuration
 
-Configured via `AI_PHOTO_ORDER` in [vision.ts](file:///C:/Users/Riya%20yadav/.gemini/antigravity/scratch/mba/apps/api/src/vision.ts):
-
-```text
-gemini (gemini-3.5-flash)  -->  openai (gpt-5.4-mini)  -->  groq (qwen/qwen3.8-27b)  -->  meta (Llama-4-Maverick-17B-128E-Instruct-FP8)
-```
-
-Once AWS Support resolves case `179726131400355`, setting `AI_PROVIDER=bedrock` automatically places **`bedrock` (`in.anthropic.claude-haiku-4-5-20251001-v1:0`, Mumbai/Hyderabad)** at position **#0** ahead of all external providers.
-
----
+[The photo service](../apps/api/src/vision.ts) accepts only an explicit Bedrock configuration.
+Legacy API keys and `AI_PHOTO_ORDER` have no effect. If access fails, use manual review.
 
 ## 3. Legitimate Free-Tier Providers from GitHub `free-api-key` Ecosystem
 
@@ -39,5 +38,3 @@ Tracked from `open-free-llm-api/awesome-freellm-apis` and `mnfst/awesome-free-ll
 | **C** | **Cohere Trial (`Command A Vision`)**                    | Vision + Text + Embed       | ~20 RPM, 1,000 calls/month evaluation quota (non-commercial)                                     | Internal prototyping and similarity tests                                     |
 | **D** | **Cerebras / SambaNova / NVIDIA NIM**                    | Fast Open Text Models       | Generous free tokens/sec for Llama / Qwen / DeepSeek text                                        | Non-vision workflows: Vyapar CSV column guessing, customer follow-up drafting |
 | **E** | **Mistral Free / GitHub Models / Cloudflare Workers AI** | Open Text + Edge Embeddings | Free daily edge/dev quotas                                                                       | Low-latency catalogue search reranking & multilingual EN/HI copy helpers      |
-
-_(Cross-region disclaimer: any non-India provider in [vision.ts](file:///C:/Users/Riya%20yadav/.gemini/antigravity/scratch/mba/apps/api/src/vision.ts) stays gated behind `AI_ALLOW_CROSS_REGION=true`, `LABEL_EXTERNAL_AI=true`, and `LABEL_PROCESSING_APPROVED=true`.)_

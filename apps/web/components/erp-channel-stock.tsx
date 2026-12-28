@@ -8,6 +8,7 @@ import {
 import { useMemo, useState } from 'react';
 
 import { playSfx } from '../lib/sfx';
+import { matchListing } from '../lib/trade-review';
 
 const issues: Record<string, [string, string]> = {
   HEADER: [
@@ -45,6 +46,7 @@ export function ChannelStock({
 }) {
   const t = (en: string, h: string) => (hi ? h : en);
   const [csv, setCsv] = useState<string>();
+  const [external, setExternal] = useState('');
   const [listings, setListings] = useState('17,12,5');
   const sample =
     channelHeader +
@@ -58,6 +60,7 @@ export function ChannelStock({
     ].join(',');
   const source = csv ?? sample;
   const { plan, issue } = useMemo(() => check(source), [source]);
+  const mapping = matchListing(external, plan?.items ?? []);
   function apply() {
     const next = simulateChannelWave(source);
     if (csv === undefined) setListings(next.split(',').slice(-3).join(','));
@@ -125,6 +128,35 @@ export function ChannelStock({
         )}
         {plan && (
           <>
+            <label>
+              {t('Match marketplace SKU', 'मार्केटप्लेस SKU मिलाएँ')}
+              <input
+                value={external}
+                onChange={(e) => setExternal(e.target.value)}
+                maxLength={64}
+              />
+            </label>
+            {external.trim() && (
+              <p role="status">
+                {mapping.exact
+                  ? t('Exact match', 'सटीक मिलान')
+                  : !mapping.items.length
+                    ? t('No match', 'मिलान नहीं')
+                    : mapping.items.length > 1
+                      ? t(
+                          'Several possible items. Check the variant.',
+                          'कई संभावित आइटम। वेरिएंट जाँचें।',
+                        )
+                      : t(
+                          'Possible match. Verify size and colour.',
+                          'संभव मिलान। साइज़ और रंग जाँचें।',
+                        )}{' '}
+                {mapping.items
+                  .slice(0, 5)
+                  .map((i) => i.sku)
+                  .join(' · ')}
+              </p>
+            )}
             <div className="channelSummary">
               <strong aria-live="polite">
                 {plan.items.length} SKU · {plan.excess}{' '}
@@ -163,6 +195,12 @@ export function ChannelStock({
                       {t('reserved', 'आरक्षित')} − {item.safety}{' '}
                       {t('buffer', 'सुरक्षित')}
                     </small>
+                    {item.excess > 0 && (
+                      <strong className="channelRisk">
+                        {t('Oversell risk', 'अतिरिक्त बिक्री जोखिम')} ·{' '}
+                        {item.excess}
+                      </strong>
+                    )}
                     {item.shortage > 0 && (
                       <strong className="channelRisk">
                         {t('Short by ', 'कमी ')}

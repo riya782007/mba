@@ -1,6 +1,10 @@
 import { createHmac, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 
 import {
+  BedrockRuntimeClient,
+  type ConverseCommand,
+} from '@aws-sdk/client-bedrock-runtime';
+import {
   CognitoIdentityProviderClient,
   CompleteWebAuthnRegistrationCommand,
   DeleteUserCommand,
@@ -475,6 +479,10 @@ describe('authenticated account API', () => {
         { order: winner.order, status: 'failed', problem: 'ITEM_NOT_IN_ERP' },
       ]);
       expect(sync.sales[0].reference).toMatch(/^CM\//);
+      expect(await erp({ action: 'shopLinks' })).toMatchObject({
+        failed: 1,
+        channels: ['website'],
+      });
       // Books on: the retried sale posts its journal straight away.
       await erp({ action: 'financeSetup' });
       await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' });
@@ -486,6 +494,7 @@ describe('authenticated account API', () => {
       expect(
         (await erp({ action: 'channelRetry', id: sync.sales[0].id }, 409)).code,
       ).toBe('ALREADY_POSTED');
+      expect(await erp({ action: 'shopLinks' })).toMatchObject({ failed: 0 });
       sync = await erp({ action: 'channelSales', status: 'failed' });
       expect(sync.counts).toEqual({ posted: 1, failed: 0, skipped: 0 });
       expect(sync.sales).toEqual([]);
@@ -1286,6 +1295,50 @@ describe('authenticated account API', () => {
       active: true,
       version: 0,
     });
+    // Labels has received these pieces. Importing an item must not double
+    // the physical stock or silently post a second purchase to ERP.
+    const comparison = await erp({ action: 'shopLinks' });
+    expect(comparison).toMatchObject({
+      linked: 2,
+      catalogueOnly: 0,
+      stockGaps: 2,
+      priceGaps: 0,
+      channels: ['billing'],
+    });
+    expect(comparison.differences).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          shopQty: '50',
+          erpQty: '0',
+          shopPrice: '10000',
+          erpPrice: '10000',
+        }),
+        expect.objectContaining({ shopQty: '1', erpQty: '0' }),
+      ]),
+    );
+    expect(await erp({ action: 'shopLinks' })).toEqual(comparison);
+    expect((await call(view)).stock).toEqual(stocks);
+    // Only a distinct count comes back. A shared registration must not
+    // disclose an identity, combine credit balances or confer consent.
+    const registration = '27AAPFU0939F1ZV';
+    await call({
+      action: 'customer',
+      name: 'Shop Buyer',
+      state: '27',
+      gstin: registration,
+    });
+    await erp({
+      action: 'customer',
+      name: 'ERP Buyer',
+      code: 'DEALER',
+      gstin: registration,
+    });
+    const common = await erp({ action: 'shopLinks' });
+    expect(common.sharedGstins).toBe(1);
+    expect(JSON.stringify(common)).not.toMatch(
+      /27AAPFU0939F1ZV|Shop Buyer|ERP Buyer/,
+    );
+
     const erpBills = () =>
       db.withTenant(
         { orgId: shop, userId: actor.id },
@@ -1754,6 +1807,23 @@ describe('authenticated account API', () => {
         .statusCode,
     ).toBe(422);
     const state = (await send({ action: 'view', counter: 'Main' })).json();
+    const lookup = {
+      action: 'supplierArticle',
+      supplier: ' supplier ',
+      article: 'r1',
+      colour: 'GOLD',
+    };
+    const matched = (await send(lookup)).json().stock;
+    expect(matched).toMatchObject([
+      { sku: state.stock[0].sku, pack: 12, rack: 'A1', name: 'Ring' },
+    ]);
+    expect(matched[0]).not.toHaveProperty('cost_paise');
+    for (const other of [
+      { supplier: 'Another' },
+      { article: 'R01' },
+      { colour: 'red' },
+    ])
+      expect((await send({ ...lookup, ...other })).json().stock).toEqual([]);
     expect(state.stock).toMatchObject([{ pieces: 312 }]);
     expect(state.jobs[0].snapshot).toMatchObject([
       { line: '8', copies: 13, p: { rate: 11501 } },
@@ -1937,25 +2007,29 @@ describe('authenticated account API', () => {
         headers: { ...headers, 'idempotency-key': randomUUID() },
         payload,
       });
-    const fixture = vi.fn(async () =>
-      Response.json({
-        usage: { total_tokens: 105 },
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                lines: [
-                  { name: 'Ring', quantity: 2, cost: 10000, amount: 20000 },
-                ],
-              }),
-            },
+    const fixture = vi
+      .spyOn(BedrockRuntimeClient.prototype, 'send')
+      .mockResolvedValue({
+        usage: { inputTokens: 100, outputTokens: 5 },
+        output: {
+          message: {
+            content: [
+              {
+                text: JSON.stringify({
+                  lines: [
+                    { name: 'Ring', quantity: 2, cost: 10000, amount: 20000 },
+                  ],
+                }),
+              },
+            ],
           },
-        ],
-      }),
-    );
+        },
+      } as never);
     try {
-      vi.stubGlobal('fetch', fixture);
       for (const [key, value] of Object.entries({
+        AI_PROVIDER: 'bedrock',
+        AWS_REGION: 'ap-south-1',
+        LABEL_BEDROCK_PAISE_PER_MILLION: '1000',
         NEWVORA_ORG_ID: (await postgres.seedOrganization()).orgId,
         LABEL_EXTERNAL_AI: 'true',
         LABEL_PROCESSING_APPROVED: 'true',
@@ -2001,6 +2075,7 @@ describe('authenticated account API', () => {
         { tokens: '105', cost_paise: '1', status: 'ok' },
       ]);
     } finally {
+      fixture.mockRestore();
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
@@ -2532,6 +2607,10 @@ describe('authenticated account API', () => {
       const choker = (await catalogue({ action: 'view' })).items[0]
         .product as string;
       await made('KND101R', 'Ruby', 'Studio', choker);
+      expect((await erp({ action: 'shopLinks' })).json()).toMatchObject({
+        linked: 0,
+        catalogueOnly: 2,
+      });
       // Another supplier's 101 is a different product: it gets its own style.
       await made('OTH101R', 'Ruby', 'Other');
       expect(
@@ -2552,6 +2631,13 @@ describe('authenticated account API', () => {
         committed: true,
         waiting: 0,
         summary: { newItems: 3, linked: 0, notLinked: 0 },
+      });
+      expect((await erp({ action: 'shopLinks' })).json()).toMatchObject({
+        linked: 3,
+        catalogueOnly: 0,
+        stockGaps: 0,
+        priceGaps: 0,
+        differences: [],
       });
       // The label code is the ERP barcode: a shelf label scans at the counter.
       const found = (await erp({ action: 'lookup', q: 'oth101r' })).json()
@@ -2801,6 +2887,12 @@ describe('authenticated account API', () => {
     }[];
     const lineA = pos[0]?.lines.find((l) => l.item === A)?.id,
       lineB = pos[0]?.lines.find((l) => l.item === B)?.id;
+    expect(pos[0]?.lines.find((l) => l.item === A)).toMatchObject({
+      uom: 'PCS',
+      qty: 10000,
+      rate: 10000,
+      received: 0,
+    });
     // Receipt against an unapproved PO is refused; the owner may self-approve.
     expect(
       (
@@ -2827,6 +2919,76 @@ describe('authenticated account API', () => {
       lines: [{ item: A, qty: 6000, poLine: lineA }],
     });
     expect(g1).toMatchObject({ docNo: 'GR/00001', value: 60000 });
+    expect(
+      (
+        await erp({
+          action: 'grc',
+          unit: mh,
+          site: wh,
+          vendor,
+          po: order.id,
+          date: '2026-12-04',
+          vendorRef: ' tk/881 ',
+          lines: [{ item: A, qty: 1000, poLine: lineA }],
+        })
+      ).body,
+    ).toMatchObject({ code: 'RECEIPT_REFERENCE_USED' });
+    // Same delivery recorded through two workflows. Only owners with
+    // the purchase feature see possible matches, never a second posting.
+    const labels = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+      expect(r.statusCode, r.body.slice(0, 140)).toBe(200);
+    };
+    await labels({ action: 'rack', code: 'SHELF' });
+    await labels({
+      action: 'save',
+      version: 0,
+      counter: 'Main',
+      input: {
+        supplier: 'TIRUPPUR KNITS',
+        bill: 'tk/881',
+        date: '2026-12-01',
+        rack: 'SHELF',
+        tax: 0,
+        freight: 0,
+        lines: [
+          {
+            name: 'Tee',
+            article: 'TEE',
+            colour: 'Black',
+            sr: '1',
+            quantity: 6,
+            unit: 'piece',
+            cost: 10000,
+            rate: 99900,
+          },
+        ],
+      },
+    });
+    expect(await ok({ action: 'shopLinks' })).toMatchObject({
+      billMatches: 1,
+      references: [{ bill: 'tk/881', receipt: 'GR/00001', date: '2026-12-03' }],
+    });
+    await postgres.addShopMember(shop, staff.id, 'admin');
+    identity = admin;
+    const limited = await app.inject({
+      method: 'POST',
+      url: '/v1/me/erp/' + shop,
+      headers: bearer(admin.sub),
+      payload: { action: 'shopLinks' },
+    });
+    identity = owner;
+    expect(limited.statusCode).toBe(200);
+    expect(limited.json()).toMatchObject({
+      billMatches: null,
+      references: [],
+      sharedGstins: null,
+    });
     // Bins: shelf locations inside the warehouse.
     const r1 = (
       await ok({ action: 'bin', site: wh, code: 'a-01', zone: 'Rack A' })
@@ -2997,6 +3159,8 @@ describe('authenticated account API', () => {
       vendor,
       po: order.id,
       date: '2026-12-05',
+      vendorRef: 'TK/881',
+      splitDelivery: true,
       lines: [
         { item: A, qty: 4000, rate: 11000, poLine: lineA },
         { item: B, qty: 5000, poLine: lineB },
@@ -3954,6 +4118,10 @@ describe('authenticated account API', () => {
     expect((await ok({ action: 'websitePublish', dryRun: true })).linked).toBe(
       plan.ready,
     );
+    expect(await ok({ action: 'shopLinks' })).toMatchObject({
+      linked: plan.ready,
+      stockGaps: 0,
+    });
     const mirror = () =>
       db.withTenant(
         { orgId: shop, userId: me.id },
@@ -5048,34 +5216,72 @@ describe('authenticated account API', () => {
     vi.stubEnv('AI_PROVIDER', 'fake');
     vi.stubEnv('AI_ALLOW_CROSS_REGION', 'true');
     vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    const blocked = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('forbidden'));
+    try {
+      expect(await ok({ ...brief, ai: true })).toMatchObject({
+        problem: 'AI_UNAVAILABLE',
+      });
+      expect(blocked).not.toHaveBeenCalled();
+    } finally {
+      blocked.mockRestore();
+    }
+    vi.stubEnv('AI_PROVIDER', 'bedrock');
+    vi.stubEnv('AWS_REGION', 'ap-south-1');
     const reply = (text: string) =>
-      Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+      ({ output: { message: { content: [{ text }] } } }) as never;
     const note = facts
       .slice(0, 2)
       .map((f) => f.en)
       .join(' ');
     const model = vi
-      .spyOn(globalThis, 'fetch')
+      .spyOn(BedrockRuntimeClient.prototype, 'send')
       .mockResolvedValueOnce(reply(note))
-      .mockResolvedValueOnce(reply('Sales grew 37% thanks to the festival.'));
+      .mockResolvedValueOnce(reply('Sales grew 37% thanks to the festival.'))
+      .mockResolvedValueOnce(reply('["sales"]'))
+      .mockResolvedValueOnce(reply('["invented"]'));
     try {
       expect(await ok({ ...brief, ai: true })).toMatchObject({
         summary: note,
-        by: 'gemini',
+        by: 'bedrock',
       });
-      const sent = JSON.parse(
-        String((model.mock.calls[0]?.[1] as RequestInit).body),
-      ) as { contents: { parts: { text: string }[] }[] };
-      expect(sent.contents[0]?.parts[0]?.text).toContain(facts[0]?.en);
+      const sent = (model.mock.calls[0]?.[0] as ConverseCommand).input;
+      expect(sent.messages?.[0]?.content?.[0]?.text).toContain(facts[0]?.en);
       // A note with figures of its own is not shown.
       expect(await ok({ ...brief, ai: true })).toMatchObject({
         summary: null,
         problem: 'AI_OFF_FACTS',
       });
+      const ask = { ...brief, ai: true, question: 'Kitni bikri hui?' };
+      expect(await ok(ask)).toMatchObject({
+        by: 'bedrock',
+        answer: [facts.find((f) => f.key === 'sales')],
+      });
+      expect(
+        (model.mock.calls[2]?.[0] as ConverseCommand).input.messages?.[0]
+          ?.content?.[0]?.text,
+      ).not.toContain(facts[0]?.en);
+      expect(await ok(ask)).toMatchObject({ problem: 'NO_ANSWER' });
+      expect(await ok({ ...ask, question: 'Call 9876543210' })).toMatchObject({
+        problem: 'PRIVATE_QUESTION',
+      });
+      expect(model).toHaveBeenCalledTimes(4);
+      // An unanswered request consumes the last slot for the shop.
+      await db.withTenant({ orgId: shop, userId: me.id }, async (tx) => {
+        await tx.execute(sql`insert into usage_event(id,org_id,created_by,metric,units,provider)
+         select gen_random_uuid(),${shop},${me.id},'ai_brief',1,'bedrock' from generate_series(1,35)`);
+      });
+      model.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'));
+      expect(await ok(ask)).toMatchObject({ problem: 'AI_UNAVAILABLE' });
+      expect(await ok(ask)).toMatchObject({ problem: 'AI_DAILY_LIMIT' });
+      expect(model).toHaveBeenCalledTimes(5);
     } finally {
       model.mockRestore();
-      vi.stubEnv('AI_ALLOW_CROSS_REGION', 'false');
+      vi.stubEnv('AI_PROVIDER', 'fake');
+      vi.stubEnv('AWS_REGION', undefined);
       vi.stubEnv('GEMINI_API_KEY', '');
+      vi.stubEnv('AI_ALLOW_CROSS_REGION', 'false');
     }
     expect(dash.inventory.bands).toEqual([720000, 0, 0, 0, 0]);
     const before = await ok({ ...overview, to: '2026-12-02' });
@@ -6320,6 +6526,16 @@ describe('authenticated account API', () => {
     expect(team.find((m) => m.id === cashierView.id)?.role).toBe('member');
     await ok({ action: 'siteAccess', user: cashierView.id, sites: [pun] });
     identity = cashier;
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/me/erp/' + shop,
+          headers: bearer(cashier.sub),
+          payload: { action: 'shopLinks' },
+        })
+      ).statusCode,
+    ).toBe(403);
     const asCashier = await app.inject({
       method: 'POST',
       url: `/v1/me/erp/${shop}`,

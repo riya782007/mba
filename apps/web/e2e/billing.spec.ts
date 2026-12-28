@@ -322,3 +322,37 @@ test('counter shortcuts, settings edits and hidden validation stay usable on a s
   await click('Counter');
   await expect(page.locator('.row')).toHaveCount(1);
 });
+
+test('on-device speech fills the item search and never adds stock without selection', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    class LocalSpeech {
+      processLocally = false;
+      onresult?: (r: unknown) => void;
+      onend?: () => void;
+      static available({ processLocally }: { processLocally: boolean }) {
+        return Promise.resolve(processLocally ? 'available' : 'unavailable');
+      }
+      start() {
+        if (!this.processLocally) throw new Error('local only');
+        this.onresult?.({ results: [[{ transcript: 'गोल्ड' }]] });
+        this.onend?.();
+      }
+      abort() {}
+    }
+    Object.defineProperty(window, 'SpeechRecognition', {
+      value: LocalSpeech,
+      configurable: true,
+    });
+  });
+  await fixture(page);
+  await page.getByRole('button', { name: 'Voice search' }).click();
+  await expect(page.locator('#scan')).toHaveValue('गोल्ड');
+  await expect(page.locator('#pos-results')).toContainText('Gold hoops');
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveCount(0);
+  await page.locator('#pos-results button').first().click();
+  await expect(page.getByLabel('Pieces', { exact: true }).first()).toHaveValue(
+    '1',
+  );
+});

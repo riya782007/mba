@@ -288,6 +288,7 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('labelCounters') }),
   // The first-day setup guide: what the shop has set up so far.
   z.strictObject({ action: z.literal('setupGuide') }),
+  z.strictObject({ action: z.literal('shopLinks') }),
   z.strictObject({
     action: z.literal('labelPrint'),
     counter: z.string().trim().min(1).max(40),
@@ -351,6 +352,7 @@ export const erpCommand = z.discriminatedUnion('action', [
     po: id.optional(),
     date,
     vendorRef: z.string().trim().max(40).optional(),
+    splitDelivery: z.literal(true).optional(),
     lines: lines({
       item: id,
       qty,
@@ -881,6 +883,7 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('restock'),
     adjustForStockouts: z.boolean().optional(),
+    demandChange: z.int().min(-50).max(200).optional(),
     unit: id.optional(),
     site: id.optional(),
     windowDays: z.int().min(7).max(365).default(28),
@@ -914,6 +917,13 @@ export const erpCommand = z.discriminatedUnion('action', [
   // Plain-words dashboard summary; ai asks a model to write it up.
   z.strictObject({
     action: z.literal('dashboardBrief'),
+    question: z
+      .string()
+      .trim()
+      .min(2)
+      .max(180)
+      .regex(/^[^\p{Cc}]+$/u)
+      .optional(),
     unit: id.optional(),
     from: date,
     to: date,
@@ -1422,3 +1432,28 @@ export const erpCommand = z.discriminatedUnion('action', [
   }),
 ]);
 export type ErpCommand = z.infer<typeof erpCommand>;
+
+// A comparison of existing records, scoped to one shop. Amounts are paise.
+// Quantities use the same whole-piece convention as website publication.
+export type ShopLinks = {
+  features: string[];
+  channels: string[];
+  failed: number;
+  skipped: number;
+  linked: number;
+  catalogueOnly: number;
+  erpOnly: number;
+  stockGaps: number;
+  priceGaps: number;
+  differences: {
+    sku: string;
+    erpSku: string;
+    shopQty: string;
+    erpQty: string;
+    shopPrice: string;
+    erpPrice: string;
+  }[];
+  billMatches: number | null;
+  references: { bill: string; receipt: string; date: string }[];
+  sharedGstins: number | null;
+};

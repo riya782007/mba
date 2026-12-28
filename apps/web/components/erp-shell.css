@@ -355,3 +355,121 @@
     display: block;
   }
 }
+
+.erpShell .tradeHelp {
+  grid-column: 1/-1;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--gem);
+  border-radius: 0.55rem;
+  padding: 0.62rem 0.85rem;
+  margin: 0.45rem 0;
+  min-width: 0;
+  max-width: 100%;
+  background: color-mix(in srgb, var(--tint) 42%, var(--background));
+  overflow-wrap: anywhere;
+  font-size: 0.93rem;
+}
+.erpShell .tradeHelp summary {
+  cursor: pointer;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.erpShell .tradeHelp :is(p, small) {
+  margin: 0.4rem 0;
+  display: block;
+  line-height: 1.48;
+}
+.erpShell .tradeHelp :is(textarea, input) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.erpShell .tradeHelp input[type='checkbox'] {
+  width: auto;
+}
+.erpShell .tradeHelp textarea {
+  resize: vertical;
+  min-height: 4rem;
+}
+.erpShell .tradeHelp.training {
+  margin: 0.2rem 0;
+  padding-block: 0.45rem;
+}
+.erpShell .tradeHelp.training > div,
+.erpShell form.tradeHelp {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.erpShell .tradeHelp.training label,
+.erpShell form.tradeHelp label {
+  flex: 1 1 15rem;
+}
+.erpShell form.tradeHelp :is(small, div) {
+  flex-basis: 100%;
+}
+.erpShell .tradeHelp[open] {
+  max-height: 22rem;
+  overflow: auto;
+}
+.erpShell .tradeHelp summary:focus-visible {
+  outline: 2px solid var(--gem);
+  outline-offset: 3px;
+}
+
+.erpShell .invoiceCompare[open] {
+  max-height: min(32rem, 70dvh);
+  scroll-padding-top: 3rem;
+  padding-top: 0;
+}
+.erpShell .invoiceCompare[open] > summary {
+  position: sticky;
+  top: 0;
+  padding: 0.55rem 0;
+  background: color-mix(in srgb, var(--tint) 42%, var(--background));
+  border-bottom: 1px solid var(--line);
+  z-index: 1;
+}
+.erpShell .invoiceCompare textarea {
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--erp-radius-s);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.erpShell .invoiceResults > div {
+  padding-top: 0.6rem;
+}
+.erpShell .invoiceResults:focus-visible {
+  outline: 2px solid var(--gem);
+}
+.erpShell .tradeHelp .invoiceCheck {
+  --signal: var(--erp-bad);
+  background: color-mix(in srgb, var(--signal) 7%, var(--background));
+  border-inline-start: 3px solid var(--signal);
+  padding: 0.55rem 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.erpShell .invoiceCheck[data-ok='true'] {
+  --signal: var(--erp-ok);
+}
+.erpShell .invoiceCheck b {
+  color: var(--signal);
+}
+.erpShell .invoiceCheck span {
+  display: block;
+}
+.erpShell form.tradeHelp [aria-live] strong {
+  font-size: 1.04rem;
+  line-height: 1.45;
+  color: var(--foreground);
+  letter-spacing: normal;
+}
+.erpShell form.tradeHelp button {
+  background: var(--gem);
+  color: var(--background);
+}

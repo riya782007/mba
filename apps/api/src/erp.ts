@@ -51,6 +51,7 @@ import * as sales from './erp-sales';
 import * as salespeopleRules from './erp-salespeople';
 import * as settle from './erp-settlements';
 import * as shiprocketRules from './erp-shiprocket';
+import { shopLinks } from './erp-shop-links';
 import * as shoppers from './erp-shoppers';
 import * as sis from './erp-sis';
 import * as stock from './erp-stock';
@@ -80,6 +81,7 @@ const READS = new Set([
   'today',
   'labelCounters',
   'setupGuide',
+  'shopLinks',
   'styles',
   'items',
   'lookup',
@@ -427,6 +429,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return website.websitePublish(c, x);
     case 'labelCounters':
       return labels.labelCounters(c);
+    case 'shopLinks':
+      return shopLinks(c);
     case 'setupGuide':
       return guide.setupProgress(c);
     case 'labelPrint':

@@ -45,6 +45,7 @@ export function RestockCard({
 }) {
   const [unit, setUnit] = useState(''),
     [site, setSite] = useState(''),
+    [change, setChange] = useState(0),
     [adjust, setAdjust] = useState(false),
     [windowDays, setWindow] = useState('28'),
     [coverDays, setCover] = useState('21'),
@@ -76,6 +77,7 @@ export function RestockCard({
       setOut(
         (await call({
           action: 'restock',
+          ...(change ? { demandChange: change } : {}),
           ...(adjust ? { adjustForStockouts: true } : {}),
           windowDays: Number(windowDays),
           coverDays: Number(coverDays),
@@ -268,6 +270,24 @@ export function RestockCard({
           180,
         )}
         <label>
+          {bi('Seasonal demand', 'मौसमी माँग')}
+          <select
+            value={change}
+            onChange={(e) => {
+              reset();
+              setChange(Number(e.target.value));
+            }}
+          >
+            {[-50, -25, -10, 0, 10, 25, 50, 75, 100, 150, 200].map((x) => (
+              <option key={x} value={x}>
+                {x
+                  ? (x > 0 ? '+' : '') + x + '%'
+                  : bi('Recent pace', 'हाल की बिक्री')}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           {bi('Demand basis', 'माँग का आधार')}
           <select
             value={adjust ? 'available' : 'calendar'}
@@ -305,6 +325,49 @@ export function RestockCard({
             {bi('Net sales', 'शुद्ध बिक्री')} · {out.from} — {out.asOf} ·{' '}
             {bi('Live stock and open orders', 'मौजूदा स्टॉक और खुले ऑर्डर')}
           </p>
+          {change !== 0 && (
+            <p role="status">
+              {bi(
+                'Scenario applied to demand targets before allocating stock. Weekly sales show history.',
+                'स्टॉक बाँटने से पहले माँग का लक्ष्य बदला है। साप्ताहिक बिक्री ऐतिहासिक है।',
+              )}{' '}
+              · {change > 0 ? '+' : ''}
+              {change}%
+            </p>
+          )}
+          {out.idle.length > 0 && (
+            <details className="tradeHelp">
+              <summary>
+                {bi('Review idle stock first', 'पहले रुका स्टॉक जाँचें')} ·{' '}
+                {out.idle.length}
+              </summary>
+              <p>
+                {bi(
+                  'No sales in this window. Check launches and seasonal stock before moving or discounting. Highest carrying value first.',
+                  'इस अवधि में बिक्री नहीं। ट्रांसफ़र या छूट से पहले नए और मौसमी माल को जाँचें। अधिक मूल्य पहले।',
+                )}
+              </p>
+              {[...out.idle]
+                .sort((a, b) => b.value - a.value)
+                .slice(0, 6)
+                .map((r) => {
+                  const moves = out.suggestions.filter(
+                    (s) => s.item === r.item && s.from === r.site,
+                  );
+                  return (
+                    <p key={r.site + r.item}>
+                      <b>{r.sku}</b> · {r.code} · {units(r.qty)} ·{' '}
+                      {rupees(r.value)} ·{' '}
+                      {moves.length
+                        ? moves
+                            .map((m) => m.toCode + ' ← ' + units(m.qty))
+                            .join(', ')
+                        : bi('No transfer suggested', 'ट्रांसफ़र का सुझाव नहीं')}
+                    </p>
+                  );
+                })}
+            </details>
+          )}
           <dl className="erpImportSummary">
             {[
               [

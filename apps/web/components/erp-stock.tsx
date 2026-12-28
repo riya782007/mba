@@ -9,6 +9,8 @@ import {
   useState,
 } from 'react';
 
+import { compareOrder, invoiceRows } from '../lib/trade-review';
+import { InvoicePhoto } from './erp-invoice-photo';
 import { LabelSend } from './erp-labels';
 import { type EntryItem as Found, LineEntry } from './erp-line-entry';
 
@@ -498,6 +500,7 @@ type Po = {
     id: string;
     item: string;
     sku: string;
+    uom?: string;
     qty: number;
     received: number;
     rate: number;
@@ -514,6 +517,7 @@ type Grc = {
 };
 
 export function PurchaseTab({
+  org,
   bi,
   units,
   sites,
@@ -525,6 +529,7 @@ export function PurchaseTab({
   reload,
 }: {
   bi: Bi;
+  org: string;
   units: Named[];
   sites: Named[];
   vendors: Vendor[];
@@ -541,6 +546,44 @@ export function PurchaseTab({
     [against, setAgainst] = useState<Po>(),
     [pricing, setPricing] = useState(false),
     [labelFor, setLabelFor] = useState<string>();
+  const comparison = useRef<HTMLDivElement>(null);
+  const [fromPhoto, asPieces] = useState(false);
+  const [invoice, setInvoice] = useState(''),
+    [ref, setRef] = useState(''),
+    [split, confirmSplit] = useState('');
+  function clearComparison() {
+    setInvoice('');
+    setRef('');
+    confirmSplit('');
+    asPieces(false);
+  }
+  const invoiceLines = invoiceRows(invoice);
+  const receivingVendor = against?.vendorId ?? vendor;
+  const refKey = JSON.stringify([
+    unit,
+    receivingVendor,
+    date,
+    ref,
+    against?.id,
+    lines,
+  ]);
+  const candidates = (invoiceLines.length ? pos : [])
+    .filter(
+      (p) =>
+        p.status === 'approved' &&
+        p.vendorId === receivingVendor &&
+        managedSite(p.site),
+    )
+    .map((p) => ({ p, checks: compareOrder(p.lines ?? [], invoiceLines) }))
+    .filter((x) => x.checks.some((l) => l.issue !== 'missing'))
+    .sort(
+      (a, b) =>
+        b.checks.filter((c) => c.issue === 'ok').length -
+        a.checks.filter((c) => c.issue === 'ok').length,
+    );
+  function managedSite(id: string) {
+    return sites.some((s) => s.id === id && s.unit === unit);
+  }
   // New purchase orders take the vendor's list rate for the order date.
   const listRate = async (item: string) => {
     if (against || !vendor) return null;
@@ -602,6 +645,7 @@ export function PurchaseTab({
                   <button
                     type="button"
                     onClick={() => {
+                      clearComparison();
                       setAgainst(p);
                       setUnit(
                         units.find((u) =>
@@ -648,7 +692,9 @@ export function PurchaseTab({
             <div key={g.id}>
               <div className="erpRow">
                 <b>{g.docNo}</b>
-                <span>{g.vendor}</span>
+                <span>
+                  {g.vendor} {g.vendorRef && ' · ' + g.vendorRef}
+                </span>
                 <span>{g.date}</span>
                 <span>{rupees(g.value)}</span>
                 <button
@@ -690,7 +736,12 @@ export function PurchaseTab({
               vendor: against ? against.vendorId : vendor,
               date,
               ...(receipt && against ? { po: against.id } : {}),
-              ...(receipt && g('ref') ? { vendorRef: g('ref') } : {}),
+              ...(receipt && g('ref')
+                ? {
+                    vendorRef: g('ref'),
+                    ...(split === refKey ? { splitDelivery: true } : {}),
+                  }
+                : {}),
               lines: lines.map((l) => ({
                 item: l.item,
                 qty: milli(l.qty),
@@ -706,6 +757,7 @@ export function PurchaseTab({
               : bi('Purchase order created', 'खरीद ऑर्डर बना'),
           ).then((ok) => {
             if (ok) {
+              clearComparison();
               setLines([]);
               setAgainst(undefined);
               reload();
@@ -745,7 +797,10 @@ export function PurchaseTab({
               name="unit"
               list={units}
               value={unit}
-              onChange={setUnit}
+              onChange={(id) => {
+                setUnit(id);
+                clearComparison();
+              }}
             />
             <Pick
               label={bi('Deliver to', 'डिलीवरी कहाँ')}
@@ -757,7 +812,10 @@ export function PurchaseTab({
               name="vendor"
               list={vendors.filter((v) => v.active)}
               value={vendor}
-              onChange={setVendor}
+              onChange={(id) => {
+                setVendor(id);
+                clearComparison();
+              }}
             />
           </>
         )}
@@ -771,8 +829,211 @@ export function PurchaseTab({
           />
         </L>
         <L label={bi('Vendor bill no. (receipts)', 'वेंडर बिल नं. (प्राप्ति)')}>
-          <input name="ref" maxLength={40} />
+          <input
+            name="ref"
+            maxLength={40}
+            value={ref}
+            onChange={(e) => {
+              setRef(e.target.value);
+              confirmSplit('');
+            }}
+          />
         </L>
+        {ref.trim() && (
+          <details className="tradeHelp">
+            <summary>
+              {bi(
+                'Already received part of this bill?',
+                'इस बिल की कुछ मात्रा पहले मिली है?',
+              )}
+            </summary>
+            <label>
+              <input
+                type="checkbox"
+                checked={split === refKey}
+                onChange={(e) => confirmSplit(e.target.checked ? refKey : '')}
+              />
+              {bi(
+                'I checked the earlier receipt. This is a separate delivery.',
+                'पुरानी प्राप्ति जाँची। यह अलग खेप है।',
+              )}
+            </label>
+          </details>
+        )}
+        <details className="tradeHelp invoiceCompare">
+          <summary>
+            {bi(
+              'Match supplier invoice to open orders',
+              'सप्लायर बिल को खुले ऑर्डर से मिलाएँ',
+            )}
+          </summary>
+          <small>
+            {bi(
+              'Check the site and receipt date. If Labels already added this delivery to stock, do not receive it again.',
+              'साइट और प्राप्ति तिथि जाँचें। लेबल्स में यह माल स्टॉक में जोड़ चुके हैं तो दोबारा न लें।',
+            )}
+          </small>
+          <InvoicePhoto
+            key={JSON.stringify([org, unit, receivingVendor, against?.id])}
+            org={org}
+            bi={bi}
+            vendor={vendors.find((v) => v.id === receivingVendor)?.name ?? ''}
+            review={(text, number) => {
+              if (
+                (invoice || ref) &&
+                !window.confirm(
+                  bi(
+                    'Replace the comparison and bill reference?',
+                    'तुलना और बिल नंबर बदलें?',
+                  ),
+                )
+              )
+                return;
+              setInvoice(text);
+              setRef(number);
+              confirmSplit('');
+              asPieces(true);
+              requestAnimationFrame(() => {
+                comparison.current?.focus({ preventScroll: true });
+                comparison.current?.scrollIntoView({
+                  block: 'center',
+                  behavior: 'instant',
+                });
+              });
+            }}
+          />
+          <label>
+            {bi(
+              'Paste SKU, quantity, unit ₹ from the invoice. Use one row per SKU.',
+              'हर पंक्ति में SKU, मात्रा, प्रति यूनिट ₹ पेस्ट करें।',
+            )}
+            <textarea
+              maxLength={32000}
+              placeholder={'R-01,12,53.00'}
+              value={invoice}
+              onChange={(e) => {
+                setInvoice(e.target.value);
+                if (!e.target.value) asPieces(false);
+              }}
+            />
+          </label>
+          <div
+            ref={comparison}
+            tabIndex={-1}
+            className="invoiceResults"
+            aria-live="polite"
+          >
+            {invoice.trim() &&
+              (!invoiceLines.length ? (
+                <p role="alert">
+                  {bi(
+                    'Check columns, numbers or repeated SKUs.',
+                    'कॉलम, अंक और दोहराए SKU जाँचें।',
+                  )}
+                </p>
+              ) : !candidates.length ? (
+                <p>
+                  {bi(
+                    'No matching open lines among recent orders for this entity and vendor.',
+                    'इस इकाई और वेंडर के हाल के ऑर्डर में मिलान नहीं मिला।',
+                  )}
+                </p>
+              ) : (
+                candidates.slice(0, 5).map(({ p, checks }) => (
+                  <div key={p.id}>
+                    <b>
+                      {p.docNo} · {sites.find((s) => s.id === p.site)?.code} ·{' '}
+                      {p.date}
+                    </b>
+                    {checks.map(({ row, issue, line, remaining }) => (
+                      <p
+                        key={row.sku}
+                        className="invoiceCheck"
+                        data-ok={issue === 'ok'}
+                      >
+                        <b>
+                          {
+                            {
+                              ok: bi('Match', 'मिलान'),
+                              ambiguous: bi('Several lines', 'कई पंक्तियाँ'),
+                              missing: bi('No open line', 'पंक्ति बाकी नहीं'),
+                              excess: bi('Over quantity', 'अधिक मात्रा'),
+                              price: bi('Rate differs', 'दर अलग'),
+                            }[issue]
+                          }
+                          {issue === 'excess' &&
+                            ' · +' + pcs(row.qty - remaining)}
+                        </b>
+                        <span>
+                          {row.sku} · {pcs(row.qty)} × {rupees(row.rate)}
+                        </span>
+                        {line && issue !== 'ok' && (
+                          <span>
+                            {bi('Open on PO', 'ऑर्डर में बाकी')} · {pcs(remaining)}{' '}
+                            × {rupees(line.rate)}
+                          </span>
+                        )}
+                      </p>
+                    ))}
+                    {fromPhoto &&
+                      checks.some((c) => c.line && c.line.uom !== 'PCS') && (
+                        <p role="alert">
+                          {bi(
+                            'Check the order units. Photo comparison requires PCS.',
+                            'ऑर्डर की इकाई जाँचें। फ़ोटो मिलान के लिए PCS चाहिए।',
+                          )}
+                        </p>
+                      )}
+                    {checks.every(
+                      (c) =>
+                        c.issue === 'ok' &&
+                        (!fromPhoto || c.line?.uom === 'PCS'),
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            lines.length &&
+                            !window.confirm(
+                              bi(
+                                'Replace the draft lines?',
+                                'ड्राफ़्ट पंक्तियाँ बदलें?',
+                              ),
+                            )
+                          )
+                            return;
+                          setAgainst(p);
+                          confirmSplit('');
+                          setLines(
+                            checks.flatMap(({ line, row }) =>
+                              line
+                                ? [
+                                    {
+                                      item: line.item,
+                                      sku: line.sku,
+                                      qty: String(row.qty / 1000),
+                                      rate: String(row.rate / 100),
+                                      poLine: line.id,
+                                      ordered: {
+                                        item: line.item,
+                                        sku: line.sku,
+                                      },
+                                    },
+                                  ]
+                                : [],
+                            ),
+                          );
+                        }}
+                      >
+                        {bi('Review matched receipt', 'मिलान की समीक्षा')} ·{' '}
+                        {p.docNo}
+                      </button>
+                    )}
+                  </div>
+                ))
+              ))}
+          </div>
+        </details>
         <Lines
           key={[vendor, date, against?.id].join(':')}
           bi={bi}
@@ -790,6 +1051,7 @@ export function PurchaseTab({
             type="button"
             onClick={() => {
               setAgainst(undefined);
+              clearComparison();
               setLines([]);
             }}
           >

@@ -25,12 +25,9 @@ async function start() {
     WEBSITE_ENCRYPTION_KEY: require('node:crypto')
       .randomBytes(32)
       .toString('base64'),
-    LABEL_EXTERNAL_AI: 'true',
-    LABEL_PROCESSING_APPROVED: 'true',
-    AI_ALLOW_CROSS_REGION: 'true',
-    LABEL_OPENAI_KEY: 'offline',
-    LABEL_OPENAI_MODEL: 'fixture',
-    LABEL_OPENAI_PAISE_PER_MILLION: '1000',
+    AI_PROVIDER: 'bedrock',
+    AWS_REGION: 'ap-south-1',
+    AI_ALLOW_CROSS_REGION: 'false',
     LABEL_PRIVATE_BUCKET: 'offline',
   });
   S3Client.prototype.send = async function (cmd) {
@@ -41,37 +38,35 @@ async function start() {
     }
     return { Body: { transformToByteArray: () => objects.get(Key) } };
   };
-  const original = global.fetch;
-  global.fetch = async (url, init) => {
-    if (!String(url).startsWith('https://api.openai.com/'))
-      return original(url, init);
-    const draft = {
-      supplier: 'Silver Studio',
-      bill: 'INV-018',
-      date: '2026-12-10',
-      tax: 0,
-      freight: 0,
-      total: 538200,
-      lines: [
-        {
-          sr: '01',
-          name: 'Pearl drops',
-          article: 'PD-24',
-          colour: 'Ivory',
-          cost: 41400,
-          unit: 'packet',
-          quantity: 13,
-          pack: 12,
-          amount: 538200,
-          rate: 11500,
-        },
-      ],
+  require('@aws-sdk/client-bedrock-runtime').BedrockRuntimeClient.prototype.send =
+    async function () {
+      const draft = {
+        supplier: 'Silver Studio',
+        bill: 'INV-018',
+        date: '2026-12-10',
+        tax: 0,
+        freight: 0,
+        total: 538200,
+        lines: [
+          {
+            sr: '01',
+            name: 'Pearl drops',
+            article: 'PD-24',
+            colour: 'Ivory',
+            cost: 41400,
+            unit: 'packet',
+            quantity: 13,
+            pack: 12,
+            amount: 538200,
+            rate: 11500,
+          },
+        ],
+      };
+      return {
+        output: { message: { content: [{ text: JSON.stringify(draft) }] } },
+        usage: { inputTokens: 100, outputTokens: 20 },
+      };
     };
-    return Response.json({
-      choices: [{ message: { content: JSON.stringify(draft) } }],
-      usage: { total_tokens: 120 },
-    });
-  };
   return { postgres, db };
 }
 module.exports = async function (actor, org, input, key, path = 'labels') {

@@ -14,6 +14,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 
@@ -55,6 +56,7 @@ import { CounterTab, DayTab, PromotionsTab } from './erp-retail';
 import { SalesTab } from './erp-sales';
 import { SalespeopleCard, SalespersonSalesCard } from './erp-salespeople';
 import { SettlementsCard } from './erp-settlements';
+import { ShopConnections } from './erp-shop-links';
 import { ShoppersCard } from './erp-shoppers';
 import {
   PurchaseTab,
@@ -63,6 +65,7 @@ import {
   type Vendor,
   VendorsTab,
 } from './erp-stock';
+import { Training } from './erp-training';
 import { DocNotes, WorkspaceTab } from './erp-workspace';
 import { ExpertHelp } from './expert-help';
 
@@ -359,6 +362,18 @@ export function ErpSetup({ org }: { org: string }) {
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, [role, manages, offline]);
+  // Jump to the existing review form after React mounts the requested tab.
+  const destination = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!destination.current) return;
+    const heading = document.getElementById(destination.current);
+    destination.current = undefined;
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'start' });
+    }
+  }, [tab]);
   function navigate(next: Tab, report?: Report) {
     if (!tabs.includes(next) || (!report && next === tab)) return;
     setAddress(next, { report }, true);
@@ -564,12 +579,32 @@ export function ErpSetup({ org }: { org: string }) {
             )}
           </p>
         )}
+        <Training
+          key={'help-' + tab}
+          tab={tab}
+          allowed={tabs}
+          names={tabName}
+          hi={bi('en', 'hi') === 'hi'}
+        />
         {manages && !offline && tab === 'dashboard' && (
           <SetupGuide
             bi={bi}
             call={call}
             open={(t) => navigate(t as Tab)}
             stamp={v}
+          />
+        )}
+        {manages && !offline && tab === 'dashboard' && (
+          <ShopConnections
+            owner={role === 'owner'}
+            key={`connections-${org}`}
+            bi={bi}
+            call={call}
+            shop={org}
+            open={(next, heading) => {
+              destination.current = heading;
+              navigate(next);
+            }}
           />
         )}
         {SETUP_TABS.has(tab) && (
@@ -1056,6 +1091,7 @@ export function ErpSetup({ org }: { org: string }) {
           )}
           {tab === 'purchase' && (
             <PurchaseTab
+              org={org}
               bi={bi}
               units={v.units}
               sites={v.sites}

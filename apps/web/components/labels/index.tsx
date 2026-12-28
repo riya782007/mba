@@ -10,6 +10,7 @@ import {
   LabelView,
   layout,
   normalize,
+  numericDigits,
   printDocument,
   printQzRaw,
   PrintSheet,
@@ -38,6 +39,7 @@ import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
 import { ThemeToggle } from '../theme-toggle';
+import { type LabelDestination, labelHref } from './destination';
 import { LabelStudio } from './label-studio';
 import {
   type Batch,
@@ -51,26 +53,34 @@ import {
   id,
   money,
   nameMatches,
+  repeatedSerials,
   type Row,
   rupees,
   sampleDemoBill,
   type State,
   summary,
+  supplierItems,
 } from './model';
 
 const tabs = ['purchase', 'queue', 'quick', 'settings'] as const;
 type Tab = (typeof tabs)[number];
 const frame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-export function Workspace({ org }: { org: string }) {
+export function Workspace({
+  org,
+  start,
+}: {
+  org: string;
+  start: LabelDestination;
+}) {
   const t = useTranslations('labels'),
     locale = useLocale();
   const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
-  const [tab, go] = useState<Tab>('purchase'),
+  const [tab, go] = useState<Tab>(start.tab),
     [state, set] = useState<State>(),
     [busy, wait] = useState(false),
     [notice, say] = useState(''),
-    [counter, choose] = useState('Main');
+    [counter, choose] = useState(start.counter);
   const [data, edit] = useState(fresh),
     [photo, show] = useState(''),
     [kept, retain] = useState(false),
@@ -113,6 +123,41 @@ export function Workspace({ org }: { org: string }) {
       accountRequest('/api/me/labels/' + org, 'POST', input),
     [org],
   );
+  // Recent matches are immediate. Look up older articles only for the open
+  // row, and ignore late responses if the supplier, colour or shop changes.
+  const [catalogue, setCatalogue] = useState<{
+    key: string;
+    stock: State['stock'];
+  }>();
+  const supplierName = normalize(data.supplier),
+    articleKey = normalize(data.lines[active]?.article ?? ''),
+    colourKey = normalize(data.lines[active]?.colour ?? ''),
+    lookupKey = JSON.stringify([org, supplierName, articleKey, colourKey]),
+    canSearch = tab === 'purchase' && !!(state?.can.read || state?.can.save);
+  useEffect(() => {
+    if (!canSearch || !supplierName || !articleKey) return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void api({
+        action: 'supplierArticle',
+        supplier: supplierName,
+        article: articleKey,
+        colour: colourKey,
+      })
+        .then((res) => {
+          const stock = (res as { stock?: State['stock'] }).stock;
+          if (current && Array.isArray(stock))
+            setCatalogue({ key: lookupKey, stock });
+        })
+        .catch(() => {
+          /* Recent stock remains usable offline. */
+        });
+    }, 350);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [api, canSearch, supplierName, articleKey, colourKey, lookupKey, state]);
   const refresh = useCallback(
     async (before?: string) => {
       const next = (await api({ action: 'view', counter, before })) as State;
@@ -125,7 +170,19 @@ export function Workspace({ org }: { org: string }) {
     set(undefined);
     void refresh()
       .then((s) => {
-        if (!s.can.save && !s.can.read) go(s.can.print ? 'queue' : 'settings');
+        go((current) => {
+          const buy = s.can.save || s.can.read,
+            manage = s.can.design || s.can.owner;
+          if (
+            current === 'purchase'
+              ? buy
+              : current === 'settings'
+                ? manage
+                : s.can.print
+          )
+            return current;
+          return buy ? 'purchase' : s.can.print ? 'queue' : 'settings';
+        });
       })
       .catch(() => say(t('locked')));
   }, [refresh, t]);
@@ -166,8 +223,8 @@ export function Workspace({ org }: { org: string }) {
         say(t(specific[code]));
         return;
       }
-      if (/^AI_(?:OPENAI|GEMINI|GROQ)/.test(code)) {
-        say(t('noAI') + ' ' + code.slice(3).replaceAll('_', ', '));
+      if (code === 'AI_BEDROCK') {
+        say(t('noAI'));
         return;
       }
       say(
@@ -235,12 +292,11 @@ export function Workspace({ org }: { org: string }) {
         </svg>
       </button>
       <a
-        href={
-          '/' +
-          (locale === 'hi' ? 'en' : 'hi') +
-          '/labels?shop=' +
-          encodeURIComponent(org)
-        }
+        href={labelHref(locale === 'hi' ? 'en' : 'hi', org, {
+          tab,
+          counter,
+          job: counter === start.counter ? start.job : undefined,
+        })}
       >
         {locale === 'hi' ? 'EN' : 'हिंदी'}
       </a>
@@ -255,6 +311,7 @@ export function Workspace({ org }: { org: string }) {
       </main>
     );
   const { can, device, config, shop, version } = state;
+  const duplicates = repeatedSerials(data.lines);
   const cfg = layout(shop, device.profile),
     review = summary(data, state.margin);
   function form(fn: (f: FormData) => Promise<void>) {
@@ -428,12 +485,13 @@ export function Workspace({ org }: { org: string }) {
                     <label>
                       {t('rows')}
                       <input
-                        type="number"
-                        min="0"
-                        max="250"
+                        inputMode="numeric"
                         value={expected}
                         placeholder="—"
-                        onChange={(e) => count(e.target.value)}
+                        onChange={(e) => {
+                          const n = numericDigits(e.target.value);
+                          if (/^\d{0,3}$/.test(n) && Number(n) <= 250) count(n);
+                        }}
                       />
                     </label>
                     <button
@@ -491,9 +549,16 @@ export function Workspace({ org }: { org: string }) {
                           const lineCount = z
                             .object({ lineCount: z.number().nullish() })
                             .parse(response).lineCount;
-                          if (!expected && lineCount && lineCount <= 250)
+                          if (
+                            lineCount &&
+                            lineCount <= 250 &&
+                            lineCount > Number(expected)
+                          )
                             count(String(lineCount));
-                          const target = Number(expected) || lineCount;
+                          const target = Math.max(
+                            Number(expected),
+                            lineCount ?? 0,
+                          );
                           const mismatch =
                             target && target !== bill.lines.length;
                           const needsCheck =
@@ -835,6 +900,15 @@ export function Workspace({ org }: { org: string }) {
                       </button>
                     ))}
               </div>
+              {duplicates.length > 0 && (
+                <p role="alert">
+                  {bi(
+                    'Check repeated serials before saving',
+                    'सहेजने से पहले दोहराए क्रमांक जाँचें',
+                  )}{' '}
+                  · {duplicates.join(', ')}
+                </p>
+              )}
               <p>{t('protect')}</p>
               <div className="review-list">
                 {data.lines.map((line, i) => {
@@ -851,7 +925,22 @@ export function Workspace({ org }: { org: string }) {
                   const supplier = state.suppliers.find(
                     (s) => normalize(s.name) === normalize(data.supplier),
                   );
-                  const prior = supplier?.defaults[normalize(line.name)];
+                  const matches =
+                    active === i
+                      ? supplierItems(
+                          catalogue?.key === lookupKey && catalogue.stock.length
+                            ? catalogue.stock
+                            : state.stock,
+                          data.supplier,
+                          line,
+                        )
+                      : [];
+                  const prior =
+                    matches.length === 1
+                      ? matches[0]?.pack
+                      : matches.length === 0
+                        ? supplier?.defaults[normalize(line.name)]
+                        : undefined;
                   return (
                     <section
                       key={i}
@@ -981,6 +1070,41 @@ export function Workspace({ org }: { org: string }) {
                               {bi('Check', 'जाँचें')} ·{' '}
                               {[...check.bad].map((k) => t(k)).join(' · ')}
                             </p>
+                          )}
+                          {matches.length > 0 && (
+                            <div className="match-strip">
+                              <small>
+                                {bi(
+                                  'Previous purchases · verify before reusing',
+                                  'पिछली खरीद · मिलाकर चुनें',
+                                )}
+                              </small>
+                              {matches.map((item) => (
+                                <button
+                                  key={item.sku}
+                                  type="button"
+                                  onClick={() =>
+                                    edit({
+                                      ...data,
+                                      lines: data.lines.map((l, j) =>
+                                        i !== j
+                                          ? l
+                                          : {
+                                              ...l,
+                                              name: item.name,
+                                              article:
+                                                item.article ?? l.article,
+                                              colour: item.colour ?? l.colour,
+                                            },
+                                      ),
+                                    })
+                                  }
+                                >
+                                  {item.sku} · {item.name} · {item.article}{' '}
+                                  {item.colour} · {item.rack}
+                                </button>
+                              ))}
+                            </div>
                           )}
                           <div className="match-strip">
                             {check &&
@@ -1112,6 +1236,34 @@ export function Workspace({ org }: { org: string }) {
                 Number(expected) !== data.lines.length && (
                   <p role="alert">{t('missingRows')}</p>
                 )}
+              {review?.differences.map((x) => (
+                <p key={x.unit} role="alert">
+                  {t(x.unit)} · {bi('Printed', 'बिल')} {x.printed} ·{' '}
+                  {bi('Entered', 'दर्ज')} {x.actual}{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          bi(
+                            'Ignore this AI subtotal only if you checked the printed bill. Continue?',
+                            'बिल जाँच लिया है? केवल तब यह AI उप-योग हटाएँ।',
+                          ),
+                        )
+                      ) {
+                        const totals = Object.fromEntries(
+                          Object.entries(data.printedQuantities ?? {}).filter(
+                            ([key]) => key !== x.unit,
+                          ),
+                        );
+                        edit({ ...data, printedQuantities: totals });
+                      }
+                    }}
+                  >
+                    {bi('Incorrect subtotal read', 'उप-योग गलत पढ़ा')}
+                  </button>
+                </p>
+              ))}
               {review?.mismatch ? (
                 <p role="alert">{t('mismatch')}</p>
               ) : review && !review.input ? (
@@ -1158,6 +1310,14 @@ export function Workspace({ org }: { org: string }) {
               ) : !review && data.supplier ? (
                 <p role="alert">{t('incomplete')}</p>
               ) : null}
+              {review && (
+                <small>
+                  {bi(
+                    'This purchase adds stock. If you received it in ERP, print from that receipt instead.',
+                    'इस खरीद से स्टॉक बढ़ेगा। ERP में माल ले चुके हैं तो उसी रसीद से लेबल प्रिंट करें।',
+                  )}
+                </small>
+              )}
               <div className="flexLine purchase-actions">
                 <div className="purchase-check">
                   {hasData && issues.length ? (
@@ -1254,9 +1414,28 @@ export function Workspace({ org }: { org: string }) {
             <h1>{t('queue')}</h1>
             {receipt && <p className="labelStatus">{t('result', receipt)}</p>}
             {!state.jobs.length && <p>{t('empty')}</p>}
+            {start.job &&
+              start.counter === counter &&
+              !state.jobs.some((j) => j.id === start.job) && (
+                <p role="status">
+                  {bi(
+                    'The linked batch is not on this page. Check the counter and earlier jobs before printing.',
+                    'दिया गया बैच इस पेज पर नहीं है। प्रिंट करने से पहले काउंटर और पुराने काम जाँचें।',
+                  )}
+                </p>
+              )}
             {state.jobs.map((job) => (
-              <section className="batch" key={job.id}>
+              <section
+                className="batch"
+                key={job.id}
+                aria-current={job.id === start.job ? 'true' : undefined}
+              >
                 <div>
+                  {job.id === start.job && (
+                    <strong className="linked-batch">
+                      {bi('Selected batch', 'चुना हुआ बैच')} · {counter}
+                    </strong>
+                  )}
                   <h3>
                     {job.snapshot[0]?.p.item} · {job.total} {t('stickers')}
                   </h3>

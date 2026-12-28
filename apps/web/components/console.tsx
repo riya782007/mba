@@ -27,6 +27,7 @@ import {
 } from 'react';
 import type { z } from 'zod';
 
+import { shopModules } from '../lib/shop-navigation';
 import { accountRequest, AccountRequestError } from './account/client';
 import { InstallApp } from './install-app';
 import { PlansShowcase } from './plans-showcase';
@@ -207,17 +208,20 @@ function Field({
 }
 function Access({ shop }: { shop: View }) {
   const t = useTranslations('nej');
+  const locale = useLocale();
+  const links = shopModules(shop, locale);
   return (
     <section className="nejCard">
       <h2>{shop.name}</h2>
-      <a href={'/billing?shop=' + shop.id}>{t('billing')} →</a>
-      {shop.owner && <a href={'/website?shop=' + shop.id}>{t('website')} →</a>}
-      {shop.features.includes('catalogue_stock') && (
-        <a href={'/catalogue?shop=' + shop.id}>{t('catalogue_stock')} →</a>
-      )}
-      {shop.features.includes('ai_labels') && (
-        <a href={'/labels?shop=' + shop.id}>{t('ai_labels')} →</a>
-      )}
+      <div className="nejChips">
+        {links
+          .filter((m) => m.available)
+          .map((m) => (
+            <a key={m.key} href={m.href}>
+              {t(m.key === 'website_retail' ? 'website' : m.key)} →
+            </a>
+          ))}
+      </div>
       {shop.days >= 1 && shop.days <= 3 && shop.status === 'trial' && (
         <p>{t('reminder', { days: shop.days })}</p>
       )}

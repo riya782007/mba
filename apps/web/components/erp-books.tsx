@@ -131,7 +131,9 @@ export function BooksTab({
   call: Call;
 }) {
   const banks = accounts.filter((a) => a.isCash && a.systemKey !== 'CASH');
-  const [bank, setBank] = useState(banks[0]?.id ?? '');
+  // The user can open this tab while finance setup is still loading accounts.
+  const [selectedBank, setBank] = useState<string>();
+  const bank = selectedBank ?? banks[0]?.id ?? '';
   const [asOf, setAsOf] = useState(today());
   const [rec, setRec] = useState<Brs | null>(null);
   const [against, setAgainst] = useState<Record<string, string>>({});
@@ -213,6 +215,7 @@ export function BooksTab({
           <input
             type="file"
             accept=".csv,text/csv"
+            disabled={!bank}
             onChange={async (e) => {
               const f = e.target.files?.[0];
               if (!f) return;

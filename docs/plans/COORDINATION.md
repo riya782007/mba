@@ -25,7 +25,13 @@ start or finish one.
 
 ## Supplier review
 
+Codex connected shop and ERP records with a read-only reconciliation view on `feat/shop-reconciliation`. No migration.
+
 Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
+
+## AWS infrastructure
+
+Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDROCK.md) on `feat/vercel-bedrock-cdk`. No deployment, application changes or migration.
 
 ## Migrations
 
@@ -58,9 +64,13 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 
 Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migration.
 
+Codex unified role-aware shop links across the workspace and console on `fix/shop-navigation`. No migration.
+
 ## In progress
 
 Codex implemented atomic offline receipts across browser tabs on `fix/erp-offline-queue`. No migration.
+
+Codex implemented [AWS-only bill and dashboard assistance plus local shop checks](../erp/aws-assistance.md) on `feat/aws-erp-assistance`. No migration. Keep money, tax, stock and printing behind the existing reviews. Bedrock access, handwriting accuracy and printer hardware need pilot verification before release.
 
 Codex stabilized supplier product identity across catalogue imports on `fix/catalogue-identity`. No migration.
 
@@ -86,6 +96,8 @@ desk work should build on the counter and labels changes in #92 rather than redo
 Claude linked the shop's billing and label items to the ERP item master (#62, merged). Migration 0028 (one unique index) still needs to run on production.
 
 Claude is adding label printing from ERP items and goods receipts on `feat/erp-print-labels`. It uses the Labels print queue (`print_job`, `counter_printer`). No migration.
+
+Codex connected ERP and Catalogue to the selected Labels queue on `feat/shop-print-queue`. No migration.
 
 ## Lanes for what's next
 
