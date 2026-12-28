@@ -51,7 +51,23 @@ test('two offline tabs on one device commit separate sequential receipts', async
   );
   expect(receipts.sort()).toEqual(['000001', '000002']);
   await second.close();
+  // The surviving tab must replay both sales with their original numbers.
+  const sent: { seq: number; ref: string }[] = [];
+  page.on('response', (response) => {
+    const req = response.request();
+    if (
+      !response.ok() ||
+      req.method() !== 'POST' ||
+      !req.url().includes('/api/me/erp/')
+    )
+      return;
+    const body = req.postDataJSON();
+    if (body.action === 'bill' && body.offline)
+      sent.push({ seq: body.offline.seq, ref: body.clientRef });
+  });
   await context.setOffline(false);
   await expect(panel.getByText('Online', { exact: true })).toBeVisible();
   await expect(panel.getByText(/bills waiting to be sent/)).toBeHidden();
+  expect(sent.map((s) => s.seq).sort()).toEqual([1, 2]);
+  expect(new Set(sent.map((s) => s.ref)).size).toBe(2);
 });

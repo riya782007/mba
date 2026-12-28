@@ -1458,7 +1458,10 @@ export function CounterTab({
                         }));
                       // Select the suggested amount so typing replaces it
                       // instead of adding digits on the end.
-                      requestAnimationFrame(() => box.select());
+                      requestAnimationFrame(() => {
+                        // select() would steal focus back from the next field.
+                        if (document.activeElement === box) box.select();
+                      });
                     }}
                     onChange={(e) =>
                       setTenders((t) => ({ ...t, [m]: e.target.value }))
