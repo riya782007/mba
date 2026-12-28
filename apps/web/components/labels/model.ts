@@ -1,4 +1,9 @@
-import { readCount, readPacketSize } from '@mba/labels';
+import {
+  normalize,
+  numericDigits,
+  readCount,
+  readPacketSize,
+} from '@mba/labels';
 import {
   billCheck,
   type Job,
@@ -37,8 +42,12 @@ export const empty: Row = {
   rate: '',
   stickers: '',
 };
+export type UnitTotals = Partial<
+  Record<'piece' | 'packet' | 'box' | 'dozen', number>
+>;
 export function fresh() {
   return {
+    printedQuantities: undefined as UnitTotals | undefined,
     supplier: '',
     bill: '',
     date: '',
@@ -55,6 +64,7 @@ export function sampleDemoBill(rack = ''): ReturnType<typeof fresh> {
     timeZone: 'Asia/Kolkata',
   });
   return {
+    printedQuantities: undefined,
     supplier: 'Sample Kundan Palace',
     bill: 'DEMO-' + String(Date.now()).slice(-4),
     date,
@@ -139,7 +149,17 @@ export type State = {
   racks: { code: string }[];
   margin: number | null;
   suppliers: { name: string; defaults: Record<string, number> }[];
-  stock: { sku: string; name: string; rack: string; pieces: number }[];
+  stock: {
+    sku: string;
+    name: string;
+    article?: string;
+    supplier?: string;
+    colour?: string;
+    pack?: number;
+    unit?: string;
+    rack: string;
+    pieces: number;
+  }[];
   jobs: Batch[];
   draft?: {
     id: string;
@@ -148,7 +168,9 @@ export type State = {
   };
 };
 export const money = (value: string) =>
-  value.trim() ? Number(parse(value, 'INR').amountMinor) : undefined;
+  value.trim()
+    ? Number(parse(numericDigits(value), 'INR').amountMinor)
+    : undefined;
 export const rupees = (value?: number | null) =>
   value == null ? '' : (value / 100).toFixed(2);
 function parseRow(l: Row) {
@@ -159,7 +181,7 @@ function parseRow(l: Row) {
     cost: money(l.cost),
     rate: money(l.rate),
     amount: money(l.amount),
-    stickers: l.stickers ? Number(l.stickers) : undefined,
+    stickers: l.stickers ? Number(numericDigits(l.stickers)) : undefined,
   };
 }
 
@@ -190,14 +212,19 @@ export function checkRow(line: Row, margin: number | null) {
     bad.add('pack');
   if (raw.amount && raw.amount > 0) {
     if (
-      !line.quantity &&
+      (!line.quantity ||
+        (raw.quantity && raw.cost && raw.quantity * raw.cost !== raw.amount)) &&
       raw.cost &&
       raw.cost > 0 &&
       raw.amount % raw.cost === 0 &&
       raw.amount / raw.cost <= 99999
     )
       hints.quantity = String(raw.amount / raw.cost);
-    if (!line.cost && raw.quantity > 0 && raw.amount % raw.quantity === 0)
+    if (
+      (!line.cost || (raw.cost && raw.quantity * raw.cost !== raw.amount)) &&
+      raw.quantity > 0 &&
+      raw.amount % raw.quantity === 0
+    )
       hints.cost = rupees(raw.amount / raw.quantity);
   }
   let result: ReturnType<typeof priceRow> | undefined;
@@ -242,8 +269,9 @@ export function nameMatches(values: string[], query: string) {
 
 export function summary(data: Draft, margin: number | null) {
   try {
+    const { printedQuantities, ...fields } = data;
     const raw = {
-      ...data,
+      ...fields,
       tax: money(data.tax) ?? 0,
       freight: money(data.freight) ?? 0,
       total: money(data.total),
@@ -259,7 +287,21 @@ export function summary(data: Draft, margin: number | null) {
       },
       margin,
     );
-    return { input: input.data, ...checked };
+    const differences = Object.entries(printedQuantities ?? {}).flatMap(
+      ([unit, printed]) => {
+        const actual = checked.lines.reduce(
+          (sum, l) => sum + (l.unit === unit ? l.quantity : 0),
+          0,
+        );
+        return actual === printed ? [] : [{ unit, actual, printed }];
+      },
+    );
+    return {
+      input: input.data,
+      ...checked,
+      differences,
+      mismatch: checked.mismatch || differences.length > 0,
+    };
   } catch {
     return undefined;
   }
@@ -268,7 +310,7 @@ export const id = z.object({ id: z.uuid() });
 export const confirmed = z.object({ pieces: z.number(), stickers: z.number() });
 const val = z.number().nullish(),
   word = z.string().nullish();
-const result = z.object({
+export const readResult = z.object({
   supplier: word,
   date: word,
   bill: word,
@@ -276,6 +318,9 @@ const result = z.object({
   tax: val,
   freight: val,
   lineCount: val,
+  printedQuantities: z
+    .partialRecord(z.enum(['piece', 'packet', 'box', 'dozen']), val)
+    .nullish(),
   lines: z.array(
     z.object({
       sr: word,
@@ -296,10 +341,17 @@ export function fromRead(
   photo: string | undefined,
   rack: string,
 ) {
-  const b = result.parse(value);
+  const b = readResult.parse(value);
   return {
     photo,
     rack,
+    printedQuantities: b.printedQuantities
+      ? (Object.fromEntries(
+          Object.entries(b.printedQuantities).filter(
+            ([, value]) => value != null,
+          ),
+        ) as UnitTotals)
+      : undefined,
     supplier: b.supplier ?? '',
     date: b.date ?? '',
     bill: b.bill ?? '',
@@ -346,4 +398,48 @@ export async function compress(file: File) {
   } finally {
     bitmap.close();
   }
+}
+
+// Suggest only within a supplier's confirmed stock. Never join on a fuzzy name
+// alone or transfer purchase prices from another invoice.
+export function supplierItems(
+  stock: State['stock'],
+  supplier: string,
+  line: Row,
+) {
+  const key = normalize(supplier),
+    article = normalize(line.article),
+    name = normalize(line.name),
+    colour = normalize(line.colour);
+  if (!key || (!article && !name)) return [];
+  const seen = new Set<string>();
+  return stock
+    .filter((item) => {
+      if (normalize(item.supplier ?? '') !== key || seen.has(item.sku))
+        return false;
+      if (
+        article
+          ? normalize(item.article ?? '') !== article
+          : normalize(item.name) !== name
+      )
+        return false;
+      if (colour && normalize(item.colour ?? '') !== colour) return false;
+      seen.add(item.sku);
+      return true;
+    })
+    .slice(0, 4);
+}
+export function repeatedSerials(lines: { sr?: string | null }[]) {
+  const seen = new Set<string>(),
+    repeated = new Set<string>();
+  for (const l of lines) {
+    const sr = numericDigits(l.sr)
+      .trim()
+      .toLowerCase()
+      .replace(/^0+(?=\d+$)/, '');
+    if (!sr) continue;
+    if (seen.has(sr)) repeated.add(sr);
+    seen.add(sr);
+  }
+  return [...repeated];
 }

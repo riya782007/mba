@@ -60,6 +60,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
+Codex implemented [AWS-only bill and dashboard assistance plus local shop checks](../erp/aws-assistance.md) on `feat/aws-erp-assistance`. No migration. Keep money, tax, stock and printing behind the existing reviews. Bedrock access, handwriting accuracy and printer hardware need pilot verification before release.
+
 Codex stabilized supplier product identity across catalogue imports on `fix/catalogue-identity`. No migration.
 
 | Item                                | Agent  | Branch                       |

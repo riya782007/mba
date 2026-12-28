@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { payoutChecks } from '../lib/trade-review';
 import { csv, Table } from './erp-gst';
 
 // Card and UPI payouts. The payment provider pays a store's card and UPI
@@ -288,6 +289,7 @@ export function SettlementsCard({
   const set = (i: number, k: keyof Line, v: string) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const s = match?.summary;
+  const review = payoutChecks(match?.rows ?? [], list ?? []);
   return (
     <section className="nejCard erpImport" aria-busy={busy}>
       <h3>{bi('Card and UPI payouts', 'कार्ड और UPI पेआउट')}</h3>
@@ -337,6 +339,55 @@ export function SettlementsCard({
       <p role="status" aria-live="polite">
         {msg}
       </p>
+      {(review.exceptions.length > 0 || review.checks.length > 0) && (
+        <details className="tradeHelp">
+          <summary>
+            {bi('Review payout exceptions', 'पेआउट की जाँच')} ·{' '}
+            {review.exceptions.length} {bi('days / modes', 'दिन / माध्यम')} ·{' '}
+            {review.checks.length} {bi('payouts', 'पेआउट')}
+          </summary>
+          {review.exceptions.map((r) => (
+            <p key={r.date + r.mode}>
+              <b>
+                {r.date} · {MODE[r.mode as Mode]}
+              </b>{' '}
+              · {STATUS[r.status as Status]} · {rupees(Math.abs(r.difference))}{' '}
+              ·{' '}
+              {r.status === 'over'
+                ? bi(
+                    'Compare provider dates and duplicate batches.',
+                    'तारीख और दोहरी बैच जाँचें।',
+                  )
+                : bi(
+                    'Check the gross settlement before fees, then the bank credit.',
+                    'पहले शुल्क से पूर्व राशि, फिर बैंक जमा जाँचें।',
+                  )}
+            </p>
+          ))}
+          {review.checks.map((p, i) => (
+            <p key={i}>
+              <b>
+                {p.provider} · {p.reference}
+              </b>{' '}
+              · {rupees(p.net)} ·{' '}
+              {p.issue === 'bank'
+                ? bi(
+                    'Match the net credit on the statement.',
+                    'स्टेटमेंट में शुद्ध जमा मिलाएँ।',
+                  )
+                : p.issue === 'reference'
+                  ? bi(
+                      'Repeated provider reference. Compare batches.',
+                      'दोहराया रेफ़रेंस। बैच मिलाएँ।',
+                    )
+                  : bi(
+                      'Recheck gross less fee and GST.',
+                      'सकल राशि से शुल्क और GST घटाकर जाँचें।',
+                    )}
+            </p>
+          ))}
+        </details>
+      )}
       {match && s && (
         <>
           <dl className="erpImportSummary">

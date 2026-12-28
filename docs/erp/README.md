@@ -212,10 +212,10 @@ The management dashboard opens with **What changed**: facts worked out from the 
 **Write a summary with AI** asks a model to turn those facts into two to four sentences, in the screen's language (`dashboardBrief` with `ai: true`).
 
 - **What the model sees:** only the fact sentences: totals, percentages and store codes, never customers or bills.
-- **Which model:** Bedrock in India when `AI_PROVIDER=bedrock`. Otherwise Gemini, then OpenAI, only when `AI_ALLOW_CROSS_REGION=true` and that provider's key is set. With none, the screen says AI isn't available and the facts stay.
+- **Model** — Amazon Bedrock only, opt in with `AI_PROVIDER=bedrock`. If unavailable, the facts stay visible. See [Shop assistance and AWS rollout](aws-assistance.md) for the question flow, bill review and release checks.
 - **Shop's setting:** nothing is sent when the shop's AI access level is not `full`.
 - **Checked before it is shown:** the note is dropped if any figure in it isn't in the facts (`keepsToFacts`), and the screen says so.
-- **Limits:** 40 notes a shop a day, each counted as usage metric `ai_brief` with its provider. A slow model is cut off at 12 seconds.
+- **Limits** — Summaries and questions share 40 attempts per shop over 24 hours, recorded as `ai_brief`. The timeout is 12 seconds.
 - Back-office roles only (owner, admin, accountant, viewer); counter staff don't see it.
 
 ## Team workspace

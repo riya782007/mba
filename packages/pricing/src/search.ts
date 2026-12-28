@@ -19,6 +19,7 @@ export type SearchableProduct = {
   subcategory?: string | null;
   style?: string | null;
   colors?: string[];
+  colour?: string | null;
   tags?: string[];
   keywords?: string[];
   title?: string | null;
@@ -69,35 +70,80 @@ const STOPWORDS = new Set([
   'style',
   'wear',
   'party',
+  'show',
+  'find',
+  'dikhao',
+  'दिखाओ',
+  'का',
+  'की',
+  'के',
+  'वाला',
+  'वाली',
+  'please',
 ]);
 
 /** Tight alias groups — a query token matches a product if ANY member of its group appears. */
 const SYN_GROUPS: string[][] = [
-  ['watch', 'watches', 'wristwatch', 'wristwatches', 'timepiece', 'timepieces'],
-  ['jhumka', 'jhumkas', 'jhumki', 'jhumkis', 'jhumkies'],
-  ['earring', 'earrings', 'earings'],
-  ['necklace', 'necklaces', 'haar', 'mala'],
+  [
+    'watch',
+    'घड़ी',
+    'ghadi',
+    'watches',
+    'wristwatch',
+    'wristwatches',
+    'timepiece',
+    'timepieces',
+  ],
+  [
+    'jhumka',
+    'झुमका',
+    'झुमके',
+    'jhumke',
+    'jhumkas',
+    'jhumki',
+    'jhumkis',
+    'jhumkies',
+  ],
+  ['earring', 'बाली', 'bali', 'ईयररिंग', 'earrings', 'earings'],
+  ['necklace', 'हार', 'नेकलेस', 'necklaces', 'haar', 'mala'],
   ['choker', 'chokers'],
-  ['bracelet', 'bracelets', 'kada', 'kade', 'kangan'],
-  ['bangle', 'bangles'],
-  ['ring', 'rings'],
-  ['anklet', 'anklets', 'payal', 'payals', 'pajeb'],
+  ['bracelet', 'कंगन', 'कड़ा', 'ब्रेसलेट', 'bracelets', 'kada', 'kade', 'kangan'],
+  ['bangle', 'चूड़ी', 'चूड़ियाँ', 'चूड़ियां', 'chudi', 'choodi', 'bangles'],
+  ['ring', 'अंगूठी', 'अंगुठी', 'anguthi', 'angoothi', 'रिंग', 'rings'],
+  ['anklet', 'पायल', 'anklets', 'payal', 'payals', 'pajeb'],
   ['pendant', 'pendants'],
   ['nath', 'nose', 'nosepin'],
   ['tikka', 'maang', 'mangtikka', 'mangtika'],
   ['oxidised', 'oxidized', 'oxodised', 'oxodized'],
-  ['kundan', 'kundanwork'],
+  ['kundan', 'कुंदन', 'kundanwork'],
   ['meenakari', 'meena', 'meenawork'],
+  ['silver', 'chandi', 'चांदी', 'चाँदी', 'सिल्वर'],
+  ['gold', 'sona', 'सोना', 'सोने', 'गोल्ड'],
+  ['red', 'laal', 'lal', 'लाल'],
+  ['blue', 'neela', 'नीला'],
+  ['black', 'kala', 'काला'],
+  ['white', 'safed', 'सफेद'],
+  ['green', 'hara', 'हरा'],
+  ['kurta', 'कुर्ता'],
+  ['kurti', 'कुर्ती'],
+  ['saree', 'sari', 'साड़ी', 'साडी'],
+  ['shirt', 'शर्ट'],
+  ['chain', 'चैन', 'चेन'],
+  ['cotton', 'सूती'],
+  ['shoes', 'जूते', 'juta'],
   ['ad', 'cz', 'zircon'],
 ];
 
 const SYN_INDEX = new Map<string, string[]>();
 for (const g of SYN_GROUPS) {
-  for (const w of g) SYN_INDEX.set(w, g);
+  const words = g.map((w) => w.normalize('NFKC'));
+  for (const w of words) SYN_INDEX.set(w, words);
 }
 
 function tokenize(text: string): string[] {
   return text
+    .normalize('NFKC')
+    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966))
     .toLowerCase()
     .replace(/&/g, ' and ')
     .split(/[^\p{L}\p{M}\p{N}]+/u)
@@ -137,6 +183,7 @@ export function haystackOf(p: SearchableProduct): {
     p.subcategory,
     p.style,
     p.title,
+    p.colour,
     ...(p.colors ?? []),
     ...(p.tags ?? []),
     ...(p.keywords ?? []),
@@ -161,6 +208,13 @@ function tokenHits(
     }
     return false;
   });
+}
+
+// The till compiles each query once, including Hindi and Hinglish aliases.
+export function matchWords(q: string) {
+  const groups = queryTokens(q);
+  return (hay: ReturnType<typeof haystackOf>) =>
+    groups.length > 0 && groups.every((g) => tokenHits(g, hay));
 }
 
 export function matchesQuery(p: SearchableProduct, q: string): boolean {

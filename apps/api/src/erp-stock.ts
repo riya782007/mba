@@ -387,6 +387,23 @@ export async function grc(c: Ctx, x: Cmd<'grc'>) {
   await site(c, x.site, x.unit);
   await activeVendor(c, x.vendor);
   await periodOpen(c, x.unit, x.date);
+  // Serialise concurrent entries for this supplier in this legal entity.
+  // Supplier numbering commonly resets in April. A split delivery needs review.
+  if (x.vendorRef) {
+    const year =
+      Number(x.date.slice(0, 4)) - (Number(x.date.slice(5, 7)) < 4 ? 1 : 0);
+    await c.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${[c.org, x.unit, x.vendor, year].join(':').toLowerCase()},0))`,
+    );
+    const previous = await rows(
+      c.tx,
+      sql`select 1 from erp_grc where org_id=${c.org}
+      and ou_id=${x.unit} and vendor_id=${x.vendor}
+      and doc_date>=${year + '-04-01'}::date and doc_date<${year + 1 + '-04-01'}::date
+      and lower(btrim(vendor_ref))=lower(btrim(${x.vendorRef})) limit 1`,
+    );
+    if (previous.length && !x.splitDelivery) conflict('RECEIPT_REFERENCE_USED');
+  }
   await items(
     c,
     x.lines.map((l) => l.item),
@@ -754,7 +771,7 @@ export async function moves(c: Ctx, x: Cmd<'moves'>) {
 export async function documents(c: Ctx, x: Cmd<'documents'>) {
   const q =
     x.kind === 'po'
-      ? sql`select p.id,p.doc_no "docNo",p.doc_date::text date,p.status,p.version,v.name vendor,p.vendor_id "vendorId",p.site_id site,(select json_agg(json_build_object('id',l.id,'item',l.item_id,'sku',i.sku,'qty',l.qty,'received',l.received,'rate',l.rate,'listRate',l.list_rate) order by l.line_no) from erp_po_line l join erp_item i on i.id=l.item_id where l.po_id=p.id) lines from erp_po p join erp_vendor v on v.id=p.vendor_id order by p.created_at desc limit 50`
+      ? sql`select p.id,p.doc_no "docNo",p.doc_date::text date,p.status,p.version,v.name vendor,p.vendor_id "vendorId",p.site_id site,(select json_agg(json_build_object('id',l.id,'item',l.item_id,'sku',i.sku,'uom',y.uom,'qty',l.qty,'received',l.received,'rate',l.rate,'listRate',l.list_rate) order by l.line_no) from erp_po_line l join erp_item i on i.id=l.item_id join erp_style y on y.id=i.style_id where l.po_id=p.id) lines from erp_po p join erp_vendor v on v.id=p.vendor_id order by p.created_at desc limit 50`
       : x.kind === 'grc'
         ? sql`select g.id,g.doc_no "docNo",g.doc_date::text date,g.value::text value,v.name vendor,g.site_id site,g.vendor_ref "vendorRef" from erp_grc g join erp_vendor v on v.id=g.vendor_id order by g.created_at desc limit 50`
         : sql`select t.id,t.doc_no "docNo",t.doc_date::text date,t.status,t.version,t.value::text value,t.from_site "from",t.to_site "to",t.received_no "receivedNo",(select json_agg(json_build_object('id',l.id,'sku',i.sku,'sent',l.qty_sent,'received',l.qty_received,'shortage',l.shortage_value) order by l.line_no) from erp_transfer_line l join erp_item i on i.id=l.item_id where l.transfer_id=t.id) lines from erp_transfer t order by t.created_at desc limit 50`;

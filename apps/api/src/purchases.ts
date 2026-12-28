@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { providers } from '@mba/ai';
 import { assertCan } from '@mba/authz';
 import type { createDatabase, ScopedTransaction } from '@mba/db';
 import {
@@ -49,7 +48,7 @@ import { databaseToken } from './console';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { audit, type Context, platformId, trial } from './shop';
-import { configuration, photos } from './vision';
+import { photos, resolveVisionOrder } from './vision';
 const fail = (code: string, status = 422): never => {
   throw new AccountProblem(status, code);
 };
@@ -117,6 +116,8 @@ function allowed(s: Shop, x: LabelCommand) {
   switch (x.action) {
     case 'view':
       return true;
+    case 'supplierArticle':
+      return can.save || can.read;
     case 'settings':
     case 'probe':
     case 'keep':
@@ -166,7 +167,7 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     can.save || can.read
       ? (
           await tx.execute(
-            sql`select v.sku,p.name,r.code as rack,s.pieces::float8 pieces from stock s join variant v on v.id=s.variant_id join product p on p.id=v.product_id join rack r on r.id=s.rack_id order by s.updated_at desc limit 100`,
+            sql`select v.sku,p.name,p.article,p.unit,v.colour,v.pack,u.name supplier,r.code as rack,s.pieces::float8 pieces from stock s join variant v on v.id=s.variant_id and v.org_id=s.org_id join product p on p.id=v.product_id and p.org_id=s.org_id join supplier u on u.id=p.supplier_id and u.org_id=s.org_id join rack r on r.id=s.rack_id and r.org_id=s.org_id order by s.updated_at desc limit 100`,
           )
         ).rows
       : [];
@@ -196,7 +197,7 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
       ? {
           config,
           coded: !!s.key,
-          providers: providers.filter((p) => configuration(p)),
+          providers: resolveVisionOrder(),
         }
       : {}),
     racks,
@@ -528,6 +529,27 @@ export class Purchases {
     return run(async (s) => {
       const { tx } = s;
       if (x.action === 'view') return view(s, x);
+      if (x.action === 'supplierArticle') {
+        // Same two indexed identities as purchase approval. One recent rack
+        // per variant, including an old SKU no longer in the stock preview.
+        const colour = normalize(x.colour);
+        const result = await tx.execute(sql`
+          select v.sku,p.name,p.article,p.unit,v.colour,v.pack,u.name supplier,
+            coalesce(latest.rack,'') rack, coalesce(latest.pieces,0)::float8 pieces
+          from supplier u
+          join product p on p.org_id=u.org_id and p.supplier_id=u.id
+          join variant v on v.org_id=p.org_id and v.product_id=p.id
+          left join lateral (
+            select r.code rack,s.pieces from stock s join rack r on r.id=s.rack_id and r.org_id=s.org_id
+            where s.org_id=v.org_id and s.variant_id=v.id
+            order by s.updated_at desc,s.id limit 1
+          ) latest on true
+          where u.org_id=${s.org} and u.identity_key=${normalize(x.supplier)}
+            and p.identity_key=${'explicit:' + normalize(x.article)}
+            ${colour ? sql`and v.colour=${colour}` : sql``}
+          order by v.updated_at desc,v.sku limit 4`);
+        return { stock: result.rows };
+      }
       const hash = digest(JSON.stringify(x));
       const prior = (
         await tx.execute(

@@ -317,7 +317,7 @@
     "duplicate": "This bill has already been saved.",
     "conflict": "The record changed. Refresh before continuing.",
     "allow": "Allow external bill reading",
-    "consent": "Bill images and amounts may be sent to OpenAI, Gemini and Groq. Each attempt, including retries and checks, uses one call. The trial includes 30 calls.",
+    "consent": "Only Amazon Bedrock receives bill images and amounts for reading. Each attempt, including retries and checks, uses one call. The trial includes 30 calls.",
     "margin": "Markup %",
     "limit": "Paid calls per month",
     "key": "New code key · 10 distinct letters",
@@ -385,7 +385,7 @@
     "why_unreadable_reply": "reply could not be read",
     "why_wrong_answer": "read the sample wrongly",
     "why_other": "failed",
-    "noKeys": "Bill reading is not set up yet: no AI key has been added for Newvora. Enter the bill by hand for now.",
+    "noKeys": "Amazon Bedrock is not set up for this shop. Enter the bill by hand for now.",
     "allowNow": "Allow AI to read my bills",
     "consentOn": "Bill reading is on. Tap Read bill photo again."
   },
