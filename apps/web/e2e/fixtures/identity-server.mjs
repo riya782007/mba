@@ -2022,6 +2022,39 @@ async function route(req, res) {
                 ]
               : [],
           });
+        case 'shopLinks':
+          return json(res, 200, {
+            features: [
+              'billing',
+              'ai_labels',
+              'catalogue_stock',
+              'website_retail',
+              'erp',
+            ],
+            channels: ['billing'],
+            failed: 1,
+            skipped: 2,
+            linked: 17,
+            catalogueOnly: 4,
+            erpOnly: 2,
+            stockGaps: 1,
+            priceGaps: 1,
+            differences: [
+              {
+                sku: 'SHOP-22',
+                erpSku: 'ERP-22',
+                shopQty: '12',
+                erpQty: '10',
+                shopPrice: '72550',
+                erpPrice: '67500',
+              },
+            ],
+            billMatches: 1,
+            references: [
+              { bill: 'TK/881', receipt: 'GR/00001', date: '2026-12-03' },
+            ],
+            sharedGstins: 2,
+          });
         case 'setupGuide':
           return json(
             res,

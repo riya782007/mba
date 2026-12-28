@@ -288,6 +288,7 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('labelCounters') }),
   // The first-day setup guide: what the shop has set up so far.
   z.strictObject({ action: z.literal('setupGuide') }),
+  z.strictObject({ action: z.literal('shopLinks') }),
   z.strictObject({
     action: z.literal('labelPrint'),
     counter: z.string().trim().min(1).max(40),
@@ -1431,3 +1432,28 @@ export const erpCommand = z.discriminatedUnion('action', [
   }),
 ]);
 export type ErpCommand = z.infer<typeof erpCommand>;
+
+// A comparison of existing records, scoped to one shop. Amounts are paise.
+// Quantities use the same whole-piece convention as website publication.
+export type ShopLinks = {
+  features: string[];
+  channels: string[];
+  failed: number;
+  skipped: number;
+  linked: number;
+  catalogueOnly: number;
+  erpOnly: number;
+  stockGaps: number;
+  priceGaps: number;
+  differences: {
+    sku: string;
+    erpSku: string;
+    shopQty: string;
+    erpQty: string;
+    shopPrice: string;
+    erpPrice: string;
+  }[];
+  billMatches: number | null;
+  references: { bill: string; receipt: string; date: string }[];
+  sharedGstins: number | null;
+};

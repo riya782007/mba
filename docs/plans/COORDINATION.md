@@ -25,6 +25,8 @@ start or finish one.
 
 ## Supplier review
 
+Codex connected shop and ERP records with a read-only reconciliation view on `feat/shop-reconciliation`. No migration.
+
 Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
 
 ## AWS infrastructure

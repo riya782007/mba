@@ -479,6 +479,10 @@ describe('authenticated account API', () => {
         { order: winner.order, status: 'failed', problem: 'ITEM_NOT_IN_ERP' },
       ]);
       expect(sync.sales[0].reference).toMatch(/^CM\//);
+      expect(await erp({ action: 'shopLinks' })).toMatchObject({
+        failed: 1,
+        channels: ['website'],
+      });
       // Books on: the retried sale posts its journal straight away.
       await erp({ action: 'financeSetup' });
       await erp({ action: 'catalogueImport', dryRun: false, hsn: '7117' });
@@ -490,6 +494,7 @@ describe('authenticated account API', () => {
       expect(
         (await erp({ action: 'channelRetry', id: sync.sales[0].id }, 409)).code,
       ).toBe('ALREADY_POSTED');
+      expect(await erp({ action: 'shopLinks' })).toMatchObject({ failed: 0 });
       sync = await erp({ action: 'channelSales', status: 'failed' });
       expect(sync.counts).toEqual({ posted: 1, failed: 0, skipped: 0 });
       expect(sync.sales).toEqual([]);
@@ -1290,6 +1295,50 @@ describe('authenticated account API', () => {
       active: true,
       version: 0,
     });
+    // Labels has received these pieces. Importing an item must not double
+    // the physical stock or silently post a second purchase to ERP.
+    const comparison = await erp({ action: 'shopLinks' });
+    expect(comparison).toMatchObject({
+      linked: 2,
+      catalogueOnly: 0,
+      stockGaps: 2,
+      priceGaps: 0,
+      channels: ['billing'],
+    });
+    expect(comparison.differences).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          shopQty: '50',
+          erpQty: '0',
+          shopPrice: '10000',
+          erpPrice: '10000',
+        }),
+        expect.objectContaining({ shopQty: '1', erpQty: '0' }),
+      ]),
+    );
+    expect(await erp({ action: 'shopLinks' })).toEqual(comparison);
+    expect((await call(view)).stock).toEqual(stocks);
+    // Only a distinct count comes back. A shared registration must not
+    // disclose an identity, combine credit balances or confer consent.
+    const registration = '27AAPFU0939F1ZV';
+    await call({
+      action: 'customer',
+      name: 'Shop Buyer',
+      state: '27',
+      gstin: registration,
+    });
+    await erp({
+      action: 'customer',
+      name: 'ERP Buyer',
+      code: 'DEALER',
+      gstin: registration,
+    });
+    const common = await erp({ action: 'shopLinks' });
+    expect(common.sharedGstins).toBe(1);
+    expect(JSON.stringify(common)).not.toMatch(
+      /27AAPFU0939F1ZV|Shop Buyer|ERP Buyer/,
+    );
+
     const erpBills = () =>
       db.withTenant(
         { orgId: shop, userId: actor.id },
@@ -2558,6 +2607,10 @@ describe('authenticated account API', () => {
       const choker = (await catalogue({ action: 'view' })).items[0]
         .product as string;
       await made('KND101R', 'Ruby', 'Studio', choker);
+      expect((await erp({ action: 'shopLinks' })).json()).toMatchObject({
+        linked: 0,
+        catalogueOnly: 2,
+      });
       // Another supplier's 101 is a different product: it gets its own style.
       await made('OTH101R', 'Ruby', 'Other');
       expect(
@@ -2578,6 +2631,13 @@ describe('authenticated account API', () => {
         committed: true,
         waiting: 0,
         summary: { newItems: 3, linked: 0, notLinked: 0 },
+      });
+      expect((await erp({ action: 'shopLinks' })).json()).toMatchObject({
+        linked: 3,
+        catalogueOnly: 0,
+        stockGaps: 0,
+        priceGaps: 0,
+        differences: [],
       });
       // The label code is the ERP barcode: a shelf label scans at the counter.
       const found = (await erp({ action: 'lookup', q: 'oth101r' })).json()
@@ -2873,6 +2933,62 @@ describe('authenticated account API', () => {
         })
       ).body,
     ).toMatchObject({ code: 'RECEIPT_REFERENCE_USED' });
+    // Same delivery recorded through two workflows. Only owners with
+    // the purchase feature see possible matches, never a second posting.
+    const labels = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+      expect(r.statusCode, r.body.slice(0, 140)).toBe(200);
+    };
+    await labels({ action: 'rack', code: 'SHELF' });
+    await labels({
+      action: 'save',
+      version: 0,
+      counter: 'Main',
+      input: {
+        supplier: 'TIRUPPUR KNITS',
+        bill: 'tk/881',
+        date: '2026-12-01',
+        rack: 'SHELF',
+        tax: 0,
+        freight: 0,
+        lines: [
+          {
+            name: 'Tee',
+            article: 'TEE',
+            colour: 'Black',
+            sr: '1',
+            quantity: 6,
+            unit: 'piece',
+            cost: 10000,
+            rate: 99900,
+          },
+        ],
+      },
+    });
+    expect(await ok({ action: 'shopLinks' })).toMatchObject({
+      billMatches: 1,
+      references: [{ bill: 'tk/881', receipt: 'GR/00001', date: '2026-12-03' }],
+    });
+    await postgres.addShopMember(shop, staff.id, 'admin');
+    identity = admin;
+    const limited = await app.inject({
+      method: 'POST',
+      url: '/v1/me/erp/' + shop,
+      headers: bearer(admin.sub),
+      payload: { action: 'shopLinks' },
+    });
+    identity = owner;
+    expect(limited.statusCode).toBe(200);
+    expect(limited.json()).toMatchObject({
+      billMatches: null,
+      references: [],
+      sharedGstins: null,
+    });
     // Bins: shelf locations inside the warehouse.
     const r1 = (
       await ok({ action: 'bin', site: wh, code: 'a-01', zone: 'Rack A' })
@@ -4002,6 +4118,10 @@ describe('authenticated account API', () => {
     expect((await ok({ action: 'websitePublish', dryRun: true })).linked).toBe(
       plan.ready,
     );
+    expect(await ok({ action: 'shopLinks' })).toMatchObject({
+      linked: plan.ready,
+      stockGaps: 0,
+    });
     const mirror = () =>
       db.withTenant(
         { orgId: shop, userId: me.id },
@@ -6406,6 +6526,16 @@ describe('authenticated account API', () => {
     expect(team.find((m) => m.id === cashierView.id)?.role).toBe('member');
     await ok({ action: 'siteAccess', user: cashierView.id, sites: [pun] });
     identity = cashier;
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/me/erp/' + shop,
+          headers: bearer(cashier.sub),
+          payload: { action: 'shopLinks' },
+        })
+      ).statusCode,
+    ).toBe(403);
     const asCashier = await app.inject({
       method: 'POST',
       url: `/v1/me/erp/${shop}`,

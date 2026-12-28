@@ -257,7 +257,9 @@ export function ChannelSalesCard({
       className="nejCard"
       aria-label={bi('Sales from other counters', 'दूसरे काउंटरों की बिक्री')}
     >
-      <h3>{bi('Sales from other counters', 'दूसरे काउंटरों की बिक्री')}</h3>
+      <h3 id="erp-channel-title">
+        {bi('Sales from other counters', 'दूसरे काउंटरों की बिक्री')}
+      </h3>
       <p>
         {bi(
           'Sales made on your website and at the billing counter are also recorded here, so stock, GST, the books and the dashboard include them.',
