@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { accountRequest, AccountRequestError } from '../account/client';
+import { SymbolIcon } from '../billing/symbol';
 import { labelHref } from '../labels/destination';
 import { ThemeToggle } from '../theme-toggle';
 import { Field, field, type Result, type Run, type View } from './common';
@@ -202,12 +203,37 @@ export function Catalogue({ org }: { org: string }) {
       <nav>
         {tabs.map((k) => (
           <button key={k} onClick={() => change(k)} aria-pressed={k === tab}>
+            <SymbolIcon
+              name={
+                k === 'catalogue'
+                  ? 'seller'
+                  : k === 'inventory'
+                    ? 'orders'
+                    : k === 'movements'
+                      ? 'history'
+                      : k === 'purchases'
+                        ? 'cart'
+                        : k === 'import'
+                          ? 'scanner'
+                          : 'pricing'
+              }
+              size={17}
+            />
             {t(k)}
           </button>
         ))}
       </nav>
       <div className="bar">
         <h1>{t(tab)}</h1>
+        {(tab === 'inventory' || tab === 'catalogue') && can('settings') && (
+          <a
+            className="setup-printer"
+            href={labelHref(locale, org, { tab: 'settings' })}
+          >
+            <SymbolIcon name="printer" size={17} />
+            {locale === 'hi' ? 'प्रिंटर सेट करें' : 'Printer setup'}
+          </a>
+        )}
         {tab === 'catalogue' && can('edit') && can('price') && (
           <button
             className="accentButton"
@@ -245,8 +271,13 @@ export function Catalogue({ org }: { org: string }) {
             />
           )}
           {tab === 'inventory' && can('edit') && (
-            <details className="box">
-              <summary>{t('newRack')}</summary>
+            <details className="box rack-tools">
+              <summary>
+                {t('newRack')}{' '}
+                <span>
+                  {v.racks.length} {locale === 'hi' ? 'सहेजे गए' : 'saved'}
+                </span>
+              </summary>
               <form
                 className="fields"
                 onSubmit={(e) => {
@@ -259,8 +290,15 @@ export function Catalogue({ org }: { org: string }) {
                 }}
               >
                 <Field name="code" />
-                <button>{t('save')}</button>
+                <button className="primary">{t('save')}</button>
               </form>
+              {v.racks.length > 0 && (
+                <div className="rack-chips">
+                  {v.racks.slice(0, 12).map((r) => (
+                    <span key={r.id}>{r.code}</span>
+                  ))}
+                </div>
+              )}
             </details>
           )}
           <form

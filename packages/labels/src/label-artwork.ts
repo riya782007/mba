@@ -378,18 +378,28 @@ export function renderLabelSvg(
     mono?: boolean;
   };
   const details: Detail[] = [];
+  // A carton ordinal identifies the package, independently of the optional
+  // supplier line field. Use the exact value carried by the printed code.
+  const ordinal = qrText?.startsWith('CARTON|')
+    ? /\|([1-9]\d{0,2}\/[1-9]\d{0,2})$/.exec(qrText)?.[1]
+    : undefined;
+  const rack = qrText === 'RJLOC|' + p.item;
+  if (ordinal) details.push({ text: ordinal, weight: 800, scale: 1.2 });
+  if (rack) details.push({ text: p.item, weight: 800 });
   if ((stack || is1d || shape === 'dumbbell') && s.shop && cfg.shop)
     details.push({ text: cfg.shop, scale: 0.9, weight: 800 });
   const rate =
-    s.rate && pp.rate > 0 ? `${rateMark(cfg)}${labelRate(pp.rate)}` : '';
-  const quantity = s.qty ? `${pp.pack}${p.type || 'PCS'}` : '';
+    !rack && s.rate && pp.rate > 0
+      ? `${rateMark(cfg)}${labelRate(pp.rate)}`
+      : '';
+  const quantity = !rack && s.qty ? `${pp.pack}${p.type || 'PCS'}` : '';
   // the box: the supplier bill's own serial ("1-10", "4+13") when it was read, else the line's position
   const lineOk =
     typeof line === 'string'
       ? /^[0-9A-Za-z+\-/]{1,9}$/.test(line.trim())
       : !!line && Number.isSafeInteger(line) && line > 0;
   const billLine =
-    (s.line ?? true) && lineOk
+    !ordinal && (s.line ?? true) && lineOk
       ? typeof line === 'string'
         ? line.trim()
         : line
@@ -411,7 +421,7 @@ export function renderLabelSvg(
       material: s.material ? (p.material || '').toUpperCase() : '',
       tk: s.tk && p.tk ? `TK ${p.tk}` : '',
       cost: hasCost ? ' ' : '',
-      code: s.code ? p.code : '',
+      code: s.code && !ordinal ? p.code : '',
     },
     !stack,
   );
@@ -423,7 +433,7 @@ export function renderLabelSvg(
     if (quantity) details.push({ text: `${pp.pack} ${p.type || 'PCS'}` });
     if (rate) details.push({ text: rate, scale: 1.25, weight: 800 });
   };
-  for (const l of lines) {
+  for (const l of rack ? [] : lines) {
     if (l.parts[0] === 'cost') {
       extras();
       details.push({

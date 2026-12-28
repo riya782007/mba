@@ -84,3 +84,33 @@ describe('shop access', () => {
     expect(verifyEvent(body, 'bad', secret)).toBe(false);
   });
 });
+
+it.each([
+  ['labels', '100000'],
+  ['labels_billing', '110000'],
+  ['combo', '111000'],
+  ['website', '000110'],
+  ['build', '000000'],
+  ['erp', '000001'],
+  ['erp_suite', '111001'],
+] as const)('checks the full feature set and expiry for %s', (code, bits) => {
+  const rows = features[code].map((feature) => ({
+    feature,
+    starts: 10,
+    ends: 20,
+  }));
+  const all = [
+    'ai_labels',
+    'billing',
+    'catalogue_stock',
+    'website_retail',
+    'website_trade',
+    'erp',
+  ] as const;
+  for (const [i, f] of all.entries()) {
+    const check = (at: number) => () => checkWindow(rows, f, at);
+    if (bits[i] === '1') expect(check(10)).not.toThrow();
+    else expect(check(10)).toThrow();
+    expect(check(20)).toThrow();
+  }
+});

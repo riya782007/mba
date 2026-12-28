@@ -68,7 +68,7 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
-Codex is retesting the store pilot on `fix/store-pilot-labels`. Focus areas include rack setup, label proofs, recovery after partial printing and offline checks. No migration.
+Codex implemented the [store trial](../erp/store-trial.md) on `fix/store-pilot-labels`. Includes printer alignment and margin checks, interrupted carton runs, rack labels, reader diagnostics, ERP and catalogue layout, selected-shop plans and offline export tests. No migration. Real hardware, a second independent login, provider access and payment lifecycle checks remain open.
 
 Codex implemented atomic offline receipts across browser tabs on `fix/erp-offline-queue`. No migration.
 

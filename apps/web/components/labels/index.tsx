@@ -7,7 +7,6 @@ import {
   expandJobs,
   type Job,
   type LabelCommand,
-  LabelView,
   layout,
   normalize,
   numericDigits,
@@ -16,9 +15,9 @@ import {
   PrintSheet,
   printWebSerialRaw,
   profile,
-  rackCode,
   roles,
   runBatches,
+  savedRackCode,
   settings,
   validateLabelBitmapJob,
   validateLabelPrint,
@@ -39,6 +38,7 @@ import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
 import { ThemeToggle } from '../theme-toggle';
+import { BatchProof, Reprint } from './batch-tools';
 import { type LabelDestination, labelHref } from './destination';
 import { LabelStudio } from './label-studio';
 import {
@@ -94,6 +94,7 @@ export function Workspace({
     }>(),
     [receipt, book] = useState<{ pieces: number; stickers: number }>(),
     [quickKind, pickKind] = useState('quick'),
+    [savedRack, selectRack] = useState(''),
     [consentAsked, askConsent] = useState(false);
   const [selected, selectRow] = useState(0),
     [sound, sounds] = useState(false),
@@ -204,6 +205,10 @@ export function Workspace({
             : '';
       const specific: Record<string, string> = {
         INVALID_RACK: 'badRack',
+        INVALID_RACK_INPUT: 'badRackInput',
+        AI_READER_BUSY: 'readerBusy',
+        AI_READER_UNREADABLE: 'readerUnreadable',
+        AI_READER_OFFLINE: 'readerOffline',
         INVALID_PRICE: 'badPrice',
         INVALID_LABEL: 'badLabel',
         INVALID_PHOTO: 'badPhoto',
@@ -215,7 +220,7 @@ export function Workspace({
         askConsent(true);
         return;
       }
-      if (code === 'AI_UNAVAILABLE' && !state?.providers?.length) {
+      if (code === 'AI_UNAVAILABLE' && state?.providers?.length === 0) {
         say(t('noKeys'));
         return;
       }
@@ -333,7 +338,8 @@ export function Workspace({
     // how to fix it here. The server rechecks the current profile at claim.
     try {
       validateLabelPrint(cfg, job.snapshot);
-      if (cfg.output === 'qz') validateLabelBitmapJob(cfg, job.snapshot);
+      if (cfg.output === 'qz' || cfg.transport === 'serial')
+        validateLabelBitmapJob(cfg, job.snapshot);
     } catch (err) {
       showError(true);
       playSfx('warn');
@@ -384,6 +390,11 @@ export function Workspace({
   function jumpTo(id: string) {
     requestAnimationFrame(() => {
       const field = document.getElementById(id);
+      if (
+        id === 'label-align' &&
+        field?.parentElement instanceof HTMLDetailsElement
+      )
+        field.parentElement.open = true;
       field?.focus({ preventScroll: true });
       field?.scrollIntoView({
         block: id.startsWith('bill-') ? 'start' : 'center',
@@ -509,6 +520,11 @@ export function Workspace({
                             )
                           )
                             return;
+                          // No upload or bill-reading attempt when this shop cannot use the reader.
+                          if (state.reader === 'off')
+                            throw new Error('AI_READER_OFFLINE');
+                          if (state.reader === 'consent')
+                            throw new Error('AI_CONSENT_REQUIRED');
                           readStatus(true);
                           const raw = photo.split(',')[1] ?? '';
                           // Without photo storage the photo is read as it
@@ -665,6 +681,9 @@ export function Workspace({
                         </div>
                       </dialog>
                     </>
+                  )}
+                  {state.reader === 'off' && (
+                    <p role="status">{t('readerOffline')}</p>
                   )}
                   <p>{t('policy')}</p>
                   {consentAsked && can.owner && config && !config.consent && (
@@ -1412,6 +1431,30 @@ export function Workspace({
         {tab === 'queue' && can.print && (
           <div className="single">
             <h1>{t('queue')}</h1>
+            <div className="print-route">
+              <strong>
+                {counter} · {cfg.w} × {cfg.h} mm · {cfg.cols}{' '}
+                {bi('across', 'कॉलम')}
+              </strong>
+              {enabled.settings && (
+                <button
+                  onClick={() => {
+                    go('settings');
+                    jumpTo('label-roll');
+                  }}
+                >
+                  {bi('Printer setup', 'प्रिंटर सेट करें')}
+                </button>
+              )}
+            </div>
+            {!device.verified && state.jobs.length > 0 && (
+              <p className="check-paper">
+                {bi(
+                  'Check the paper size and scan a test sticker. Confirm only what printed correctly.',
+                  'पेपर का आकार जाँचें और टेस्ट स्टिकर स्कैन करें। केवल सही छपे स्टिकर की पुष्टि करें।',
+                )}
+              </p>
+            )}
             {receipt && <p className="labelStatus">{t('result', receipt)}</p>}
             {!state.jobs.length && <p>{t('empty')}</p>}
             {start.job &&
@@ -1487,15 +1530,19 @@ export function Workspace({
                         {t('confirm')}
                       </button>
                     ) : (
-                      <button
-                        onClick={() =>
+                      <Reprint
+                        job={job}
+                        onQueue={(recovered) =>
                           void work(() =>
-                            act({ action: 'reprint', id: job.id, counter }),
+                            act({
+                              action: 'reprint',
+                              id: job.id,
+                              counter,
+                              recovered,
+                            }),
                           )
                         }
-                      >
-                        {t('reprint')}
-                      </button>
+                      />
                     )}
                     {['ready', 'sending'].includes(job.state) && (
                       <button
@@ -1514,19 +1561,7 @@ export function Workspace({
                     )}
                   </div>
                 </div>
-                <div>
-                  <p>{t('preview')}</p>
-                  <div className="proof">
-                    {job.snapshot.slice(0, 3).map((j, i) => (
-                      <LabelView
-                        key={i}
-                        cfg={cfg}
-                        {...j}
-                        sourceQr={j.tag ?? j.sourceQr}
-                      />
-                    ))}
-                  </div>
-                </div>
+                <BatchProof key={job.version} cfg={cfg} job={job} />
               </section>
             ))}
             <button
@@ -1566,7 +1601,7 @@ export function Workspace({
                 item: v('name'),
                 rate: money(v('rate')) ?? 0,
                 copies: Number(v('stickers')),
-                pack: Number(v('pack')),
+                pack: kind === 'rack' ? 1 : Number(v('pack')),
                 detail: v('detail'),
                 source: v('source'),
               });
@@ -1579,6 +1614,7 @@ export function Workspace({
                 {t('kind')}
                 <select
                   name="kind"
+                  id="quick-kind"
                   value={quickKind}
                   onChange={(e) => pickKind(e.target.value)}
                 >
@@ -1589,32 +1625,52 @@ export function Workspace({
                   ))}
                 </select>
               </label>
-              {['name', 'detail', 'source', 'rate', 'pack', 'stickers'].map(
-                (k) =>
-                  k === 'name' && quickKind === 'rack' ? (
-                    <label key={k}>
-                      {t('pickRack')}
-                      <select name="name" required>
-                        {state.racks.map((r) => (
-                          <option key={r.code}>{r.code}</option>
-                        ))}
-                      </select>
-                      {!state.racks.length && <small>{t('noRacks')}</small>}
-                    </label>
-                  ) : (
-                    <label key={k}>
-                      {t(k)}
-                      <input
-                        name={k}
-                        required={k === 'name'}
-                        defaultValue={
-                          ['pack', 'stickers'].includes(k) ? '1' : ''
-                        }
-                      />
-                    </label>
-                  ),
+              {(quickKind === 'rack'
+                ? ['name', 'stickers']
+                : ['name', 'detail', 'source', 'rate', 'pack', 'stickers']
+              ).map((k) =>
+                k === 'name' && quickKind === 'rack' ? (
+                  <label key={k}>
+                    {t('pickRack')}
+                    <select
+                      name="name"
+                      required
+                      defaultValue={savedRack || undefined}
+                    >
+                      {state.racks.map((r) => (
+                        <option key={r.code}>{r.code}</option>
+                      ))}
+                    </select>
+                    {!state.racks.length && <small>{t('noRacks')}</small>}
+                  </label>
+                ) : (
+                  <label key={k}>
+                    {t(k)}
+                    <input
+                      name={k}
+                      required={k === 'name'}
+                      defaultValue={['pack', 'stickers'].includes(k) ? '1' : ''}
+                    />
+                  </label>
+                ),
               )}
-              <button className="strong">{t('create')}</button>
+              <button
+                className="strong"
+                disabled={quickKind === 'rack' && !state.racks.length}
+              >
+                {t('create')}
+              </button>
+              {quickKind === 'rack' && enabled.settings && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    go('settings');
+                    jumpTo('rack-code');
+                  }}
+                >
+                  {t('addRack')}
+                </button>
+              )}
             </section>
           </form>
         )}
@@ -1625,6 +1681,9 @@ export function Workspace({
               <div className="preference-links">
                 <button type="button" onClick={() => jumpTo('label-roll')}>
                   {bi('Size & printer', 'आकार और प्रिंटर')}
+                </button>
+                <button type="button" onClick={() => jumpTo('label-align')}>
+                  {bi('Align', 'एलाइन')}
                 </button>
                 <button type="button" onClick={() => jumpTo('rack-code')}>
                   {bi('Racks', 'रैक')}
@@ -1667,22 +1726,31 @@ export function Workspace({
             />
             <form
               className="flexLine"
-              onSubmit={form((f) =>
-                act({
-                  action: 'rack',
-                  code: f.get('floor')
-                    ? rackCode(
-                        String(f.get('floor')),
-                        String(f.get('rack')),
-                        String(f.get('box')),
-                      )
-                    : String(f.get('rack')),
-                }),
-              )}
+              onSubmit={form(async (f) => {
+                let code;
+                try {
+                  code = savedRackCode(
+                    String(f.get('floor')),
+                    String(f.get('rack')),
+                    String(f.get('box')),
+                  );
+                } catch {
+                  throw new Error('INVALID_RACK_INPUT');
+                }
+                await act({ action: 'rack', code });
+                selectRack(code);
+                playSfx('success');
+              })}
             >
               <label>
                 {t('code')}
-                <input id="rack-code" name="rack" required />
+                <input
+                  id="rack-code"
+                  name="rack"
+                  maxLength={80}
+                  required
+                  placeholder="A1, TEST-R01"
+                />
               </label>
               <label>
                 {t('floor')}
@@ -1692,7 +1760,33 @@ export function Workspace({
                 {t('boxNumber')}
                 <input name="box" placeholder={t('boxHint')} />
               </label>
-              <button>{t('addRack')}</button>
+              <button className="strong">{t('addRack')}</button>
+              {savedRack && (
+                <div role="status" className="rack-result">
+                  <strong>
+                    {t('saved')} · {savedRack}
+                  </strong>
+                  {can.print &&
+                    state.racks.some((r) => r.code === savedRack) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pickKind('rack');
+                          go('quick');
+                          say('');
+                          jumpTo('quick-kind');
+                        }}
+                      >
+                        {bi('Make rack label', 'रैक लेबल बनाएँ')}
+                      </button>
+                    )}
+                </div>
+              )}
+              {error && notice && (
+                <small role="alert" className="rack-error">
+                  {notice}
+                </small>
+              )}
             </form>
             <details style={{ marginBlock: '10px' }}>
               <summary>
@@ -1820,8 +1914,10 @@ export function Workspace({
                   <button className="strong">{t('saveSettings')}</button>
                   <button
                     type="button"
+                    disabled={!state.providers?.length || !config.consent}
                     onClick={() =>
                       void work(async () => {
+                        if (!window.confirm(t('probeCost'))) return;
                         const result = z
                           .record(
                             z.string(),

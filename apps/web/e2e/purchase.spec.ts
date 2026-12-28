@@ -238,6 +238,28 @@ test('choose a barcode sheet, compare a local photo, and scan back an exact test
   await studio.getByRole('button', { name: /Code 128/ }).click();
   await select.selectOption('die-65');
   await expect(studio).toContainText('37.8 × 21.2 mm');
+  await page.getByRole('button', { name: 'Align', exact: true }).click();
+  await expect(page.locator('.paper-guide summary')).toBeFocused();
+  await page.getByRole('button', { name: 'Preview 1mm ruler' }).click();
+  await page
+    .locator('.paper-guide')
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.getByLabel(/First label · right/).fill('1');
+  await page.getByLabel(/Extra drift at last column/).fill('2');
+  await expect(studio).toContainText(
+    'Proposed · X -1 · Y 0 mm · Gaps 2 × 0 mm',
+  );
+  const p = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Print alignment grid' }).click();
+  const grid = await p;
+  await expect(grid.locator('svg rect[stroke-dasharray]')).toHaveCount(65);
+  await grid.close();
+  await page.getByRole('button', { name: 'Apply to preview' }).click();
+  await expect(studio.locator('.paper-guide')).toContainText('Preview updated');
+  await expect(page.getByLabel('X mm', { exact: true })).toHaveValue('-1');
+  await page.getByRole('button', { name: 'Reset offsets & gaps' }).click();
+  await expect(page.getByLabel('X mm', { exact: true })).toHaveValue('0');
+  await page.locator('.paper-guide summary').click();
   await studio.locator('.scan-proof summary').click();
   await page.getByLabel('Scan test sticker').fill('OTHER');
   await expect(studio).toContainText('Mismatch.');
@@ -283,4 +305,67 @@ test('choose a barcode sheet, compare a local photo, and scan back an exact test
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test('a box without floor keeps its code, rack labels omit price, and interrupted cartons resume in order', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await signIn(page);
+  await page.goto('/en/labels?shop=' + randomUUID());
+  const click = (name: string) =>
+    page
+      .getByRole('button', { name, exact: true })
+      .first()
+      .click({ timeout: 60000 });
+  await click('Settings');
+  await page.getByLabel('Rack code').fill('F2-R8');
+  await page.getByLabel('Box number').fill('3');
+  await click('Add rack');
+  await click('Make rack label');
+  await expect(page.locator('select[name=name]')).toHaveValue('F2-R8-B03');
+  await expect(page.locator('input[name=rate]')).toHaveCount(0);
+  await click('Add to queue');
+  await expect(page.locator('.proof').first()).toContainText('F2-R8-B03');
+  await click('Quick label');
+  await page.locator('select[name=kind]').selectOption('carton');
+  await page.locator('input[name=name]').fill('SILVER');
+  await page.locator('input[name=stickers]').fill('5');
+  await click('Add to queue');
+  const first = page.locator('.batch').first();
+  await expect(first.locator('.proof')).toContainText('1/5');
+  await click('Next cartons');
+  await expect(first.locator('.proof')).toContainText('5/5');
+  await page.evaluate(() => {
+    const append = document.body.appendChild.bind(document.body);
+    document.body.appendChild = function <T extends Node>(node: T) {
+      const result = append(node);
+      if (node instanceof HTMLIFrameElement && node.contentWindow)
+        node.contentWindow.print = () => {};
+      return result;
+    };
+  });
+  await click('Print test row');
+  await expect(first).toContainText('1–3 / 5');
+  await expect(
+    page.frameLocator('iframe').locator('#printroot .lbl').first(),
+  ).toContainText('1/5');
+  await click('Stop job');
+  const reprint = first.getByRole('button', { name: /Reprint remaining/ });
+  await expect(reprint).toBeDisabled();
+  const count = first.getByLabel(/Usable stickers/);
+  await count.fill('4');
+  await expect(reprint).toBeDisabled();
+  await count.fill('२');
+  await click('Reprint remaining (3)');
+  await expect(first.locator('h3')).toHaveText('SILVER · 3 Stickers');
+  await expect(first.locator('.proof .lbl')).toHaveText([
+    /3\/5/,
+    /4\/5/,
+    /5\/5/,
+  ]);
+  await expect(page.locator('body')).toHaveJSProperty(
+    'scrollWidth',
+    await page.evaluate(() => innerWidth),
+  );
 });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
@@ -176,6 +177,15 @@ test('offline sales post once on reconnect and issue distinct official numbers',
   expect(new Set(await page.locator('.record b').allTextContents()).size).toBe(
     5,
   );
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV', exact: true }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe('sales.csv');
+  const csv = await readFile(await file.path(), 'utf8');
+  const receipts = csv.split('\r\n').slice(1);
+  expect(receipts).toHaveLength(5);
+  expect(new Set(receipts).size).toBe(5);
+  for (const row of receipts) expect(row).toContain('"100.00"');
 });
 test('counter and reporting screens have no serious accessibility issues', async ({
   page,

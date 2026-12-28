@@ -145,6 +145,7 @@ export type State = {
   shop: string;
   config?: Settings;
   providers?: string[];
+  reader?: 'off' | 'consent' | 'configured';
   device: { profile: Profile; version: number; verified: boolean };
   racks: { code: string }[];
   margin: number | null;

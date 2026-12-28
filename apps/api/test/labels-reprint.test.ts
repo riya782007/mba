@@ -1,7 +1,7 @@
 import { AiError } from '@mba/ai';
 import { describe, expect, it } from 'vitest';
 
-import { remainingJobs } from '../src/purchases';
+import { remainingJobs, reprintOffset } from '../src/purchases';
 import { failureReason } from '../src/vision';
 
 const job = (id: string, copies: number) =>
@@ -34,4 +34,17 @@ describe('provider failure reasons', () => {
   ] as const)('maps %s to %s', (code, reason) =>
     expect(failureReason(new AiError(code))).toBe(reason),
   );
+});
+
+it('requires a physical count for an interrupted run and rejects skips outside the sent range', () => {
+  const stopped = { state: 'stopped', confirmed: 3, sent: 6, total: 9 };
+  for (const invalid of [undefined, -1, 4, 0.5, NaN])
+    expect(reprintOffset(stopped, invalid)).toBeNull();
+  expect(reprintOffset(stopped, 0)).toBe(3);
+  expect(reprintOffset(stopped, 2)).toBe(5);
+  expect(reprintOffset({ ...stopped, total: 6 }, 3)).toBeNull();
+  expect(reprintOffset({ ...stopped, sent: 3 })).toBe(3);
+  expect(reprintOffset({ ...stopped, state: 'sending' })).toBeNull();
+  expect(reprintOffset({ ...stopped, state: 'done' })).toBe(0);
+  expect(reprintOffset({ ...stopped, state: 'done' }, 2)).toBeNull();
 });

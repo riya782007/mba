@@ -1937,3 +1937,70 @@
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
+
+@media screen {
+  .nej.standalone.planPage {
+    padding-block: 1rem;
+    font-family: 'Inter Variable', 'Noto Sans Devanagari Variable', sans-serif;
+    font-size: 0.95rem;
+  }
+  .planPage .planBack {
+    font-size: 0.86rem;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .nej.standalone.planPage :is(h1, h2) {
+    font-family: inherit;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+  .nej.standalone.planPage h1 {
+    font-size: 1.55rem;
+  }
+  .nej.standalone.planPage h2 {
+    font-size: 1.03rem;
+  }
+  .planPage .planHead {
+    align-items: center;
+    gap: 0.5rem;
+    padding-block: 0.65rem;
+  }
+  .planPage .planHead > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    align-items: center;
+    min-width: 0;
+  }
+  .planPage .planShopPick {
+    max-width: 100%;
+    margin: 0;
+  }
+  .planPage .planShopPick select {
+    min-height: 42px;
+    max-width: 100%;
+  }
+  .planPage .planCard {
+    border-radius: 10px;
+    min-width: 0;
+    background: var(--surface);
+    overflow-wrap: anywhere;
+  }
+  .planPage .planPeriod {
+    padding-block: 0.45rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.91rem;
+  }
+  .planPage .planPayments :is(td, th) {
+    overflow-wrap: normal;
+    min-width: 5rem;
+  }
+  .planPage .planLinks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+}

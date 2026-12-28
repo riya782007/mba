@@ -89,7 +89,7 @@ test('P1 catalogue and editable price settings', async ({ page }) => {
   await page.reload();
   await click('Price settings');
   await expect(page.getByLabel('Retail multiplier')).toHaveValue('2.5');
-  await click('Reset to Yogendra defaults');
+  await click('Restore default rates');
   await expect(page.getByLabel('Retail multiplier')).toHaveValue('2.2');
 });
 test('new designs inherit shop pricing, preview a physical count and show a running balance', async ({

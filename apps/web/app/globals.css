@@ -261,7 +261,7 @@ h3 {
   background: var(--surface);
   border-radius: 6px;
 }
-html:lang(hi) h1 {
+:where(html:lang(hi)) h1 {
   font-size: clamp(3rem, 5.7vw, 6rem);
   line-height: 1.22;
 }
