@@ -84,6 +84,10 @@ test('the plan follows the selected shop and a change of shop needs fresh agreem
   await expect(page.locator('.planUsage')).toContainText('23');
   await expect(page.getByRole('heading', { name: 'Agreement' })).toBeVisible();
   await expect(page.locator('.planPeriod')).toHaveCount(2);
+  await expect(page.locator('.planPeriod strong').first()).toHaveCSS(
+    'display',
+    'inline',
+  );
   await expect(page.locator('.planPeriod').first()).toContainText(
     'Website add-on',
   );

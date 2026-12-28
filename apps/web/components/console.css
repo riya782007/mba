@@ -1983,10 +1983,17 @@
     min-height: 42px;
     max-width: 100%;
   }
+  .planPage .planCard strong {
+    display: inline;
+    font-size: inherit;
+    letter-spacing: 0;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
   .planPage .planCard {
     border-radius: 10px;
     min-width: 0;
-    background: var(--surface);
+    background: color-mix(in srgb, var(--background) 85%, var(--surface));
     overflow-wrap: anywhere;
   }
   .planPage .planPeriod {
