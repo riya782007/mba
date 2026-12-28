@@ -348,6 +348,8 @@ function Brief({
   scope: { from: string; to: string; unit?: string };
 }) {
   const [v, show] = useState<BriefView | null>(null);
+  const [question, ask] = useState(''),
+    [answer, setAnswer] = useState<BriefFact[]>([]);
   const [busy, wait] = useState(false);
   const [msg, say] = useState('');
   const hindi = bi('en', 'hi') === 'hi';
@@ -366,6 +368,10 @@ function Brief({
     // The parent remounts this for a new period.
   }, []);
   const problems: Record<string, string> = {
+    AI_BUSY: bi(
+      'Another question is running for this shop. Try again shortly.',
+      'दुकान के लिए एक और सवाल चल रहा है। थोड़ी देर में प्रयास करें।',
+    ),
     AI_OFF: bi(
       'AI is switched off for this shop, so here are the plain facts.',
       'इस दुकान के लिए AI बंद है, इसलिए यहाँ सीधे तथ्य हैं।',
@@ -428,6 +434,75 @@ function Brief({
             : bi('Write a summary with AI', 'AI से सारांश लिखें')}
         </button>
       </div>
+      <form
+        className="tradeHelp"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy || !question.trim()) return;
+          wait(true);
+          say('');
+          setAnswer([]);
+          try {
+            const result = (await call({
+              action: 'dashboardBrief',
+              ...scope,
+              ai: true,
+              language: hindi ? 'hi' : 'en',
+              question: question.trim(),
+            })) as { answer?: BriefFact[]; problem?: string };
+            if (result.answer?.length) setAnswer(result.answer);
+            else
+              say(
+                result.problem === 'PRIVATE_QUESTION'
+                  ? bi('Remove contact details.', 'संपर्क विवरण हटाएँ।')
+                  : result.problem === 'NO_ANSWER'
+                    ? bi(
+                        'No matching fact for this period.',
+                        'इस अवधि में संबंधित तथ्य नहीं मिला।',
+                      )
+                    : (problems[result.problem ?? ''] ??
+                      problems.AI_UNAVAILABLE ??
+                      ''),
+              );
+          } catch {
+            say(problems.AI_UNAVAILABLE ?? '');
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        <label>
+          {bi('Ask about this period', 'इस अवधि के बारे में पूछें')}
+          <input
+            value={question}
+            onChange={(e) => {
+              ask(e.target.value);
+              setAnswer([]);
+              say('');
+            }}
+            disabled={busy}
+            minLength={2}
+            maxLength={180}
+            placeholder={bi('How much do customers owe?', 'कितना बकाया है?')}
+          />
+        </label>
+        <button disabled={busy || question.trim().length < 2} type="submit">
+          {bi('Ask Bedrock', 'Bedrock से पूछें')}
+        </button>
+        <small>
+          {bi(
+            'Use sales, margins, dues or stock questions. Leave out personal details. Only the question and topic names go to AWS.',
+            'बिक्री, मार्जिन, बकाया या स्टॉक पूछें। निजी जानकारी न लिखें। AWS को केवल सवाल और विषय के नाम जाते हैं।',
+          )}
+        </small>
+        <div aria-live="polite">
+          {answer.map((f) => (
+            <p key={f.key}>
+              <strong>{hindi ? f.hi : f.en}</strong>
+            </p>
+          ))}
+        </div>
+      </form>
       {v.summary && (
         <>
           <p className="tdBriefNote">{v.summary}</p>
@@ -441,12 +516,14 @@ function Brief({
       )}
       {msg && <p role="status">{msg}</p>}
       <ul aria-label={bi('Facts from your figures', 'आपके आँकड़ों से तथ्य')}>
-        {v.facts.map((f) => (
-          <li key={f.key} className={'tdFact tdFact-' + f.tone}>
-            <span className="tdFactTone">{tone[f.tone]}</span>{' '}
-            {hindi ? f.hi : f.en}
-          </li>
-        ))}
+        {v.facts
+          .filter((f) => !answer.some((a) => a.key === f.key))
+          .map((f) => (
+            <li key={f.key} className={'tdFact tdFact-' + f.tone}>
+              <span className="tdFactTone">{tone[f.tone]}</span>{' '}
+              {hindi ? f.hi : f.en}
+            </li>
+          ))}
       </ul>
     </section>
   );

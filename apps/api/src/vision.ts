@@ -9,8 +9,8 @@ import {
   type Attempt,
   billDraft,
   createVercelAwsCredentials,
-  flash,
   invokeBedrockVision,
+  loadAiConfig,
   probe,
   readBill,
   type Vision,
@@ -19,145 +19,41 @@ import type { LabelCommand } from '@mba/labels';
 import { sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { v7 } from 'uuid';
-import { z } from 'zod';
 
 import { AccountProblem } from './errors';
 import type { Shop } from './purchases';
 import { audit } from './shop';
 
 type Run = <T>(work: (s: Shop) => Promise<T>) => Promise<T>;
-type Config = { model: string; key: string; price: number };
-// https://ai.google.dev/api/models#method:-models.list
-// https://ai.google.dev/api/generate-content#method:-models.generatecontent
-// https://platform.openai.com/docs/api-reference/chat/create
-// https://console.groq.com/docs/vision
-const google = 'https://generativelanguage.googleapis.com/v1beta/models';
 // https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html
 const credentials = createVercelAwsCredentials();
 const client = new S3Client({
   region: process.env.AWS_REGION || 'ap-south-1',
   ...(credentials ? { credentials } : {}),
 });
-// Readers that refused (no access, no credit, down) rest for a few minutes so
-// the next bill does not wait on them again. Per server instance, in memory.
-const REST_MS = 5 * 60000;
-const resting = new Map<Vision, number>();
 const fail = (code: string, status = 503): never => {
   throw new AccountProblem(status, code);
 };
-const rungnnaKey = {
-  openai: 'OPENAI_API_KEY',
-  gemini: 'GEMINI_API_KEY',
-  meta: 'META_API_KEY',
-  groq: 'GROQ_API_KEY',
-} as const;
-const rungnnaDefaultPrice = {
-  openai: 10000,
-  gemini: 3000,
-  meta: 4000,
-  groq: 5000,
-} as const;
-
 function boundedMs(raw: string | undefined, fallback: number) {
   const n = Number(raw);
   return Number.isSafeInteger(n) && n >= 5000 && n <= 280000 ? n : fallback;
 }
 
-export function normalizeMetaKey(raw: string): string {
-  const t = raw.trim();
-  const match = /^LLM_([0-9]+)_(.+)$/.exec(t);
-  return match ? `LLM|${match[1]}|${match[2]}` : t;
-}
-
-export function resolveVisionOrder(): Vision[] {
-  const custom = (process.env.AI_PHOTO_ORDER ?? '')
-    .toLowerCase()
-    .split(/[\s,>]+/)
-    .filter(
-      (x): x is 'openai' | 'gemini' | 'meta' | 'groq' =>
-        x === 'openai' || x === 'gemini' || x === 'meta' || x === 'groq',
-    );
-  const ordered = [
-    ...new Set([
-      ...(custom.length
-        ? custom
-        : (['openai', 'gemini', 'meta', 'groq'] as const)),
-      'openai' as const,
-      'gemini' as const,
-      'meta' as const,
-      'groq' as const,
-    ]),
-  ];
-  return process.env.AI_PROVIDER === 'bedrock'
-    ? ['bedrock', ...ordered]
-    : ordered;
-}
-
-export function configuration(p: Vision): Config | undefined {
-  if (p === 'bedrock') {
-    if (process.env.AI_PROVIDER !== 'bedrock') return;
-    const model =
-      process.env.AI_TEXT_MODEL_ID?.trim() ||
-      'in.anthropic.claude-haiku-4-5-20251001-v1:0';
-    const price = Number(process.env.LABEL_BEDROCK_PAISE_PER_MILLION ?? 12000);
-    if (!Number.isSafeInteger(price) || price < 1 || price > 1000000000) return;
-    return { key: 'oidc', model, price };
-  }
-  // As in rungnna, a provider's key is enough to switch it on. The owner's
-  // consent in Labels settings still decides whether a shop's bills are sent.
-  // Any of these set to false switches every outside provider off at once.
-  const off = (name: string) =>
-    process.env[name]?.trim().toLowerCase() === 'false';
-  if (
-    off('LABEL_EXTERNAL_AI') ||
-    off('AI_ALLOW_CROSS_REGION') ||
-    off('LABEL_PROCESSING_APPROVED')
-  )
-    return;
-  const prefix = 'LABEL_' + p.toUpperCase() + '_';
-  const explicitKey = process.env[prefix + 'KEY']?.trim();
-  if (explicitKey) {
-    const model =
-      p === 'gemini' ? 'auto' : process.env[prefix + 'MODEL']?.trim();
-    const price = Number(process.env[prefix + 'PAISE_PER_MILLION']);
-    if (
-      !model ||
-      !Number.isSafeInteger(price) ||
-      price < 1 ||
-      price > 1000000000
-    )
-      return;
-    return {
-      key: p === 'meta' ? normalizeMetaKey(explicitKey) : explicitKey,
-      model,
-      price,
-    };
-  }
-  const rawKey =
-    p === 'meta'
-      ? (process.env.META_API_KEY ?? process.env.LLAMA_API_KEY)?.trim()
-      : process.env[rungnnaKey[p]]?.trim();
-  if (!rawKey) return;
-  const key = p === 'meta' ? normalizeMetaKey(rawKey) : rawKey;
-  let model: string;
-  if (p === 'gemini') {
-    model = process.env.GEMINI_MODEL?.trim() || 'auto';
-  } else if (p === 'openai') {
-    model = process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini';
-  } else if (p === 'meta') {
-    model =
-      process.env.META_MODEL?.trim() ||
-      'Llama-4-Maverick-17B-128E-Instruct-FP8';
-  } else {
-    const rawGroq = (process.env.GROQ_VISION_MODEL ?? '').trim();
-    if (rawGroq.toLowerCase() === 'off') return;
-    model = rawGroq || 'qwen/qwen3.8-27b';
-  }
-  const price = Number(
-    process.env[prefix + 'PAISE_PER_MILLION'] ?? rungnnaDefaultPrice[p],
-  );
+// A previous deployment may still have other providers' credentials. Neither a
+// bill, a crop, a proofread nor the owner's diagnostic may use those credentials.
+export function configuration(p: Vision) {
+  if (p !== 'bedrock' || process.env.AI_PROVIDER !== 'bedrock') return;
+  const price = Number(process.env.LABEL_BEDROCK_PAISE_PER_MILLION ?? 12000);
   if (!Number.isSafeInteger(price) || price < 1 || price > 1000000000) return;
-  return { key, model, price };
+  try {
+    const config = loadAiConfig();
+    return { model: config.textModelId, price };
+  } catch {
+    return;
+  }
+}
+export function resolveVisionOrder(): Vision[] {
+  return configuration('bedrock') ? ['bedrock'] : [];
 }
 export async function cleanPhoto(data: string) {
   const image = sharp(Buffer.from(data, 'base64'), {
@@ -178,24 +74,6 @@ export async function cleanPhoto(data: string) {
     .jpeg({ quality: 90 })
     .toBuffer();
 }
-const response = z.object({
-  usage: z.object({ total_tokens: z.int().nonnegative() }).optional(),
-  usageMetadata: z
-    .object({ totalTokenCount: z.int().nonnegative() })
-    .optional(),
-  candidates: z
-    .array(
-      z.object({
-        content: z
-          .object({ parts: z.array(z.object({ text: z.string() })) })
-          .optional(),
-      }),
-    )
-    .optional(),
-  choices: z
-    .array(z.object({ message: z.object({ content: z.string().nullable() }) }))
-    .optional(),
-});
 export function parseAiJson(text: string | null | undefined): unknown {
   if (!text) return null;
   const trimmed = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
@@ -223,129 +101,19 @@ export function paidAllowance(configLimit: number) {
   );
   return configLimit > 0 ? Math.min(configLimit, serverCap) : serverCap;
 }
-export async function dispatch(
-  { provider, image, contextImage, prompt, json }: Attempt,
-  c: Config,
-  signal: AbortSignal,
-) {
-  if (provider === 'bedrock') {
-    const out = await invokeBedrockVision({
-      imageBase64: image,
-      contextImageBase64: contextImage,
-      prompt,
-      signal,
-    });
-    return { tokens: out.tokens, body: parseAiJson(out.text) };
+
+export function failureReason(error: unknown) {
+  if (!(error instanceof AiError)) return 'network_error';
+  switch (error.code) {
+    case 'AI_TIMEOUT':
+      return 'timed_out';
+    case 'AI_THROTTLED':
+      return 'busy';
+    case 'AI_INVALID_RESPONSE':
+      return 'unreadable_reply';
+    default:
+      return error.retryable ? 'provider_down' : 'unavailable';
   }
-  const gem = provider === 'gemini';
-  const images = contextImage ? [contextImage, image] : [image];
-  const url = gem
-    ? google + '/' + c.model + ':generateContent'
-    : (provider === 'openai'
-        ? 'https://api.openai.com/v1'
-        : provider === 'meta'
-          ? 'https://api.llama.com/compat/v1'
-          : 'https://api.groq.com/openai/v1') + '/chat/completions';
-  const body: Record<string, unknown> = gem
-    ? {
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              ...images.map((d) => ({
-                inlineData: { mimeType: 'image/jpeg', data: d },
-              })),
-            ],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          maxOutputTokens: 8000,
-        },
-      }
-    : {
-        model: c.model,
-        ...(json ? { response_format: { type: 'json_object' } } : {}),
-        ...(provider === 'groq' ? { temperature: 0.2 } : {}),
-        ...(provider === 'groq' && json && /^qwen\//i.test(c.model)
-          ? { reasoning_format: 'hidden' }
-          : {}),
-        ...(provider === 'openai' && /^(gpt-5|o\d)/i.test(c.model)
-          ? { reasoning_effort: process.env.OPENAI_REASONING?.trim() || 'low' }
-          : {}),
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: prompt },
-              ...images.map((d) => ({
-                type: 'image_url',
-                image_url: { url: 'data:image/jpeg;base64,' + d },
-              })),
-            ],
-          },
-        ],
-        max_completion_tokens: 8000,
-      };
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-  };
-  if (gem) headers['x-goog-api-key'] = c.key;
-  else headers.authorization = 'Bearer ' + c.key;
-  const post = (payload: Record<string, unknown>) =>
-    fetch(url, {
-      method: 'POST',
-      redirect: 'error',
-      signal,
-      headers,
-      body: JSON.stringify(payload),
-    });
-  let res = await post(body);
-  if (!res.ok) {
-    const failed = (status: number) => ({
-      tokens: 0,
-      body: null,
-      reason: httpReason(status),
-    });
-    const errText = await res.text().catch(() => '');
-    if (
-      provider === 'groq' &&
-      res.status === 400 &&
-      /reasoning_format|reasoning_effort|response_format|json/i.test(errText)
-    ) {
-      return { tokens: 0, body: 'unsupported' };
-    }
-    if (
-      provider === 'openai' &&
-      res.status === 400 &&
-      /reasoning_effort|response_format/i.test(errText)
-    ) {
-      const stripped = { ...body };
-      delete stripped.reasoning_effort;
-      delete stripped.response_format;
-      res = await post(stripped);
-      if (!res.ok) return failed(res.status);
-    } else {
-      return failed(res.status);
-    }
-  }
-  const value = response.parse(await res.json()),
-    tokens =
-      value.usageMetadata?.totalTokenCount ?? value.usage?.total_tokens ?? 0;
-  const text = gem
-    ? value.candidates?.[0]?.content?.parts[0]?.text
-    : value.choices?.[0]?.message.content;
-  return { tokens, body: parseAiJson(text), reason: undefined };
-}
-/** A short, document-free reason a provider call failed, for the provider
- * test and server logs. Never includes the bill or the provider's reply. */
-export function httpReason(status: number): string {
-  if (status === 401 || status === 403) return 'key_rejected';
-  if (status === 404) return 'model_not_found';
-  if (status === 429) return 'out_of_credit_or_busy';
-  if (status === 400 || status === 422) return 'request_refused';
-  if (status >= 500) return 'provider_down';
-  return 'http_' + status;
 }
 function consent(s: Shop) {
   if (s.level !== 'full' || !s.config.consent)
@@ -379,16 +147,13 @@ async function vision(
   expected: number,
   test: boolean,
 ) {
-  const ready = resolveVisionOrder().filter((p) => configuration(p)),
-    awake = ready.filter((p) => (resting.get(p) ?? 0) <= Date.now()),
-    // A reader that refused recently rests, unless every reader is resting.
-    enabled = awake.length ? awake : ready,
+  const enabled = resolveVisionOrder(),
     deadline = boundedMs(process.env.AI_DEADLINE_MS, 75000),
     signal = AbortSignal.timeout(deadline),
     // One slow provider must not use up the whole reading time.
     perProvider = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000);
   const reasons: Partial<Record<Vision, string>> = {};
-  let model: string | undefined;
+
   const send = async (a: Attempt) => {
     const cfg = configuration(a.provider);
     if (!cfg) return null;
@@ -396,86 +161,43 @@ async function vision(
     const before = reasons[a.provider];
     if (before && before !== 'unreadable_reply') return null;
     if (signal.aborted) return fail('AI_TIMEOUT', 504);
-    const call = async (discover: boolean) => {
-      const id = await run((s) =>
-        reserve(s, a.provider, discover ? 'models.list' : cfg.model),
-      );
-      const start = Date.now();
-      let tokens = 0,
-        body: unknown = null,
-        ok = false;
-      const attemptSignal = AbortSignal.any([
-        signal,
-        AbortSignal.timeout(perProvider),
-      ]);
-      try {
-        if (discover) {
-          const res = await fetch(google, {
-            headers: { 'x-goog-api-key': cfg.key },
-            signal: attemptSignal,
-            redirect: 'error',
-          });
-          if (!res.ok) reasons[a.provider] = httpReason(res.status);
-          const list = z
-            .object({ models: z.array(z.object({ name: z.string() })) })
-            .parse(await res.json());
-          model = flash(list.models.map((m) => m.name));
-          ok = !!model;
-        } else {
-          const result = await dispatch(a, cfg, attemptSignal);
-          tokens = result.tokens;
-          body = result.body;
-          ok = billDraft.safeParse(body).success;
-          reasons[a.provider] = ok
-            ? undefined
-            : (result.reason ??
-              (body === 'unsupported' ? undefined : 'unreadable_reply'));
-        }
-      } catch (error) {
-        /* Never propagate or log upstream documents. */
-        reasons[a.provider] = attemptSignal.aborted
-          ? 'timed_out'
-          : error instanceof AiError && a.provider === 'bedrock'
-            ? 'access_refused'
-            : 'network_error';
-      }
-      const why = reasons[a.provider];
-      if (!ok && why && why !== 'timed_out' && why !== 'unreadable_reply')
-        resting.set(a.provider, Date.now() + REST_MS);
-      if (ok) resting.delete(a.provider);
-      if (!ok && reasons[a.provider])
-        process.stderr.write(
-          'AI provider ' +
-            a.provider +
-            ' (' +
-            (discover ? 'models.list' : cfg.model) +
-            ') failed: ' +
-            reasons[a.provider] +
-            '\n',
-        );
-      const ms = Date.now() - start,
-        cost = Number(
-          (BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n,
-        );
-      await run(async ({ tx }) => {
-        await tx.execute(
-          sql`update ai_call set status=${ok ? 'ok' : 'failed'},tokens=${tokens},ms=${ms},cost_paise=${cost} where id=${id}`,
-        );
-        await tx.execute(
-          sql`update usage_event set cost_paise=${cost} where id=${id}`,
-        );
+    const id = await run((s) => reserve(s, a.provider, cfg.model));
+    const start = Date.now();
+    let tokens = 0,
+      body: unknown = null,
+      ok = false;
+    const attemptSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(perProvider),
+    ]);
+    try {
+      const result = await invokeBedrockVision({
+        imageBase64: a.image,
+        contextImageBase64: a.contextImage,
+        prompt: a.prompt,
+        signal: attemptSignal,
       });
-      if (signal.aborted) return fail('AI_TIMEOUT', 504);
-      return body;
-    };
-    if (a.provider === 'gemini') {
-      if (cfg.model === 'auto') {
-        if (!model) await call(true);
-        model ??= process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
-        cfg.model = model;
-      }
+      tokens = result.tokens;
+      body = parseAiJson(result.text);
+      ok = billDraft.safeParse(body).success;
+      reasons[a.provider] = ok ? undefined : 'unreadable_reply';
+    } catch (error) {
+      reasons[a.provider] = attemptSignal.aborted
+        ? 'timed_out'
+        : failureReason(error);
     }
-    return call(false);
+    const ms = Date.now() - start,
+      cost = Number((BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n);
+    await run(async ({ tx }) => {
+      await tx.execute(
+        sql`update ai_call set status=${ok ? 'ok' : 'failed'},tokens=${tokens},ms=${ms},cost_paise=${cost} where id=${id}`,
+      );
+      await tx.execute(
+        sql`update usage_event set cost_paise=${cost} where id=${id}`,
+      );
+    });
+    if (signal.aborted) return fail('AI_TIMEOUT', 504);
+    return body;
   };
   if (!enabled.length) return fail('AI_UNAVAILABLE');
   const data = image.toString('base64');

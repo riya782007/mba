@@ -204,3 +204,28 @@ describe('availability-adjusted planning', () => {
     ).toEqual([]);
   });
 });
+
+it('scales demand before rounding and transfer allocation and preserves legal entity stock', () => {
+  const plan = (demandChange: number) =>
+    planRestock(
+      sites,
+      [
+        row('pune', 'tee', 27, 2, 1),
+        row('wh', 'tee', 0, 5),
+        row('blr', 'tee', 0, 100),
+      ],
+      { ...opts, demandChange },
+    );
+  expect(plan(50).forecasts.find((f) => f.code === 'PUN1')).toMatchObject({
+    target: 21000,
+    move: 5000,
+    buy: 13000,
+  });
+  expect(plan(-50).forecasts.find((f) => f.code === 'PUN1')).toMatchObject({
+    target: 7000,
+    move: 4000,
+    buy: 0,
+  });
+  for (const x of [-51, 201, 1.25])
+    expect(code(() => plan(x))).toBe('INVALID_RESTOCK_WINDOW');
+});

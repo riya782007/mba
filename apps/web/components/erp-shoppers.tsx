@@ -327,6 +327,41 @@ export function ShoppersCard({
       {open && (
         <div role="region" aria-label={bi('Customer history', 'ग्राहक इतिहास')}>
           <h4>{open.phone}</h4>
+          {open.consent[0]?.granted &&
+            out?.shoppers
+              .filter((x) => x.phone === open.phone && x.consent === true)
+              .map((x) => (
+                <details key={x.phone} className="tradeHelp">
+                  <summary>
+                    {bi('Draft a follow-up', 'फ़ॉलो-अप का ड्राफ़्ट')}
+                  </summary>
+                  <p>
+                    {bi('Hello', 'नमस्ते')} {x.name ?? ''},{' '}
+                    {x.group === 'lapsed'
+                      ? bi(
+                          'It has been a while. Would you like us to share what is new at the store?',
+                          'काफ़ी समय हो गया। क्या हम आपको दुकान का नया कलेक्शन दिखाएँ?',
+                        )
+                      : x.group === 'new'
+                        ? bi(
+                            'Thank you for your first visit. How was your purchase?',
+                            'पहली बार आने के लिए धन्यवाद। खरीदारी कैसी रही?',
+                          )
+                        : bi(
+                            'Thank you for visiting us again. Would you like help finding something for your next visit?',
+                            'फिर आने के लिए धन्यवाद। अगली बार के लिए कुछ ढूँढ़ने में मदद करें?',
+                          )}{' '}
+                    {bi('Reply STOP to opt out.', 'संदेश बंद करने के लिए STOP लिखें।')}
+                  </p>
+                  <small>
+                    {bi(
+                      'Draft only. Recheck consent before sending.',
+                      'केवल ड्राफ़्ट। भेजने से पहले सहमति फिर जाँचें।',
+                    )}
+                  </small>
+                </details>
+              ))}
+
           <p>
             {open.consent[0]
               ? (open.consent[0].granted

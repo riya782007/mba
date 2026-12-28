@@ -14,7 +14,7 @@ import {
 } from '@mba/contracts';
 import { qrSvg } from '@mba/labels';
 import { parse } from '@mba/money';
-import { formatPaise as money } from '@mba/pricing';
+import { formatPaise as money, matchesQuery } from '@mba/pricing';
 import { useLocale } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -817,13 +817,71 @@ export function Website({ org, api }: { org: string; api: string }) {
                   'केवल दिखने वाले और स्टॉक में मौजूद डिज़ाइन दिखेंगे। थोक लिंक में केवल प्रकाशित थोक डिज़ाइन होंगे।',
                 )}
               </p>
+              {selected.length === 1 &&
+                data.designs
+                  .filter((d) => d.id === selected[0])
+                  .map((d) => {
+                    const name = d.name.trim(),
+                      category = d.category?.trim();
+                    const text = t(
+                      `Explore ${name}${category ? ' from our ' + category + ' collection' : ''}. ${d.article ? 'Quote ' + d.article + ' when asking about available options.' : 'Ask us about available options.'}`,
+                      `${category ? category + ' कलेक्शन में ' : ''}${name} देखें। उपलब्ध विकल्पों के लिए ${d.article ? 'कोड ' + d.article + ' बताकर ' : ''}संपर्क करें।`,
+                    );
+                    return (
+                      <details key={d.id} className="box">
+                        <summary>
+                          {t(
+                            'Review listing and description',
+                            'लिस्टिंग और विवरण जाँचें',
+                          )}{' '}
+                          · {name}
+                        </summary>
+                        <p>{text}</p>
+                        <Copy text={text} />
+                        <p>
+                          {[
+                            !d.article &&
+                              t('Add an article code', 'आर्टिकल कोड जोड़ें'),
+                            !category && t('Choose a category', 'श्रेणी चुनें'),
+                            !d.visible && t('Hidden', 'छिपा हुआ'),
+                            !d.trade &&
+                              !d.retail &&
+                              t('No sales channel', 'बिक्री चैनल नहीं'),
+                            d.article &&
+                              data.designs.some(
+                                (other) =>
+                                  other.id !== d.id &&
+                                  other.article.trim().toLowerCase() ===
+                                    d.article.trim().toLowerCase(),
+                              ) &&
+                              t(
+                                'Check shared article code',
+                                'समान आर्टिकल कोड जाँचें',
+                              ),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                        <small>
+                          {t(
+                            'Check the photo, price and stock before publishing.',
+                            'प्रकाशन से पहले फ़ोटो, दर और स्टॉक जाँचें।',
+                          )}
+                        </small>
+                      </details>
+                    );
+                  })}
               {!data.designs.length && (
                 <a href={'/catalogue?shop=' + org}>
                   {t('Go to catalogue', 'कैटलॉग खोलें')} →
                 </a>
               )}
               {data.designs
-                .filter((d) => matches(d.name + ' ' + d.article))
+                .filter(
+                  (d) =>
+                    matches(d.name + ' ' + d.article) ||
+                    matchesQuery({ ...d, sku: d.article }, query),
+                )
                 .map((d) => (
                   <label className="line pick" key={d.id}>
                     <input

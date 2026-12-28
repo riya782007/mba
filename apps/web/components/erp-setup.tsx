@@ -65,6 +65,7 @@ import {
   type Vendor,
   VendorsTab,
 } from './erp-stock';
+import { Training } from './erp-training';
 import { DocNotes, WorkspaceTab } from './erp-workspace';
 import { ExpertHelp } from './expert-help';
 
@@ -578,6 +579,13 @@ export function ErpSetup({ org }: { org: string }) {
             )}
           </p>
         )}
+        <Training
+          key={'help-' + tab}
+          tab={tab}
+          allowed={tabs}
+          names={tabName}
+          hi={bi('en', 'hi') === 'hi'}
+        />
         {manages && !offline && tab === 'dashboard' && (
           <SetupGuide
             bi={bi}
@@ -1083,6 +1091,7 @@ export function ErpSetup({ org }: { org: string }) {
           )}
           {tab === 'purchase' && (
             <PurchaseTab
+              org={org}
               bi={bi}
               units={v.units}
               sites={v.sites}

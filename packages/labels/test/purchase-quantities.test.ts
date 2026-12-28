@@ -23,3 +23,10 @@ it.each(roles)('grants print without reading costs to %s', () => {
     print: false,
   });
 });
+it('parses Hindi counts and Indian grouping only on valid quantity inputs', () => {
+  expect(readCount('२३ PCS')).toBe('23');
+  expect(readCount('१,१०,५००')).toBe('110500');
+  expect(readPacketSize('१ DZN')).toBe('12');
+  expect(readPacketSize('६ PCS/PKT')).toBe('6');
+  expect(readCount('१,२')).toBe('1,2');
+});

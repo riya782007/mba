@@ -35,6 +35,7 @@ import { Camera } from './scanner';
 import { type Section, Settings } from './settings';
 import { itemMatches } from './suggestions';
 import { SymbolIcon } from './symbol';
+import { VoiceSearch } from './voice-search';
 
 type Kind = 'cash' | 'gst' | 'estimate' | 'order' | 'openReturn';
 type Edit = { action: 'convert' | 'replace' | 'edit'; doc: DocumentRow };
@@ -457,6 +458,7 @@ export function Counter({ org }: { org: string }) {
         matches.length === 1 &&
         matches[0] &&
         raw === q &&
+        itemMatches([matches[0]], q, false).length === 1 &&
         !key.includes('~') &&
         !key.startsWith('RJ')
       ) {
@@ -902,6 +904,17 @@ export function Counter({ org }: { org: string }) {
                     }}
                   />
                   <kbd>F2</kbd>
+                  <VoiceSearch
+                    hi={locale === 'hi'}
+                    notice={say}
+                    onQuery={(text) => {
+                      chooseRack(null);
+                      search(text);
+                      highlightItem(-1);
+                      setLastFailedScan('');
+                      document.getElementById('scan')?.focus();
+                    }}
+                  />
                   <button onClick={() => video(!camera)}>
                     <SymbolIcon name="scanner" />
                     {t('scan')}

@@ -2,6 +2,8 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
+import { productionCheck } from '../lib/trade-review';
+
 // ERP E6 production through job workers: BOM (with wastage), job orders,
 // material issue and return, finished goods at landed cost, cancel, close.
 
@@ -129,6 +131,7 @@ export function ProductionTab({
   vendors: Named[];
   call: Call;
 }) {
+  const [promise, setPromise] = useState('');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [boms, setBoms] = useState<Bom[]>([]);
   const [msg, say] = useState('');
@@ -162,6 +165,7 @@ export function ProductionTab({
     }
   };
   const cur = jobs.find((j) => j.id === open);
+  const forecast = cur && productionCheck(cur, today(), promise);
   const pendingPieces = cur ? qty(cur.qty - cur.received - cur.cancelled) : 0;
   const n = (k: string) => Number(amount[k] || 0);
 
@@ -197,7 +201,7 @@ export function ProductionTab({
               {j.status === 'open' ? (
                 <button
                   type="button"
-                  onClick={() => (setOpen(j.id), setAmount({}))}
+                  onClick={() => (setOpen(j.id), setAmount({}), setPromise(''))}
                 >
                   {bi('Work on it', 'काम करें')}
                 </button>
@@ -214,6 +218,68 @@ export function ProductionTab({
           <h3>
             {cur.docNo} · {cur.sku} · {bi('pending', 'बाकी')} {pendingPieces}
           </h3>
+          <details className="tradeHelp">
+            <summary>
+              {bi(
+                'Check delivery risk and material use',
+                'डिलीवरी जोखिम और उपयोग जाँचें',
+              )}
+            </summary>
+            <label>
+              {bi('Promised date for this check', 'इस जाँच की तय तारीख')}
+              <input
+                type="date"
+                min={cur.date}
+                value={promise}
+                onChange={(e) => setPromise(e.target.value)}
+              />
+            </label>
+            {forecast && (
+              <p role="status">
+                <b>
+                  {forecast.late
+                    ? bi('Delay risk', 'देरी का जोखिम')
+                    : forecast.eta === null
+                      ? bi('Insufficient history', 'पर्याप्त इतिहास नहीं')
+                      : bi(
+                          'Within target at current pace',
+                          'मौजूदा गति पर समय में',
+                        )}
+                </b>{' '}
+                ·{' '}
+                {forecast.eta === null
+                  ? bi('No daily rate yet', 'दैनिक दर नहीं मिली')
+                  : bi('Estimated days remaining', 'अनुमानित शेष दिन') +
+                    ' ' +
+                    forecast.eta}{' '}
+                ·{' '}
+                {bi(
+                  'Based on receipts since the job date. Check with the worker.',
+                  'जॉब की तारीख से प्राप्ति पर अनुमान। कारीगर से जाँचें।',
+                )}
+              </p>
+            )}
+            <small>
+              {bi(
+                'Net issued minus planned BOM including allowance. Extra issue may still be in progress or returnable.',
+                'शुद्ध निकासी में से वेस्टेज सहित BOM घटाया। अतिरिक्त माल प्रक्रिया में या वापसी योग्य हो सकता है।',
+              )}
+            </small>
+            {cur.materials?.map((m) => {
+              const extra = m.issued - m.returned - m.required;
+              return (
+                <p key={m.material}>
+                  {m.sku} · {bi('Variance', 'अंतर')} {qty(extra)}{' '}
+                  {m.required > 0
+                    ? '(' + ((100 * extra) / m.required).toFixed(1) + '%)'
+                    : ''}{' '}
+                  {extra > 0 && (
+                    <strong>{bi('Check excess', 'अतिरिक्त जाँचें')}</strong>
+                  )}
+                </p>
+              );
+            })}
+          </details>
           <h4>{bi('Material', 'सामग्री')}</h4>
           {(cur.materials ?? []).map((m) => {
             const out = qty(m.issued - m.returned);

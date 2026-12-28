@@ -352,6 +352,7 @@ export const erpCommand = z.discriminatedUnion('action', [
     po: id.optional(),
     date,
     vendorRef: z.string().trim().max(40).optional(),
+    splitDelivery: z.literal(true).optional(),
     lines: lines({
       item: id,
       qty,
@@ -882,6 +883,7 @@ export const erpCommand = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('restock'),
     adjustForStockouts: z.boolean().optional(),
+    demandChange: z.int().min(-50).max(200).optional(),
     unit: id.optional(),
     site: id.optional(),
     windowDays: z.int().min(7).max(365).default(28),
@@ -915,6 +917,13 @@ export const erpCommand = z.discriminatedUnion('action', [
   // Plain-words dashboard summary; ai asks a model to write it up.
   z.strictObject({
     action: z.literal('dashboardBrief'),
+    question: z
+      .string()
+      .trim()
+      .min(2)
+      .max(180)
+      .regex(/^[^\p{Cc}]+$/u)
+      .optional(),
     unit: id.optional(),
     from: date,
     to: date,

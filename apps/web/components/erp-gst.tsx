@@ -111,6 +111,36 @@ function GstReview({
     ambiguous: bi('Ambiguous', 'अस्पष्ट'),
     credit_review: bi('Review credit', 'क्रेडिट जाँचें'),
   };
+  const next: Record<Status, string> = {
+    match: bi(
+      'Verify eligibility separately before claiming ITC.',
+      'ITC लेने से पहले पात्रता अलग से जाँचें।',
+    ),
+    only_in_books: bi(
+      'Check the GSTIN, return period and whether the supplier uploaded this invoice. Keep the credit under review.',
+      'GSTIN, अवधि और सप्लायर का अपलोड जाँचें। क्रेडिट समीक्षा में रखें।',
+    ),
+    only_in_portal: bi(
+      'Locate the original bill and receipt. Check another period before entering a purchase.',
+      'मूल बिल और प्राप्ति खोजें। खरीद दर्ज करने से पहले दूसरी अवधि जाँचें।',
+    ),
+    invoice_mismatch: bi(
+      'Compare series, leading zeros, slashes and amendments with the original. Check for a duplicate first.',
+      'मूल बिल की श्रृंखला, शुरुआती शून्य, स्लैश और संशोधन देखें। पहले डुप्लिकेट जाँचें।',
+    ),
+    value_mismatch: bi(
+      'Compare taxable value, rate and each tax head. Check for freight, credit notes or amendments.',
+      'कर योग्य मूल्य, दर और कर मद जाँचें। भाड़ा, क्रेडिट नोट और संशोधन देखें।',
+    ),
+    ambiguous: bi(
+      'More than one match is possible. Check the GSTIN, invoice date and original document.',
+      'एक से अधिक मिलान संभव हैं। GSTIN, तारीख और मूल बिल जाँचें।',
+    ),
+    credit_review: bi(
+      'Check IMS status, eligibility and blocked credit with the accountant. A matching amount alone does not establish eligibility.',
+      'IMS स्थिति, पात्रता और ब्लॉक्ड क्रेडिट अकाउंटेंट से जाँचें। केवल राशि मिलना पर्याप्त नहीं है।',
+    ),
+  };
   const gstin = (x: ReconRow) => x.book?.gstin ?? x.portal?.gstin ?? '';
   const pending = rows.filter(
     (x) => x.status !== 'match' && (!vendor || vendor === gstin(x)),
@@ -249,26 +279,32 @@ function GstReview({
           bi('Tax (file)', 'कर (फ़ाइल)'),
           'IMS / ITC',
         ]}
-        rows={shown
-          .slice(page * size, (page + 1) * size)
-          .map((x) => [
-            labels[x.status],
-            gstin(x),
-            x.book ? x.book.number + (x.vendor ? ' · ' + x.vendor : '') : '—',
-            x.portal?.number ?? '—',
-            x.book ? r(x.book.taxable) : '—',
-            x.portal ? r(x.portal.taxable) : '—',
-            x.book ? r(x.book.tax) : '—',
-            x.portal ? r(x.portal.tax) : '—',
-            [
-              x.portal?.ims,
-              x.portal?.itcUnavailable
-                ? bi('ITC unavailable', 'ITC उपलब्ध नहीं')
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' · ') || '—',
-          ])}
+        rows={shown.slice(page * size, (page + 1) * size).map((x) => [
+          <span>
+            {labels[x.status]}
+            {x.status !== 'match' && (
+              <details>
+                <summary>{bi('Why?', 'क्यों?')}</summary>
+                <p>{next[x.status]}</p>
+              </details>
+            )}
+          </span>,
+          gstin(x),
+          x.book ? x.book.number + (x.vendor ? ' · ' + x.vendor : '') : '—',
+          x.portal?.number ?? '—',
+          x.book ? r(x.book.taxable) : '—',
+          x.portal ? r(x.portal.taxable) : '—',
+          x.book ? r(x.book.tax) : '—',
+          x.portal ? r(x.portal.tax) : '—',
+          [
+            x.portal?.ims,
+            x.portal?.itcUnavailable
+              ? bi('ITC unavailable', 'ITC उपलब्ध नहीं')
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || '—',
+        ])}
         empty={bi(
           'Nothing to match this month.',
           'इस महीने मिलान के लिए कुछ नहीं।',

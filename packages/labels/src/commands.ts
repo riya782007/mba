@@ -235,6 +235,12 @@ const counter = name,
   id = z.uuid();
 const job = { id, version };
 export const draftPayload = z.strictObject({
+  printedQuantities: z
+    .partialRecord(
+      z.enum(['piece', 'packet', 'box', 'dozen']),
+      z.int().nonnegative().max(999999999),
+    )
+    .optional(),
   expected: z.int().min(0).max(250).optional(),
   supplier: text,
   bill: text,
@@ -265,6 +271,12 @@ export const draftPayload = z.strictObject({
 });
 export const labelCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...action('view'), counter, before: id.optional() }),
+  z.strictObject({
+    ...action('supplierArticle'),
+    supplier: name,
+    article: name,
+    colour: text,
+  }),
   z.strictObject({
     ...action('settings'),
     version,

@@ -21,6 +21,7 @@ const opaque = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 // The item import plan comes from the real engine against the fixture master.
 const {
+  briefFacts,
   buildDashboard,
   catalogueRows,
   dashboardPeriod,
@@ -1207,45 +1208,33 @@ async function route(req, res) {
               { code: 'PUN1', name: 'Kothrud', bills: 5, sales: 4000000 },
             ],
           });
-        // The dashboard's plain-words facts, and an AI note on request.
         case 'dashboardBrief':
-          return json(res, 200, {
-            facts: [
-              {
-                key: 'sales',
-                tone: 'good',
-                en: 'Sales were ₹6,700, 12% up on ₹6,000 in the period before.',
-                hi: 'बिक्री ₹6,700 रही, पिछली अवधि के ₹6,000 से 12% ज़्यादा।',
-              },
-              {
-                key: 'waiting',
-                tone: 'watch',
-                en: '1 sale from the website or billing counter is not recorded yet. They are listed under Setup › Stores & warehouses.',
-                hi: 'वेबसाइट या बिलिंग काउंटर की 1 बिक्री अभी दर्ज नहीं हुई। सूची सेटअप › स्टोर व गोदाम में है।',
-              },
-            ],
-            summary: x.ai
-              ? 'Sales were ₹6,700, 12% up on the period before. 1 sale from the website or billing counter still needs recording.'
-              : null,
-            by: x.ai ? 'gemini' : null,
-          });
         case 'report': {
-          if (x.kind === 'dashboard') {
+          if (x.action === 'dashboardBrief' || x.kind === 'dashboard') {
             const period = dashboardPeriod(x.from, x.to);
-            if (x.from === '2020-01-01')
+            if (x.from === '2020-01-01') {
+              const empty = buildDashboard(period, {
+                daily: [],
+                stock: [],
+                locations: [],
+                accounts: {},
+                pending: false,
+                negative: false,
+                deficits: false,
+              });
               return json(
                 res,
                 200,
-                buildDashboard(period, {
-                  daily: [],
-                  stock: [],
-                  locations: [],
-                  accounts: {},
-                  pending: false,
-                  negative: false,
-                  deficits: false,
-                }),
+                x.action === 'report'
+                  ? empty
+                  : {
+                      facts: briefFacts(empty),
+                      summary: null,
+                      by: null,
+                      problem: x.ai ? 'NOTHING_TO_SUMMARISE' : undefined,
+                    },
               );
+            }
             if (x.from === '2021-01-01')
               return json(res, 503, { code: 'LOAD_FAILED' });
             const sales = [
@@ -1282,26 +1271,40 @@ async function route(req, res) {
                 value: String(v),
               }),
             );
-            return json(
-              res,
-              200,
-              buildDashboard(period, {
-                daily,
-                locations,
-                stock,
-                pending: false,
-                deficits: false,
-                negative: false,
-                accounts: {
-                  INVENTORY: '59000000',
-                  GOODS_IN_TRANSIT: '5000000',
-                  WIP_AT_JOBBER: '2000000',
-                  CUSTOMER_RECEIVABLE: '23000000',
-                  ACCOUNTS_PAYABLE: '-18000000',
-                  GRNI: '-4000000',
-                },
-              }),
+            const dashboard = buildDashboard(period, {
+              daily,
+              locations,
+              stock,
+              pending: false,
+              deficits: false,
+              negative: false,
+              accounts: {
+                INVENTORY: '59000000',
+                GOODS_IN_TRANSIT: '5000000',
+                WIP_AT_JOBBER: '2000000',
+                CUSTOMER_RECEIVABLE: '23000000',
+                ACCOUNTS_PAYABLE: '-18000000',
+                GRNI: '-4000000',
+              },
+            });
+            if (x.action === 'report') return json(res, 200, dashboard);
+            // Use the report ledger even in the simulated Bedrock answer.
+            const facts = briefFacts(dashboard, { waiting: 1 }).filter((f) =>
+              ['sales', 'waiting'].includes(f.key),
             );
+            return json(res, 200, {
+              facts,
+              summary:
+                x.ai && !x.question
+                  ? facts
+                      .map((f) => (x.language === 'hi' ? f.hi : f.en))
+                      .join(' ')
+                  : null,
+              by: x.ai ? 'bedrock' : null,
+              answer: x.question
+                ? facts.filter((f) => f.key === 'sales')
+                : undefined,
+            });
           }
 
           const mismatch = x.to === '2026-12-30';
@@ -3105,6 +3108,7 @@ async function route(req, res) {
                     sku: i.sku,
                     qty: 120000,
                     received: n ? 0 : 60000,
+                    uom: 'PCS',
                     rate: 31000,
                     listRate: 30000,
                   })),

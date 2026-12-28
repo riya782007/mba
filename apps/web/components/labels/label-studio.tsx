@@ -172,6 +172,26 @@ export function LabelStudio({
   const [trial, setTrial] = useState(''),
     [samplePack, setSamplePack] = useState('1'),
     [scanBack, scan] = useState('');
+  const usePreset = (key: Profile['preset']) => {
+    const presetCfg = PRESETS.find((x) => x.key === key)?.cfg;
+    patch({
+      preset: key,
+      customRows: undefined,
+      startCell: 0,
+      ...(presetCfg?.mode === 'sheet' ? { transport: 'browser' as const } : {}),
+      offX: presetCfg?.offX ?? 0,
+      offY: presetCfg?.offY ?? 0,
+      shape: presetCfg?.shape ?? 'rect',
+      printableW: presetCfg?.printableW,
+      neckW: presetCfg?.neckW,
+      foldFlip: presetCfg?.foldFlip,
+      customW: key === 'custom' ? (draft.customW ?? 50) : undefined,
+      customH: key === 'custom' ? (draft.customH ?? 25) : undefined,
+      customCols: key === 'custom' ? (draft.customCols ?? 1) : undefined,
+      customGapX: key === 'custom' ? (draft.customGapX ?? 2) : undefined,
+      customGapY: key === 'custom' ? (draft.customGapY ?? 2.5) : undefined,
+    });
+  };
   const setFormat = (symbology: NonNullable<Profile['symbology']>) => {
     setTrial('');
     setSamplePack('1');
@@ -519,7 +539,11 @@ export function LabelStudio({
             </>
           )}
         </details>
-        <StickerReference hi={locale === 'hi'} useFormat={setFormat} />
+        <StickerReference
+          applyPreset={(key) => usePreset(key as Profile['preset'])}
+          hi={locale === 'hi'}
+          useFormat={setFormat}
+        />
       </div>
 
       <form
@@ -551,30 +575,7 @@ export function LabelStudio({
               id="label-roll"
               value={draft.preset}
               onChange={(e) => {
-                const key = e.target.value as Profile['preset'];
-                const presetCfg = PRESETS.find((x) => x.key === key)?.cfg;
-                patch({
-                  preset: key,
-                  customRows: undefined,
-                  startCell: 0,
-                  ...(presetCfg?.mode === 'sheet'
-                    ? { transport: 'browser' as const }
-                    : {}),
-                  offX: presetCfg?.offX ?? 0,
-                  offY: presetCfg?.offY ?? 0,
-                  shape: presetCfg?.shape ?? 'rect',
-                  printableW: presetCfg?.printableW,
-                  neckW: presetCfg?.neckW,
-                  foldFlip: presetCfg?.foldFlip,
-                  customW: key === 'custom' ? (draft.customW ?? 50) : undefined,
-                  customH: key === 'custom' ? (draft.customH ?? 25) : undefined,
-                  customCols:
-                    key === 'custom' ? (draft.customCols ?? 1) : undefined,
-                  customGapX:
-                    key === 'custom' ? (draft.customGapX ?? 2) : undefined,
-                  customGapY:
-                    key === 'custom' ? (draft.customGapY ?? 2.5) : undefined,
-                });
+                usePreset(e.target.value as Profile['preset']);
               }}
             >
               {PRESETS.map((p) => (
