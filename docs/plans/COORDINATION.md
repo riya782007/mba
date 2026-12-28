@@ -60,7 +60,7 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 
 ## In progress
 
-Codex is scaffolding an optional Vercel to Bedrock stack on `feat/vercel-bedrock-cdk`. No application or migration changes.
+Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDROCK.md) on `feat/vercel-bedrock-cdk`. No deployment, application changes or migration.
 
 Codex stabilized supplier product identity across catalogue imports on `fix/catalogue-identity`. No migration.
 
