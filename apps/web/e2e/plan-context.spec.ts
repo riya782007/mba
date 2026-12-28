@@ -114,7 +114,9 @@ test('the plan follows the selected shop and a change of shop needs fresh agreem
   await picker.selectOption(east.id);
   await expect(agreement).not.toBeChecked();
   await page.goto('/en/account/plan?shop=' + randomUUID());
-  await expect(page.getByRole('alert')).toBeVisible();
+  const warning = page.locator('.planPage').getByRole('alert');
+  await expect(warning).toHaveText('Open your shop first to see its plan.');
+  await expect(warning).toBeVisible();
   expect(reads).toEqual(['Sample West', 'Sample East', 'Sample West']);
   expect(checkout).toEqual([]);
 });
