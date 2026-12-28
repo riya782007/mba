@@ -27,6 +27,10 @@ start or finish one.
 
 Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
 
+## AWS infrastructure
+
+Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDROCK.md) on `feat/vercel-bedrock-cdk`. No deployment, application changes or migration.
+
 ## Migrations
 
 | Number | Feature                | Status        |
