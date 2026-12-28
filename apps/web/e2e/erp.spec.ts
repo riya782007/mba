@@ -516,9 +516,20 @@ test('store counter: promotions, a bill with change, a return and the day end', 
     .getByLabel('Salesperson')
     .selectOption({ label: 'RK · Ravi Kumar' });
   await expect(page.getByText(/· RK$/)).toBeVisible();
-  await page.getByRole('spinbutton', { name: 'Cash', exact: true }).focus();
+  const cash = page.getByRole('spinbutton', { name: 'Cash', exact: true });
+  // A fast cashier can leave the tender before its suggested amount is selected.
+  await cash.evaluate(async (box) => {
+    box.focus();
+    box.blur();
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(cash).not.toBeFocused();
+  await expect(cash).toHaveValue('1318.00');
   await page.getByLabel('Cash handed over (₹)').fill('1500');
   await expect(page.getByText('Change to return')).toBeVisible();
+  await expect(page.getByText('Change to return')).toHaveText(
+    'Change to return: ₹182.00',
+  );
   await fits();
   await axe();
   await page.screenshot({
@@ -527,6 +538,8 @@ test('store counter: promotions, a bill with change, a return and the day end', 
   });
   await page.getByRole('button', { name: 'Save bill' }).click();
   await expect(page.getByText('Bill saved · MB/00043')).toBeVisible();
+  await expect(page.getByText('Change given')).toBeVisible();
+  await expect(page.getByText('₹182.00', { exact: true })).toBeVisible();
   await expect(
     page.getByText(
       '120 points used · 65 points earned · balance 65 points (₹65.00)',
