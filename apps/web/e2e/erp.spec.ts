@@ -1050,6 +1050,15 @@ test('bank and year end: statement upload, booking charges, debit note', async (
   });
   await page.goto('/erp?shop=' + shop);
   await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  // Open Books before setup returns, as on a slow connection at the counter.
+  await page.route('**/api/me/erp/' + shop, async (route) => {
+    if (route.request().postDataJSON()?.action === 'financeSetup') {
+      await page
+        .getByRole('heading', { name: 'Bank reconciliation' })
+        .waitFor();
+    }
+    await route.continue();
+  });
   await page.getByRole('button', { name: 'Switch on finance' }).click();
   await page
     .getByRole('button', { name: 'Bank & year end', exact: true })
