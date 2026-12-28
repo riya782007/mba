@@ -27,6 +27,10 @@ start or finish one.
 
 Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
 
+## AWS infrastructure
+
+Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDROCK.md) on `feat/vercel-bedrock-cdk`. No deployment, application changes or migration.
+
 ## Migrations
 
 | Number | Feature                | Status        |
@@ -59,8 +63,6 @@ Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. N
 Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migration.
 
 ## In progress
-
-Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDROCK.md) on `feat/vercel-bedrock-cdk`. No deployment, application changes or migration.
 
 Codex stabilized supplier product identity across catalogue imports on `fix/catalogue-identity`. No migration.
 
