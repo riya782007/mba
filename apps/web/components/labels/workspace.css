@@ -1366,3 +1366,17 @@
 .labels .readerSettings small {
   color: var(--muted);
 }
+
+.labels .readerSettings .flexLine,
+.labels .readerActions {
+  justify-content: flex-start;
+}
+.labels .readerActions .labelStatus {
+  margin: 0;
+}
+.labels .readerSettings fieldset .flexLine {
+  margin-top: 0.25rem;
+}
+.labels .readerActions .strong {
+  margin-right: auto;
+}

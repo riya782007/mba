@@ -83,6 +83,7 @@ export function Workspace({
     [state, set] = useState<State>(),
     [busy, wait] = useState(false),
     [notice, say] = useState(''),
+    [shopFeedback, setShopFeedback] = useState(false),
     [counter, choose] = useState(start.counter);
   const [data, edit] = useState(fresh),
     [photo, show] = useState(''),
@@ -105,6 +106,11 @@ export function Workspace({
     [error, showError] = useState(false),
     [zoom, resize] = useState(1);
   const viewer = useRef<HTMLDialogElement>(null);
+  const shopStatus = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (shopFeedback && notice && !busy)
+      shopStatus.current?.scrollIntoView({ block: 'nearest' });
+  }, [shopFeedback, notice, busy]);
   useEffect(() => sounds(isSfxEnabled()), []);
   const checks = useMemo(
     () => data.lines.map((l) => checkRow(l, state?.margin ?? null)),
@@ -190,8 +196,9 @@ export function Workspace({
       })
       .catch(() => say(t('locked')));
   }, [refresh, t]);
-  async function work(fn: () => Promise<void>) {
+  async function work(fn: () => Promise<void>, inShopForm = false) {
     if (busy) return;
+    setShopFeedback(inShopForm);
     wait(true);
     showError(false);
     say('');
@@ -219,7 +226,12 @@ export function Workspace({
         AI_ALLOWANCE_EXHAUSTED: 'aiAllowance',
         AI_CONSENT_REQUIRED: 'aiConsent',
       };
-      if (code === 'AI_CONSENT_REQUIRED' && state?.can.owner) {
+      if (
+        code === 'AI_CONSENT_REQUIRED' &&
+        state?.can.owner &&
+        tab === 'purchase' &&
+        !state.config?.consent
+      ) {
         askConsent(true);
         return;
       }
@@ -331,7 +343,7 @@ export function Workspace({
     return (e: FormEvent<HTMLFormElement>) => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
-      void work(() => fn(f));
+      void work(() => fn(f), e.currentTarget.id === 'shop-rules');
     };
   }
   const act = async (input: LabelCommand) => {
@@ -468,7 +480,7 @@ export function Workspace({
           </button>
         </form>
       </div>
-      {(busy || notice) && (
+      {!(tab === 'settings' && shopFeedback) && (busy || notice) && (
         <p className="labelStatus" data-error={error} role="status">
           {reading
             ? bi(
@@ -1949,13 +1961,13 @@ export function Workspace({
                     </section>
                   ))}
                 </details>
-                <div className="flexLine">
+                <div className="flexLine readerActions">
                   <button className="strong">{t('saveSettings')}</button>
                   {config.consent && activeReaders.length > 0 && (
                     <>
                       <label>
                         {bi('Test saved reader', 'सहेजा रीडर जाँचें')}
-                        <select name="probeReader">
+                        <select name="probeReader" onChange={() => say('')}>
                           {activeReaders.map((p) => (
                             <option key={p} value={p}>
                               {readerName(p)}
@@ -1973,6 +1985,8 @@ export function Workspace({
                             readerPreferences(f).readers.join() !==
                               (config.readers ?? ['bedrock']).join()
                           ) {
+                            setShopFeedback(true);
+                            showError(true);
                             say(
                               bi(
                                 'Save your reader choices before testing.',
@@ -1997,26 +2011,39 @@ export function Workspace({
                                 z.union([z.boolean(), z.string()]),
                               )
                               .parse(await api({ action: 'probe', provider }));
+                            const value = result[provider];
+                            const ok = value === true;
+                            showError(!ok);
+                            playSfx(ok ? 'success' : 'warn');
                             say(
-                              Object.entries(result)
-                                .map(([k, v]) =>
-                                  v === true
-                                    ? k + ' ✓'
-                                    : k +
-                                      ' × ' +
-                                      (typeof v === 'string' &&
-                                      t.has('why_' + v)
-                                        ? t('why_' + v)
-                                        : t('why_other')),
-                                )
-                                .join(' · '),
+                              readerName(provider) +
+                                (ok
+                                  ? bi(
+                                      ' ✓ Sample matched · 2 × ₹100 = ₹200',
+                                      ' ✓ नमूना सही · 2 × ₹100 = ₹200',
+                                    )
+                                  : ' × ' +
+                                    (typeof value === 'string' &&
+                                    t.has('why_' + value)
+                                      ? t('why_' + value)
+                                      : t('why_other'))),
                             );
-                          });
+                          }, true);
                         }}
                       >
                         {t('provider')}
                       </button>
                     </>
+                  )}
+                  {shopFeedback && (busy || notice) && (
+                    <p
+                      ref={shopStatus}
+                      className="labelStatus"
+                      data-error={error}
+                      role="status"
+                    >
+                      {busy ? t('working') : notice}
+                    </p>
                   )}
                 </div>
               </form>

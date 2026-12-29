@@ -64,9 +64,11 @@ test('shop owner chooses a bill fallback and a separate dashboard model and conf
   expect(probes).toHaveLength(0);
   page.once('dialog', (d) => d.accept());
   await probe.click();
-  await expect(page.getByText('deepseek ✓')).toBeVisible();
+  const feedback = page.locator('.readerActions [role=status]');
+  await expect(feedback).toContainText('DeepSeek ✓ Sample matched');
+  await expect(feedback).toBeInViewport();
   expect(probes).toEqual(['deepseek']);
-  await page.locator('#reader-settings').scrollIntoViewIfNeeded();
+  await feedback.scrollIntoViewIfNeeded();
   await expect(page.locator('#reader-settings')).toBeVisible();
   expect(
     await page.evaluate(
