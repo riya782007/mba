@@ -11,7 +11,6 @@ import { useEffect, useRef, useState } from 'react';
 
 import { csv, Table } from './erp-gst';
 import { readFilters, setAddress } from './erp-navigation';
-import { readerName } from './reader-name';
 
 type Bi = (en: string, hi: string) => string;
 type Place = { id: string; code: string; name: string };
@@ -332,7 +331,6 @@ export function ManagementTab({
 }
 
 type BriefView = {
-  reader?: string;
   facts: BriefFact[];
   summary: string | null;
   by: string | null;
@@ -396,7 +394,6 @@ function Brief({
     ),
   };
   if (!v) return null;
-  const reader = readerName(v.reader);
   const tone = {
     good: bi('Good', 'अच्छा'),
     watch: bi('Needs a look', 'ध्यान दें'),
@@ -490,15 +487,10 @@ function Brief({
           />
         </label>
         <button disabled={busy || question.trim().length < 2} type="submit">
-          {bi('Ask ' + reader, reader + ' से पूछें')}
+          {bi('Ask', 'पूछें')}
         </button>
         <small>
-          {bi(
-            reader +
-              ' receives your question and topic names. Summaries send report totals and store codes. Leave out personal details.',
-            reader +
-              ' को सवाल और विषय के नाम जाते हैं। सारांश के लिए रिपोर्ट के कुल आँकड़े और स्टोर कोड जाते हैं। निजी जानकारी न लिखें।',
-          )}
+          {bi('Leave out personal details.', 'निजी जानकारी न लिखें।')}
         </small>
         <div aria-live="polite">
           {answer.map((f) => (

@@ -1996,7 +1996,7 @@ describe('authenticated account API', () => {
       expect((await request(viewer, op)).statusCode).toBe(403);
     vi.unstubAllEnvs();
   });
-  it('asks only approved shop readers, charges per attempt and stops on a policy block', async () => {
+  it('routes approved shop photos automatically, charges per attempt and stops on a policy block', async () => {
     const shop = (await postgres.seedOrganization()).orgId;
     const headers = bearer(identity.sub);
     const actor = accountViewSchema.parse((await bootstrap(headers)).json());
@@ -2010,7 +2010,7 @@ describe('authenticated account API', () => {
       });
     const data = (
       await sharp({
-        create: { width: 180, height: 125, channels: 3, background: 'white' },
+        create: { width: 180, height: 265, channels: 3, background: 'white' },
       })
         .jpeg()
         .toBuffer()
@@ -2054,7 +2054,7 @@ describe('authenticated account API', () => {
         margin: null,
         grants: {},
         paidLimit: 0,
-        readers: ['gemini', 'deepseek', 'openai'],
+        externalProcessing: true,
       };
       expect((await request(read)).statusCode).toBe(403);
       expect(
@@ -2062,19 +2062,16 @@ describe('authenticated account API', () => {
       ).toBe(200);
       const view = await request({ action: 'view', counter: 'Main' });
       expect(view.json()).toMatchObject({
-        activeReaders: config.readers,
         reader: 'configured',
-        readerModels: { deepseek: 'deepseek-flash' },
       });
       expect(view.body).not.toContain(key);
+      expect(view.body).not.toMatch(/deepseek|groq|openai|gemini|bedrock/i);
       expect(
         (await request({ action: 'probe', provider: 'groq' })).statusCode,
-      ).toBe(403);
+      ).toBe(400);
       expect(outbound).not.toHaveBeenCalled();
       const result = await request(read);
       expect(result.json()).toMatchObject({
-        reader: 'deepseek',
-        attempts: 3,
         lines: [{ quantity: 2, cost: 10000, amount: 20000 }],
       });
       expect(
@@ -2099,9 +2096,7 @@ describe('authenticated account API', () => {
         { status: 'ok', provider: 'deepseek' },
       ]);
       outbound.mockClear();
-      expect(
-        (await request({ action: 'probe', provider: 'deepseek' })).json(),
-      ).toEqual({ deepseek: true });
+      expect((await request({ action: 'probe' })).json()).toEqual({ ok: true });
       expect(outbound).toHaveBeenCalledOnce();
       outbound
         .mockClear()
@@ -5564,10 +5559,10 @@ describe('authenticated account API', () => {
         problem: 'PRIVATE_QUESTION',
       });
       expect(model).toHaveBeenCalledTimes(4);
-      // Changing the report provider does not grant access to bill photos.
+      // A fresh processing permission allows automatic report routing.
       await db.withTenant({ orgId: shop, userId: me.id }, async (tx) => {
         await tx.execute(
-          sql`insert into label_settings(id,org_id,created_by,config)values(gen_random_uuid(),${shop},${me.id},'{"dashboardReader":"deepseek","margin":null,"grants":{},"consent":false,"paidLimit":0}'::jsonb)`,
+          sql`insert into label_settings(id,org_id,created_by,config)values(gen_random_uuid(),${shop},${me.id},'{"externalProcessing":true,"margin":null,"grants":{},"consent":true,"paidLimit":0}'::jsonb)`,
         );
       });
       vi.stubEnv('LABEL_EXTERNAL_AI', 'true');
@@ -5580,7 +5575,6 @@ describe('authenticated account API', () => {
         );
       try {
         expect(await ok(ask)).toMatchObject({
-          reader: 'deepseek',
           by: 'deepseek',
           answer: [facts.find((f) => f.key === 'margin')],
         });
@@ -5589,18 +5583,19 @@ describe('authenticated account API', () => {
         expect(request).toContain(ask.question);
         expect(request).not.toContain('50.0%');
         expect(request).not.toContain('image_url');
-        vi.stubEnv('AI_ALLOW_CROSS_REGION', 'false');
+        vi.stubEnv('AI_PROVIDER', 'fake');
         expect(await ok(ask)).toMatchObject({ problem: 'AI_UNAVAILABLE' });
         expect(remote).toHaveBeenCalledOnce();
       } finally {
         remote.mockRestore();
+        vi.stubEnv('AI_PROVIDER', 'bedrock');
         vi.stubEnv('LABEL_EXTERNAL_AI', undefined);
         vi.stubEnv('LABEL_PROCESSING_APPROVED', undefined);
         vi.stubEnv('DEEPSEEK_API_KEY', undefined);
         vi.stubEnv('AI_ALLOW_CROSS_REGION', 'true');
         await db.withTenant({ orgId: shop, userId: me.id }, async (tx) => {
           await tx.execute(
-            sql`update label_settings set config=config-'dashboardReader' where org_id=${shop}`,
+            sql`update label_settings set config=config-'externalProcessing' where org_id=${shop}`,
           );
         });
       }

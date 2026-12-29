@@ -24,8 +24,8 @@ import { AccountProblem } from './errors';
 import type { Shop } from './purchases';
 import { audit } from './shop';
 import {
+  candidates,
   externalConfig,
-  externalOrder,
   invokeShopAi,
   ProviderFailure,
 } from './shop-ai';
@@ -69,20 +69,17 @@ export function resolveVisionOrder(
   return [...new Set(approved)].filter((p) => configuration(p, approved));
 }
 
-export function availableReaders() {
-  const ranked = (process.env.AI_PHOTO_ORDER ?? '')
-    .toLowerCase()
-    .split(/[,>\s]+/);
-  const order = ranked.flatMap((name) =>
-    externalOrder.filter((p) => p === name),
-  );
-  // Only the shop may authorise a reader. This order is for the settings menu.
+export function availableReaders(dense = false) {
   return resolveVisionOrder([
-    ...order,
-    'deepseek',
-    ...externalOrder,
+    ...candidates(dense ? 'dense' : 'bill'),
     'bedrock',
   ]);
+}
+
+function shopReaders(s: Shop, dense = false) {
+  return s.config.externalProcessing
+    ? availableReaders(dense)
+    : resolveVisionOrder();
 }
 export async function cleanPhoto(data: string) {
   const image = sharp(Buffer.from(data, 'base64'), {
@@ -151,7 +148,7 @@ function consent(s: Shop) {
 }
 async function reserve(s: Shop, p: Vision, model: string) {
   consent(s);
-  if (!resolveVisionOrder(s.config.readers).includes(p))
+  if (p !== 'bedrock' && !s.config.externalProcessing)
     return fail('AI_CONSENT_REQUIRED', 403);
   const { org, user, tx } = s;
   const period = (
@@ -189,6 +186,13 @@ async function vision(
     perProvider = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000);
   const reasons: Partial<Record<Vision, string>> = {};
 
+  const { width, height } = await sharp(image).metadata();
+  if (!test && (expected >= 10 || height > width * 1.35)) {
+    enabled = availableReaders(true).filter((p) => enabled.includes(p));
+  }
+  // Bound disclosure and expense even if every configured key fails.
+  enabled = enabled.slice(0, test ? 1 : 3);
+  if (!enabled.length) return fail('AI_UNAVAILABLE');
   let accepted: Vision | undefined;
   let stop = false;
   let attempts = 0;
@@ -259,15 +263,12 @@ async function vision(
   const data = image.toString('base64');
   if (test) {
     const result = await probe(enabled, send, data);
-    // true when the provider read the sample bill, otherwise why it didn't.
-    return Object.fromEntries(
-      Object.entries(result).map(([p, ok]) => [
-        p,
-        ok ? true : (reasons[p as Vision] ?? 'wrong_answer'),
-      ]),
-    );
+    const first = enabled[0];
+    if (!first) return fail('AI_UNAVAILABLE');
+    return result[first]
+      ? { ok: true }
+      : { ok: false, reason: reasons[first] ?? 'wrong_answer' };
   }
-  const { width, height } = await sharp(image).metadata();
   const stripCount = height > width * 1.8 ? 3 : 2;
   const overlap = Math.floor(height * 0.15);
   const step = Math.floor(height / stripCount);
@@ -296,7 +297,7 @@ async function vision(
       enabled,
       send,
     );
-    return { ...draft, reader: accepted, attempts };
+    return draft;
   } catch (err) {
     if (err instanceof AccountProblem) throw err;
     // Preserve a safe, actionable reason when the primary pass failed.
@@ -354,13 +355,7 @@ export async function photos(
       let readers: Vision[] = [];
       if (x.action === 'read' || x.action === 'probe') {
         consent(s);
-        readers = resolveVisionOrder(s.config.readers);
-        if (x.action === 'probe') {
-          const selected = x.provider ?? readers[0];
-          if (selected && !readers.includes(selected))
-            return fail('AI_CONSENT_REQUIRED', 403);
-          readers = selected ? [selected] : [];
-        }
+        readers = shopReaders(s);
         if (!readers.length) return fail('AI_UNAVAILABLE');
       }
       if (x.action !== 'probe' && !inline && !bucket)

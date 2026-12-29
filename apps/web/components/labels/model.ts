@@ -144,9 +144,7 @@ export type State = {
   can: ReturnType<typeof permissions>;
   shop: string;
   config?: Settings;
-  providers?: string[];
-  readerModels?: Record<string, string>;
-  activeReaders?: string[];
+  renewConsent?: boolean;
   reader?: 'off' | 'consent' | 'configured';
   device: { profile: Profile; version: number; verified: boolean };
   racks: { code: string }[];

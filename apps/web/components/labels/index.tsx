@@ -19,7 +19,6 @@ import {
   runBatches,
   savedRackCode,
   settings,
-  shopReader,
   validateLabelBitmapJob,
   validateLabelPrint,
 } from '@mba/labels';
@@ -38,7 +37,6 @@ import { z } from 'zod';
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
-import { readerName } from '../reader-name';
 import { ThemeToggle } from '../theme-toggle';
 import { BatchProof, Reprint } from './batch-tools';
 import { type LabelDestination, labelHref } from './destination';
@@ -63,7 +61,6 @@ import {
   summary,
   supplierItems,
 } from './model';
-import { readerPreferences, ReaderSettings } from './reader-settings';
 
 const tabs = ['purchase', 'queue', 'quick', 'settings'] as const;
 type Tab = (typeof tabs)[number];
@@ -235,10 +232,6 @@ export function Workspace({
         askConsent(true);
         return;
       }
-      if (code === 'AI_UNAVAILABLE' && state?.providers?.length === 0) {
-        say(t('noKeys'));
-        return;
-      }
       if (specific[code]) {
         say(t(specific[code]));
         return;
@@ -331,11 +324,6 @@ export function Workspace({
       </main>
     );
   const { can, device, config, shop, version } = state;
-  const activeReaders =
-    state.activeReaders ??
-    (config?.readers ?? ['bedrock']).filter((p) =>
-      state.providers?.includes(p),
-    );
   const duplicates = repeatedSerials(data.lines);
   const cfg = layout(shop, device.profile),
     review = summary(data, state.margin);
@@ -507,26 +495,6 @@ export function Workspace({
                 >
                   {t('lines')} ↓
                 </button>
-                {can.owner ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      go('settings');
-                      jumpTo('reader-settings');
-                    }}
-                  >
-                    {activeReaders[0]
-                      ? readerName(activeReaders[0]) + ' · '
-                      : ''}
-                    {bi('AI readers', 'AI रीडर')}
-                  </button>
-                ) : (
-                  <span>
-                    {activeReaders[0]
-                      ? readerName(activeReaders[0])
-                      : bi('AI reader', 'AI रीडर')}
-                  </span>
-                )}
               </div>
               <p>{t('guide')}</p>
               {can.read && (
@@ -601,12 +569,8 @@ export function Workspace({
                             (l) => checkRow(l, state.margin).bad.size > 0,
                           );
                           selectRow(Math.max(0, first));
-                          const { lineCount, reader, attempts } = z
-                            .object({
-                              lineCount: z.number().nullish(),
-                              reader: shopReader.optional(),
-                              attempts: z.number().optional(),
-                            })
+                          const { lineCount } = z
+                            .object({ lineCount: z.number().nullish() })
                             .parse(response);
                           if (
                             lineCount &&
@@ -625,27 +589,20 @@ export function Workspace({
                             mismatch ||
                             summary(bill, state.margin)?.mismatch;
                           playSfx(needsCheck ? 'warn' : 'scan');
+                          const rows = bill.lines.length;
                           say(
-                            (reader && attempts
-                              ? readerName(reader) +
-                                ' · ' +
-                                attempts +
-                                bi(
-                                  attempts === 1 ? ' call · ' : ' calls · ',
-                                  ' कॉल · ',
-                                )
-                              : '') +
-                              bi(
-                                bill.lines.length === 1
-                                  ? 'Read 1 row. Check it against the photo before saving.'
-                                  : 'Read ' +
-                                      bill.lines.length +
-                                      ' rows. Check them against the photo before saving.',
-                                bill.lines.length === 1
-                                  ? '1 पंक्ति पढ़ी। सहेजने से पहले फ़ोटो से मिलाएँ।'
-                                  : bill.lines.length +
-                                      ' पंक्तियाँ पढ़ीं। सहेजने से पहले फ़ोटो से मिलाएँ।',
-                              ),
+                            bi(
+                              rows +
+                                (rows === 1 ? ' row' : ' rows') +
+                                (needsCheck
+                                  ? ' · Review highlighted entries'
+                                  : ' · Check against the photo'),
+                              rows +
+                                ' पंक्तियाँ · ' +
+                                (needsCheck
+                                  ? 'चिह्नित जानकारी जाँचें'
+                                  : 'फ़ोटो से मिलाएँ'),
+                            ),
                           );
                           if (window.innerWidth <= 760)
                             requestAnimationFrame(() =>
@@ -741,8 +698,14 @@ export function Workspace({
                   {consentAsked && can.owner && config && !config.consent && (
                     <div className="notice" role="alert">
                       <p>
-                        {activeReaders.map(readerName).join(' → ')} ·{' '}
-                        {t('consent')}
+                        {t('consent')}{' '}
+                        <a
+                          target="_blank"
+                          rel="noreferrer"
+                          href={'/' + locale + '/privacy'}
+                        >
+                          {bi('Privacy', 'गोपनीयता')}
+                        </a>
                       </p>
                       <button
                         className="strong"
@@ -754,6 +717,7 @@ export function Workspace({
                               config: settings.parse({
                                 ...config,
                                 consent: true,
+                                externalProcessing: true,
                               }),
                             });
                             askConsent(false);
@@ -1744,14 +1708,6 @@ export function Workspace({
                   {bi('Racks', 'रैक')}
                 </button>
                 {config && (
-                  <button
-                    type="button"
-                    onClick={() => jumpTo('reader-settings')}
-                  >
-                    {bi('AI readers', 'AI रीडर')}
-                  </button>
-                )}
-                {config && (
                   <button type="button" onClick={() => jumpTo('shop-rules')}>
                     {bi('Shop rules', 'दुकान नियम')}
                   </button>
@@ -1845,7 +1801,7 @@ export function Workspace({
                     )}
                 </div>
               )}
-              {error && notice && (
+              {error && !shopFeedback && notice && (
                 <small role="alert" className="rack-error">
                   {notice}
                 </small>
@@ -1888,23 +1844,25 @@ export function Workspace({
                   const grants = Object.fromEntries(
                     roles.map((r) => [r, f.getAll(r)]),
                   );
-                  const config = settings.parse({
+                  const nextSettings = settings.parse({
                     margin: f.get('margin') ? Number(f.get('margin')) : null,
                     paidLimit: Number(f.get('limit')),
                     consent: f.has('consent'),
-                    ...readerPreferences(f),
+                    externalProcessing:
+                      f.has('consent') &&
+                      (!config.consent || !!config.externalProcessing),
                     grants,
                   });
                   await act({
                     action: 'settings',
                     version,
-                    config,
+                    config: nextSettings,
                     key: String(f.get('key') || '').toUpperCase() || undefined,
                   });
                 })}
               >
                 <h3>{t('shop')}</h3>
-                <div className="billGrid">
+                <div className="billGrid shopFields">
                   <label>
                     {t('margin')}
                     <input
@@ -1935,7 +1893,58 @@ export function Workspace({
                     />
                   </label>
                 </div>
-                <ReaderSettings config={config} state={state} />
+                <div className="readerPermission">
+                  <div>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        name="consent"
+                        defaultChecked={config.consent}
+                      />
+                      {t('allow')}
+                    </label>
+                    <small>
+                      {t('consent')}{' '}
+                      <a
+                        href={'/' + locale + '/privacy'}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {bi('Privacy', 'गोपनीयता')}
+                      </a>
+                    </small>
+                  </div>
+                  {state.renewConsent && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void work(async () => {
+                          if (
+                            !window.confirm(
+                              t('consent') +
+                                ' ' +
+                                bi(
+                                  'Allow automatic backup when reading fails?',
+                                  'बिल न पढ़ने पर दूसरी सेवा को अनुमति दें?',
+                                ),
+                            )
+                          )
+                            return;
+                          await act({
+                            action: 'settings',
+                            version,
+                            config: settings.parse({
+                              ...config,
+                              externalProcessing: true,
+                            }),
+                          });
+                        }, true)
+                      }
+                    >
+                      {bi('Update permission', 'अनुमति बदलें')}
+                    </button>
+                  )}
+                </div>
                 <details>
                   <summary>{t('rights')}</summary>
                   {roles.map((r) => (
@@ -1963,77 +1972,48 @@ export function Workspace({
                 </details>
                 <div className="flexLine readerActions">
                   <button className="strong">{t('saveSettings')}</button>
-                  {config.consent && activeReaders.length > 0 && (
-                    <>
-                      <label>
-                        {bi('Test saved reader', 'सहेजा रीडर जाँचें')}
-                        <select name="probeReader" onChange={() => say('')}>
-                          {activeReaders.map((p) => (
-                            <option key={p} value={p}>
-                              {readerName(p)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          if (!e.currentTarget.form) return;
-                          const f = new FormData(e.currentTarget.form);
-                          if (
-                            !f.has('consent') ||
-                            readerPreferences(f).readers.join() !==
-                              (config.readers ?? ['bedrock']).join()
-                          ) {
-                            setShopFeedback(true);
-                            showError(true);
-                            say(
-                              bi(
-                                'Save your reader choices before testing.',
-                                'जाँचने से पहले रीडर सहेजें।',
-                              ),
-                            );
-                            return;
-                          }
-                          const provider = shopReader.parse(
-                            f.get('probeReader'),
+                  {config.consent && state.reader === 'configured' && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        const form = e.currentTarget.form;
+                        if (!form || !new FormData(form).has('consent')) {
+                          setShopFeedback(true);
+                          showError(true);
+                          say(t('aiConsent'));
+                          return;
+                        }
+                        if (!window.confirm(t('probeCost'))) return;
+                        void work(async () => {
+                          const { ok, reason } = z
+                            .object({
+                              ok: z.boolean(),
+                              reason: z.string().optional(),
+                            })
+                            .parse(await api({ action: 'probe' }));
+                          showError(!ok);
+                          playSfx(ok ? 'success' : 'warn');
+                          say(
+                            ok
+                              ? bi(
+                                  '✓ Matched · 2 × ₹100 = ₹200',
+                                  '✓ सही · 2 × ₹100 = ₹200',
+                                )
+                              : reason === 'out_of_credit_or_busy' ||
+                                  reason === 'busy'
+                                ? t('readerBusy')
+                                : reason === 'timed_out'
+                                  ? t('aiTimeout')
+                                  : reason === 'wrong_answer' ||
+                                      reason === 'unreadable_reply'
+                                    ? t('readerUnreadable')
+                                    : t('readerOffline'),
                           );
-                          void work(async () => {
-                            if (
-                              !window.confirm(
-                                readerName(provider) + ' · ' + t('probeCost'),
-                              )
-                            )
-                              return;
-                            const result = z
-                              .record(
-                                z.string(),
-                                z.union([z.boolean(), z.string()]),
-                              )
-                              .parse(await api({ action: 'probe', provider }));
-                            const value = result[provider];
-                            const ok = value === true;
-                            showError(!ok);
-                            playSfx(ok ? 'success' : 'warn');
-                            say(
-                              readerName(provider) +
-                                (ok
-                                  ? bi(
-                                      ' ✓ Sample matched · 2 × ₹100 = ₹200',
-                                      ' ✓ नमूना सही · 2 × ₹100 = ₹200',
-                                    )
-                                  : ' × ' +
-                                    (typeof value === 'string' &&
-                                    t.has('why_' + value)
-                                      ? t('why_' + value)
-                                      : t('why_other'))),
-                            );
-                          }, true);
-                        }}
-                      >
-                        {t('provider')}
-                      </button>
-                    </>
+                        }, true);
+                      }}
+                    >
+                      {t('provider')}
+                    </button>
                   )}
                   {shopFeedback && (busy || notice) && (
                     <p

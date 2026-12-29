@@ -12,13 +12,12 @@ import {
   keepsToFacts,
   type ManagementDashboard,
 } from '@mba/erp-core';
-import { shopReader } from '@mba/labels';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { report } from './erp-reports';
 import { type Ctx, rows } from './erp-stock';
-import { externalConfig, invokeShopAi } from './shop-ai';
+import { candidates, invokeShopAi } from './shop-ai';
 
 // The dashboard's plain-words summary. The facts are always worked out from
 // the figures here; on request an AI model rewrites them as a short note.
@@ -107,14 +106,7 @@ export async function dashboardBrief(c: Ctx, x: Cmd) {
       )
     )[0]?.n ?? 0;
   const facts = briefFacts(d, { waiting });
-  // Separate opt-in. Bill readers are never inherited here.
-  const [preferences] = await rows<{ provider: string | null }>(
-    c.tx,
-    sql`select config->>'dashboardReader' as provider from label_settings where org_id=${c.org}`,
-  );
-  const provider = shopReader.parse(preferences?.provider ?? 'bedrock');
   const base = {
-    reader: provider,
     facts,
     summary: null as string | null,
     by: null as string | null,
@@ -130,11 +122,16 @@ export async function dashboardBrief(c: Ctx, x: Cmd) {
   if (level !== 'full') return { ...base, problem: 'AI_OFF' };
   if (x.question && /@|(?:[0-9०-९][ .()-]?){7}/.test(x.question))
     return { ...base, problem: 'PRIVATE_QUESTION' };
-  if (
-    process.env.AI_PROVIDER !== 'bedrock' ||
-    (provider !== 'bedrock' && !externalConfig(provider))
-  )
+  if (process.env.AI_PROVIDER !== 'bedrock')
     return { ...base, problem: 'AI_UNAVAILABLE' };
+  const [shop] = await rows<{ approved: boolean }>(
+    c.tx,
+    sql`select config @> '{"externalProcessing":true,"consent":true}'::jsonb as approved from label_settings where org_id=${c.org}`,
+  );
+  // One paid request at most per click. A failed call leaves the facts visible.
+  const provider: Vision = shop?.approved
+    ? (candidates(x.question ? 'question' : 'summary')[0] ?? 'bedrock')
+    : 'bedrock';
   // Avoid overspending the final daily slot under concurrent clicks.
   const lock = await rows<{ granted: boolean }>(
     c.tx,

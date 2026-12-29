@@ -18,7 +18,7 @@ test('report questions show verified facts and guidance follows the current scre
     .getByRole('region', { name: 'What changed' })
     .locator('form');
   await ask.getByLabel('Ask about this period').fill('Bikri kitni hai?');
-  await ask.getByRole('button', { name: 'Ask Bedrock' }).click();
+  await ask.getByRole('button', { name: 'Ask', exact: true }).click();
   const netSales = (
     await page.locator('.tdCards > div').first().locator('strong').innerText()
   ).replace(/\.00$/, '');

@@ -156,8 +156,8 @@ export function InvoicePhoto({
           </a>
           <p>
             {bi(
-              'Uses your AI Labels allowance and shop consent. The readers selected in Labels may receive the photo. Check the draft. No stock or labels are created.',
-              'AI लेबल्स की सीमा और दुकान की सहमति लागू है। लेबल्स में चुने गए रीडर को फ़ोटो जा सकती है। ड्राफ़्ट जाँचें। स्टॉक या लेबल नहीं बनते।',
+              'Uses your reading allowance. Review before receiving stock.',
+              'रीडिंग सीमा लागू है। स्टॉक लेने से पहले जाँचें।',
             )}
           </p>
           <button

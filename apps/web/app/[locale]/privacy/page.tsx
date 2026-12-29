@@ -34,13 +34,14 @@ export default function Privacy() {
         </li>
         <li>
           With the shop owner&rsquo;s permission, Google Gemini, DeepSeek,
-          OpenAI, Groq or Meta Llama can process data outside India. Selected
-          bill readers can receive bill images, amounts and draft rows. A backup
-          reader receives the photo if the first reading fails. The dashboard
-          has a separate selection for questions and topic names or summary
-          figures and store codes. Provider terms vary, including training use
-          on some free plans. Avoid personal details and use redacted bills.
-          Owners can change these choices in Labels settings.
+          OpenAI, Groq and Meta Llama can process data outside India. Newvora
+          chooses a service automatically. Bill photos, amounts and draft rows
+          can be processed to read a bill. If a read fails, another service can
+          receive the photo. Each attempt uses one call. Dashboard questions
+          send the question and topic names. Summaries send report totals and
+          store codes. Some free plans use submissions for training. Use
+          redacted bills and leave out personal details. Owners can withdraw
+          this permission under Labels → Settings → Shop rules.
         </li>
         <li>Neon and Vercel for the database and the app.</li>
         <li>

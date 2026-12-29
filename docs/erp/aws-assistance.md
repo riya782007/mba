@@ -41,19 +41,19 @@ duplicate across the two systems.
 
 ## Other workflows
 
-| Area              | What the trader can do                                                                                         | Limits                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Billing POS       | Search Hindi, English and Hinglish retail terms or dictate a query                                             | Requires on-device recognition and an installed language pack for speech. Choose an item manually.        |
-| Purchase planning | Compare recent demand, availability and incoming stock with a seasonal percentage change                       | The buyer supplies the seasonal assumption. The scenario uses no fitted seasonal model.                   |
-| Dashboard         | Ask a short question about sales, margin, stock or amounts owed for the selected period                        | The selected service picks topics. The ERP displays its own facts. Unrecognised topics produce no answer. |
-| Finance           | Inspect short, excess or missing settlements, bank matching, repeated references and inconsistent net payments | Current result set only. No payment or ledger entry is made by the check.                                 |
-| Stock             | Review highest-value idle items and suggested transfer destinations                                            | A new or seasonal item can have zero sales. Verify demand before moving it.                               |
-| Website           | Search designs and select one to review its description, article, category and channels                        | Local bilingual copy template. Review claims and publish through the existing workflow.                   |
-| GST               | Inspect reasons and next steps for reconciliation exceptions                                                   | A person must validate input tax credit eligibility and filing.                                           |
-| CRM               | Draft consent-based follow-ups and positive-balance Khata reminders                                            | Recheck contact permission and payment status before sharing. No messaging provider is called.            |
-| Marketplace       | Compare seller SKUs and check overselling exposure in the integration lab                                      | Simulation only. Ambiguous matches require review. No live seller account is connected.                   |
-| Manufacturing     | Compare material use with the bill of materials and the completion rate with a promised date                   | Variance is a warning. Delay uses observed throughput, with insufficient history flagged.                 |
-| Staff             | Search English and Hindi help for the current ERP screen and other permitted screens                           | Reviewed instructions for 21 screens. Help grants no additional permissions.                              |
+| Area              | What the trader can do                                                                                         | Limits                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Billing POS       | Search Hindi, English and Hinglish retail terms or dictate a query                                             | Requires on-device recognition and an installed language pack for speech. Choose an item manually.             |
+| Purchase planning | Compare recent demand, availability and incoming stock with a seasonal percentage change                       | The buyer supplies the seasonal assumption. The scenario uses no fitted seasonal model.                        |
+| Dashboard         | Ask a short question about sales, margin, stock or amounts owed for the selected period                        | The service picks topics automatically. The ERP displays its own facts. Unrecognised topics produce no answer. |
+| Finance           | Inspect short, excess or missing settlements, bank matching, repeated references and inconsistent net payments | Current result set only. No payment or ledger entry is made by the check.                                      |
+| Stock             | Review highest-value idle items and suggested transfer destinations                                            | A new or seasonal item can have zero sales. Verify demand before moving it.                                    |
+| Website           | Search designs and select one to review its description, article, category and channels                        | Local bilingual copy template. Review claims and publish through the existing workflow.                        |
+| GST               | Inspect reasons and next steps for reconciliation exceptions                                                   | A person must validate input tax credit eligibility and filing.                                                |
+| CRM               | Draft consent-based follow-ups and positive-balance Khata reminders                                            | Recheck contact permission and payment status before sharing. No messaging provider is called.                 |
+| Marketplace       | Compare seller SKUs and check overselling exposure in the integration lab                                      | Simulation only. Ambiguous matches require review. No live seller account is connected.                        |
+| Manufacturing     | Compare material use with the bill of materials and the completion rate with a promised date                   | Variance is a warning. Delay uses observed throughput, with insufficient history flagged.                      |
+| Staff             | Search English and Hindi help for the current ERP screen and other permitted screens                           | Reviewed instructions for 21 screens. Help grants no additional permissions.                                   |
 
 ## Connect a reader for one test shop
 
@@ -70,9 +70,16 @@ duplicate across the two systems.
    Meta Llama requires its own API account. Never supply WhatsApp access tokens. Check the model supports photos and verify current plan, retention, training terms, quotas and spend limits. Provider aliases can change. A key is no guarantee of free use.
 
 2. `AI_PROVIDER=bedrock` enables live mode. External adapters additionally require `LABEL_EXTERNAL_AI`, `LABEL_PROCESSING_APPROVED` and `AI_ALLOW_CROSS_REGION` all set to `true`. Otherwise only the configured AWS option is available in live mode. Leave live mode off for local tests. The server never sends a bill just because a key is present.
-3. As owner, open **Labels → Settings → AI readers**. Choose a first bill reader, optionally select backups, allow external bill reading and save. Earlier consent applies only to Bedrock. The dashboard selector is separate. Leave backups unchecked to test only one service. Use synthetic or redacted bills. External services may process data outside India.
-4. After approving any charges, choose a saved reader and **Test reader**. Confirm one call with a synthetic ring priced at ₹100 × 2. A tick requires the correct quantity, rate and amount. A failure can indicate access, billing, model, timeout or extraction issues. No purchase or label is posted. For handwritten bills verify against a human transcription before saving.
-5. A backup can receive the photo after an unsuccessful first pass. An explicit moderation block stops the chain. The first successful reader keeps the detail checks. To stop bill processing, clear **Allow external bill reading** and save. To remove dashboard access to third parties, choose Bedrock separately. Setting the shop AI access level below full disables both.
+3. In **Labels → Settings → Shop rules**, the owner enables **Read bills from photos** and saves. For an existing shop, **Update permission** allows automatic external processing. Earlier consent stays limited to Bedrock. External services may process bills and requested reports outside India. Use synthetic or redacted examples.
+4. After approving any charges, choose **Test sample**. Confirm one call with a synthetic ring priced at ₹100 × 2. A tick requires the correct quantity, rate and amount. No purchase or label is posted. Verify handwriting separately against a human transcription.
+5. To stop sending bills and reports to external alternatives, clear **Read bills from photos** and save. Setting the shop AI access level below full also disables Bedrock.
+
+## How the server routes a request
+
+- Start routine photos with DeepSeek Flash. Prefer Gemini for long slips (height over 1.35 times width) or ten or more expected rows. The other is the first backup. Groq is next for ordinary bills and OpenAI for dense bills. `AI_PHOTO_ORDER` orders remaining configured options when these are unavailable. The server tries at most three services sequentially for a bill. An explicit moderation block stops the chain. Once a draft is readable, only that service handles the follow-up checks.
+- Short dashboard questions use Groq for topic selection. Summaries start with DeepSeek, with Meta Llama next if configured. Questions and summaries use at most one service per click. The ERP always supplies the figures.
+- When both leading options have positive `LABEL_<PROVIDER>_PAISE_PER_MILLION` estimates, the cheaper of the two goes first. Unknown prices remain unknown. These are starting priorities for a pilot. They do not establish accuracy or guaranteed lowest cost. Provider credits and actual rates require independent review.
+- On a warm API instance, rate limits pause that service for 60 seconds, server failures for 20 seconds, and rejected credentials, billing or model errors for five minutes. No shop content is cached.
 
 ## Activation and acceptance
 

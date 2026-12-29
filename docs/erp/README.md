@@ -212,7 +212,7 @@ The management dashboard opens with **What changed**: facts worked out from the 
 **Write a summary with AI** asks a model to turn those facts into two to four sentences, in the screen's language (`dashboardBrief` with `ai: true`).
 
 - **What the model sees:** only the fact sentences: totals, percentages and store codes, never customers or bills.
-- **Model** — Amazon Bedrock by default. Owners can choose another dashboard service separately from bill readers in Labels → Settings → AI readers. If unavailable, the facts stay visible. See [Shop assistance and AWS rollout](aws-assistance.md) for the question flow, bill review and release checks.
+- **Model** — Bedrock by default. After owner permission, the API routes by task, configuration and estimated cost. If unavailable, the facts stay visible. See [Shop assistance and AWS rollout](aws-assistance.md) for the question flow, bill review and release checks.
 - **Shop's setting:** nothing is sent when the shop's AI access level is not `full`.
 - **Checked before it is shown:** the note is dropped if any figure in it isn't in the facts (`keepsToFacts`), and the screen says so.
 - **Limits** — Summaries and questions share 40 attempts per shop over 24 hours, recorded as `ai_brief`. The timeout is 12 seconds.

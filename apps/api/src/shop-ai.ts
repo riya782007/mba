@@ -35,7 +35,7 @@ const platforms = {
   ],
 } as const;
 export const externalOrder = Object.keys(platforms) as External[];
-// The API accepts provider IDs only. Do not accept user-supplied keys, URLs,
+// Only the server selects a provider. Do not accept user-supplied keys, URLs,
 // model IDs or redirects. Return public configuration without credentials.
 export function externalConfig(p: External) {
   const env = process.env;
@@ -73,6 +73,47 @@ export function externalConfig(p: External) {
         ? price
         : null,
   };
+}
+
+// Keep provider choice off the client. Keys are shared by this deployment.
+// Never cache pictures, shop identifiers or model replies. Only temporarily
+// skip service-wide failures on this warm instance, not bill-specific errors.
+const retryAt = new Map<External, number>();
+const priority = {
+  bill: ['deepseek', 'gemini', 'groq'],
+  dense: ['gemini', 'deepseek', 'openai'],
+  question: ['groq', 'deepseek', 'meta', 'gemini', 'openai'],
+  summary: ['deepseek', 'meta', 'gemini', 'groq', 'openai'],
+} satisfies Record<string, External[]>;
+
+export function candidates(
+  task: keyof typeof priority,
+  now = Date.now(),
+): External[] {
+  const photo = task === 'bill' || task === 'dense';
+  const backups = photo
+    ? (process.env.AI_PHOTO_ORDER ?? '')
+        .toLowerCase()
+        .split(/[,>\s]+/)
+        .flatMap((name) => externalOrder.filter((p) => p === name))
+    : [];
+  const ordered = [
+    ...new Set<External>([...priority[task], ...backups, ...externalOrder]),
+  ].filter((p) => (retryAt.get(p) ?? 0) <= now && externalConfig(p));
+  // Prefer lower operator-supplied blended rates between like-for-like
+  // options. Unknown price never means free. Keep specialist escalation last.
+  const [first, second] = ordered;
+  if (
+    first &&
+    second &&
+    priority[task].slice(0, 2).every((p) => ordered.includes(p))
+  ) {
+    const a = externalConfig(first)?.price,
+      b = externalConfig(second)?.price;
+    if (a != null && b != null && b < a)
+      [ordered[0], ordered[1]] = [second, first];
+  }
+  return ordered;
 }
 
 export class ProviderFailure extends Error {
@@ -215,6 +256,14 @@ export async function invokeShopAi(
     },
   );
   if (!res.ok) {
+    const backoff = [401, 402, 403, 404].includes(res.status)
+      ? 300
+      : res.status === 429
+        ? 60
+        : res.status >= 500
+          ? 20
+          : 0;
+    if (backoff) retryAt.set(p, Date.now() + backoff * 1000);
     await res.body?.cancel().catch(() => undefined);
     const reasons: Record<number, string> = {
       400: 'request_refused',
@@ -228,6 +277,7 @@ export async function invokeShopAi(
     };
     throw new ProviderFailure(reasons[res.status] ?? 'provider_down');
   }
+  retryAt.delete(p);
   const parsed = resultSchema.safeParse(await res.json().catch(() => null));
   if (!parsed.success) throw new ProviderFailure('unreadable_reply');
   const answer = parsed.data,

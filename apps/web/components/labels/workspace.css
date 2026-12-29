@@ -1335,48 +1335,58 @@
 .labels .desk-title {
   flex-wrap: wrap;
 }
-.labels .readerSettings {
-  scroll-margin-top: 10rem;
-  padding: 1rem;
-  margin: 1rem 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+
+.labels #shop-rules .shopFields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.7rem;
+}
+.labels .readerPermission {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0.8rem 0;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.7rem;
   background: var(--surface);
+  border: 1px solid var(--line);
 }
-.labels .readerSettings .billGrid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+.labels .readerPermission:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
 }
-.labels .readerSettings select {
-  min-width: 0;
-  width: 100%;
-  text-overflow: ellipsis;
-}
-.labels .readerSettings fieldset {
-  padding: 0.5rem 0;
-  border: 0;
+.labels .readerPermission label.check {
+  cursor: pointer;
+  min-height: 2.1rem;
+  color: var(--foreground);
+  font-weight: 650;
   margin: 0;
 }
-.labels .readerSettings legend {
-  font-weight: 650;
-  font-size: 0.9rem;
-}
-.labels .readerSettings .check {
-  cursor: pointer;
-}
-.labels .readerSettings small {
+.labels .readerPermission small {
+  display: block;
   color: var(--muted);
+  font-size: 0.82rem;
 }
-
-.labels .readerSettings .flexLine,
-.labels .readerActions {
+.labels .readerPermission a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.labels #shop-rules .readerActions {
   justify-content: flex-start;
+  align-items: center;
+  gap: 0.55rem;
 }
 .labels .readerActions .labelStatus {
   margin: 0;
 }
-.labels .readerSettings fieldset .flexLine {
-  margin-top: 0.25rem;
-}
-.labels .readerActions .strong {
-  margin-right: auto;
+@media (max-width: 560px) {
+  .labels #shop-rules .readerActions button {
+    flex: 1 1 auto;
+  }
+  .labels #shop-rules .readerActions .labelStatus {
+    width: 100%;
+    text-align: center;
+  }
 }

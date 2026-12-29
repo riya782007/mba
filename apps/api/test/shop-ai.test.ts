@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { externalConfig, externalOrder, invokeShopAi } from '../src/shop-ai';
+import {
+  candidates,
+  externalConfig,
+  externalOrder,
+  invokeShopAi,
+} from '../src/shop-ai';
 import { availableReaders, resolveVisionOrder } from '../src/vision';
 
 const secret = 'synthetic-only-test-credential';
@@ -10,7 +15,7 @@ const input = {
   maxTokens: 1000,
   signal: new AbortController().signal,
 };
-describe('Owner-selected AI adapters (offline)', () => {
+describe('Automatic AI adapters (offline)', () => {
   beforeEach(() => {
     for (const p of externalOrder)
       vi.stubEnv(p.toUpperCase() + '_API_KEY', secret);
@@ -33,8 +38,8 @@ describe('Owner-selected AI adapters (offline)', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'DISABLED_UNTIL_OWNER_ADDS_KEY');
     expect(availableReaders()).toEqual([
       'gemini',
-      'openai',
       'groq',
+      'openai',
       'meta',
       'bedrock',
     ]);
@@ -45,6 +50,31 @@ describe('Owner-selected AI adapters (offline)', () => {
     ]);
     expect(JSON.stringify(externalConfig('openai'))).not.toContain(secret);
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it('chooses by workload, with cheaper configured equivalents first and limited retries', async () => {
+    expect(candidates('bill').slice(0, 2)).toEqual(['deepseek', 'gemini']);
+    expect(candidates('dense').slice(0, 3)).toEqual([
+      'gemini',
+      'deepseek',
+      'openai',
+    ]);
+    expect(candidates('question')[0]).toBe('groq');
+    expect(candidates('summary')[0]).toBe('deepseek');
+    vi.stubEnv('LABEL_GEMINI_PAISE_PER_MILLION', '500');
+    vi.stubEnv('LABEL_DEEPSEEK_PAISE_PER_MILLION', '750');
+    expect(candidates('bill')[0]).toBe('gemini');
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(invokeShopAi('gemini', input)).rejects.toMatchObject({
+      reason: 'out_of_credit_or_busy',
+    });
+    expect(candidates('bill')).not.toContain('gemini');
+    expect(candidates('bill', Date.now() + 61000)[0]).toBe('gemini');
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ candidates: [{ content: { parts: [{ text: '{}' }] } }] }),
+    );
+    await invokeShopAi('gemini', input);
+    vi.stubEnv('DEEPSEEK_API_KEY', '');
+    expect(candidates('summary')[0]).toBe('meta');
   });
   it.each([
     'AI_ALLOW_CROSS_REGION',
