@@ -28,6 +28,11 @@ const x = {
 };
 const json = (body: object, status = 200) =>
   new Response(JSON.stringify(body), { status });
+function saved() {
+  const call = vi.mocked(connectionSave).mock.calls[0];
+  if (!call) throw new Error('nothing saved');
+  return call[1].credentials;
+}
 function meta() {
   vi.stubEnv('META_APP_ID', '1234567890');
   vi.stubEnv('META_APP_SECRET', 'test-only-secret-value');
@@ -66,14 +71,14 @@ it('swaps the code, links the account, registers the number and saves the keys',
     'POST https://graph.facebook.com/v26.0/987654321098/register',
     'POST https://graph.facebook.com/v26.0/123456789012/message_templates',
   ]);
-  const saved = vi.mocked(connectionSave).mock.calls[0]![1].credentials;
-  expect(saved).toMatchObject({
+  expect(saved()).toMatchObject({
     provider: 'whatsapp',
     phoneNumberId: x.phoneNumberId,
     wabaId: x.wabaId,
     accessToken: 'business-token-for-the-shop-123',
   });
-  expect(saved.provider === 'whatsapp' && saved.pin).toMatch(/^[0-9]{6}$/);
+  const keys = saved();
+  expect(keys.provider === 'whatsapp' && keys.pin).toMatch(/^[0-9]{6}$/);
 });
 
 it('saves nothing when Meta refuses the code', async () => {
@@ -97,6 +102,5 @@ it('keeps an already registered number without storing a new PIN', async () => {
     return json({ success: true });
   });
   await whatsappConnect(c, x);
-  const saved = vi.mocked(connectionSave).mock.calls[0]![1].credentials;
-  expect('pin' in saved).toBe(false);
+  expect('pin' in saved()).toBe(false);
 });
