@@ -45,10 +45,24 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
   const [chats, setChats] = useState<Chat[] | null>(null),
     [open, setOpen] = useState<string>(''),
     [messages, setMessages] = useState<Message[]>([]),
-    [text, setText] = useState(''),
+    [drafts, setDrafts] = useState<Record<string, string>>({}),
+    latestRequest = useRef(0),
     [note, say] = useState(''),
     [busy, wait] = useState(false),
     end = useRef<HTMLDivElement>(null);
+
+  // Discard drafts on leaving this shop. A late response from a different
+  // conversation must never populate the selected customer's thread.
+  const text = drafts[open] ?? '';
+  const setText = (value: string) =>
+    setDrafts((previous) => ({ ...previous, [open]: value }));
+  const selectChat = (id: string) => {
+    if (busy || id === open) return;
+    latestRequest.current += 1;
+    setMessages([]);
+    say('');
+    setOpen(id);
+  };
 
   const PROBLEM: Record<string, string> = {
     WINDOW_CLOSED: bi(
@@ -81,16 +95,15 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
     }
   };
   const loadMessages = async (chat: string) => {
+    const request = ++latestRequest.current;
     try {
-      setMessages(
-        (
-          (await call({ action: 'chatMessages', chat })) as {
-            messages: Message[];
-          }
-        ).messages,
-      );
+      const result = (await call({ action: 'chatMessages', chat })) as {
+        messages: Message[];
+      };
+      if (latestRequest.current === request) setMessages(result.messages);
     } catch {
-      say(bi('Could not load messages', 'मैसेज नहीं खुले'));
+      if (latestRequest.current === request)
+        say(bi('Could not load messages', 'मैसेज नहीं खुले'));
     }
   };
 
@@ -117,7 +130,7 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
 
   const chat = chats?.find((c) => c.id === open);
   const send = async () => {
-    if (!chat || !text.trim()) return;
+    if (busy || !chat || !text.trim()) return;
     wait(true);
     say('');
     try {
@@ -154,7 +167,8 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
                 <button
                   type="button"
                   aria-pressed={c.id === open}
-                  onClick={() => setOpen(c.id)}
+                  disabled={busy}
+                  onClick={() => selectChat(c.id)}
                 >
                   <b>{c.name || phone(c.waId)}</b>
                   {c.unread > 0 && (
@@ -165,7 +179,6 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
                       {c.unread}
                     </span>
                   )}
-                  <br />
                   <small>
                     {when(c.lastAt)}
                     {c.preview && ` · ${c.preview}`}
@@ -219,6 +232,7 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
                 <label>
                   {bi('Reply', 'जवाब')}
                   <textarea
+                    disabled={busy}
                     value={text}
                     maxLength={4096}
                     rows={2}

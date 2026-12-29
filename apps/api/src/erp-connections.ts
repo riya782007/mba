@@ -4,7 +4,7 @@ import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
 import { type Ctx, rows } from './erp-stock';
-import { routeClear, routeSet } from './erp-whatsapp-inbox';
+import { lockWhatsAppShop, routeClear, routeSet } from './erp-whatsapp-routing';
 import { seal, unseal } from './website-core';
 
 // Connections: a shop links outside services to the ERP with its own keys,
@@ -162,6 +162,17 @@ async function record(c: Ctx, provider: Provider, result: Check) {
 export async function connectionSave(c: Ctx, x: Cmd<'connectionSave'>) {
   const p = x.credentials.provider;
   const sealed = seal(JSON.stringify(x.credentials), context(c, p));
+  // An unsuccessful replacement must leave a working connection intact.
+  let verified: Check | undefined;
+  if (x.credentials.provider === 'whatsapp') {
+    verified = await check(x.credentials);
+    if (!verified.ok)
+      return fail(
+        verified.problem,
+        verified.problem === 'UNREACHABLE' ? 502 : 422,
+      );
+    await routeSet(c, x.credentials.phoneNumberId);
+  }
   await c.tx.execute(
     sql`insert into erp_connection(id,org_id,provider,encrypted_credentials,hint,created_by,updated_by)
       values(${v7()},${c.org},${p},${sealed},${hintFor(x.credentials)},${c.user},${c.user})
@@ -170,10 +181,7 @@ export async function connectionSave(c: Ctx, x: Cmd<'connectionSave'>) {
         status='saved',problem=null,checked_at=null,
         updated_at=now(),updated_by=excluded.updated_by,version=erp_connection.version+1`,
   );
-  // Replies to this number now reach this shop's inbox.
-  if (x.credentials.provider === 'whatsapp')
-    await routeSet(c, x.credentials.phoneNumberId);
-  return record(c, p, await check(x.credentials));
+  return record(c, p, verified ?? (await check(x.credentials)));
 }
 
 /** The shop's saved keys for one provider, unsealed for one call. */
@@ -195,18 +203,23 @@ export async function credentialsFor<P extends Provider>(
 }
 
 export async function connectionTest(c: Ctx, x: Cmd<'connectionTest'>) {
+  if (x.provider === 'whatsapp') await lockWhatsAppShop(c);
   const credentials = await credentialsFor(c, x.provider);
   if (!credentials) return fail('CONNECTION_NOT_FOUND', 404);
-  return record(c, x.provider, await check(credentials));
+  const result = await check(credentials);
+  // Include older connections that predate the inbox.
+  if (credentials.provider === 'whatsapp' && result.ok)
+    await routeSet(c, credentials.phoneNumberId);
+  return record(c, x.provider, result);
 }
 
 export async function connectionRemove(c: Ctx, x: Cmd<'connectionRemove'>) {
+  if (x.provider === 'whatsapp') await routeClear(c);
   const gone = await rows<{ id: string }>(
     c.tx,
     sql`delete from erp_connection where provider=${x.provider} returning id`,
   );
   const [row] = gone;
   if (!row) return fail('CONNECTION_NOT_FOUND', 404);
-  if (x.provider === 'whatsapp') await routeClear(c);
   return { id: row.id };
 }

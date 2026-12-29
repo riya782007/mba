@@ -1941,12 +1941,15 @@
 /* WhatsApp chats: list on the left, the open chat on the right. */
 .erpChatsGrid {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) 2fr;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
   gap: 12px;
 }
 @media (max-width: 720px) {
   .erpChatsGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .erpChats .erpChatList {
+    max-height: 25dvh;
   }
 }
 .erpChatList {
@@ -1956,10 +1959,63 @@
   max-height: 60vh;
   overflow-y: auto;
 }
-.erpChatList button {
+.erpChats .erpChatList button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  align-items: center;
+  justify-items: start;
   width: 100%;
   text-align: left;
   border-bottom: 1px solid var(--line);
+}
+.erpChatList button b,
+.erpChatList button small {
+  width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.erpChatList button small {
+  grid-column: 1 / -1;
+}
+.erpChatThread {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.erpChatThread form {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+.erpChatThread form label {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 5px;
+  font-weight: 600;
+}
+.erpChatThread form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  border: 1px solid color-mix(in srgb, var(--gem) 55%, var(--sheet));
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  background: var(--sheet);
+}
+.erpChatThread form textarea:focus-visible {
+  outline: 2px solid var(--gem);
+  outline-offset: 2px;
+}
+.erpChatThread form .primary {
+  min-width: 84px;
+  min-height: 44px;
 }
 .erpChatList button[aria-pressed='true'] {
   background: var(--tint);

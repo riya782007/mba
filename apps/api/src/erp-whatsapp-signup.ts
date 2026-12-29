@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { fail } from './billing-book';
 import { connectionSave } from './erp-connections';
 import { type Ctx } from './erp-stock';
+import { reserveNumber } from './erp-whatsapp-routing';
 
 // WhatsApp connected with Facebook (Meta Embedded Signup). The shop owner
 // taps Connect, signs in with Facebook, picks or creates their WhatsApp
@@ -112,6 +113,27 @@ export async function whatsappConnect(c: Ctx, x: Cmd<'whatsappConnect'>) {
   const token = exchange?.ok ? exchange.body.access_token : null;
   if (typeof token !== 'string' || token.length < 20)
     return fail(exchange ? 'SIGNUP_EXPIRED' : 'UNREACHABLE', 502);
+
+  // Both IDs came from the browser. Check their association before changing
+  // subscriptions, registering a number or submitting any templates.
+  const phones = await graph(
+    v + '/' + x.wabaId + '/phone_numbers?fields=id&limit=100',
+    { token },
+  );
+  if (!phones?.ok) return fail('SIGNUP_INCOMPLETE', 502);
+  const list = phones.body.data;
+  if (
+    !Array.isArray(list) ||
+    !list.some(
+      (phone: unknown) =>
+        phone &&
+        typeof phone === 'object' &&
+        'id' in phone &&
+        phone.id === x.phoneNumberId,
+    )
+  )
+    return fail('WHATSAPP_NUMBER_MISMATCH', 422);
+  await reserveNumber(c, x.phoneNumberId);
 
   // Replies, delivery receipts and template approvals reach Newvora's webhook.
   const subscribed = await graph(v + '/' + x.wabaId + '/subscribed_apps', {

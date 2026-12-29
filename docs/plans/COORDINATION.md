@@ -73,6 +73,8 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
+Codex fixed signed webhook routing and checks number ownership, shop isolation and customer drafts on `fix/whatsapp-inbox-isolation`. Tested with synthetic owners and local providers. No migration or usage meter changes. Verify live 0042, Meta onboarding and delivery separately. PR 118 counts do not determine charges.
+
 Codex implemented the [store trial](../erp/store-trial.md) on `fix/store-pilot-labels`. Includes printer alignment and margin checks, interrupted carton runs, rack labels, reader diagnostics, ERP and catalogue layout, selected-shop plans and offline export tests. No migration. Real hardware, a second independent login, provider access and payment lifecycle checks remain open.
 
 Codex implemented atomic offline receipts across browser tabs on `fix/erp-offline-queue`. No migration.

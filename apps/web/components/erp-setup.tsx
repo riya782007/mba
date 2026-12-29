@@ -667,7 +667,7 @@ export function ErpSetup({ org }: { org: string }) {
               backOffice={role !== 'manager' && role !== 'member'}
             />
           )}
-          {tab === 'chats' && <ChatsTab bi={bi} call={call} />}
+          {tab === 'chats' && <ChatsTab key={org} bi={bi} call={call} />}
           {manages && tab === 'planning' && (
             <RestockCard bi={bi} sites={v.sites} call={call} />
           )}
