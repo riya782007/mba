@@ -107,6 +107,8 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
     ),
     ai_brief: bi('AI summary attempts', 'AI सारांश के प्रयास'),
     stickers: bi('Purchase stickers queued', 'कतार में डाले गए खरीद स्टिकर'),
+    whatsapp: bi('Bills sent on WhatsApp', 'WhatsApp पर भेजे बिल'),
+    whatsapp_reply: bi('WhatsApp chat replies', 'WhatsApp चैट जवाब'),
   };
 
   if (error && !data)

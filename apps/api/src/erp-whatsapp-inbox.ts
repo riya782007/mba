@@ -339,5 +339,10 @@ export async function chatReply(c: Ctx, x: Cmd<'chatReply'>) {
   await c.tx.execute(
     sql`update erp_chat set last_at=now(),unread=0 where id=${x.chat}`,
   );
+  // Counted for Newvora's own WhatsApp bill to Meta. Replies inside the
+  // 24-hour window are free service messages, but the count shows the load.
+  await c.tx.execute(
+    sql`insert into usage_event(id,org_id,created_by,metric,units,provider)values(${v7()},${c.org},${c.user},'whatsapp_reply',1,'meta')`,
+  );
   return { id, status: 'sent' };
 }

@@ -142,6 +142,12 @@ export async function whatsappSend(c: Ctx, x: Cmd<'whatsappSend'>) {
     sql`insert into erp_message(id,org_id,kind,doc_id,status,provider_id,problem,created_by)
       values(${id},${c.org},${x.kind},${x.id},${sent ? 'sent' : 'failed'},${sent ? wamid : null},${problem},${c.user})`,
   );
+  // Each bill sent is a paid utility message on the WhatsApp account that
+  // Newvora pays Meta for; counted per shop so the plan price covers it.
+  if (sent)
+    await c.tx.execute(
+      sql`insert into usage_event(id,org_id,created_by,metric,units,provider)values(${v7()},${c.org},${c.user},'whatsapp',1,'meta')`,
+    );
   return {
     id,
     status: sent ? ('sent' as const) : ('failed' as const),
