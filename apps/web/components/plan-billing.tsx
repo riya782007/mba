@@ -86,6 +86,8 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
     ai: bi('Bill photos read by AI', 'AI से पढ़ी गई बिल फोटो'),
     ai_brief: bi('AI daily summaries', 'AI दैनिक सारांश'),
     stickers: bi('Stickers printed', 'छपे स्टिकर'),
+    whatsapp: bi('Bills sent on WhatsApp', 'WhatsApp पर भेजे बिल'),
+    whatsapp_reply: bi('WhatsApp chat replies', 'WhatsApp चैट जवाब'),
   };
 
   if (error && !data)
