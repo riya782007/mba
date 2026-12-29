@@ -100,11 +100,14 @@ function api(
     cache: 'no-store',
     redirect: 'error',
     signal: AbortSignal.timeout(
-      path.startsWith('/labels/') ||
-        path.startsWith('/website/') ||
-        path.startsWith('/catalogue/')
-        ? 60000
-        : 10000,
+      // Give the API time to return drafts even after a slow first reader.
+      path.startsWith('/labels/')
+        ? 95000
+        : path.startsWith('/erp/')
+          ? 20000
+          : path.startsWith('/website/') || path.startsWith('/catalogue/')
+            ? 60000
+            : 10000,
     ),
     // The API determines the network peer. Never relay a browser-supplied forwarding chain.
     headers: {

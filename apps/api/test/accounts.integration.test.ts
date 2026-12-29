@@ -31,6 +31,7 @@ import {
 } from '@mba/erp-core';
 import { makeUser, startPostgres } from '@mba/testing';
 import { sql } from 'drizzle-orm';
+import sharp from 'sharp';
 import {
   afterAll,
   beforeAll,
@@ -1995,6 +1996,132 @@ describe('authenticated account API', () => {
       expect((await request(viewer, op)).statusCode).toBe(403);
     vi.unstubAllEnvs();
   });
+  it('routes approved shop photos automatically, charges per attempt and stops on a policy block', async () => {
+    const shop = (await postgres.seedOrganization()).orgId;
+    const headers = bearer(identity.sub);
+    const actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const request = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const data = (
+      await sharp({
+        create: { width: 180, height: 265, channels: 3, background: 'white' },
+      })
+        .jpeg()
+        .toBuffer()
+    ).toString('base64');
+    const read = { action: 'read', data, expected: 1 };
+    const key = 'synthetic-reader-key';
+    const draft = {
+      lines: [{ name: 'Ring', quantity: '२', cost: 10000, amount: 20000 }],
+    };
+    const answer = () =>
+      Response.json({
+        choices: [
+          {
+            message: { content: JSON.stringify(draft) },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: { total_tokens: 432 },
+      });
+    const outbound = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockImplementation(async () => answer());
+    try {
+      for (const [k, v] of Object.entries({
+        AI_PROVIDER: 'bedrock',
+        AWS_REGION: 'ap-south-1',
+        NEWVORA_ORG_ID: (await postgres.seedOrganization()).orgId,
+        LABEL_EXTERNAL_AI: 'true',
+        LABEL_PROCESSING_APPROVED: 'true',
+        AI_ALLOW_CROSS_REGION: 'true',
+        GEMINI_API_KEY: key,
+        DEEPSEEK_API_KEY: key,
+        OPENAI_API_KEY: key,
+        GROQ_API_KEY: key,
+      }))
+        vi.stubEnv(k, v);
+      vi.stubGlobal('fetch', outbound);
+      const config = {
+        consent: true,
+        margin: null,
+        grants: {},
+        paidLimit: 0,
+        externalProcessing: true,
+      };
+      expect((await request(read)).statusCode).toBe(403);
+      expect(
+        (await request({ action: 'settings', version: 0, config })).statusCode,
+      ).toBe(200);
+      const view = await request({ action: 'view', counter: 'Main' });
+      expect(view.json()).toMatchObject({
+        reader: 'configured',
+      });
+      expect(view.body).not.toContain(key);
+      expect(view.body).not.toMatch(/deepseek|groq|openai|gemini|bedrock/i);
+      expect(
+        (await request({ action: 'probe', provider: 'groq' })).statusCode,
+      ).toBe(400);
+      expect(outbound).not.toHaveBeenCalled();
+      const result = await request(read);
+      expect(result.json()).toMatchObject({
+        lines: [{ quantity: 2, cost: 10000, amount: 20000 }],
+      });
+      expect(
+        outbound.mock.calls.map(([url]) => new URL(String(url)).hostname),
+      ).toEqual([
+        'generativelanguage.googleapis.com',
+        'api.deepseek.com',
+        'api.deepseek.com',
+      ]);
+      const calls = await db.withTenant(
+        { orgId: shop, userId: actor.id },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select a.status,a.provider,a.tokens,u.cost_paise from ai_call a join usage_event u on a.id=u.id order by a.created_at`,
+            )
+          ).rows,
+      );
+      expect(calls).toMatchObject([
+        { status: 'failed', provider: 'gemini' },
+        { status: 'ok', provider: 'deepseek', tokens: '432', cost_paise: null },
+        { status: 'ok', provider: 'deepseek' },
+      ]);
+      outbound.mockClear();
+      expect((await request({ action: 'probe' })).json()).toEqual({ ok: true });
+      expect(outbound).toHaveBeenCalledOnce();
+      outbound
+        .mockClear()
+        .mockResolvedValueOnce(
+          Response.json({ promptFeedback: { blockReason: 'SAFETY' } }),
+        );
+      expect((await request(read)).statusCode).toBe(503);
+      expect(outbound).toHaveBeenCalledOnce();
+      expect(
+        (
+          await request({
+            action: 'settings',
+            version: 1,
+            config: { ...config, consent: false },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect((await request(read)).statusCode).toBe(403);
+      expect(outbound).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('reserves the final trial attempt once under concurrent provider checks and records its cost', async () => {
     const shop = (await postgres.seedOrganization()).orgId;
     const headers = bearer(identity.sub),
@@ -5432,10 +5559,50 @@ describe('authenticated account API', () => {
         problem: 'PRIVATE_QUESTION',
       });
       expect(model).toHaveBeenCalledTimes(4);
+      // A fresh processing permission allows automatic report routing.
+      await db.withTenant({ orgId: shop, userId: me.id }, async (tx) => {
+        await tx.execute(
+          sql`insert into label_settings(id,org_id,created_by,config)values(gen_random_uuid(),${shop},${me.id},'{"externalProcessing":true,"margin":null,"grants":{},"consent":true,"paidLimit":0}'::jsonb)`,
+        );
+      });
+      vi.stubEnv('LABEL_EXTERNAL_AI', 'true');
+      vi.stubEnv('LABEL_PROCESSING_APPROVED', 'true');
+      vi.stubEnv('DEEPSEEK_API_KEY', 'synthetic-report-key');
+      const remote = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          Response.json({ choices: [{ message: { content: '["margin"]' } }] }),
+        );
+      try {
+        expect(await ok(ask)).toMatchObject({
+          by: 'deepseek',
+          answer: [facts.find((f) => f.key === 'margin')],
+        });
+        expect(remote).toHaveBeenCalledOnce();
+        const request = String(remote.mock.calls[0]?.[1]?.body);
+        expect(request).toContain(ask.question);
+        expect(request).not.toContain('50.0%');
+        expect(request).not.toContain('image_url');
+        vi.stubEnv('AI_PROVIDER', 'fake');
+        expect(await ok(ask)).toMatchObject({ problem: 'AI_UNAVAILABLE' });
+        expect(remote).toHaveBeenCalledOnce();
+      } finally {
+        remote.mockRestore();
+        vi.stubEnv('AI_PROVIDER', 'bedrock');
+        vi.stubEnv('LABEL_EXTERNAL_AI', undefined);
+        vi.stubEnv('LABEL_PROCESSING_APPROVED', undefined);
+        vi.stubEnv('DEEPSEEK_API_KEY', undefined);
+        vi.stubEnv('AI_ALLOW_CROSS_REGION', 'true');
+        await db.withTenant({ orgId: shop, userId: me.id }, async (tx) => {
+          await tx.execute(
+            sql`update label_settings set config=config-'externalProcessing' where org_id=${shop}`,
+          );
+        });
+      }
       // An unanswered request consumes the last slot for the shop.
       await db.withTenant({ orgId: shop, userId: me.id }, async (tx) => {
         await tx.execute(sql`insert into usage_event(id,org_id,created_by,metric,units,provider)
-         select gen_random_uuid(),${shop},${me.id},'ai_brief',1,'bedrock' from generate_series(1,35)`);
+         select gen_random_uuid(),${shop},${me.id},'ai_brief',1,'bedrock' from generate_series(1,34)`);
       });
       model.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'));
       expect(await ok(ask)).toMatchObject({ problem: 'AI_UNAVAILABLE' });

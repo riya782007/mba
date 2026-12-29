@@ -8838,6 +8838,9 @@
                   "consent": {
                     "type": "boolean"
                   },
+                  "externalProcessing": {
+                    "type": "boolean"
+                  },
                   "paidLimit": {
                     "type": "integer",
                     "minimum": 0,

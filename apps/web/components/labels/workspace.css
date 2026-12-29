@@ -1331,3 +1331,62 @@
     max-height: 29dvh;
   }
 }
+
+.labels .desk-title {
+  flex-wrap: wrap;
+}
+
+.labels #shop-rules .shopFields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.7rem;
+}
+.labels .readerPermission {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0.8rem 0;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.labels .readerPermission:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+.labels .readerPermission label.check {
+  cursor: pointer;
+  min-height: 2.1rem;
+  color: var(--foreground);
+  font-weight: 650;
+  margin: 0;
+}
+.labels .readerPermission small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.labels .readerPermission a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.labels #shop-rules .readerActions {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.55rem;
+}
+.labels .readerActions .labelStatus {
+  margin: 0;
+}
+@media (max-width: 560px) {
+  .labels #shop-rules .readerActions button {
+    flex: 1 1 auto;
+  }
+  .labels #shop-rules .readerActions .labelStatus {
+    width: 100%;
+    text-align: center;
+  }
+}

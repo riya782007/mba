@@ -14,7 +14,7 @@ test('review a synthetic photo, approve once and print only the test row', async
   await click('Settings');
   await page.getByLabel('Rack code').fill('A1');
   await click('Add rack');
-  await page.getByLabel('Allow external bill reading').check();
+  await page.getByLabel('Read bills from photos').check();
   await click('Save shop settings');
   await click('Purchase');
   await expect(page.locator('input[type=file]')).toBeEnabled();

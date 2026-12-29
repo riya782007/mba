@@ -487,13 +487,10 @@ function Brief({
           />
         </label>
         <button disabled={busy || question.trim().length < 2} type="submit">
-          {bi('Ask Bedrock', 'Bedrock से पूछें')}
+          {bi('Ask', 'पूछें')}
         </button>
         <small>
-          {bi(
-            'Use sales, margins, dues or stock questions. Leave out personal details. Only the question and topic names go to AWS.',
-            'बिक्री, मार्जिन, बकाया या स्टॉक पूछें। निजी जानकारी न लिखें। AWS को केवल सवाल और विषय के नाम जाते हैं।',
-          )}
+          {bi('Leave out personal details.', 'निजी जानकारी न लिखें।')}
         </small>
         <div aria-live="polite">
           {answer.map((f) => (

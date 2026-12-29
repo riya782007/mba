@@ -80,6 +80,7 @@ export function Workspace({
     [state, set] = useState<State>(),
     [busy, wait] = useState(false),
     [notice, say] = useState(''),
+    [shopFeedback, setShopFeedback] = useState(false),
     [counter, choose] = useState(start.counter);
   const [data, edit] = useState(fresh),
     [photo, show] = useState(''),
@@ -102,6 +103,11 @@ export function Workspace({
     [error, showError] = useState(false),
     [zoom, resize] = useState(1);
   const viewer = useRef<HTMLDialogElement>(null);
+  const shopStatus = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (shopFeedback && notice && !busy)
+      shopStatus.current?.scrollIntoView({ block: 'nearest' });
+  }, [shopFeedback, notice, busy]);
   useEffect(() => sounds(isSfxEnabled()), []);
   const checks = useMemo(
     () => data.lines.map((l) => checkRow(l, state?.margin ?? null)),
@@ -187,8 +193,9 @@ export function Workspace({
       })
       .catch(() => say(t('locked')));
   }, [refresh, t]);
-  async function work(fn: () => Promise<void>) {
+  async function work(fn: () => Promise<void>, inShopForm = false) {
     if (busy) return;
+    setShopFeedback(inShopForm);
     wait(true);
     showError(false);
     say('');
@@ -216,12 +223,13 @@ export function Workspace({
         AI_ALLOWANCE_EXHAUSTED: 'aiAllowance',
         AI_CONSENT_REQUIRED: 'aiConsent',
       };
-      if (code === 'AI_CONSENT_REQUIRED' && state?.can.owner) {
+      if (
+        code === 'AI_CONSENT_REQUIRED' &&
+        state?.can.owner &&
+        tab === 'purchase' &&
+        !state.config?.consent
+      ) {
         askConsent(true);
-        return;
-      }
-      if (code === 'AI_UNAVAILABLE' && state?.providers?.length === 0) {
-        say(t('noKeys'));
         return;
       }
       if (specific[code]) {
@@ -323,7 +331,7 @@ export function Workspace({
     return (e: FormEvent<HTMLFormElement>) => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);
-      void work(() => fn(f));
+      void work(() => fn(f), e.currentTarget.id === 'shop-rules');
     };
   }
   const act = async (input: LabelCommand) => {
@@ -460,7 +468,7 @@ export function Workspace({
           </button>
         </form>
       </div>
-      {(busy || notice) && (
+      {!(tab === 'settings' && shopFeedback) && (busy || notice) && (
         <p className="labelStatus" data-error={error} role="status">
           {reading
             ? bi(
@@ -487,7 +495,6 @@ export function Workspace({
                 >
                   {t('lines')} ↓
                 </button>
-                <span>{bi('AI reader', 'AI रीडर')}</span>
               </div>
               <p>{t('guide')}</p>
               {can.read && (
@@ -562,9 +569,9 @@ export function Workspace({
                             (l) => checkRow(l, state.margin).bad.size > 0,
                           );
                           selectRow(Math.max(0, first));
-                          const lineCount = z
+                          const { lineCount } = z
                             .object({ lineCount: z.number().nullish() })
-                            .parse(response).lineCount;
+                            .parse(response);
                           if (
                             lineCount &&
                             lineCount <= 250 &&
@@ -582,17 +589,19 @@ export function Workspace({
                             mismatch ||
                             summary(bill, state.margin)?.mismatch;
                           playSfx(needsCheck ? 'warn' : 'scan');
+                          const rows = bill.lines.length;
                           say(
                             bi(
-                              bill.lines.length === 1
-                                ? 'Read 1 row. Check it against the photo before saving.'
-                                : 'Read ' +
-                                    bill.lines.length +
-                                    ' rows. Check them against the photo before saving.',
-                              bill.lines.length === 1
-                                ? '1 पंक्ति पढ़ी। सहेजने से पहले फ़ोटो से मिलाएँ।'
-                                : bill.lines.length +
-                                    ' पंक्तियाँ पढ़ीं। सहेजने से पहले फ़ोटो से मिलाएँ।',
+                              rows +
+                                (rows === 1 ? ' row' : ' rows') +
+                                (needsCheck
+                                  ? ' · Review highlighted entries'
+                                  : ' · Check against the photo'),
+                              rows +
+                                ' पंक्तियाँ · ' +
+                                (needsCheck
+                                  ? 'चिह्नित जानकारी जाँचें'
+                                  : 'फ़ोटो से मिलाएँ'),
                             ),
                           );
                           if (window.innerWidth <= 760)
@@ -688,7 +697,16 @@ export function Workspace({
                   <p>{t('policy')}</p>
                   {consentAsked && can.owner && config && !config.consent && (
                     <div className="notice" role="alert">
-                      <p>{t('consent')}</p>
+                      <p>
+                        {t('consent')}{' '}
+                        <a
+                          target="_blank"
+                          rel="noreferrer"
+                          href={'/' + locale + '/privacy'}
+                        >
+                          {bi('Privacy', 'गोपनीयता')}
+                        </a>
+                      </p>
                       <button
                         className="strong"
                         onClick={() =>
@@ -699,6 +717,7 @@ export function Workspace({
                               config: settings.parse({
                                 ...config,
                                 consent: true,
+                                externalProcessing: true,
                               }),
                             });
                             askConsent(false);
@@ -1782,7 +1801,7 @@ export function Workspace({
                     )}
                 </div>
               )}
-              {error && notice && (
+              {error && !shopFeedback && notice && (
                 <small role="alert" className="rack-error">
                   {notice}
                 </small>
@@ -1825,22 +1844,25 @@ export function Workspace({
                   const grants = Object.fromEntries(
                     roles.map((r) => [r, f.getAll(r)]),
                   );
-                  const config = settings.parse({
+                  const nextSettings = settings.parse({
                     margin: f.get('margin') ? Number(f.get('margin')) : null,
                     paidLimit: Number(f.get('limit')),
                     consent: f.has('consent'),
+                    externalProcessing:
+                      f.has('consent') &&
+                      (!config.consent || !!config.externalProcessing),
                     grants,
                   });
                   await act({
                     action: 'settings',
                     version,
-                    config,
+                    config: nextSettings,
                     key: String(f.get('key') || '').toUpperCase() || undefined,
                   });
                 })}
               >
                 <h3>{t('shop')}</h3>
-                <div className="billGrid">
+                <div className="billGrid shopFields">
                   <label>
                     {t('margin')}
                     <input
@@ -1871,20 +1893,58 @@ export function Workspace({
                     />
                   </label>
                 </div>
-                <p>{t('consent')}</p>
-                <p>
-                  {state.providers?.length
-                    ? t('providers') + ' · ' + state.providers.join(', ')
-                    : t('noProviders')}
-                </p>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    name="consent"
-                    defaultChecked={config.consent}
-                  />
-                  {t('allow')}
-                </label>
+                <div className="readerPermission">
+                  <div>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        name="consent"
+                        defaultChecked={config.consent}
+                      />
+                      {t('allow')}
+                    </label>
+                    <small>
+                      {t('consent')}{' '}
+                      <a
+                        href={'/' + locale + '/privacy'}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {bi('Privacy', 'गोपनीयता')}
+                      </a>
+                    </small>
+                  </div>
+                  {state.renewConsent && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void work(async () => {
+                          if (
+                            !window.confirm(
+                              t('consent') +
+                                ' ' +
+                                bi(
+                                  'Allow automatic backup when reading fails?',
+                                  'बिल न पढ़ने पर दूसरी सेवा को अनुमति दें?',
+                                ),
+                            )
+                          )
+                            return;
+                          await act({
+                            action: 'settings',
+                            version,
+                            config: settings.parse({
+                              ...config,
+                              externalProcessing: true,
+                            }),
+                          });
+                        }, true)
+                      }
+                    >
+                      {bi('Update permission', 'अनुमति बदलें')}
+                    </button>
+                  )}
+                </div>
                 <details>
                   <summary>{t('rights')}</summary>
                   {roles.map((r) => (
@@ -1910,38 +1970,61 @@ export function Workspace({
                     </section>
                   ))}
                 </details>
-                <div className="flexLine">
+                <div className="flexLine readerActions">
                   <button className="strong">{t('saveSettings')}</button>
-                  <button
-                    type="button"
-                    disabled={!state.providers?.length || !config.consent}
-                    onClick={() =>
-                      void work(async () => {
+                  {config.consent && state.reader === 'configured' && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        const form = e.currentTarget.form;
+                        if (!form || !new FormData(form).has('consent')) {
+                          setShopFeedback(true);
+                          showError(true);
+                          say(t('aiConsent'));
+                          return;
+                        }
                         if (!window.confirm(t('probeCost'))) return;
-                        const result = z
-                          .record(
-                            z.string(),
-                            z.union([z.boolean(), z.string()]),
-                          )
-                          .parse(await api({ action: 'probe' }));
-                        say(
-                          Object.entries(result)
-                            .map(([k, v]) =>
-                              v === true
-                                ? k + ' ✓'
-                                : k +
-                                  ' × ' +
-                                  (typeof v === 'string' && t.has('why_' + v)
-                                    ? t('why_' + v)
-                                    : t('why_other')),
-                            )
-                            .join(' · '),
-                        );
-                      })
-                    }
-                  >
-                    {t('provider')}
-                  </button>
+                        void work(async () => {
+                          const { ok, reason } = z
+                            .object({
+                              ok: z.boolean(),
+                              reason: z.string().optional(),
+                            })
+                            .parse(await api({ action: 'probe' }));
+                          showError(!ok);
+                          playSfx(ok ? 'success' : 'warn');
+                          say(
+                            ok
+                              ? bi(
+                                  '✓ Matched · 2 × ₹100 = ₹200',
+                                  '✓ सही · 2 × ₹100 = ₹200',
+                                )
+                              : reason === 'out_of_credit_or_busy' ||
+                                  reason === 'busy'
+                                ? t('readerBusy')
+                                : reason === 'timed_out'
+                                  ? t('aiTimeout')
+                                  : reason === 'wrong_answer' ||
+                                      reason === 'unreadable_reply'
+                                    ? t('readerUnreadable')
+                                    : t('readerOffline'),
+                          );
+                        }, true);
+                      }}
+                    >
+                      {t('provider')}
+                    </button>
+                  )}
+                  {shopFeedback && (busy || notice) && (
+                    <p
+                      ref={shopStatus}
+                      className="labelStatus"
+                      data-error={error}
+                      role="status"
+                    >
+                      {busy ? t('working') : notice}
+                    </p>
+                  )}
                 </div>
               </form>
             )}

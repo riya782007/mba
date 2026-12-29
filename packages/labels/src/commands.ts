@@ -20,6 +20,8 @@ export type Permission = (typeof actions)[number];
 export const settings = z.strictObject({
   margin: z.int().min(0).max(1000).nullable(),
   consent: z.boolean(),
+  // Prior bill consent covered AWS only. Expanded processing must be explicit.
+  externalProcessing: z.boolean().optional(),
   paidLimit: z.int().min(0).max(100000),
   grants: z.partialRecord(z.enum(roles), z.array(z.enum(actions)).max(5)),
 });

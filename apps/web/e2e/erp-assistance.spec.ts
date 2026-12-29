@@ -18,7 +18,7 @@ test('report questions show verified facts and guidance follows the current scre
     .getByRole('region', { name: 'What changed' })
     .locator('form');
   await ask.getByLabel('Ask about this period').fill('Bikri kitni hai?');
-  await ask.getByRole('button', { name: 'Ask Bedrock' }).click();
+  await ask.getByRole('button', { name: 'Ask', exact: true }).click();
   const netSales = (
     await page.locator('.tdCards > div').first().locator('strong').innerText()
   ).replace(/\.00$/, '');
@@ -84,7 +84,7 @@ test('invoice photo prepares a partial receipt only after checking quantities an
     buffer: Buffer.from(data, 'base64'),
   });
   const compare = async () => {
-    await page.getByRole('button', { name: 'Read with Bedrock' }).click();
+    await page.getByRole('button', { name: 'Read invoice photo' }).click();
     await page.getByRole('button', { name: 'Compare as pieces' }).click();
   };
   await compare();
