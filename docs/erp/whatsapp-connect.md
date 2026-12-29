@@ -66,8 +66,12 @@ The webhook checks Meta's `X-Hub-Signature-256` with `META_APP_SECRET`.
 ## Message charges
 
 Meta bills each shop's WhatsApp account by default. To pay for shops and
-include messages in Newvora plans, a Meta Solution Partner's credit line can
-be attached to each shop's account; that is a later step.
+include messages in Newvora plans, Newvora partners with a Meta Solution
+Partner in a Multi-Partner Solution (created under the app's WhatsApp >
+Partner Solutions with the partner's app ID, then accepted by the partner).
+Set its ID on `mba-api` as `META_SOLUTION_ID`; shops who connect after that
+share the partner's credit line, and the partner bills Newvora. Ask the
+partner to confirm the credit line is shared with each new shop.
 
 The page's security policy allows Facebook's SDK, frames and API on the
 `/erp` page only (`apps/web/middleware.ts`).

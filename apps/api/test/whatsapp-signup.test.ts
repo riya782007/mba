@@ -42,7 +42,10 @@ it('stays off until the Meta app is set up, and shares no secret', () => {
     appId: '1234567890',
     configId: '5555555555',
     version: 'v26.0',
+    solutionId: null,
   });
+  vi.stubEnv('META_SOLUTION_ID', '777777777777');
+  expect(signupConfig()?.solutionId).toBe('777777777777');
 });
 
 it('swaps the code, links the account, registers the number and saves the keys', async () => {

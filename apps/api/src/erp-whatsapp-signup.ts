@@ -29,6 +29,13 @@ const settings = z.object({
     .string()
     .regex(/^v[0-9]{2}\.0$/)
     .default('v26.0'),
+  /** A Multi-Partner Solution with a Solution Partner whose credit line
+   * pays the shops' message charges; shops pay Meta themselves without it. */
+  META_SOLUTION_ID: z
+    .string()
+    .regex(/^[0-9]{5,25}$/)
+    .optional()
+    .catch(undefined),
 });
 
 function config() {
@@ -44,6 +51,7 @@ export function signupConfig() {
         appId: env.META_APP_ID,
         configId: env.META_SIGNUP_CONFIG_ID,
         version: env.META_GRAPH_VERSION,
+        solutionId: env.META_SOLUTION_ID ?? null,
       }
     : null;
 }
