@@ -5,7 +5,16 @@ import { type NextRequest, NextResponse } from 'next/server';
 export function middleware(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const development = process.env.NODE_ENV === 'development';
+  // The ERP's Connections card opens Meta's WhatsApp sign-up, which needs
+  // Facebook's SDK, its frames and its API on that page only.
+  const facebook = request.nextUrl.pathname.endsWith('/erp');
   const policy = [
+    ...(facebook
+      ? [
+          "connect-src 'self' https://*.facebook.com",
+          'frame-src https://*.facebook.com',
+        ]
+      : []),
     ...(request.nextUrl.pathname.endsWith('/labels')
       ? [
           "connect-src 'self' wss://localhost:8181 wss://localhost:8282 wss://localhost:8383 wss://localhost:8484 wss://localhost.qz.io:8181 wss://localhost.qz.io:8282 wss://localhost.qz.io:8383 wss://localhost.qz.io:8484",
@@ -15,6 +24,7 @@ export function middleware(request: NextRequest) {
     "script-src 'self' 'nonce-" +
       nonce +
       "'" +
+      (facebook ? ' https://connect.facebook.net' : '') +
       (development ? " 'unsafe-eval'" : ''),
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:" +

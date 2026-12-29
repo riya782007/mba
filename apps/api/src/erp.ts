@@ -60,6 +60,7 @@ import * as todayRules from './erp-today';
 import * as vendorPrices from './erp-vendor-prices';
 import * as website from './erp-website';
 import * as whatsappRules from './erp-whatsapp';
+import * as whatsappSignup from './erp-whatsapp-signup';
 import * as workspaceRules from './erp-workspace';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
@@ -526,7 +527,12 @@ async function run(c: Ctx, x: ErpCommand) {
     case 'binFind':
       return binRules.binFind(c, x);
     case 'connections':
-      return connectionRules.connections(c);
+      return {
+        ...(await connectionRules.connections(c)),
+        whatsappSignup: whatsappSignup.signupConfig(),
+      };
+    case 'whatsappConnect':
+      return whatsappSignup.whatsappConnect(c, x);
     case 'connectionSave':
       return connectionRules.connectionSave(c, x);
     case 'connectionTest':
