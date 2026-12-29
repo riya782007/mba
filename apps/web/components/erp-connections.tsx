@@ -26,7 +26,12 @@ type Field = {
 };
 
 /** Meta's WhatsApp sign-up, when Newvora's Meta app is set up. */
-type Signup = { appId: string; configId: string; version: string };
+type Signup = {
+  appId: string;
+  configId: string;
+  version: string;
+  solutionId: string | null;
+};
 type Facebook = {
   init: (o: Record<string, unknown>) => void;
   login: (
@@ -283,7 +288,10 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
         config_id: signup.configId,
         response_type: 'code',
         override_default_response_type: true,
-        extras: { setup: {} },
+        // With a partner's solution, the partner's credit line pays.
+        extras: {
+          setup: signup.solutionId ? { solutionID: signup.solutionId } : {},
+        },
       },
     );
   };
