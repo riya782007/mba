@@ -45,7 +45,7 @@ export function PriceSettings({ v, run }: Props) {
   >('manager');
   const grants = config.grants[role] ?? [];
   return (
-    <div className="work">
+    <div className="work price-studio">
       <section>
         <div className="box">
           <div className="bar">

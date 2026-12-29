@@ -33,6 +33,7 @@ export function Import({ v, run }: Props) {
   const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
   const [preview, show] = useState<Result>();
   const [pasteVal, setPasteVal] = useState('');
+  const [hasFile, selectFile] = useState(false);
   const [migRaw, setMigRaw] = useState('');
   const [migRows, setMigRows] = useState<string[][]>([]);
   const [migPreset, setMigPreset] = useState('standard');
@@ -86,10 +87,11 @@ export function Import({ v, run }: Props) {
   return (
     <>
       <form
-        className="box"
+        className="box stock-import"
         onChange={() => show(undefined)}
         onSubmit={async (e) => {
           e.preventDefault();
+          if (hasFile && pasteVal.trim()) return;
           const f = new FormData(e.currentTarget);
           const file = f.get('file');
           const upload = file instanceof File && file.size > 0;
@@ -111,7 +113,7 @@ export function Import({ v, run }: Props) {
           );
         }}
       >
-        <h2>{t('import')}</h2>
+        <h2>{bi('Check stock before posting', 'दर्ज करने से पहले स्टॉक जाँचें')}</h2>
         <p>{t('counts')}</p>
         <div className="fields">
           <label>
@@ -123,49 +125,68 @@ export function Import({ v, run }: Props) {
           </label>
           <Field name="reason" />
         </div>
-        <label>
-          {t('file')}
-          <input name="file" type="file" accept=".csv,.xlsx" />
-        </label>
-        <a
-          download="count.csv"
-          href="data:text/csv;charset=utf-8,sku%2Crack%2Cpieces%0A"
-        >
-          {t('template')}
-        </a>
-        <label>
-          {t('paste')}
-          <textarea
-            rows={4}
-            name="paste"
-            value={pasteVal}
-            onChange={(e) => setPasteVal(e.target.value)}
-            placeholder={'sku,rack,pieces\nABC1,A1,20'}
-          />
-        </label>
-        {preview && (
-          <table>
-            <thead>
-              <tr>
-                {['sku', 'rack', 'physical', 'held', 'delta'].map((k) => (
-                  <th key={k}>{t(k)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {preview.rows.map((r, i) => (
-                <tr key={i}>
-                  <td>{r.sku}</td>
-                  <td>{r.code}</td>
-                  <td>{r.pieces}</td>
-                  <td>{r.held}</td>
-                  <td>{r.delta}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="stock-source">
+          <div>
+            <label>
+              {t('file')}
+              <input
+                name="file"
+                type="file"
+                accept=".csv,.xlsx"
+                onChange={(e) => selectFile(!!e.target.files?.length)}
+              />
+            </label>
+            <a
+              download="count.csv"
+              href="data:text/csv;charset=utf-8,sku%2Crack%2Cpieces%0A"
+            >
+              {t('template')}
+            </a>
+          </div>
+          <label>
+            {t('paste')}
+            <textarea
+              rows={4}
+              name="paste"
+              value={pasteVal}
+              onChange={(e) => setPasteVal(e.target.value)}
+              placeholder={'sku,rack,pieces\nABC1,A1,20'}
+            />
+          </label>
+        </div>
+        {hasFile && pasteVal.trim() && (
+          <p role="alert">
+            {bi(
+              'Use one source. Clear the pasted rows or remove the file.',
+              'एक स्रोत चुनें। पेस्ट की गई पंक्तियाँ या फ़ाइल हटाएँ।',
+            )}
+          </p>
         )}
-        <button className="primary">
+        {preview && (
+          <div className="count-table">
+            <table>
+              <thead>
+                <tr>
+                  {['sku', 'rack', 'physical', 'held', 'delta'].map((k) => (
+                    <th key={k}>{t(k)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows.map((r, i) => (
+                  <tr key={i}>
+                    <td>{r.sku}</td>
+                    <td>{r.code}</td>
+                    <td>{r.pieces}</td>
+                    <td>{r.held}</td>
+                    <td>{r.delta}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <button className="primary" disabled={hasFile && !!pasteVal.trim()}>
           {t(preview ? 'confirm' : 'preview')}
         </button>
       </form>

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { rackCode } from '../src/rackLabel';
+import { rackCode, savedRackCode } from '../src/rackLabel';
 it.each([
   ['2', '7', '', 'F2-R07'],
   ['1', '3', '2', 'F1-R03-B02'],
@@ -21,4 +21,14 @@ it('rejects missing floor or number', () => {
   expect(() => rackCode('G/1/2', '1', '')).toThrow('INVALID_RACK');
   expect(() => rackCode('1', '-A', '')).toThrow('INVALID_RACK');
   expect(() => rackCode('1', 'A|1', '')).toThrow('INVALID_RACK');
+});
+
+it('keeps box numbers without changing the existing rack identifier', () => {
+  expect(savedRackCode(' ', ' R005 ', '7')).toBe('R005-B07');
+  expect(savedRackCode('', 'F2-R8', 'Box 3')).toBe('F2-R8-BOX3');
+  expect(savedRackCode('', 'A1', '')).toBe('A1');
+  expect(savedRackCode('G', 'TEST-R01', 'B02')).toBe('G-TEST-R01-B02');
+  for (const invalid of ['A|1', 'A~2', '  ', 'A\n2'])
+    expect(() => savedRackCode('', invalid, '')).toThrow();
+  expect(() => savedRackCode('', 'A', 'B|1')).toThrow();
 });

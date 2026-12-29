@@ -1,3 +1,4 @@
+import { validateRollMargins } from './alignment';
 import { bagLabelCfg, bagPayload } from './bag-labels';
 import {
   dotsPerMm,
@@ -103,6 +104,7 @@ export function validateLabelBitmapJob(
     throw new Error(
       'The print nudge is outside the sticker. Reset the nudge in printer settings.',
     );
+  validateRollMargins(cfg);
   for (const row of rows)
     row.forEach((j, col) => {
       const cell = labelBitmapCell(cfg, col);

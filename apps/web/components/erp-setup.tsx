@@ -19,6 +19,7 @@ import {
 } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
+import { SymbolIcon } from './billing/symbol';
 import { BinsCard } from './erp-bins';
 import { BooksTab } from './erp-books';
 import { ChannelSalesCard } from './erp-channels';
@@ -549,6 +550,21 @@ export function ErpSetup({ org }: { org: string }) {
               aria-labelledby={`erp-group-${group.key}`}
             >
               <span id={`erp-group-${group.key}`} className="erpGroup">
+                <SymbolIcon
+                  size={15}
+                  name={
+                    (
+                      {
+                        today: 'history',
+                        sell: 'counter',
+                        buy: 'cart',
+                        stock: 'orders',
+                        money: 'methods',
+                        setup: 'settings',
+                      } as const
+                    )[group.key]
+                  }
+                />
                 {groupName[group.key]}
               </span>
               {shown.map((name) => (

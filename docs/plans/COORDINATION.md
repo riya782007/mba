@@ -73,6 +73,8 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
+Codex implemented the [store trial](../erp/store-trial.md) on `fix/store-pilot-labels`. Includes printer alignment and margin checks, interrupted carton runs, rack labels, reader diagnostics, ERP and catalogue layout, selected-shop plans and offline export tests. No migration. Real hardware, a second independent login, provider access and payment lifecycle checks remain open.
+
 Codex implemented atomic offline receipts across browser tabs on `fix/erp-offline-queue`. No migration.
 
 Codex implemented [AWS-only bill and dashboard assistance plus local shop checks](../erp/aws-assistance.md) on `feat/aws-erp-assistance`. No migration. Keep money, tax, stock and printing behind the existing reviews. Bedrock access, handwriting accuracy and printer hardware need pilot verification before release.

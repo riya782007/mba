@@ -311,3 +311,32 @@ describe('Phase A — universal barcodes, printers, DPI & jewellery tags', () =>
     expect(ruler).toContain('102.0x25mm');
   });
 });
+
+it.each(['qr', 'code128'] as const)(
+  'shows the carton ordinal even with hidden bill lines and %s codes',
+  (symbology) => {
+    const cfg = {
+      ...DEFAULT_CFG,
+      w: 80,
+      h: 30,
+      symbology,
+      show: { ...DEFAULT_CFG.show, line: false },
+    };
+    const tag = 'CARTON|SILVER|4/5';
+    const item = { ...sampleProduct, item: 'SILVER' };
+    const svg = renderLabelSvg(cfg, item, 1, '4/5', 0, tag);
+    expect(svg.match(/>4\/5</g)).toHaveLength(1);
+    expect(labelArtworkGeometry(cfg, item, 1, tag).payload).toBe(tag);
+    expect(renderLabelSvg(cfg, item, 1, '4/5')).not.toContain('>4/5<');
+    const rack = renderLabelSvg(
+      { ...cfg, show: { ...cfg.show, item: false } },
+      { ...item, item: 'A1' },
+      1,
+      undefined,
+      0,
+      'RJLOC|A1',
+    );
+    expect(rack).toContain('>A1<');
+    expect(rack).not.toMatch(/2450|1PCS/);
+  },
+);

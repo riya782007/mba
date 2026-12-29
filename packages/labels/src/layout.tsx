@@ -1,6 +1,7 @@
 import { ownPayload } from '@mba/scan';
 import { memo } from 'react';
 
+import { mediaSize, validateRollMargins } from './alignment';
 import { type BagLabel, bagLabelCfg, bagPayload } from './bag-labels';
 import { labelArtworkGeometry, renderLabelSvg } from './label-artwork';
 import { fakeLetterPool } from './label-cost-code';
@@ -107,7 +108,7 @@ export type LabelCfg = {
 export function cellBox(cfg: LabelCfg, c: number, r: number) {
   const x = cfg.left + cfg.offX + c * (cfg.w + cfg.gapX),
     y = cfg.top + cfg.offY + r * (cfg.h + cfg.gapY);
-  const limit = cfg.edgeR ?? cfg.sheetW;
+  const limit = Math.min(cfg.edgeR ?? cfg.sheetW, cfg.sheetW);
   return { x, y, w: Math.min(cfg.w, Math.round((limit - x) * 100) / 100) };
 }
 
@@ -742,7 +743,7 @@ export function upgradeLabelCfg(
     ? { ...codeOnce, output: 'browser' }
     : codeOnce;
 }
-export function validateLabelPrint(cfg: LabelCfg, jobs: Job[]) {
+export function validateLabelGeometry(cfg: LabelCfg) {
   labelHeat(cfg);
   if (
     ![cfg.w, cfg.h, cfg.qr, cfg.font].every(
@@ -791,6 +792,18 @@ export function validateLabelPrint(cfg: LabelCfg, jobs: Job[]) {
       : cfg.pad * 2 + 8 >= effectiveW)
   )
     throw new Error('Leave room for the product name beside the code');
+  validateRollMargins(cfg);
+  const lastX = cfg.offX + (cfg.cols - 1) * (cfg.w + cfg.gapX);
+  const minWidth =
+    cfg.mode === 'sheet'
+      ? cellBox(cfg, cfg.cols - 1, 0).w
+      : Math.min(cfg.w, (cfg.edgeR ?? Infinity) - lastX);
+  if (minWidth <= 0)
+    throw new Error("Labels do not fit the printer's right edge");
+  return minWidth;
+}
+export function validateLabelPrint(cfg: LabelCfg, jobs: Job[]) {
+  const minWidth = validateLabelGeometry(cfg);
   if (
     !jobs.length ||
     jobs.some(
@@ -806,13 +819,6 @@ export function validateLabelPrint(cfg: LabelCfg, jobs: Job[]) {
     throw new Error(
       'Review product names and print quantities (maximum 5000 labels)',
     );
-  const lastX = cfg.offX + (cfg.cols - 1) * (cfg.w + cfg.gapX);
-  const minWidth =
-    cfg.mode === 'sheet'
-      ? cellBox(cfg, cfg.cols - 1, 0).w
-      : Math.min(cfg.w, (cfg.edgeR ?? Infinity) - lastX);
-  if (minWidth <= 0)
-    throw new Error("Labels do not fit the printer's right edge");
   for (const j of jobs) {
     const look = j.bag ? bagLabelCfg(cfg) : cfg;
     renderLabelSvg(
@@ -1117,15 +1123,21 @@ export function PrintSheet({ cfg, jobs }: { cfg: LabelCfg; jobs: Job[] }) {
 }
 
 /**
- * Generate a 1:1 millimeter calibration ruler SVG matching one full row (`w * cols + gaps` × `h`)
+ * Generate a 1:1 calibration SVG for one full sheet or one roll row
  * so merchants can inspect printer left/right/top drift and edge clipping before a bulk print run.
  */
 export function buildAlignmentRulerSvg(cfg: LabelCfg): string {
-  const rowW =
-    cfg.driverPaper && cfg.edgeR
-      ? cfg.edgeR
-      : cfg.cols * cfg.w + Math.max(0, cfg.cols - 1) * cfg.gapX;
-  const h = cfg.h;
+  const { width: rowW, height: h } = mediaSize(cfg);
+  if (
+    !Number.isSafeInteger(cfg.cols) ||
+    cfg.cols < 1 ||
+    cfg.cols > 20 ||
+    !Number.isSafeInteger(cfg.rows) ||
+    cfg.rows < 1 ||
+    cfg.rows > 100 ||
+    ![rowW, h].every((n) => Number.isFinite(n) && n > 0 && n < 5000)
+  )
+    return '';
   const ticks: string[] = [];
   for (let x = 0; x <= rowW + 0.001; x += 1) {
     const isTen = x % 10 === 0;
@@ -1142,13 +1154,23 @@ export function buildAlignmentRulerSvg(cfg: LabelCfg): string {
     }
   }
   const boxes: string[] = [];
-  for (let c = 0; c < cfg.cols; c++) {
-    const cx = cfg.offX + c * (cfg.w + cfg.gapX);
-    const cw = Math.min(cfg.w, (cfg.edgeR ?? 1e9) - cx);
-    if (cw <= 0) continue;
-    boxes.push(
-      `<rect x="${cx.toFixed(2)}" y="${cfg.offY.toFixed(2)}" width="${cw.toFixed(2)}" height="${h.toFixed(2)}" fill="none" stroke="#000" stroke-width="0.3" stroke-dasharray="1 0.8"/>`,
-    );
+  const sheet = cfg.mode === 'sheet';
+  for (let r = 0; r < (sheet ? cfg.rows : 1); r++) {
+    for (let c = 0; c < cfg.cols; c++) {
+      const { x, y, w } = sheet
+        ? cellBox(cfg, c, r)
+        : {
+            x: cfg.offX + c * (cfg.w + cfg.gapX),
+            y: cfg.offY,
+            w: Math.min(cfg.w, rowW - cfg.offX - c * (cfg.w + cfg.gapX)),
+          };
+      if (w <= 0) continue;
+      const cx = (x + w / 2).toFixed(2),
+        cy = (y + cfg.h / 2).toFixed(2);
+      boxes.push(
+        `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${cfg.h.toFixed(2)}" fill="none" stroke="#000" stroke-width="0.2" stroke-dasharray="1 0.8"/><path transform="translate(${cx} ${cy})" d="M-2 0h4M0 -2v4" stroke="#000" stroke-width="0.2"/>`,
+      );
+    }
   }
   const spec = `${rowW.toFixed(1)}x${h}mm | ${cfg.cols}up | ${cfg.dpi ?? 203}dpi | X${cfg.offX} Y${cfg.offY}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${rowW}mm" height="${h}mm" viewBox="0 0 ${rowW} ${h}"><rect width="${rowW}" height="${h}" fill="#fff"/>${boxes.join('')}${ticks.join('')}<text x="${(rowW / 2).toFixed(2)}" y="${Math.max(8, h - 1.5).toFixed(2)}" font-family="Arial,sans-serif" font-size="2.4" font-weight="700" text-anchor="middle" fill="#000">${spec}</text></svg>`;

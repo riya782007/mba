@@ -21,34 +21,52 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
   const locale = useLocale();
   const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
   const [shops, setShops] = useState<{ id: string; name: string }[]>([]);
-  const [shop, setShop] = useState(uuid.test(wanted) ? wanted : '');
+  const [shop, setShop] = useState('');
   const [data, setData] = useState<BillingView>();
   const [error, setError] = useState(false);
 
   useEffect(() => {
+    let current = true;
     void accountRequest('/api/me/access')
       .then((r) => {
+        if (!current) return;
         const list = membership.parse(r).shops;
+        const selected = wanted ? list.find((s) => s.id === wanted) : list[0];
+        if (!selected || !uuid.test(selected.id)) {
+          setError(true);
+          return;
+        }
         setShops(list.map((s) => ({ id: s.id, name: s.name })));
-        setShop((current) =>
-          current && list.some((s) => s.id === current)
-            ? current
-            : (list[0]?.id ?? ''),
-        );
-        if (!list.length) setError(true);
+        setShop(selected.id);
       })
-      .catch(() => setError(true));
-  }, []);
+      .catch(() => {
+        if (current) setError(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [wanted]);
 
   useEffect(() => {
     if (!shop) return;
-    setData(undefined);
-    setError(false);
+    let current = true;
     void accountRequest('/api/me/plan/' + shop)
-      .then((r) => setData(billingView.parse(r)))
-      .catch(() => setError(true));
+      .then((r) => {
+        if (!current) return;
+        const result = billingView.parse(r);
+        if (result.shop.id !== shop) {
+          setError(true);
+          return;
+        }
+        setData(result);
+      })
+      .catch(() => {
+        if (current) setError(true);
+      });
+    return () => {
+      current = false;
+    };
   }, [shop]);
-
   const date = (iso: string | null) =>
     iso
       ? new Date(iso).toLocaleDateString(locale === 'hi' ? 'hi-IN' : 'en-IN', {
@@ -83,9 +101,12 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
   };
   const usageWord: Record<string, string> = {
     bills: bi('Bills made at the counter', 'काउंटर पर बने बिल'),
-    ai: bi('Bill photos read by AI', 'AI से पढ़ी गई बिल फोटो'),
-    ai_brief: bi('AI daily summaries', 'AI दैनिक सारांश'),
-    stickers: bi('Stickers printed', 'छपे स्टिकर'),
+    ai: bi(
+      'Bill reader attempts, including tests',
+      'बिल पढ़ने के प्रयास, टेस्ट सहित',
+    ),
+    ai_brief: bi('AI summary attempts', 'AI सारांश के प्रयास'),
+    stickers: bi('Purchase stickers queued', 'कतार में डाले गए खरीद स्टिकर'),
   };
 
   if (error && !data)
@@ -118,11 +139,12 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
 
   const s = data.shop;
   const [en, hi, tone] = statusWord[s.status] ?? [s.status, s.status, 'info'];
-  const live = data.subscriptions.find(
+  const now = new Date();
+  const currentPlans = data.subscriptions.filter(
     (x) =>
       x.code !== 'build' &&
       x.accessEnd &&
-      new Date(x.accessEnd) > new Date() &&
+      new Date(x.accessEnd) > now &&
       !['cancelled', 'failed', 'expired'].includes(x.status),
   );
   const behind =
@@ -130,13 +152,28 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
 
   return (
     <main className="nej standalone planPage">
+      <a className="planBack" href="/orgs">
+        ← {bi('My shops', 'मेरी दुकानें')}
+      </a>
       <header className="planHead">
         <div>
           <h1>{bi('Plan and billing', 'प्लान और बिलिंग')}</h1>
           {shops.length > 1 ? (
             <label className="planShopPick">
               <span className="srOnly">{bi('Shop', 'दुकान')}</span>
-              <select value={shop} onChange={(e) => setShop(e.target.value)}>
+              <select
+                value={shop}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (next === shop) return;
+                  setData(undefined);
+                  setError(false);
+                  setShop(next);
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('shop', next);
+                  window.history.replaceState(window.history.state, '', url);
+                }}
+              >
                 {shops.map((x) => (
                   <option key={x.id} value={x.id}>
                     {x.name}
@@ -148,7 +185,10 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
             <p className="planShopName">{s.name}</p>
           )}
         </div>
-        <a className="button primary" href="/plans">
+        <a
+          className="button primary"
+          href={'/' + locale + '/plans?shop=' + encodeURIComponent(shop)}
+        >
           {s.status === 'active'
             ? bi('Change plan', 'प्लान बदलें')
             : bi('Choose a plan', 'प्लान चुनें')}
@@ -166,26 +206,28 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
               {bi(` (${s.days} days left).`, ` (${s.days} दिन बाकी)।`)}
             </p>
           )}
-          {live && (
-            <p>
-              {t(live.code)} · {money(live.amount)}
-              {live.code === 'build' ? '' : bi(' a month', ' प्रति माह')}
-              <br />
-              {s.status === 'grace'
-                ? bi('Access stays on until ', 'सुविधा चालू रहेगी ')
-                : bi('Renews on ', 'नवीनीकरण ')}
-              <strong>
-                {date(s.status === 'grace' ? live.accessEnd : live.periodEnd)}
-              </strong>
-              {live.next
-                ? bi(`, then ${t(live.next)}.`, `, फिर ${t(live.next)}।`)
-                : '.'}
-            </p>
-          )}
+          {currentPlans.map((live) => {
+            const inPeriod = live.periodEnd && new Date(live.periodEnd) > now;
+            return (
+              <p key={live.id} className="planPeriod">
+                <b>{t(live.code)}</b> · {money(live.amount)}
+                <br />
+                {inPeriod
+                  ? bi('Period ends ', 'अवधि समाप्त ')
+                  : bi('Access until ', 'एक्सेस की अंतिम तारीख ')}
+                <strong>
+                  {date(inPeriod ? live.periodEnd : live.accessEnd)}
+                </strong>
+                {live.next
+                  ? bi(`, then ${t(live.next)}.`, `, फिर ${t(live.next)}।`)
+                  : '.'}
+              </p>
+            );
+          })}
           {s.status === 'locked' && (
             <p>
               {bi(
-                'Your trial or plan has ended. Your data is safe; choose a plan to switch the tools back on.',
+                'Your trial or plan has ended. Choose a plan to switch the tools back on.',
                 'आपका ट्रायल या प्लान खत्म हो गया है। आपका डेटा सुरक्षित है; टूल फिर चालू करने के लिए प्लान चुनें।',
               )}
             </p>
@@ -268,7 +310,7 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
           <p>
             {data.terms.accepted
               ? bi(
-                  `You agreed to the terms dated ${data.terms.accepted} on ${date(data.terms.at)}.`,
+                  `The shop accepted terms dated ${data.terms.accepted} on ${date(data.terms.at)}.`,
                   `आपने ${date(data.terms.at)} को ${data.terms.accepted} की शर्तें स्वीकार कीं।`,
                 )
               : bi(

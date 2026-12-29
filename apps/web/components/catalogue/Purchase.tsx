@@ -128,148 +128,150 @@ export function Purchases({ v, run, url }: Props & { url: string }) {
     refresh((n) => n + 1);
   };
   return (
-    <div key={epoch}>
-      {can('purchase') && (
-        <details className="box">
-          <summary>{t('purchase')}</summary>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              const rows = Array.from(
-                e.currentTarget.querySelectorAll('fieldset'),
-              ).map((_, i) => ({
-                variant: f.getAll('variant')[i],
-                rack: f.getAll('rack')[i],
-                quantity: Number(f.getAll('quantity')[i]),
-                pack: Number(f.getAll('pack')[i]),
-                cost: amount(f, 'cost' + i),
-              }));
-              void run(
-                {
-                  action: 'purchase',
-                  supplier: field(f, 'supplier'),
-                  bill: field(f, 'bill'),
-                  date: field(f, 'date'),
-                  lines: rows,
-                  tax: amount(f, 'tax'),
-                  shipping: amount(f, 'shipping'),
-                  packing: amount(f, 'packing'),
-                  adjustment: amount(f, 'adjustment'),
-                  payments: v.methods
-                    .map((m, i) => ({
-                      account: m.name,
-                      amount: amount(f, 'pay' + i),
-                    }))
-                    .filter((m) => m.amount !== 0),
-                },
-                done,
-              );
-            }}
-          >
-            <div className="fields">
-              <Field name="supplier" />
-              <Field name="bill" />
-              <Field name="date" type="date" />
-            </div>
-            <p>{t('mapping')}</p>
-            {Array.from({ length: lines }, (_, i) => (
-              <fieldset key={i} className="box">
-                <legend>
-                  {t('line')} {i + 1}
-                </legend>
-                <div className="fields">
-                  <Mapping v={v} url={url} />
-                </div>
-                <div className="fields">
-                  <Field name="quantity" type="number" value={1} />
-                  <Field name="pack" type="number" value={1} />
-                  <Field name={'cost' + i} label="unitCost" type="money" />
-                </div>
-              </fieldset>
-            ))}
-            <div className="bar">
-              <button type="button" onClick={() => count(lines + 1)}>
-                {t('addLine')}
-              </button>
-              {lines > 1 && (
-                <button type="button" onClick={() => count(lines - 1)}>
-                  {t('removeLine')}
-                </button>
-              )}
-            </div>
-            <div className="fields">
-              {['tax', 'packing', 'shipping', 'adjustment'].map((k) => (
-                <Field key={k} name={k} type="money" value="0" />
+    <div key={epoch} className="purchase-log">
+      <div className="purchase-tools">
+        {can('purchase') && (
+          <details className="box">
+            <summary>{t('purchase')}</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                const rows = Array.from(
+                  e.currentTarget.querySelectorAll('fieldset'),
+                ).map((_, i) => ({
+                  variant: f.getAll('variant')[i],
+                  rack: f.getAll('rack')[i],
+                  quantity: Number(f.getAll('quantity')[i]),
+                  pack: Number(f.getAll('pack')[i]),
+                  cost: amount(f, 'cost' + i),
+                }));
+                void run(
+                  {
+                    action: 'purchase',
+                    supplier: field(f, 'supplier'),
+                    bill: field(f, 'bill'),
+                    date: field(f, 'date'),
+                    lines: rows,
+                    tax: amount(f, 'tax'),
+                    shipping: amount(f, 'shipping'),
+                    packing: amount(f, 'packing'),
+                    adjustment: amount(f, 'adjustment'),
+                    payments: v.methods
+                      .map((m, i) => ({
+                        account: m.name,
+                        amount: amount(f, 'pay' + i),
+                      }))
+                      .filter((m) => m.amount !== 0),
+                  },
+                  done,
+                );
+              }}
+            >
+              <div className="fields">
+                <Field name="supplier" />
+                <Field name="bill" />
+                <Field name="date" type="date" />
+              </div>
+              <p>{t('mapping')}</p>
+              {Array.from({ length: lines }, (_, i) => (
+                <fieldset key={i} className="box">
+                  <legend>
+                    {t('line')} {i + 1}
+                  </legend>
+                  <div className="fields">
+                    <Mapping v={v} url={url} />
+                  </div>
+                  <div className="fields">
+                    <Field name="quantity" type="number" value={1} />
+                    <Field name="pack" type="number" value={1} />
+                    <Field name={'cost' + i} label="unitCost" type="money" />
+                  </div>
+                </fieldset>
               ))}
-            </div>
-            {can('payment') && (
-              <>
-                <h2>{t('payment')}</h2>
-                <div className="fields">
-                  {v.methods.map((m, i) => (
-                    <label key={i}>
-                      {m.name}
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        name={'pay' + i}
-                        defaultValue="0"
-                      />
-                    </label>
-                  ))}
-                </div>
-              </>
-            )}
-            <label>
-              <input type="checkbox" required />
-              {t('verify')}
-            </label>
-            <button className="primary">{t('post')}</button>
-          </form>
-        </details>
-      )}
-      {can('openReturn') && (
-        <details className="box">
-          <summary>{t('openReturn')}</summary>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              void run(
-                {
-                  action: 'openReturn',
-                  supplier: field(f, 'supplier'),
-                  variant: field(f, 'variant'),
-                  rack: field(f, 'rack'),
-                  pieces: number(f, 'pieces'),
-                  credit: amount(f, 'credit'),
-                  reason: field(f, 'reason'),
-                },
-                done,
-              );
-            }}
-          >
-            <div className="fields">
-              <Field name="supplier" />
-              <Mapping v={v} url={url} />
-            </div>
-            <div className="fields">
-              <Field name="pieces" type="number" />
-              <Field name="credit" type="money" />
-              <Field name="reason" />
-            </div>
-            <button>{t('supplierReturn')}</button>
-          </form>
-        </details>
-      )}
+              <div className="bar">
+                <button type="button" onClick={() => count(lines + 1)}>
+                  {t('addLine')}
+                </button>
+                {lines > 1 && (
+                  <button type="button" onClick={() => count(lines - 1)}>
+                    {t('removeLine')}
+                  </button>
+                )}
+              </div>
+              <div className="fields">
+                {['tax', 'packing', 'shipping', 'adjustment'].map((k) => (
+                  <Field key={k} name={k} type="money" value="0" />
+                ))}
+              </div>
+              {can('payment') && (
+                <>
+                  <h2>{t('payment')}</h2>
+                  <div className="fields">
+                    {v.methods.map((m, i) => (
+                      <label key={i}>
+                        {m.name}
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          name={'pay' + i}
+                          defaultValue="0"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
+              <label>
+                <input type="checkbox" required />
+                {t('verify')}
+              </label>
+              <button className="primary">{t('post')}</button>
+            </form>
+          </details>
+        )}
+        {can('openReturn') && (
+          <details className="box">
+            <summary>{t('openReturn')}</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                void run(
+                  {
+                    action: 'openReturn',
+                    supplier: field(f, 'supplier'),
+                    variant: field(f, 'variant'),
+                    rack: field(f, 'rack'),
+                    pieces: number(f, 'pieces'),
+                    credit: amount(f, 'credit'),
+                    reason: field(f, 'reason'),
+                  },
+                  done,
+                );
+              }}
+            >
+              <div className="fields">
+                <Field name="supplier" />
+                <Mapping v={v} url={url} />
+              </div>
+              <div className="fields">
+                <Field name="pieces" type="number" />
+                <Field name="credit" type="money" />
+                <Field name="reason" />
+              </div>
+              <button>{t('supplierReturn')}</button>
+            </form>
+          </details>
+        )}
+      </div>
       {error ? (
         <p>{t('error')}</p>
       ) : !docs ? (
         <p>{t('loading')}</p>
       ) : !docs.documents.length ? (
-        <p>{t('empty')}</p>
+        <p className="empty">{t('empty')}</p>
       ) : (
         docs.documents.map((d) => (
           <details className="box" key={d.id}>

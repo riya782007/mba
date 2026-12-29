@@ -27,11 +27,13 @@ const paise = (amountMinor: number) =>
   format({ currency: 'INR', amountMinor: BigInt(amountMinor) });
 
 export function PlansShowcase({
+  wanted = '',
   data,
   busy,
   notice,
   send,
 }: {
+  wanted?: string;
   data: MembershipData;
   busy: boolean;
   notice: React.ReactNode;
@@ -43,7 +45,7 @@ export function PlansShowcase({
 
   const [large, setLarge] = useState(false);
   const [sfx, setSfx] = useState(true);
-  const [shopId, setShopId] = useState(data.shops[0]?.id ?? '');
+  const [shopId, setShopId] = useState(wanted || data.shops[0]?.id || '');
   const [weeklyBills, setWeeklyBills] = useState(8);
   const [dailyCounter, setDailyCounter] = useState(18);
   const [dailySales, setDailySales] = useState(42000);
@@ -55,8 +57,7 @@ export function PlansShowcase({
     setSfx(isSfxEnabled());
   }, []);
 
-  const shop: ShopView | undefined =
-    data.shops.find((s) => s.id === shopId) ?? data.shops[0];
+  const shop: ShopView | undefined = data.shops.find((s) => s.id === shopId);
   const roi = computeTraderRoi({
     weeklyPurchaseBills: weeklyBills,
     dailyCounterBills: dailyCounter,
@@ -77,7 +78,7 @@ export function PlansShowcase({
   }
 
   function startPlan(code: Checkout['code']) {
-    if (!shop) return;
+    if (!shop?.owner || busy) return;
     const price = livePrice(code);
     if (!price) return;
     if (!agreed) {
@@ -86,7 +87,7 @@ export function PlansShowcase({
       agreeBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
-    playSfx('success');
+    playSfx('tap');
     void send({
       shop: shop.id,
       code: price.code,
@@ -95,6 +96,18 @@ export function PlansShowcase({
     });
   }
 
+  if (wanted && !shop)
+    return (
+      <main className="nej standalone plansHub">
+        <p role="alert">
+          {bi(
+            'This shop is unavailable. Open your shop to choose a plan.',
+            'यह दुकान उपलब्ध नहीं है। प्लान चुनने के लिए अपनी दुकान खोलें।',
+          )}
+        </p>
+        <a href="/orgs">{bi('My shop', 'मेरी दुकान')}</a>
+      </main>
+    );
   return (
     <main className={'nej standalone plansHub' + (large ? ' large' : '')}>
       <header className="plansTopBar">
@@ -117,10 +130,16 @@ export function PlansShowcase({
             <label className="plansShopPick">
               <span className="srOnly">{bi('Shop', 'दुकान')}</span>
               <select
+                disabled={busy}
                 value={shop?.id ?? ''}
                 onChange={(e) => {
                   playSfx('tap');
+                  setAgreed(false);
+                  setNeedsAgree(false);
                   setShopId(e.target.value);
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('shop', e.target.value);
+                  window.history.replaceState(window.history.state, '', url);
                 }}
               >
                 {data.shops.map((s) => (
@@ -485,9 +504,7 @@ export function PlansShowcase({
               decoding="async"
             />
             <div>
-              <span className="tierBadge">
-                {bi('Storefront Upsell · P4', 'वेबसाइट अपसेल · P4')}
-              </span>
+              <span className="tierBadge">{t('website')}</span>
               <h2>
                 {bi(
                   'Launch Retail + B2B Wholesale Website on Your Domain',
@@ -502,7 +519,11 @@ export function PlansShowcase({
               </p>
               <div className="upsellNums">
                 <span>
-                  <b>{buildPrice ? paise(buildPrice.net) : '₹15,000'}</b>{' '}
+                  <b>
+                    {buildPrice
+                      ? paise(buildPrice.net)
+                      : bi('Ask for price', 'कीमत पूछें')}
+                  </b>{' '}
                   {buildPrice && buildPrice.amount !== buildPrice.net
                     ? bi(
                         'one-time custom setup (+18% GST)',
@@ -511,7 +532,12 @@ export function PlansShowcase({
                     : bi('one-time custom setup', 'एक बार सेटअप शुल्क')}
                 </span>
                 <span>
-                  <b>{websitePrice ? paise(websitePrice.net) : '₹2,000'}</b>/
+                  <b>
+                    {websitePrice
+                      ? paise(websitePrice.net)
+                      : bi('Ask for price', 'कीमत पूछें')}
+                  </b>
+                  /
                   {bi(
                     'month hosting & live catalogue sync',
                     'माह होस्टिंग व लाइव सिंक',
@@ -574,8 +600,8 @@ export function PlansShowcase({
                   <h3>{t('erp_suite')}</h3>
                   <p>
                     {bi(
-                      'The ERP plus AI labels, counter billing and catalogue stock.',
-                      'ERP के साथ AI लेबल, काउंटर बिलिंग और कैटलॉग स्टॉक।',
+                      'Includes AI labels, counter billing and catalogue stock. Website access is sold separately.',
+                      'ERP के साथ AI लेबल, काउंटर बिलिंग और कैटलॉग स्टॉक। वेबसाइट अलग से लें।',
                     )}
                   </p>
                   <strong>{paise(suitePrice.amount)}</strong>

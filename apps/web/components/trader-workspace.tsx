@@ -69,7 +69,13 @@ export function TraderWorkspace({
             <div className="traderHeadActions">
               <a
                 className="action-secondary"
-                href={shop.status === 'active' ? '/account/plan' : '/plans'}
+                href={
+                  '/' +
+                  locale +
+                  (shop.status === 'active' ? '/account/plan' : '/plans') +
+                  '?shop=' +
+                  encodeURIComponent(shop.id)
+                }
                 onClick={() => playSfx('tap')}
               >
                 {shop.status === 'active'

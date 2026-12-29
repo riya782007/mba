@@ -476,6 +476,27 @@ export function sheetOverflow(cfg: RackLabelCfg): string | null {
         '. Reduce columns/rows, size or margins.'
     : null;
 }
+// A stand-alone code is already printed on some shops' shelves. Preserve
+// its spelling and leading zeros. Structured codes use the floor/rack grammar.
+export function savedRackCode(floor: string, rack: string, box: string) {
+  if (floor.trim()) return rackCode(floor, rack, box);
+  const plain = rack.trim();
+  if (!plain || /[~|\p{Cc}]/u.test(plain))
+    throw new Error('INVALID_RACK_INPUT');
+  const code = box.trim() ? plain + '-' + boxCode(box) : plain;
+  if (code.length > 80) throw new Error('INVALID_RACK_INPUT');
+  return code;
+}
+function boxCode(box: string) {
+  const value = box
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .replace(/^B(?=\d)/, '')
+    .replace(/^0+(?=\d)/, '');
+  if (!/^[A-Z0-9](?:[A-Z0-9-]{0,14}[A-Z0-9])?$/.test(value))
+    throw new Error('INVALID_RACK');
+  return /^\d+$/.test(value) ? 'B' + value.padStart(2, '0') : value;
+}
 export function rackCode(floor: string, rack: string, box: string) {
   // Shops type racks the way they label them: "R1", "A-12", "TEST-R01", "B7".
   // A leading F/R/B before digits is the shop's own prefix, so it is dropped
@@ -490,16 +511,15 @@ export function rackCode(floor: string, rack: string, box: string) {
       .replace(/^0+(?=\d)/, '');
   const f = clean(floor, 'F'),
     r = clean(rack, 'R'),
-    b = clean(box, 'B');
+    b = box.trim() ? boxCode(box) : '';
   const ok = (v: string) => /^[A-Z0-9](?:[A-Z0-9-]{0,14}[A-Z0-9])?$/.test(v);
-  if (!f || !r || !ok(f) || !ok(r) || (b !== '' && !ok(b)))
-    throw new Error('INVALID_RACK');
+  if (!f || !r || !ok(f) || !ok(r)) throw new Error('INVALID_RACK');
   const numbered = (prefix: string, v: string) =>
     /^\d+$/.test(v) ? prefix + v.padStart(2, '0') : v;
   return [
     f === 'G' || f === 'GD' || !/^\d+$/.test(f) ? f : 'F' + f,
     numbered('R', r),
-    b && numbered('B', b),
+    b,
   ]
     .filter(Boolean)
     .join('-');

@@ -11,6 +11,7 @@ import {
   LabelView,
   layout,
   listQzPrinters,
+  mediaSize,
   PRESETS,
   printQzRaw,
   printWebSerialRaw,
@@ -20,10 +21,12 @@ import {
   PROFILE_SHOW_FIELD_KEYS,
   stickerProof,
   validateLabelBitmapJob,
+  validateLabelGeometry,
 } from '@mba/labels';
 import { useEffect, useMemo, useState } from 'react';
 
 import { playSfx } from '../../lib/sfx';
+import { AlignmentGuide } from './alignment-guide';
 import { StickerReference } from './sticker-reference';
 type ShowFieldKey = (typeof PROFILE_SHOW_FIELD_KEYS)[number];
 
@@ -232,7 +235,8 @@ export function LabelStudio({
           ),
         };
       if (liveCfg.transport !== 'browser') {
-        if (liveCfg.protocol === 'prn')
+        if (liveCfg.protocol === 'prn') {
+          validateLabelGeometry(liveCfg);
           return {
             message: bi(
               'Check custom PRN output on the actual printer.',
@@ -240,6 +244,7 @@ export function LabelStudio({
             ),
             custom: true,
           };
+        }
         validateLabelBitmapJob(liveCfg, [sampleJob]);
       }
       return stickerProof(liveCfg, sampleJob);
@@ -249,7 +254,9 @@ export function LabelStudio({
       };
     }
   }, [liveCfg, sampleJob, locale, samplePack]);
-  const blocked = 'message' in result && !result.custom;
+  const blocked =
+    ('message' in result && !result.custom) ||
+    !profileSchema.safeParse(draft).success;
   useEffect(() => scan(''), [liveCfg, trial, samplePack]);
   const rulerSvg = useMemo(() => buildAlignmentRulerSvg(liveCfg), [liveCfg]);
 
@@ -281,6 +288,11 @@ export function LabelStudio({
   };
 
   const printCalibrationRuler = () => {
+    const paper = mediaSize(liveCfg);
+    if (!rulerSvg) return;
+    const pageSize = liveCfg.driverPaper
+      ? ''
+      : `size:${paper.width}mm ${paper.height}mm;`;
     const popup = window.open('', '_blank', 'width=680,height=380');
     if (!popup) {
       onSay(
@@ -292,7 +304,7 @@ export function LabelStudio({
       return;
     }
     popup.document.write(
-      `<!doctype html><html><head><title>Calibration Ruler</title><style>@page{margin:0}body{margin:0;background:#fff;display:flex;align-items:flex-start;justify-content:flex-start}</style></head><body>${rulerSvg}<script>window.onload=()=>{window.print();}</script></body></html>`,
+      `<!doctype html><html><head><title>Calibration Ruler</title><style>@page{${pageSize}margin:0}html,body{margin:0;padding:0;background:#fff}svg{display:block;max-width:none;${liveCfg.driverPaper ? 'overflow:hidden;' : ''}}</style></head><body>${rulerSvg}<script>window.onload=()=>{window.print();}</script></body></html>`,
     );
     popup.document.close();
   };
@@ -390,7 +402,7 @@ export function LabelStudio({
           >
             {rulerPreview ? (
               <div
-                style={{ width: `${liveCfg.w}mm`, height: `${liveCfg.h}mm` }}
+                className="grid-preview"
                 dangerouslySetInnerHTML={{ __html: rulerSvg }}
               />
             ) : (
@@ -419,7 +431,10 @@ export function LabelStudio({
                   'Fine bars. Use a wider sticker or test carefully.',
                   'पतली रेखाएँ। बड़ा स्टिकर चुनें या जाँचें।',
                 )
-              : bi('Sample fits', 'सैंपल फिट है')}{' '}
+              : bi(
+                  'Artwork fits · test on paper',
+                  'डिज़ाइन फिट है · प्रिंट जाँचें',
+                )}{' '}
             · {result.moduleDots} {bi('dots per module', 'डॉट प्रति मॉड्यूल')}
           </p>
         )}
@@ -560,6 +575,15 @@ export function LabelStudio({
           });
         }}
       >
+        <AlignmentGuide
+          key={counter + draft.preset + draft.transport}
+          cfg={liveCfg}
+          draft={draft}
+          patch={patch}
+          print={printCalibrationRuler}
+          sample={sampleJob}
+          locale={locale}
+        />
         {draft.symbology === 'ean13' && (
           <p className="sm">
             {bi(
@@ -764,7 +788,7 @@ export function LabelStudio({
             X mm
             <input
               type="number"
-              step="0.1"
+              step="0.01"
               min={-10}
               max={15}
               value={draft.offX}
@@ -776,7 +800,7 @@ export function LabelStudio({
             Y mm
             <input
               type="number"
-              step="0.1"
+              step="0.01"
               min={-10}
               max={15}
               value={draft.offY}
@@ -837,7 +861,7 @@ export function LabelStudio({
           draft.shape === 'dumbbell' ||
           draft.disguise === 'wrap' ||
           draft.disguise === 'cipher') && (
-          <details open style={{ marginBlock: '10px' }}>
+          <details style={{ marginBlock: '10px' }}>
             <summary>
               {bi(
                 'Custom geometry, tag wings & disguise settings',
@@ -851,7 +875,7 @@ export function LabelStudio({
                     Width (mm)
                     <input
                       type="number"
-                      step="0.1"
+                      step="0.01"
                       min={10}
                       max={200}
                       value={draft.customW ?? liveCfg.w}
@@ -864,7 +888,7 @@ export function LabelStudio({
                     Height (mm)
                     <input
                       type="number"
-                      step="0.1"
+                      step="0.01"
                       min={8}
                       max={300}
                       value={draft.customH ?? liveCfg.h}
@@ -903,7 +927,7 @@ export function LabelStudio({
                     Gap X (mm)
                     <input
                       type="number"
-                      step="0.1"
+                      step="0.01"
                       min={0}
                       max={30}
                       value={draft.customGapX ?? liveCfg.gapX}
@@ -916,7 +940,7 @@ export function LabelStudio({
                     Gap Y (mm)
                     <input
                       type="number"
-                      step="0.1"
+                      step="0.01"
                       min={0}
                       max={30}
                       value={draft.customGapY ?? liveCfg.gapY}
@@ -932,7 +956,7 @@ export function LabelStudio({
                   Printable head (mm)
                   <input
                     type="number"
-                    step="0.1"
+                    step="0.01"
                     min={10}
                     max={150}
                     value={draft.printableW ?? liveCfg.printableW ?? 42}
@@ -948,7 +972,7 @@ export function LabelStudio({
                     Fold bridge neck (mm)
                     <input
                       type="number"
-                      step="0.1"
+                      step="0.01"
                       min={2}
                       max={30}
                       value={draft.neckW ?? liveCfg.neckW ?? 6}
