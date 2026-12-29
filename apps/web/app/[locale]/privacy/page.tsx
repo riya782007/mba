@@ -4,7 +4,7 @@ export const metadata = { title: 'Privacy policy · Newvora' };
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="26 December 2026">
+    <LegalPage title="Privacy policy" updated="29 December 2026">
       <p>
         This policy explains what Newvora collects, why, and the choices you
         have. It follows India&rsquo;s Digital Personal Data Protection Act,
@@ -29,7 +29,18 @@ export default function Privacy() {
       <h2>Who processes it</h2>
       <ul>
         <li>
-          Amazon Web Services (India) for sign-in, files and AI bill reading.
+          Amazon Web Services (India) for sign-in, files and the default AI
+          reader.
+        </li>
+        <li>
+          With the shop owner&rsquo;s permission, Google Gemini, DeepSeek,
+          OpenAI, Groq or Meta Llama can process data outside India. Selected
+          bill readers can receive bill images, amounts and draft rows. A backup
+          reader receives the photo if the first reading fails. The dashboard
+          has a separate selection for questions and topic names or summary
+          figures and store codes. Provider terms vary, including training use
+          on some free plans. Avoid personal details and use redacted bills.
+          Owners can change these choices in Labels settings.
         </li>
         <li>Neon and Vercel for the database and the app.</li>
         <li>

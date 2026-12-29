@@ -49,7 +49,12 @@ import { databaseToken } from './console';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { audit, type Context, platformId, trial } from './shop';
-import { photos, resolveVisionOrder } from './vision';
+import {
+  availableReaders,
+  configuration,
+  photos,
+  resolveVisionOrder,
+} from './vision';
 const fail = (code: string, status = 422): never => {
   throw new AccountProblem(status, code);
 };
@@ -171,7 +176,8 @@ async function device(tx: ScopedTransaction, counter: string) {
 }
 async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
   const { can, config, version, tx, user, name } = s;
-  const providers = resolveVisionOrder();
+  const providers = availableReaders();
+  const active = resolveVisionOrder(config.readers);
   const racks = (
     await tx.execute(sql`select code from rack order by code limit 500`)
   ).rows;
@@ -215,7 +221,8 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     margin: can.read || can.save ? config.margin : null,
     ...(can.read
       ? {
-          reader: !providers.length
+          activeReaders: active,
+          reader: !active.length
             ? 'off'
             : s.level !== 'full' || !config.consent
               ? 'consent'
@@ -227,6 +234,9 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
           config,
           coded: !!s.key,
           providers,
+          readerModels: Object.fromEntries(
+            providers.map((p) => [p, configuration(p, providers)?.model]),
+          ),
         }
       : {}),
     racks,

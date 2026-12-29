@@ -291,3 +291,16 @@ it('keeps a confirmed vendor but makes conflicting bill identities manual', asyn
     date: null,
   });
 });
+
+it('accepts numeric paper serials without stripping article or Hindi serial zeros', async () => {
+  const result = await readBill(photo, ['deepseek'], async () => ({
+    lines: [
+      { ...line, sr: 1, article: '0002' },
+      { ...line, sr: '०२', article: '003' },
+    ],
+  }));
+  expect(result.lines.map((row) => [row.sr, row.article])).toEqual([
+    ['1', '0002'],
+    ['०२', '003'],
+  ]);
+});

@@ -156,8 +156,8 @@ export function InvoicePhoto({
           </a>
           <p>
             {bi(
-              'Uses your AI Labels allowance and shop consent. Bedrock reads the photo and checks the draft. No stock or labels are created.',
-              'AI लेबल्स की सीमा और दुकान की सहमति लागू है। Bedrock फ़ोटो और ड्राफ़्ट की जाँच करता है। स्टॉक या लेबल नहीं बनते।',
+              'Uses your AI Labels allowance and shop consent. The readers selected in Labels may receive the photo. Check the draft. No stock or labels are created.',
+              'AI लेबल्स की सीमा और दुकान की सहमति लागू है। लेबल्स में चुने गए रीडर को फ़ोटो जा सकती है। ड्राफ़्ट जाँचें। स्टॉक या लेबल नहीं बनते।',
             )}
           </p>
           <button
@@ -194,7 +194,7 @@ export function InvoicePhoto({
           >
             {busy
               ? bi('Reading…', 'पढ़ रहे हैं…')
-              : bi('Read with Bedrock', 'Bedrock से पढ़ें')}
+              : bi('Read invoice photo', 'बिल फ़ोटो पढ़ें')}
           </button>
         </>
       )}

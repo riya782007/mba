@@ -6,9 +6,9 @@
 
 ## Current runtime
 
-[Shop assistance and AWS rollout](erp/aws-assistance.md) describes the AWS-only policy.
+[Shop assistance and AWS rollout](erp/aws-assistance.md) describes shop permissions, provider setup, sample tests and manual review.
 Earlier account status, pricing, credits and comparisons below are historical and unverified.
-The bill reader and dashboard have no external fallback.
+A shop owner may choose backup bill readers. The dashboard uses a single, independently selected provider.
 
 ## 1. Historical provider comparison
 
@@ -24,8 +24,8 @@ The bill reader and dashboard have no external fallback.
 
 ## 2. Reader configuration
 
-[The photo service](../apps/api/src/vision.ts) accepts only an explicit Bedrock configuration.
-Legacy API keys and `AI_PHOTO_ORDER` have no effect. If access fails, use manual review.
+[The photo service](../apps/api/src/vision.ts) defaults to Bedrock. [External adapters](../apps/api/src/shop-ai.ts) require explicit server and shop approval.
+`AI_PHOTO_ORDER` orders menu options only. Adding `DEEPSEEK_API_KEY` enables the DeepSeek option after deployment. If access fails, use manual review.
 
 ## 3. Legitimate Free-Tier Providers from GitHub `free-api-key` Ecosystem
 

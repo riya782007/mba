@@ -23,6 +23,12 @@ import { v7 } from 'uuid';
 import { AccountProblem } from './errors';
 import type { Shop } from './purchases';
 import { audit } from './shop';
+import {
+  externalConfig,
+  externalOrder,
+  invokeShopAi,
+  ProviderFailure,
+} from './shop-ai';
 
 type Run = <T>(work: (s: Shop) => Promise<T>) => Promise<T>;
 // https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html
@@ -39,10 +45,15 @@ function boundedMs(raw: string | undefined, fallback: number) {
   return Number.isSafeInteger(n) && n >= 5000 && n <= 280000 ? n : fallback;
 }
 
-// A previous deployment may still have other providers' credentials. Neither a
-// bill, a crop, a proofread nor the owner's diagnostic may use those credentials.
-export function configuration(p: Vision) {
-  if (p !== 'bedrock' || process.env.AI_PROVIDER !== 'bedrock') return;
+// An existing consent record mentions AWS alone. Never expand that scope
+// merely because a key was added to the deployment.
+export function configuration(
+  p: Vision,
+  approved: readonly Vision[] = ['bedrock'],
+) {
+  if (!approved.includes(p)) return;
+  if (p !== 'bedrock') return externalConfig(p);
+  if (process.env.AI_PROVIDER !== 'bedrock') return;
   const price = Number(process.env.LABEL_BEDROCK_PAISE_PER_MILLION ?? 12000);
   if (!Number.isSafeInteger(price) || price < 1 || price > 1000000000) return;
   try {
@@ -52,8 +63,26 @@ export function configuration(p: Vision) {
     return;
   }
 }
-export function resolveVisionOrder(): Vision[] {
-  return configuration('bedrock') ? ['bedrock'] : [];
+export function resolveVisionOrder(
+  approved: readonly Vision[] = ['bedrock'],
+): Vision[] {
+  return [...new Set(approved)].filter((p) => configuration(p, approved));
+}
+
+export function availableReaders() {
+  const ranked = (process.env.AI_PHOTO_ORDER ?? '')
+    .toLowerCase()
+    .split(/[,>\s]+/);
+  const order = ranked.flatMap((name) =>
+    externalOrder.filter((p) => p === name),
+  );
+  // Only the shop may authorise a reader. This order is for the settings menu.
+  return resolveVisionOrder([
+    ...order,
+    'deepseek',
+    ...externalOrder,
+    'bedrock',
+  ]);
 }
 export async function cleanPhoto(data: string) {
   const image = sharp(Buffer.from(data, 'base64'), {
@@ -103,6 +132,7 @@ export function paidAllowance(configLimit: number) {
 }
 
 export function failureReason(error: unknown) {
+  if (error instanceof ProviderFailure) return error.reason;
   if (!(error instanceof AiError)) return 'network_error';
   switch (error.code) {
     case 'AI_TIMEOUT':
@@ -121,6 +151,8 @@ function consent(s: Shop) {
 }
 async function reserve(s: Shop, p: Vision, model: string) {
   consent(s);
+  if (!resolveVisionOrder(s.config.readers).includes(p))
+    return fail('AI_CONSENT_REQUIRED', 403);
   const { org, user, tx } = s;
   const period = (
     await tx.execute<{ trial: boolean; used: number }>(sql`
@@ -146,22 +178,33 @@ async function vision(
   image: Buffer,
   expected: number,
   test: boolean,
+  enabled: Vision[],
 ) {
-  const enabled = resolveVisionOrder(),
-    deadline = boundedMs(process.env.AI_DEADLINE_MS, 75000),
+  const deadline = Math.min(
+      75000,
+      boundedMs(process.env.AI_DEADLINE_MS, 75000),
+    ),
     signal = AbortSignal.timeout(deadline),
     // One slow provider must not use up the whole reading time.
     perProvider = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000);
   const reasons: Partial<Record<Vision, string>> = {};
 
+  let accepted: Vision | undefined;
+  let stop = false;
+  let attempts = 0;
   const send = async (a: Attempt) => {
-    const cfg = configuration(a.provider);
+    // Route to a backup only if the first pass failed. Never distribute
+    // the draft or detail strips to more services after one reader worked.
+    if (stop || (accepted && a.provider !== accepted) || attempts >= 7)
+      return null;
+    const cfg = configuration(a.provider, enabled);
     if (!cfg) return null;
     // A reader that timed out or refused on this bill is not asked again for it.
     const before = reasons[a.provider];
-    if (before && before !== 'unreadable_reply') return null;
+    if (before) return null;
     if (signal.aborted) return fail('AI_TIMEOUT', 504);
     const id = await run((s) => reserve(s, a.provider, cfg.model));
+    attempts++;
     const start = Date.now();
     let tokens = 0,
       body: unknown = null,
@@ -171,23 +214,36 @@ async function vision(
       AbortSignal.timeout(perProvider),
     ]);
     try {
-      const result = await invokeBedrockVision({
-        imageBase64: a.image,
-        contextImageBase64: a.contextImage,
-        prompt: a.prompt,
-        signal: attemptSignal,
-      });
+      const result =
+        a.provider === 'bedrock'
+          ? await invokeBedrockVision({
+              imageBase64: a.image,
+              contextImageBase64: a.contextImage,
+              prompt: a.prompt,
+              signal: attemptSignal,
+            })
+          : await invokeShopAi(a.provider, {
+              prompt: a.prompt,
+              images: a.contextImage ? [a.contextImage, a.image] : [a.image],
+              signal: attemptSignal,
+              maxTokens: test ? 1000 : 8192,
+            });
       tokens = result.tokens;
       body = parseAiJson(result.text);
       ok = billDraft.safeParse(body).success;
+      if (ok) accepted = a.provider;
       reasons[a.provider] = ok ? undefined : 'unreadable_reply';
     } catch (error) {
       reasons[a.provider] = attemptSignal.aborted
         ? 'timed_out'
         : failureReason(error);
+      if (reasons[a.provider] === 'blocked') stop = true;
     }
     const ms = Date.now() - start,
-      cost = Number((BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n);
+      cost =
+        cfg.price === null || !tokens
+          ? null
+          : Number((BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n);
     await run(async ({ tx }) => {
       await tx.execute(
         sql`update ai_call set status=${ok ? 'ok' : 'failed'},tokens=${tokens},ms=${ms},cost_paise=${cost} where id=${id}`,
@@ -197,7 +253,7 @@ async function vision(
       );
     });
     if (signal.aborted) return fail('AI_TIMEOUT', 504);
-    return body;
+    return ok ? body : null;
   };
   if (!enabled.length) return fail('AI_UNAVAILABLE');
   const data = image.toString('base64');
@@ -235,14 +291,26 @@ async function vision(
     }),
   );
   try {
-    return await readBill({ image: data, strips, expected }, enabled, send);
+    const draft = await readBill(
+      { image: data, strips, expected },
+      enabled,
+      send,
+    );
+    return { ...draft, reader: accepted, attempts };
   } catch (err) {
     if (err instanceof AccountProblem) throw err;
     // Preserve a safe, actionable reason when the primary pass failed.
-    if (err instanceof Error && err.message === 'AI_BEDROCK') {
-      switch (reasons.bedrock) {
+    if (
+      err instanceof Error &&
+      err.message === 'AI_' + enabled.join('_').toUpperCase()
+    ) {
+      const failures = Object.values(reasons);
+      if (failures.includes('unreadable_reply'))
+        return fail('AI_READER_UNREADABLE', 422);
+      switch (failures.at(-1)) {
         case 'timed_out':
           return fail('AI_TIMEOUT', 504);
+        case 'out_of_credit_or_busy':
         case 'busy':
           return fail('AI_READER_BUSY', 429);
         case 'unreadable_reply':
@@ -283,7 +351,18 @@ export async function photos(
     let kept = false;
     const ref = await run(async (s) => {
       const { org, user, tx } = s;
-      if (x.action === 'read' || x.action === 'probe') consent(s);
+      let readers: Vision[] = [];
+      if (x.action === 'read' || x.action === 'probe') {
+        consent(s);
+        readers = resolveVisionOrder(s.config.readers);
+        if (x.action === 'probe') {
+          const selected = x.provider ?? readers[0];
+          if (selected && !readers.includes(selected))
+            return fail('AI_CONSENT_REQUIRED', 403);
+          readers = selected ? [selected] : [];
+        }
+        if (!readers.length) return fail('AI_UNAVAILABLE');
+      }
       if (x.action !== 'probe' && !inline && !bucket)
         return fail('STORAGE_UNAVAILABLE');
       const object = 'org/' + org.toLowerCase() + '/bills/' + id + '.jpg';
@@ -315,7 +394,7 @@ export async function photos(
             sql`update purchase_photo set keep=${x.keep},updated_at=now(),updated_by=${user},version=version+1 where id=${id}`,
           );
       }
-      return { Bucket: bucket, Key: object };
+      return { storage: { Bucket: bucket, Key: object }, readers };
     });
     if (x.action === 'keep') return { ok: true };
     if (inline)
@@ -324,6 +403,7 @@ export async function photos(
         await cleanPhoto(inline).catch(() => fail('INVALID_PHOTO', 422)),
         x.action === 'read' ? x.expected : 0,
         false,
+        ref.readers,
       );
     if (x.action === 'probe') {
       const sample = await sharp(
@@ -333,7 +413,7 @@ export async function photos(
       )
         .jpeg()
         .toBuffer();
-      return vision(run, sample, 1, true);
+      return vision(run, sample, 1, true, ref.readers);
     }
     if (x.action === 'upload') {
       const data = await cleanPhoto(x.data).catch(() =>
@@ -342,7 +422,7 @@ export async function photos(
       await client
         .send(
           new PutObjectCommand({
-            ...ref,
+            ...ref.storage,
             ContentType: 'image/jpeg',
             Body: data,
             ServerSideEncryption: 'AES256',
@@ -356,7 +436,7 @@ export async function photos(
       });
       return { id };
     }
-    const command = new GetObjectCommand(ref);
+    const command = new GetObjectCommand(ref.storage);
     if (x.action === 'photo')
       return {
         keep: kept,
@@ -371,6 +451,7 @@ export async function photos(
       Buffer.from(await object.Body.transformToByteArray()),
       x.expected,
       false,
+      ref.readers,
     );
   }
   return undefined;

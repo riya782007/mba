@@ -84,7 +84,7 @@ test('invoice photo prepares a partial receipt only after checking quantities an
     buffer: Buffer.from(data, 'base64'),
   });
   const compare = async () => {
-    await page.getByRole('button', { name: 'Read with Bedrock' }).click();
+    await page.getByRole('button', { name: 'Read invoice photo' }).click();
     await page.getByRole('button', { name: 'Compare as pieces' }).click();
   };
   await compare();

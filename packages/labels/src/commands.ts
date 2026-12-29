@@ -17,9 +17,21 @@ export const actions = [
   'cost.view',
 ] as const;
 export type Permission = (typeof actions)[number];
+export const shopReader = z.enum([
+  'bedrock',
+  'gemini',
+  'deepseek',
+  'openai',
+  'groq',
+  'meta',
+]);
+export type ShopReader = z.infer<typeof shopReader>;
 export const settings = z.strictObject({
   margin: z.int().min(0).max(1000).nullable(),
   consent: z.boolean(),
+  // Older shops authorised AWS alone. Other readers require a new owner choice.
+  readers: z.array(shopReader).min(1).max(6).optional(),
+  dashboardReader: shopReader.optional(),
   paidLimit: z.int().min(0).max(100000),
   grants: z.partialRecord(z.enum(roles), z.array(z.enum(actions)).max(5)),
 });
@@ -325,7 +337,7 @@ export const labelCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...action('upload'), data: z.base64().max(950000) }),
   z.strictObject({ ...action('photo'), id }),
   z.strictObject({ ...action('keep'), id, keep: z.boolean() }),
-  z.strictObject({ ...action('probe') }),
+  z.strictObject({ ...action('probe'), provider: shopReader.optional() }),
   // A stored photo by id, or the photo itself when the shop keeps no copies
   // (no storage bucket): read once, keep nothing, as rungnna does.
   z.strictObject({

@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { csv, Table } from './erp-gst';
 import { readFilters, setAddress } from './erp-navigation';
+import { readerName } from './reader-name';
 
 type Bi = (en: string, hi: string) => string;
 type Place = { id: string; code: string; name: string };
@@ -331,6 +332,7 @@ export function ManagementTab({
 }
 
 type BriefView = {
+  reader?: string;
   facts: BriefFact[];
   summary: string | null;
   by: string | null;
@@ -394,6 +396,7 @@ function Brief({
     ),
   };
   if (!v) return null;
+  const reader = readerName(v.reader);
   const tone = {
     good: bi('Good', 'अच्छा'),
     watch: bi('Needs a look', 'ध्यान दें'),
@@ -487,12 +490,14 @@ function Brief({
           />
         </label>
         <button disabled={busy || question.trim().length < 2} type="submit">
-          {bi('Ask Bedrock', 'Bedrock से पूछें')}
+          {bi('Ask ' + reader, reader + ' से पूछें')}
         </button>
         <small>
           {bi(
-            'Use sales, margins, dues or stock questions. Leave out personal details. Only the question and topic names go to AWS.',
-            'बिक्री, मार्जिन, बकाया या स्टॉक पूछें। निजी जानकारी न लिखें। AWS को केवल सवाल और विषय के नाम जाते हैं।',
+            reader +
+              ' receives your question and topic names. Summaries send report totals and store codes. Leave out personal details.',
+            reader +
+              ' को सवाल और विषय के नाम जाते हैं। सारांश के लिए रिपोर्ट के कुल आँकड़े और स्टोर कोड जाते हैं। निजी जानकारी न लिखें।',
           )}
         </small>
         <div aria-live="polite">

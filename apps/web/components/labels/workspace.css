@@ -1331,3 +1331,38 @@
     max-height: 29dvh;
   }
 }
+
+.labels .desk-title {
+  flex-wrap: wrap;
+}
+.labels .readerSettings {
+  scroll-margin-top: 10rem;
+  padding: 1rem;
+  margin: 1rem 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.labels .readerSettings .billGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+.labels .readerSettings select {
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.labels .readerSettings fieldset {
+  padding: 0.5rem 0;
+  border: 0;
+  margin: 0;
+}
+.labels .readerSettings legend {
+  font-weight: 650;
+  font-size: 0.9rem;
+}
+.labels .readerSettings .check {
+  cursor: pointer;
+}
+.labels .readerSettings small {
+  color: var(--muted);
+}

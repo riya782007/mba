@@ -19,6 +19,7 @@ import {
   runBatches,
   savedRackCode,
   settings,
+  shopReader,
   validateLabelBitmapJob,
   validateLabelPrint,
 } from '@mba/labels';
@@ -37,6 +38,7 @@ import { z } from 'zod';
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
+import { readerName } from '../reader-name';
 import { ThemeToggle } from '../theme-toggle';
 import { BatchProof, Reprint } from './batch-tools';
 import { type LabelDestination, labelHref } from './destination';
@@ -61,6 +63,7 @@ import {
   summary,
   supplierItems,
 } from './model';
+import { readerPreferences, ReaderSettings } from './reader-settings';
 
 const tabs = ['purchase', 'queue', 'quick', 'settings'] as const;
 type Tab = (typeof tabs)[number];
@@ -316,6 +319,11 @@ export function Workspace({
       </main>
     );
   const { can, device, config, shop, version } = state;
+  const activeReaders =
+    state.activeReaders ??
+    (config?.readers ?? ['bedrock']).filter((p) =>
+      state.providers?.includes(p),
+    );
   const duplicates = repeatedSerials(data.lines);
   const cfg = layout(shop, device.profile),
     review = summary(data, state.margin);
@@ -487,7 +495,26 @@ export function Workspace({
                 >
                   {t('lines')} ↓
                 </button>
-                <span>{bi('AI reader', 'AI रीडर')}</span>
+                {can.owner ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      go('settings');
+                      jumpTo('reader-settings');
+                    }}
+                  >
+                    {activeReaders[0]
+                      ? readerName(activeReaders[0]) + ' · '
+                      : ''}
+                    {bi('AI readers', 'AI रीडर')}
+                  </button>
+                ) : (
+                  <span>
+                    {activeReaders[0]
+                      ? readerName(activeReaders[0])
+                      : bi('AI reader', 'AI रीडर')}
+                  </span>
+                )}
               </div>
               <p>{t('guide')}</p>
               {can.read && (
@@ -562,9 +589,13 @@ export function Workspace({
                             (l) => checkRow(l, state.margin).bad.size > 0,
                           );
                           selectRow(Math.max(0, first));
-                          const lineCount = z
-                            .object({ lineCount: z.number().nullish() })
-                            .parse(response).lineCount;
+                          const { lineCount, reader, attempts } = z
+                            .object({
+                              lineCount: z.number().nullish(),
+                              reader: shopReader.optional(),
+                              attempts: z.number().optional(),
+                            })
+                            .parse(response);
                           if (
                             lineCount &&
                             lineCount <= 250 &&
@@ -583,17 +614,26 @@ export function Workspace({
                             summary(bill, state.margin)?.mismatch;
                           playSfx(needsCheck ? 'warn' : 'scan');
                           say(
-                            bi(
-                              bill.lines.length === 1
-                                ? 'Read 1 row. Check it against the photo before saving.'
-                                : 'Read ' +
-                                    bill.lines.length +
-                                    ' rows. Check them against the photo before saving.',
-                              bill.lines.length === 1
-                                ? '1 पंक्ति पढ़ी। सहेजने से पहले फ़ोटो से मिलाएँ।'
-                                : bill.lines.length +
-                                    ' पंक्तियाँ पढ़ीं। सहेजने से पहले फ़ोटो से मिलाएँ।',
-                            ),
+                            (reader && attempts
+                              ? readerName(reader) +
+                                ' · ' +
+                                attempts +
+                                bi(
+                                  attempts === 1 ? ' call · ' : ' calls · ',
+                                  ' कॉल · ',
+                                )
+                              : '') +
+                              bi(
+                                bill.lines.length === 1
+                                  ? 'Read 1 row. Check it against the photo before saving.'
+                                  : 'Read ' +
+                                      bill.lines.length +
+                                      ' rows. Check them against the photo before saving.',
+                                bill.lines.length === 1
+                                  ? '1 पंक्ति पढ़ी। सहेजने से पहले फ़ोटो से मिलाएँ।'
+                                  : bill.lines.length +
+                                      ' पंक्तियाँ पढ़ीं। सहेजने से पहले फ़ोटो से मिलाएँ।',
+                              ),
                           );
                           if (window.innerWidth <= 760)
                             requestAnimationFrame(() =>
@@ -688,7 +728,10 @@ export function Workspace({
                   <p>{t('policy')}</p>
                   {consentAsked && can.owner && config && !config.consent && (
                     <div className="notice" role="alert">
-                      <p>{t('consent')}</p>
+                      <p>
+                        {activeReaders.map(readerName).join(' → ')} ·{' '}
+                        {t('consent')}
+                      </p>
                       <button
                         className="strong"
                         onClick={() =>
@@ -1689,6 +1732,14 @@ export function Workspace({
                   {bi('Racks', 'रैक')}
                 </button>
                 {config && (
+                  <button
+                    type="button"
+                    onClick={() => jumpTo('reader-settings')}
+                  >
+                    {bi('AI readers', 'AI रीडर')}
+                  </button>
+                )}
+                {config && (
                   <button type="button" onClick={() => jumpTo('shop-rules')}>
                     {bi('Shop rules', 'दुकान नियम')}
                   </button>
@@ -1829,6 +1880,7 @@ export function Workspace({
                     margin: f.get('margin') ? Number(f.get('margin')) : null,
                     paidLimit: Number(f.get('limit')),
                     consent: f.has('consent'),
+                    ...readerPreferences(f),
                     grants,
                   });
                   await act({
@@ -1871,20 +1923,7 @@ export function Workspace({
                     />
                   </label>
                 </div>
-                <p>{t('consent')}</p>
-                <p>
-                  {state.providers?.length
-                    ? t('providers') + ' · ' + state.providers.join(', ')
-                    : t('noProviders')}
-                </p>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    name="consent"
-                    defaultChecked={config.consent}
-                  />
-                  {t('allow')}
-                </label>
+                <ReaderSettings config={config} state={state} />
                 <details>
                   <summary>{t('rights')}</summary>
                   {roles.map((r) => (
@@ -1912,36 +1951,73 @@ export function Workspace({
                 </details>
                 <div className="flexLine">
                   <button className="strong">{t('saveSettings')}</button>
-                  <button
-                    type="button"
-                    disabled={!state.providers?.length || !config.consent}
-                    onClick={() =>
-                      void work(async () => {
-                        if (!window.confirm(t('probeCost'))) return;
-                        const result = z
-                          .record(
-                            z.string(),
-                            z.union([z.boolean(), z.string()]),
-                          )
-                          .parse(await api({ action: 'probe' }));
-                        say(
-                          Object.entries(result)
-                            .map(([k, v]) =>
-                              v === true
-                                ? k + ' ✓'
-                                : k +
-                                  ' × ' +
-                                  (typeof v === 'string' && t.has('why_' + v)
-                                    ? t('why_' + v)
-                                    : t('why_other')),
+                  {config.consent && activeReaders.length > 0 && (
+                    <>
+                      <label>
+                        {bi('Test saved reader', 'सहेजा रीडर जाँचें')}
+                        <select name="probeReader">
+                          {activeReaders.map((p) => (
+                            <option key={p} value={p}>
+                              {readerName(p)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          if (!e.currentTarget.form) return;
+                          const f = new FormData(e.currentTarget.form);
+                          if (
+                            !f.has('consent') ||
+                            readerPreferences(f).readers.join() !==
+                              (config.readers ?? ['bedrock']).join()
+                          ) {
+                            say(
+                              bi(
+                                'Save your reader choices before testing.',
+                                'जाँचने से पहले रीडर सहेजें।',
+                              ),
+                            );
+                            return;
+                          }
+                          const provider = shopReader.parse(
+                            f.get('probeReader'),
+                          );
+                          void work(async () => {
+                            if (
+                              !window.confirm(
+                                readerName(provider) + ' · ' + t('probeCost'),
+                              )
                             )
-                            .join(' · '),
-                        );
-                      })
-                    }
-                  >
-                    {t('provider')}
-                  </button>
+                              return;
+                            const result = z
+                              .record(
+                                z.string(),
+                                z.union([z.boolean(), z.string()]),
+                              )
+                              .parse(await api({ action: 'probe', provider }));
+                            say(
+                              Object.entries(result)
+                                .map(([k, v]) =>
+                                  v === true
+                                    ? k + ' ✓'
+                                    : k +
+                                      ' × ' +
+                                      (typeof v === 'string' &&
+                                      t.has('why_' + v)
+                                        ? t('why_' + v)
+                                        : t('why_other')),
+                                )
+                                .join(' · '),
+                            );
+                          });
+                        }}
+                      >
+                        {t('provider')}
+                      </button>
+                    </>
+                  )}
                 </div>
               </form>
             )}

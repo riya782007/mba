@@ -8838,6 +8838,33 @@
                   "consent": {
                     "type": "boolean"
                   },
+                  "readers": {
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "bedrock",
+                        "gemini",
+                        "deepseek",
+                        "openai",
+                        "groq",
+                        "meta"
+                      ]
+                    }
+                  },
+                  "dashboardReader": {
+                    "type": "string",
+                    "enum": [
+                      "bedrock",
+                      "gemini",
+                      "deepseek",
+                      "openai",
+                      "groq",
+                      "meta"
+                    ]
+                  },
                   "paidLimit": {
                     "type": "integer",
                     "minimum": 0,
@@ -9801,6 +9828,17 @@
               "action": {
                 "type": "string",
                 "const": "probe"
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "bedrock",
+                  "gemini",
+                  "deepseek",
+                  "openai",
+                  "groq",
+                  "meta"
+                ]
               }
             },
             "required": [
