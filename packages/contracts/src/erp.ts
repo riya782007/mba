@@ -1205,6 +1205,17 @@ export const erpCommand = z.discriminatedUnion('action', [
           .trim()
           .regex(/^[a-z]{2,3}(_[A-Z]{2})?$/)
           .optional(),
+        /** The WhatsApp Business Account; set when connected with Facebook. */
+        wabaId: z
+          .string()
+          .trim()
+          .regex(/^[0-9]{8,20}$/)
+          .optional(),
+        /** The number's two-step PIN, set when Newvora registered it. */
+        pin: z
+          .string()
+          .regex(/^[0-9]{6}$/)
+          .optional(),
       }),
     ]),
   }),
@@ -1429,6 +1440,20 @@ export const erpCommand = z.discriminatedUnion('action', [
     action: z.literal('styles'),
     q: z.string().trim().max(40).default(''),
     page: z.int().min(0).max(1000).default(0),
+  }),
+  // ---- WhatsApp connected with Facebook (Meta Embedded Signup) ----
+  z.strictObject({
+    action: z.literal('whatsappConnect'),
+    /** Facebook's one-time code; Meta lets it be exchanged for 30 seconds. */
+    code: z.string().trim().min(10).max(2000),
+    wabaId: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{8,20}$/),
+    phoneNumberId: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{8,20}$/),
   }),
 ]);
 export type ErpCommand = z.infer<typeof erpCommand>;

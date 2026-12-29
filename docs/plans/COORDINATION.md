@@ -60,6 +60,10 @@ Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDR
 | 0041   | ERP items on website   | live verified |
 | 0042   | next free              |               |
 
+## WhatsApp for every shop
+
+Claude added [Connect with Facebook](../erp/whatsapp-connect.md) for WhatsApp on `feat/whatsapp-connect`. No migration. Next: Meta webhook and shared inbox (takes 0042).
+
 ## Scheduled reports
 
 Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migration.
@@ -78,6 +82,7 @@ Codex stabilized supplier product identity across catalogue imports on `fix/cata
 | ----------------------------------- | ------ | ---------------------------- |
 | Billing POS workspace implemented   | Codex  | `feat/pos-workspace`         |
 | Command bar and report links        | Codex  | `feat/erp-command-bar`       |
+| WhatsApp connect with Facebook      | Claude | `feat/whatsapp-connect`      |
 | Stockout-aware planning implemented | Codex  | `feat/erp-availability-plan` |
 | Print labels from ERP items         | Claude | `feat/erp-print-labels`      |
 | Data breach register (DPDP rule 7)  | Claude | `feat/erp-breach-register`   |

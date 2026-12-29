@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 // Connections: the shop pastes its own keys for outside services, and the
 // ERP tests them straight away. Keys are never shown again after saving;
@@ -24,6 +24,73 @@ type Field = {
   /** Left empty, the service's default is used. */
   hint?: string;
 };
+
+/** Meta's WhatsApp sign-up, when Newvora's Meta app is set up. */
+type Signup = { appId: string; configId: string; version: string };
+type Facebook = {
+  init: (o: Record<string, unknown>) => void;
+  login: (
+    done: (r: { authResponse?: { code?: string } | null }) => void,
+    o: Record<string, unknown>,
+  ) => void;
+};
+declare global {
+  interface Window {
+    FB?: Facebook;
+    fbAsyncInit?: () => void;
+  }
+}
+
+// https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation
+function loadFacebook(s: Signup): Promise<Facebook> {
+  if (window.FB) return Promise.resolve(window.FB);
+  return new Promise((resolve, reject) => {
+    window.fbAsyncInit = () => {
+      const fb = window.FB;
+      if (!fb) return reject(new Error('FACEBOOK_UNAVAILABLE'));
+      fb.init({
+        appId: s.appId,
+        autoLogAppEvents: false,
+        xfbml: false,
+        version: s.version,
+      });
+      resolve(fb);
+    };
+    const el = document.createElement('script');
+    el.src = 'https://connect.facebook.net/en_US/sdk.js';
+    el.async = true;
+    el.crossOrigin = 'anonymous';
+    el.onerror = () => reject(new Error('FACEBOOK_UNAVAILABLE'));
+    document.body.appendChild(el);
+  });
+}
+
+/** The account and number the owner picked, from Facebook's sign-up window. */
+function signupIds(event: MessageEvent) {
+  if (!/^https:\/\/([a-z0-9-]+\.)*facebook\.com$/.test(event.origin))
+    return null;
+  let data: unknown = event.data;
+  if (typeof data === 'string') {
+    try {
+      data = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+  const d = data as {
+    type?: unknown;
+    event?: unknown;
+    data?: { phone_number_id?: unknown; waba_id?: unknown };
+  } | null;
+  if (d?.type !== 'WA_EMBEDDED_SIGNUP') return null;
+  if (typeof d.event !== 'string' || !d.event.startsWith('FINISH'))
+    return { cancelled: true as const };
+  const phone = d.data?.phone_number_id,
+    waba = d.data?.waba_id;
+  return typeof phone === 'string' && typeof waba === 'string'
+    ? { phoneNumberId: phone, wabaId: waba }
+    : null;
+}
 
 const errorCode = (e: unknown) =>
   e && typeof e === 'object' && 'code' in e ? String(e.code) : '';
@@ -108,7 +175,10 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
       provider: '',
       text: '',
     }),
-    [busy, wait] = useState(false);
+    [busy, wait] = useState(false),
+    [signup, setSignup] = useState<Signup | null>(null),
+    [facebook, setFacebook] = useState<Facebook | null>(null),
+    picked = useRef<{ phoneNumberId: string; wabaId: string } | null>(null);
   const PROBLEM: Record<string, string> = {
     KEYS_REFUSED: bi(
       'The service refused these keys. Check them and save again.',
@@ -130,16 +200,35 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
       'Only the owner or an admin can do this.',
       'यह केवल मालिक या एडमिन कर सकते हैं।',
     ),
+    SIGNUP_EXPIRED: bi(
+      'Facebook sign-up took too long to finish. Please connect again.',
+      'Facebook साइन-अप पूरा होने में देर हुई। फिर से जोड़ें।',
+    ),
+    SIGNUP_INCOMPLETE: bi(
+      'Your number was added, but Meta did not let Newvora link to it. Please connect again.',
+      'नंबर जुड़ गया, पर Meta ने Newvora को जोड़ने नहीं दिया। फिर से जोड़ें।',
+    ),
+    SIGNUP_CANCELLED: bi(
+      'Sign-up was closed before it finished. Nothing was changed.',
+      'साइन-अप पूरा होने से पहले बंद हुआ। कुछ नहीं बदला।',
+    ),
+    FACEBOOK_UNAVAILABLE: bi(
+      'Facebook did not open. Check your connection and try again.',
+      'Facebook नहीं खुला। इंटरनेट जाँचकर फिर कोशिश करें।',
+    ),
+    WHATSAPP_SIGNUP_OFF: bi(
+      'Connecting with Facebook is not switched on yet. You can paste keys instead.',
+      'Facebook से जोड़ना अभी चालू नहीं है। आप की डाल सकते हैं।',
+    ),
   };
   const load = async () => {
     try {
-      setList(
-        (
-          (await call({ action: 'connections' })) as {
-            connections: Connection[];
-          }
-        ).connections,
-      );
+      const r = (await call({ action: 'connections' })) as {
+        connections: Connection[];
+        whatsappSignup?: Signup | null;
+      };
+      setList(r.connections);
+      setSignup(r.whatsappSignup ?? null);
     } catch {
       say({
         provider: '',
@@ -150,6 +239,54 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
   useEffect(() => {
     void load();
   }, []);
+
+  // Facebook only opens its window from the tap itself, so the SDK loads
+  // ahead of time, and the sign-up window's answer is listened for here.
+  useEffect(() => {
+    if (!signup) return;
+    loadFacebook(signup).then(setFacebook, () => setFacebook(null));
+    const listen = (e: MessageEvent) => {
+      const ids = signupIds(e);
+      if (ids && !('cancelled' in ids)) picked.current = ids;
+    };
+    window.addEventListener('message', listen);
+    return () => window.removeEventListener('message', listen);
+  }, [signup]);
+
+  const connectWithFacebook = () => {
+    if (!facebook || !signup) {
+      say({ provider: 'whatsapp', text: PROBLEM.FACEBOOK_UNAVAILABLE ?? '' });
+      return;
+    }
+    picked.current = null;
+    say({ provider: 'whatsapp', text: '' });
+    facebook.login(
+      (r) => {
+        const code = r.authResponse?.code;
+        if (!code) {
+          say({ provider: 'whatsapp', text: PROBLEM.SIGNUP_CANCELLED ?? '' });
+          return;
+        }
+        // Meta's code lasts 30 seconds; the window's answer comes first.
+        void (async () => {
+          for (let i = 0; i < 10 && !picked.current; i++)
+            await new Promise((ok) => setTimeout(ok, 200));
+          const ids = picked.current;
+          if (!ids) {
+            say({ provider: 'whatsapp', text: PROBLEM.SIGNUP_CANCELLED ?? '' });
+            return;
+          }
+          await act('whatsapp', { action: 'whatsappConnect', code, ...ids });
+        })();
+      },
+      {
+        config_id: signup.configId,
+        response_type: 'code',
+        override_default_response_type: true,
+        extras: { setup: {} },
+      },
+    );
+  };
 
   const act = async (provider: Provider, body: Record<string, unknown>) => {
     wait(true);
@@ -229,6 +366,18 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
                 {bi('Test again', 'फिर टेस्ट करें')}
               </button>
             )}
+            {p.id === 'whatsapp' && signup && (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || !facebook}
+                onClick={connectWithFacebook}
+              >
+                {c
+                  ? bi('Reconnect with Facebook', 'Facebook से फिर जोड़ें')
+                  : bi('Connect with Facebook', 'Facebook से जोड़ें')}
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
@@ -237,7 +386,13 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
                 setForm({});
               }}
             >
-              {c ? bi('Change keys', 'की बदलें') : bi('Connect', 'जोड़ें')}
+              {p.id === 'whatsapp' && signup
+                ? c
+                  ? bi('Change keys', 'की बदलें')
+                  : bi('Paste keys', 'की डालें')
+                : c
+                  ? bi('Change keys', 'की बदलें')
+                  : bi('Connect', 'जोड़ें')}
             </button>
             {c && (
               <button
