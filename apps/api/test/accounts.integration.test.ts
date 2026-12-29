@@ -5576,6 +5576,17 @@ describe('authenticated account API', () => {
         ['sent', null],
         ['failed', 'TEMPLATE_REFUSED'],
       ]);
+      // Only the bill that went out counts toward the shop's WhatsApp use.
+      const used = await db.withTenant(
+        { orgId: shop, userId: me.id },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select count(*)::int n from usage_event where metric='whatsapp' and provider='meta'`,
+            )
+          ).rows,
+      );
+      expect(used).toEqual([{ n: 1 }]);
     } finally {
       vi.stubGlobal('fetch', realFetch);
     }

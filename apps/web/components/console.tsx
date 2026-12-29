@@ -38,7 +38,7 @@ type Shop = Dashboard['shops'][number];
 type Price = Dashboard['prices'][number];
 type View = z.infer<typeof membership>['shops'][number];
 const tabs = ['accounts', 'shops', 'plans', 'payments', 'usage', 'leads'];
-const labels = ['bills', 'stickers', 'ai'];
+const labels = ['bills', 'stickers', 'ai', 'whatsapp'];
 function date(value: string | null, locale: string) {
   return value
     ? new Date(value).toLocaleDateString(locale + '-IN', {
