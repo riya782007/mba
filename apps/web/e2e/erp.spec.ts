@@ -2195,3 +2195,54 @@ test('team notes on an item: read none, add one and tell a teammate', async ({
     ).violations,
   ).toEqual([]);
 });
+
+test('WhatsApp chats: read a customer message and reply in the 24-hour window', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'WhatsApp chats', exact: true })
+    .click();
+  const chats = page.locator('section', {
+    has: page.getByRole('heading', { name: 'WhatsApp chats', exact: true }),
+  });
+  await chats.getByRole('button', { name: /Asha/ }).click();
+  await expect(
+    chats.getByText('Is the red kurta there in M?').last(),
+  ).toBeVisible();
+  await chats
+    .getByLabel('Reply')
+    .fill('Yes, M is in stock. Shall I keep one for you?');
+  await chats.getByRole('button', { name: 'Send' }).click();
+  await expect(chats.getByRole('status')).toHaveText(
+    'Connect WhatsApp first, on Setup › Stores & warehouses › Connections.',
+  );
+
+  await page
+    .getByRole('button', { name: 'Stores & warehouses', exact: true })
+    .click();
+  const whatsapp = page.getByRole('group', { name: 'WhatsApp' });
+  await whatsapp.getByRole('button', { name: 'Connect' }).click();
+  const keys = whatsapp.getByRole('form', { name: 'WhatsApp keys' });
+  await keys.getByLabel('Phone number ID').fill('123456789012345');
+  await keys.getByLabel('Access token').fill('EAAG' + 'x'.repeat(40));
+  await keys.getByRole('button', { name: 'Save and test' }).click();
+  await expect(whatsapp.getByRole('status')).toHaveText('Connected and tested');
+
+  await page
+    .getByRole('button', { name: 'WhatsApp chats', exact: true })
+    .click();
+  await chats.getByRole('button', { name: /Asha/ }).click();
+  await chats
+    .getByLabel('Reply')
+    .fill('Yes, M is in stock. Shall I keep one for you?');
+  await chats.getByRole('button', { name: 'Send' }).click();
+  await expect(
+    chats.getByText('Yes, M is in stock. Shall I keep one for you?').last(),
+  ).toBeVisible();
+  await expect(chats.getByLabel('Reply')).toHaveValue('');
+});

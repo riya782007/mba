@@ -22,6 +22,7 @@ import { accountRequest, AccountRequestError } from './account/client';
 import { BinsCard } from './erp-bins';
 import { BooksTab } from './erp-books';
 import { ChannelSalesCard } from './erp-channels';
+import { ChatsTab } from './erp-chats';
 import { ConnectionsCard } from './erp-connections';
 import { CostSheetCard } from './erp-cost-sheet';
 import { StockCountCard } from './erp-count';
@@ -132,6 +133,7 @@ type View = {
 const TABS = [
   'dashboard',
   'team',
+  'chats',
   'planning',
   'units',
   'sites',
@@ -153,7 +155,7 @@ const TABS = [
   'reports',
 ] as const;
 type Tab = (typeof TABS)[number];
-const COUNTER_TABS = new Set(['team', 'counter', 'day']);
+const COUNTER_TABS = new Set(['team', 'chats', 'counter', 'day']);
 // Count cards only help while setting the shop up; elsewhere they push the
 // screen the user opened below the fold.
 const SETUP_TABS = new Set<string>([
@@ -168,7 +170,7 @@ const GROUPS: {
   key: 'today' | 'sell' | 'buy' | 'stock' | 'money' | 'setup';
   tabs: Tab[];
 }[] = [
-  { key: 'today', tabs: ['dashboard', 'team'] },
+  { key: 'today', tabs: ['dashboard', 'team', 'chats'] },
   { key: 'sell', tabs: ['counter', 'day', 'sales', 'promotions'] },
   { key: 'buy', tabs: ['purchase', 'vendors', 'planning'] },
   { key: 'stock', tabs: ['items', 'stock', 'transfers', 'production'] },
@@ -469,6 +471,7 @@ export function ErpSetup({ org }: { org: string }) {
     planning: bi('Purchase planning', 'खरीद योजना'),
     dashboard: bi('Dashboard', 'डैशबोर्ड'),
     team: bi('Team', 'टीम'),
+    chats: bi('WhatsApp chats', 'WhatsApp चैट'),
     units: bi('Legal entities', 'कानूनी इकाइयाँ'),
     sites: bi('Stores & warehouses', 'स्टोर व गोदाम'),
     series: bi('Document numbers', 'दस्तावेज़ नंबर'),
@@ -648,6 +651,7 @@ export function ErpSetup({ org }: { org: string }) {
               backOffice={role !== 'manager' && role !== 'member'}
             />
           )}
+          {tab === 'chats' && <ChatsTab bi={bi} call={call} />}
           {manages && tab === 'planning' && (
             <RestockCard bi={bi} sites={v.sites} call={call} />
           )}

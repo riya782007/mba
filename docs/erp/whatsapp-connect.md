@@ -45,6 +45,24 @@ messages.
 Until all three required values are set, the button stays hidden and shops
 can paste keys as before.
 
+## Webhook and WhatsApp chats
+
+Meta posts every connected shop's messages and delivery updates to one
+callback. Each shop's number is mapped to the shop when its WhatsApp keys
+are saved (`erp_whatsapp_route`, migration `0042_erp_whatsapp_inbox`).
+Customers' messages show on the ERP's **WhatsApp chats** tab; staff can
+answer in their own words for 24 hours after the customer's last message.
+
+Owner set-up, in the Meta app's **WhatsApp > Configuration**:
+
+1. Callback URL: `https://newvora.in/api/webhooks/whatsapp`.
+2. Verify token: any long random text, also saved on `mba-api` as
+   `META_WEBHOOK_VERIFY_TOKEN` (at least 16 characters). Set it on Vercel
+   and redeploy before pressing **Verify and save** in Meta.
+3. Subscribe to the **messages** field.
+
+The webhook checks Meta's `X-Hub-Signature-256` with `META_APP_SECRET`.
+
 ## Message charges
 
 Meta bills each shop's WhatsApp account by default. To pay for shops and

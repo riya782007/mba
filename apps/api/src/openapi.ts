@@ -407,6 +407,48 @@ const document = {
         },
       },
     },
+    '/v1/webhooks/whatsapp': {
+      get: {
+        operationId: 'whatsappWebhookVerify',
+        summary: "Answer Meta's webhook subscribe check",
+        parameters: ['hub.mode', 'hub.verify_token', 'hub.challenge'].map(
+          (name) => ({
+            name,
+            in: 'query',
+            required: true,
+            schema: { type: 'string' },
+          }),
+        ),
+        responses: {
+          200: { description: 'The challenge, as plain text' },
+          403: response(
+            'FORBIDDEN',
+            'ProblemDetails',
+            'application/problem+json',
+          ),
+        },
+      },
+      post: {
+        operationId: 'whatsappWebhook',
+        summary: 'Receive signed WhatsApp messages and delivery updates',
+        parameters: [
+          {
+            name: 'X-Hub-Signature-256',
+            in: 'header',
+            required: true,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          200: response('Processed or ignored', 'Result'),
+          401: response(
+            'Invalid signature',
+            'ProblemDetails',
+            'application/problem+json',
+          ),
+        },
+      },
+    },
     '/v1/webhooks/razorpay': {
       post: {
         operationId: 'razorpayWebhook',
