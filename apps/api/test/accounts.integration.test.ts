@@ -4601,6 +4601,8 @@ describe('authenticated account API', () => {
     try {
       expect((await erp({ action: 'connections' })).body).toEqual({
         connections: [],
+        // Connect with Facebook stays hidden until the Meta app is set up.
+        whatsappSignup: null,
       });
       // Wrong secret: saved, but the test says the keys were refused.
       const wrong = await erp({
