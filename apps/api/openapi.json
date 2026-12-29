@@ -9186,7 +9186,14 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 80,
-                "pattern": "^[^\\p{Cc}]*$"
+                "allOf": [
+                  {
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  {
+                    "pattern": "^[^~|]+$"
+                  }
+                ]
               }
             },
             "required": [
@@ -9644,6 +9651,11 @@
                 "minLength": 1,
                 "maxLength": 80,
                 "pattern": "^[^\\p{Cc}]*$"
+              },
+              "recovered": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5000
               }
             },
             "required": [

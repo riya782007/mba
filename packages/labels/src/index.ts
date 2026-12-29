@@ -1,3 +1,4 @@
+export * from './alignment';
 export * from './barcode1d';
 export * from './zpl';
 export * from './prn-template';

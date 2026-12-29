@@ -146,156 +146,160 @@ export function WorkspaceTab({
       <h3>{bi('Team workspace', 'टीम वर्कस्पेस')}</h3>
       <p>
         {bi(
-          'Notes and tasks for your team. Link one to a bill, item or other document by its number, and pick who should see it.',
-          'आपकी टीम के लिए नोट और काम। किसी बिल, आइटम या दूसरे दस्तावेज़ से उसके नंबर से जोड़ें, और चुनें कि किसे दिखना चाहिए।',
+          'Link a note or task to a document and choose who can see it.',
+          'नोट या काम को दस्तावेज़ से जोड़ें और चुनें कि किसे दिखे।',
         )}
       </p>
-      {v.canWrite && (
-        <Composer
-          bi={bi}
-          call={call}
-          people={v.people.filter((p) => p.id !== v.me)}
-          kinds={kinds}
-          backOffice={backOffice}
-          problem={problem}
-          posted={load}
-        />
-      )}
-      <div
-        className="erpWsFilters"
-        role="group"
-        aria-label={bi('Show', 'दिखाएँ')}
-      >
-        {(
-          [
-            ['all', bi('Everything', 'सब')],
-            [
-              'mine',
-              bi('For me', 'मेरे लिए') + (v.unread ? ` (${v.unread})` : ''),
-            ],
-            ['open', bi('Open tasks', 'बाकी काम')],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={filter === key}
-            onClick={() => setFilter(key)}
+      <div className="team-columns">
+        {v.canWrite && (
+          <Composer
+            bi={bi}
+            call={call}
+            people={v.people.filter((p) => p.id !== v.me)}
+            kinds={kinds}
+            backOffice={backOffice}
+            problem={problem}
+            posted={load}
+          />
+        )}
+        <div className="team-feed">
+          <div
+            className="erpWsFilters"
+            role="group"
+            aria-label={bi('Show', 'दिखाएँ')}
           >
-            {label}
-          </button>
-        ))}
-      </div>
-      {about && (
-        <p role="status">
-          {bi('About', 'विषय')} {kinds[about.type]} {about.ref} ·{' '}
-          <button type="button" onClick={() => setAbout(null)}>
-            {bi('Show all', 'सब दिखाएँ')}
-          </button>
-        </p>
-      )}
-      {msg && (
-        <p className="erpWarn" role="alert">
-          {msg}
-        </p>
-      )}
-      {!posts.length && (
-        <p>
-          {filter === 'mine'
-            ? bi('Nothing for you right now.', 'अभी आपके लिए कुछ नहीं है।')
-            : bi('No notes or tasks yet.', 'अभी कोई नोट या काम नहीं है।')}
-        </p>
-      )}
-      <ul className="erpWsList">
-        {posts.map((p) => {
-          const subject = p.subject;
-          return (
-            <li
-              key={p.id}
-              className={
-                'erpWsPost' +
-                (p.unread ? ' erpWsNew' : '') +
-                (p.status === 'done' ? ' erpWsDone' : '')
-              }
-            >
-              <div className="erpWsHead">
-                <strong>{name(p.by)}</strong>
-                <span>
-                  {new Date(p.at).toLocaleString('en-IN', {
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })}
-                </span>
-                {p.unread && (
-                  <span className="erpWsBadge">{bi('New', 'नया')}</span>
-                )}
-                {subject && (
-                  <button
-                    type="button"
-                    className="erpWsSubject"
-                    onClick={() =>
-                      setAbout({ type: subject.type, ref: subject.label })
-                    }
-                  >
-                    {kinds[subject.type]} {subject.label}
-                  </button>
-                )}
-              </div>
-              <p>{p.body}</p>
-              {p.mentions.length > 0 && (
-                <small>
-                  {bi('For', 'किसके लिए')}: {p.mentions.map(name).join(', ')}
-                </small>
-              )}
-              {p.kind === 'task' && (
-                <div className="erpWsTask">
-                  <span>
-                    {p.status === 'done'
-                      ? bi('Done by ', 'पूरा किया: ') + name(p.doneBy)
-                      : bi('Open task', 'बाकी काम')}
-                    {p.assignee &&
-                      ' · ' +
-                        bi('Assigned to ', 'ज़िम्मेदार: ') +
-                        name(p.assignee)}
-                    {p.due && ' · ' + bi('Due ', 'तारीख ') + p.due}
-                  </span>
-                  {v.canWrite && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void toggle(p)}
-                    >
-                      {p.status === 'done'
-                        ? bi('Reopen', 'फिर खोलें')
-                        : bi('Mark done', 'पूरा हुआ')}
-                    </button>
+            {(
+              [
+                ['all', bi('Everything', 'सब')],
+                [
+                  'mine',
+                  bi('For me', 'मेरे लिए') + (v.unread ? ` (${v.unread})` : ''),
+                ],
+                ['open', bi('Open tasks', 'बाकी काम')],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {about && (
+            <p role="status">
+              {bi('About', 'विषय')} {kinds[about.type]} {about.ref} ·{' '}
+              <button type="button" onClick={() => setAbout(null)}>
+                {bi('Show all', 'सब दिखाएँ')}
+              </button>
+            </p>
+          )}
+          {msg && (
+            <p className="erpWarn" role="alert">
+              {msg}
+            </p>
+          )}
+          {!posts.length && (
+            <p className="team-empty">
+              {filter === 'mine'
+                ? bi('Nothing for you right now.', 'अभी आपके लिए कुछ नहीं है।')
+                : bi('No notes or tasks yet.', 'अभी कोई नोट या काम नहीं है।')}
+            </p>
+          )}
+          <ul className="erpWsList">
+            {posts.map((p) => {
+              const subject = p.subject;
+              return (
+                <li
+                  key={p.id}
+                  className={
+                    'erpWsPost' +
+                    (p.unread ? ' erpWsNew' : '') +
+                    (p.status === 'done' ? ' erpWsDone' : '')
+                  }
+                >
+                  <div className="erpWsHead">
+                    <strong>{name(p.by)}</strong>
+                    <span>
+                      {new Date(p.at).toLocaleString('en-IN', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
+                    </span>
+                    {p.unread && (
+                      <span className="erpWsBadge">{bi('New', 'नया')}</span>
+                    )}
+                    {subject && (
+                      <button
+                        type="button"
+                        className="erpWsSubject"
+                        onClick={() =>
+                          setAbout({ type: subject.type, ref: subject.label })
+                        }
+                      >
+                        {kinds[subject.type]} {subject.label}
+                      </button>
+                    )}
+                  </div>
+                  <p>{p.body}</p>
+                  {p.mentions.length > 0 && (
+                    <small>
+                      {bi('For', 'किसके लिए')}: {p.mentions.map(name).join(', ')}
+                    </small>
                   )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {next && (
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              const r = (await call({
-                action: 'workspace',
-                filter,
-                before: next,
-                ...(about ? { subject: about } : {}),
-              })) as View;
-              setOlder(r.posts);
-            } catch (e) {
-              say(problem(e));
-            }
-          }}
-        >
-          {bi('Show older', 'पुराने दिखाएँ')}
-        </button>
-      )}
+                  {p.kind === 'task' && (
+                    <div className="erpWsTask">
+                      <span>
+                        {p.status === 'done'
+                          ? bi('Done by ', 'पूरा किया: ') + name(p.doneBy)
+                          : bi('Open task', 'बाकी काम')}
+                        {p.assignee &&
+                          ' · ' +
+                            bi('Assigned to ', 'ज़िम्मेदार: ') +
+                            name(p.assignee)}
+                        {p.due && ' · ' + bi('Due ', 'तारीख ') + p.due}
+                      </span>
+                      {v.canWrite && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void toggle(p)}
+                        >
+                          {p.status === 'done'
+                            ? bi('Reopen', 'फिर खोलें')
+                            : bi('Mark done', 'पूरा हुआ')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {next && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const r = (await call({
+                    action: 'workspace',
+                    filter,
+                    before: next,
+                    ...(about ? { subject: about } : {}),
+                  })) as View;
+                  setOlder(r.posts);
+                } catch (e) {
+                  say(problem(e));
+                }
+              }}
+            >
+              {bi('Show older', 'पुराने दिखाएँ')}
+            </button>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

@@ -11,7 +11,9 @@ import { z } from 'zod';
 import { fail } from './billing-book';
 import { credentialsFor } from './erp-connections';
 import { type Ctx, rows } from './erp-stock';
+import { lockWhatsAppShop, routeOwner } from './erp-whatsapp-routing';
 import { AccountProblem } from './errors';
+import { platformId } from './shop';
 
 // WhatsApp inbox. Meta posts every connected shop's messages and delivery
 // updates to Newvora's one webhook, signed with Newvora's app secret and
@@ -24,14 +26,6 @@ import { AccountProblem } from './errors';
 
 type Cmd<A extends ErpCommand['action']> = Extract<ErpCommand, { action: A }>;
 type Db = ReturnType<typeof createDatabase>;
-
-/** Point the shop's number at this shop, when its WhatsApp keys are saved. */
-export async function routeSet(c: Ctx, phoneNumberId: string) {
-  await c.tx.execute(sql`select erp_whatsapp_route_set(${phoneNumberId})`);
-}
-export async function routeClear(c: Ctx) {
-  await c.tx.execute(sql`select erp_whatsapp_route_clear()`);
-}
 
 // ---- Webhook ----
 
@@ -168,14 +162,17 @@ export async function receive(db: Db, req: RawBodyRequest<FastifyRequest>) {
     for (const ch of entry.changes) {
       const phone = ch.value.metadata?.phone_number_id;
       if (ch.field !== 'messages' || !phone) continue;
-      const found = await db.execute(
-        sql`select erp_whatsapp_route_org(${phone}) org`,
+      // The signed callback has no signed-in shop. Do the routing lookup
+      // within the platform's user scope with no tenant data visible.
+      const org = await db.withUser({ userId: platformId() }, (tx) =>
+        routeOwner(tx, phone),
       );
-      const org = z.uuid().safeParse(found.rows[0]?.org);
-      if (!org.success) continue;
-      await db.withTenant({ orgId: org.data, userId: org.data }, (tx) =>
-        record(tx, ch.value),
-      );
+      if (!org) continue;
+      await db.withTenant({ orgId: org, userId: org }, async (tx) => {
+        // A shop may have disconnected while we were acquiring its scope.
+        await lockWhatsAppShop({ tx, org });
+        if ((await routeOwner(tx, phone)) === org) await record(tx, ch.value);
+      });
     }
   return { ok: true };
 }

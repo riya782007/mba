@@ -1,11 +1,15 @@
 import { expect, it } from 'vitest';
 
 import {
+  alignmentCorrection,
   blankProduct,
+  buildAlignmentRulerSvg,
   cellBox,
   defaultProfile,
   layout,
+  mediaSize,
   stickerProof,
+  validateLabelBitmapJob,
   validateLabelPrint,
 } from '../src';
 import { renderLabelSvg } from '../src/label-artwork';
@@ -86,4 +90,44 @@ it('checks the far edge of each measured A4 sheet, offsets and skipped cells', (
       ]),
     ).toThrow(/fit/);
   }
+});
+
+it('prints the measured A4 grid, including both margins and every die-cut', () => {
+  const sheet = layout('Demo', {
+    ...defaultProfile,
+    preset: 'die-65',
+    offX: 0,
+  });
+  const grid = buildAlignmentRulerSvg(sheet);
+  expect(grid).toContain('width="210mm" height="297mm"');
+  expect(grid.match(/stroke-dasharray/g)).toHaveLength(65);
+  expect(grid).toContain('x="4.50" y="11.20"');
+  expect(grid).toContain('x="165.70" y="265.60"');
+  const result = alignmentCorrection(sheet, 1, -0.5, 2, -1.2);
+  expect(result).toEqual({
+    offX: -1,
+    offY: 0.5,
+    customGapX: 2,
+    customGapY: 0.1,
+  });
+  expect(alignmentCorrection(sheet, 0, 0, 25, 0)).toBeUndefined();
+  expect(alignmentCorrection(sheet, Infinity, 0, 0, 0)).toBeUndefined();
+  expect(alignmentCorrection(cfg, 0, 0, 0, 1)).toBeUndefined();
+});
+it('guards the physical edges before a browser or direct roll run', () => {
+  expect(mediaSize(layout('Demo', defaultProfile))).toEqual({
+    width: 104,
+    height: 15,
+  });
+  for (const shift of [{ offX: -4 }, { offX: 4 }, { offY: -4 }, { offY: 4 }]) {
+    expect(() => validateLabelPrint({ ...cfg, ...shift }, [sample])).toThrow(
+      /roll edge/,
+    );
+    expect(() =>
+      validateLabelBitmapJob({ ...cfg, ...shift }, [sample]),
+    ).toThrow(/roll edge/);
+  }
+  expect(() =>
+    validateLabelPrint({ ...cfg, offX: 0.5, offY: -0.5 }, [sample]),
+  ).not.toThrow();
 });

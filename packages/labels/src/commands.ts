@@ -287,7 +287,7 @@ export const labelCommand = z.discriminatedUnion('action', [
       .optional(),
   }),
   z.strictObject({ ...action('printer'), counter, version, profile }),
-  z.strictObject({ ...action('rack'), code: name }),
+  z.strictObject({ ...action('rack'), code: name.regex(/^[^~|]+$/) }),
   z.strictObject({
     ...action('save'),
     version,
@@ -305,7 +305,12 @@ export const labelCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...action('claim'), ...job }),
   z.strictObject({ ...action('confirm'), ...job }),
   z.strictObject({ ...action('stop'), ...job }),
-  z.strictObject({ ...action('reprint'), id, counter }),
+  z.strictObject({
+    ...action('reprint'),
+    id,
+    counter,
+    recovered: z.int().min(0).max(5000).optional(),
+  }),
   z.strictObject({
     ...action('quick'),
     counter,

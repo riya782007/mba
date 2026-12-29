@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
+vi.mock('../src/erp-whatsapp-routing', () => ({
+  reserveNumber: vi.fn(),
+}));
+
 vi.mock('../src/erp-connections', () => ({
   connectionSave: vi.fn(async () => ({
     id: 'c1',
@@ -11,12 +15,14 @@ vi.mock('../src/erp-connections', () => ({
 
 import { connectionSave } from '../src/erp-connections';
 import { type Ctx } from '../src/erp-stock';
+import { reserveNumber } from '../src/erp-whatsapp-routing';
 import { signupConfig, whatsappConnect } from '../src/erp-whatsapp-signup';
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.mocked(connectionSave).mockClear();
+  vi.mocked(reserveNumber).mockReset();
 });
 
 const c = { org: 'o1', user: 'u1', role: 'owner' } as unknown as Ctx;
@@ -59,6 +65,8 @@ it('swaps the code, links the account, registers the number and saves the keys',
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const u = String(url);
     calls.push((init?.method ?? 'GET') + ' ' + u.split('?')[0]);
+    if (u.includes('/phone_numbers?'))
+      return json({ data: [{ id: x.phoneNumberId }] });
     if (u.includes('/oauth/access_token'))
       return json({ access_token: 'business-token-for-the-shop-123' });
     return json({ success: true });
@@ -67,6 +75,7 @@ it('swaps the code, links the account, registers the number and saves the keys',
   expect(r).toMatchObject({ status: 'ok' });
   expect(calls).toEqual([
     'GET https://graph.facebook.com/v26.0/oauth/access_token',
+    'GET https://graph.facebook.com/v26.0/123456789012/phone_numbers',
     'POST https://graph.facebook.com/v26.0/123456789012/subscribed_apps',
     'POST https://graph.facebook.com/v26.0/987654321098/register',
     'POST https://graph.facebook.com/v26.0/123456789012/message_templates',
@@ -96,6 +105,8 @@ it('keeps an already registered number without storing a new PIN', async () => {
   meta();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     const u = String(url);
+    if (u.includes('/phone_numbers?'))
+      return json({ data: [{ id: x.phoneNumberId }] });
     if (u.includes('/oauth/access_token'))
       return json({ access_token: 'business-token-for-the-shop-123' });
     if (u.includes('/register')) return json({ error: {} }, 400);
@@ -103,4 +114,32 @@ it('keeps an already registered number without storing a new PIN', async () => {
   });
   await whatsappConnect(c, x);
   expect('pin' in saved()).toBe(false);
+});
+
+it('stops before changing Meta settings when the selected number is outside the account or already linked', async () => {
+  let match = false;
+  meta();
+  const requests = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async (url) =>
+      String(url).includes('/oauth/access_token')
+        ? json({ access_token: 'business-token-for-the-shop-123' })
+        : json({ data: [{ id: match ? x.phoneNumberId : '123456789012' }] }),
+    );
+  await expect(whatsappConnect(c, x)).rejects.toMatchObject({
+    problemCode: 'WHATSAPP_NUMBER_MISMATCH',
+  });
+  expect(reserveNumber).not.toHaveBeenCalled();
+  match = true;
+  vi.mocked(reserveNumber).mockRejectedValueOnce(
+    new Error('WHATSAPP_NUMBER_IN_USE'),
+  );
+  await expect(whatsappConnect(c, x)).rejects.toThrow('WHATSAPP_NUMBER_IN_USE');
+  expect(requests.mock.calls.map(([, init]) => init?.method)).toEqual([
+    'GET',
+    'GET',
+    'GET',
+    'GET',
+  ]);
+  expect(connectionSave).not.toHaveBeenCalled();
 });

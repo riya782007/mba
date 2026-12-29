@@ -473,3 +473,311 @@
   background: var(--gem);
   color: var(--background);
 }
+
+/* Shared hierarchy and input density across the ERP menu. */
+@media screen {
+  body:has(.erpShell) {
+    background: #f3f6f8;
+  }
+  [data-theme='dark'] body:has(.erpShell),
+  body[data-theme='dark']:has(.erpShell) {
+    background: #10191e;
+  }
+  .nej.erpShell {
+    --gem: #006a60;
+    --sheet: #fff;
+    --background: #f3f6f8;
+    --surface: #fff;
+    --tint: #e2f4f0;
+    --line: #d5e0e6;
+    --foreground: #142f3a;
+    --muted: #516573;
+    --erp-side: 13.4rem;
+    column-gap: 1.15rem;
+    line-height: 1.42;
+    color: var(--foreground);
+    font-family: 'Inter Variable', 'Noto Sans Devanagari Variable', sans-serif;
+  }
+  [data-theme='dark'] .nej.erpShell {
+    --gem: #80e5d3;
+    --sheet: #19272e;
+    --background: #10191e;
+    --surface: #19272e;
+    --tint: #1d3e3e;
+    --line: #3f5661;
+    --foreground: #f1f7f8;
+    --muted: #b1c5cf;
+  }
+  .erpShell > header.erpTop {
+    background: #122f3b;
+    color: white;
+    padding: 0.55rem max(2vw, (100vw - 1440px)/2);
+    margin-inline: calc(-1 * max(2vw, (100vw - 1440px)/2));
+    border-bottom: 0;
+  }
+  .erpShell .erpTitle small {
+    color: #9cdbd4;
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+  }
+  .erpShell .erpTitle strong {
+    color: white;
+    font-size: 1.18rem;
+  }
+  .erpShell .erpTop > .erpTitle + div {
+    gap: 0.55rem;
+  }
+  .erpShell .erpTop :is(a, .erpFind) {
+    color: white;
+    min-height: 38px;
+    font-size: 0.86rem;
+    border-radius: 7px;
+  }
+  .erpShell .erpTop :is(a:hover, .erpFind) {
+    background: #234552;
+  }
+  .erpShell .erpFind kbd {
+    color: #bcebe3;
+  }
+  .erpShell .erpTop :is(a, .erpFind):focus-visible {
+    outline-color: #8ffff0;
+  }
+  .erpShell > .erpMain {
+    padding-top: 0.85rem;
+  }
+  .erpShell .erpMain .nejNotice:empty {
+    display: none;
+  }
+  .erpShell .erpMain .tradeHelp.training {
+    padding: 0.18rem 0.75rem;
+    margin: 0 0 0.65rem;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--gem);
+    border-radius: 8px;
+    background: var(--sheet);
+    font-size: 0.875rem;
+  }
+  .erpShell .training > summary {
+    color: var(--gem);
+    font-weight: 600;
+  }
+  .erpShell .erpMain .nejCard {
+    border-radius: 12px;
+    padding: clamp(0.8rem, 1.25vw, 1.15rem);
+    background: var(--sheet);
+    border-color: var(--line);
+    box-shadow: 0 2px 5px #10293f05;
+  }
+  .erpShell .erpMain :is(label, legend) {
+    font-size: 0.9rem;
+    font-weight: 550;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .erpShell
+    .erpMain
+    :is(
+      input:not([type='radio'], [type='checkbox'], [type='range']),
+      select,
+      textarea
+    ) {
+    font: inherit;
+    background: var(--sheet);
+    color: var(--foreground);
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.5rem 0.68rem;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--muted) 42%, var(--sheet));
+    min-height: 40px;
+  }
+  .erpShell .erpMain :is(textarea, select) {
+    width: 100%;
+  }
+  .erpShell .erpMain textarea {
+    resize: vertical;
+    display: block;
+    margin-top: 0.32rem;
+  }
+  .erpShell .erpMain input:is([type='radio'], [type='checkbox']) {
+    accent-color: var(--gem);
+    min-height: 0;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+  }
+  .erpShell button {
+    border-radius: 7px;
+  }
+  .erpShell button:not(:disabled):active {
+    filter: brightness(0.93);
+  }
+  .erpShell .erpMain button.primary {
+    background: var(--gem);
+    color: var(--background);
+    padding-inline: 1rem;
+  }
+  .erpShell .erpMain button:disabled {
+    cursor: not-allowed;
+  }
+  .erpShell .erpMain .erpWsFilters,
+  .erpShell .erpMain .erpWsKind {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .erpShell .erpWsKind legend {
+    margin-bottom: 0.4rem;
+  }
+  .erpShell .erpWsKind label,
+  .erpShell .erpWsFilters button {
+    margin: 0;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.85rem;
+    padding: 0.48rem 0.65rem;
+    min-height: 38px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .erpShell .erpWsFilters button[aria-pressed='true'],
+  .erpShell .erpWsKind label:has(:checked) {
+    background: var(--tint);
+    color: var(--gem);
+    border-color: var(--gem);
+    text-decoration: none;
+  }
+  .erpShell .team-columns {
+    display: grid;
+    gap: 1rem;
+    align-items: start;
+  }
+  .erpShell .team-columns > *,
+  .erpShell .erpWsCompose > * {
+    min-width: 0;
+  }
+  .erpShell .team-columns .erpWsCompose {
+    margin: 0;
+    gap: 0.75rem;
+  }
+  .erpShell .team-columns .erpWsCompose label {
+    margin-bottom: 0;
+  }
+  .erpShell .team-columns .erpWsCompose .primary {
+    justify-self: start;
+  }
+  .erpShell .team-columns .erpWsRow label {
+    flex: 1 1 9rem;
+  }
+  .erpShell .team-feed .erpWsList {
+    margin-bottom: 0;
+  }
+  .erpShell .team-empty {
+    padding: 1.5rem 0.85rem;
+    border: 1px dashed var(--line);
+    text-align: center;
+    border-radius: 8px;
+  }
+  .erpShell .erpWsNew {
+    border-color: var(--gem);
+    background: var(--tint);
+  }
+  .erpShell .erpWorkspace > p {
+    font-size: 0.9rem;
+    margin: 0.28rem 0 1rem;
+  }
+  .erpShell .erpGroup {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.69rem;
+    letter-spacing: 0.075em;
+  }
+  .erpShell .erpGroup svg {
+    color: var(--gem);
+  }
+  .erpShell nav.erpSide button {
+    font-size: 0.9rem;
+    min-height: 36px;
+    padding: 0.4rem 0.65rem;
+  }
+  .erpShell nav.erpSide button[aria-pressed='true'] {
+    box-shadow: inset 3px 0 var(--gem);
+    background: var(--tint);
+    color: var(--gem);
+    font-weight: 700;
+  }
+  @media (min-width: 961px) {
+    .erpShell > nav.erpSide {
+      top: 4.5rem;
+      margin-top: 0.85rem;
+      align-items: stretch;
+      border-radius: 12px;
+      background: var(--sheet);
+      border: 1px solid var(--line);
+      padding: 0.8rem 0.52rem;
+      gap: 0.85rem;
+    }
+    .erpShell .team-columns:has(> .erpWsCompose) {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    }
+    .erpShell .team-columns > .erpWsCompose {
+      border-right: 1px solid var(--line);
+      padding-right: 1rem;
+    }
+    .erpShell .erpMain label {
+      margin-bottom: 0.55rem;
+    }
+    .erpShell .erpMain button {
+      min-height: 38px;
+      font-size: 0.91rem;
+    }
+  }
+  @media (max-width: 960px) {
+    .erpShell > nav.erpSide {
+      padding: 0.5rem 0;
+      gap: 0.45rem;
+      border-bottom: 1px solid var(--line);
+      scrollbar-width: thin;
+    }
+    .erpShell .erpSide .erpGroup {
+      display: none;
+    }
+    .erpShell nav.erpSide button {
+      min-height: 44px;
+      background: var(--sheet);
+      border: 1px solid var(--line);
+    }
+    .erpShell .erpSide .erpTabCount {
+      margin-inline-start: 0.4rem;
+    }
+    .erpShell .erpGuide li > :is(button, a) {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .erpShell > .erpMain {
+      padding-top: 0.5rem;
+    }
+    .erpShell .erpMain :is(select, input, textarea) {
+      font-size: 1rem;
+    }
+  }
+  @media (max-width: 600px) {
+    .erpShell .erpTitle strong {
+      font-size: 1rem;
+    }
+    .erpShell .erpTop :is(a, .erpFind) {
+      padding: 0.45rem;
+      font-size: 0.8rem;
+    }
+    .erpShell .erpTop > .erpTitle + div {
+      gap: 0.22rem;
+      flex-shrink: 0;
+    }
+    .erpShell .erpWsFilters button {
+      font-size: 0.8rem;
+      padding-inline: 0.38rem;
+      min-height: 44px;
+    }
+  }
+}

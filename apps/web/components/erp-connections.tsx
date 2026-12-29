@@ -209,9 +209,17 @@ export function ConnectionsCard({ bi, call }: { bi: Bi; call: Call }) {
       'Facebook sign-up took too long to finish. Please connect again.',
       'Facebook साइन-अप पूरा होने में देर हुई। फिर से जोड़ें।',
     ),
+    WHATSAPP_NUMBER_IN_USE: bi(
+      'This number is already linked to another shop. Contact Newvora before transferring it.',
+      'यह नंबर दूसरी दुकान से जुड़ा है। इसे बदलने के लिए Newvora से संपर्क करें।',
+    ),
+    WHATSAPP_NUMBER_MISMATCH: bi(
+      'We could not verify this number in the selected WhatsApp Business account. Check the account and number.',
+      'चुने गए WhatsApp Business खाते में इस नंबर की पुष्टि नहीं हुई। खाता और नंबर जाँचें।',
+    ),
     SIGNUP_INCOMPLETE: bi(
-      'Your number was added, but Meta did not let Newvora link to it. Please connect again.',
-      'नंबर जुड़ गया, पर Meta ने Newvora को जोड़ने नहीं दिया। फिर से जोड़ें।',
+      'Meta could not finish linking this number. Check account permissions and reconnect.',
+      'Meta से नंबर नहीं जुड़ सका। खाते की अनुमतियाँ जाँचें और फिर से जोड़ें।',
     ),
     SIGNUP_CANCELLED: bi(
       'Sign-up was closed before it finished. Nothing was changed.',

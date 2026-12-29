@@ -242,7 +242,7 @@
     "kind_manufacturer": "Manufacturer",
     "kind_other": "Other",
     "erp": "ERP",
-    "erp_suite": "ERP + everything",
+    "erp_suite": "ERP + Labels, Billing & Catalogue",
     "totalNoGst": "Final price, no GST added"
   },
   "labels": {
@@ -324,7 +324,7 @@
     "limit": "Paid calls per month",
     "key": "New code key · 10 distinct letters",
     "saveSettings": "Save shop settings",
-    "provider": "Test every provider",
+    "provider": "Test AWS reader",
     "counter": "Counter",
     "printer": "Printer",
     "profile": "Sticker size",
@@ -363,7 +363,7 @@
     "change": "Switch counter",
     "tooMany": "Use 5,000 stickers or fewer.",
     "confirmNew": "Clear this review and start a new bill?",
-    "providers": "Available providers",
+    "providers": "Configured reader · connection untested",
     "noProviders": "External reading is off. Manual purchases are available.",
     "missingRows": "Confirm the number of bill lines before saving.",
     "badRack": "Pick a saved rack. Add racks in Settings first.",
@@ -389,7 +389,14 @@
     "why_other": "failed",
     "noKeys": "Amazon Bedrock is not set up for this shop. Enter the bill by hand for now.",
     "allowNow": "Allow AI to read my bills",
-    "consentOn": "Bill reading is on. Tap Read bill photo again."
+    "consentOn": "Bill reading is on. Tap Read bill photo again.",
+    "badRackInput": "Check rack, floor and box. Use up to 16 letters, digits or inner dashes per part with a floor. Avoid | and ~.",
+    "readerBusy": "The reader is busy. Continue by hand or try later.",
+    "readerUnreadable": "The reader could not verify this photo. Crop to the bill, or enter rows by hand.",
+    "readerOffline": "Bill reader unavailable. Enter rows by hand and ask the owner to check AWS access.",
+    "probeCost": "This sends a sample to Amazon Bedrock and may use paid allowance. Continue?",
+    "why_busy": "busy",
+    "why_unavailable": "access unavailable"
   },
   "pos": {
     "billingSettings": "Billing settings",
@@ -630,7 +637,7 @@
     "purchases": "Purchases",
     "prices": "Price settings",
     "formula": "Shop price formula",
-    "reset": "Reset to Yogendra defaults",
+    "reset": "Restore default rates",
     "multipliers": "Multipliers",
     "buildup": "Cost build-up",
     "wholesaleMarkupPct": "Wholesale markup (%)",

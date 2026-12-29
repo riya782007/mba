@@ -2198,7 +2198,7 @@ test('team notes on an item: read none, add one and tell a teammate', async ({
 
 test('WhatsApp chats: read a customer message and reply in the 24-hour window', async ({
   page,
-}) => {
+}, info) => {
   await signIn(page);
   await page.request.post('http://127.0.0.1:3101/test/erp', {
     headers: { 'x-playwright-fixture': '1' },
@@ -2245,4 +2245,127 @@ test('WhatsApp chats: read a customer message and reply in the 24-hour window', 
     chats.getByText('Yes, M is in stock. Shall I keep one for you?').last(),
   ).toBeVisible();
   await expect(chats.getByLabel('Reply')).toHaveValue('');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
+  const editor = chats.getByLabel('Reply');
+  expect(
+    await editor.evaluate(
+      (node) =>
+        node.clientWidth / (node.closest('form')?.clientWidth ?? Infinity),
+    ),
+  ).toBeGreaterThan(0.9);
+  await chats.evaluate((node) =>
+    node.scrollIntoView({ block: 'center', behavior: 'instant' }),
+  );
+  await chats.screenshot({ path: info.outputPath('whatsapp-inbox.png') });
+});
+
+test('WhatsApp chats keep drafts and late messages with the intended customer', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  const one = '01938e2a-0000-7000-8000-0000000c4a75';
+  const two = '01938e2a-0000-7000-8000-0000000c4a76';
+  const lastAt = new Date().toISOString();
+  const openUntil = new Date(Date.now() + 3600000).toISOString();
+  let release = () => {};
+  let started = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let first = true;
+  await page.route('**/api/me/erp/' + shop, async (route) => {
+    const req = route.request().postDataJSON() as {
+      action: string;
+      chat?: string;
+    };
+    if (req.action === 'chats')
+      return route.fulfill({
+        json: {
+          chats: [
+            {
+              id: one,
+              name: 'Kavya',
+              waId: '919000000001',
+              lastAt,
+              openUntil,
+              unread: 0,
+              preview: 'A private order',
+            },
+            {
+              id: two,
+              name: 'Rohit',
+              waId: '919000000002',
+              lastAt,
+              openUntil,
+              unread: 0,
+              preview: 'A different order',
+            },
+          ],
+        },
+      });
+    if (req.action === 'chatSeen')
+      return route.fulfill({ json: { id: req.chat } });
+    if (req.action !== 'chatMessages') return route.continue();
+    if (req.chat === one && first) {
+      first = false;
+      started();
+      await held;
+    }
+    return route.fulfill({
+      json: {
+        messages: [
+          {
+            id: req.chat,
+            direction: 'in',
+            kind: 'text',
+            body:
+              req.chat === one
+                ? 'Kavya private message'
+                : 'Rohit private message',
+            status: 'received',
+            sentAt: lastAt,
+          },
+        ],
+      },
+    });
+  });
+  await page.goto('/erp?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'WhatsApp chats', exact: true })
+    .click();
+  const panel = page.locator('.erpChats');
+  const reply = panel.getByLabel('Reply');
+  const kavya = panel.getByRole('button', { name: /Kavya/ });
+  const rohit = panel.getByRole('button', { name: /Rohit/ });
+  await kavya.click();
+  await requested;
+  await reply.fill('Private draft for Kavya');
+  await rohit.click();
+  await expect(reply).toHaveValue('');
+  await expect(panel.getByText('Rohit private message')).toBeVisible();
+  const lateResponse = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/me/erp/' + shop) &&
+      r.request().postData()?.includes(one) === true &&
+      r.request().postData()?.includes('chatMessages') === true,
+  );
+  release();
+  await (await lateResponse).finished();
+  await reply.fill('Only for Rohit');
+  await expect(panel.getByText('Kavya private message')).toHaveCount(0);
+  await expect(panel.getByText('Rohit private message')).toBeVisible();
+  await kavya.click();
+  await expect(reply).toHaveValue('Private draft for Kavya');
+  await expect(panel.getByText('Kavya private message')).toBeVisible();
+  await expect(panel.getByText('Rohit private message')).toHaveCount(0);
 });

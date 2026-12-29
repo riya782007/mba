@@ -20,6 +20,7 @@ import {
   settings,
   standard,
   validateLabelBitmapJob,
+  validateLabelGeometry,
   validateLabelPrint,
 } from '@mba/labels';
 import { encodeCost } from '@mba/pricing';
@@ -96,8 +97,26 @@ async function scope(c: Context, org: string) {
   };
 }
 export type Shop = Awaited<ReturnType<typeof scope>>;
-/** The stickers of a batch after the first `from`, keeping each line's own
- * product so a reprint matches what was left unprinted. */
+export function reprintOffset(
+  job: { state: string; confirmed: number; sent: number; total: number },
+  recovered?: number,
+): number | null {
+  if (job.state === 'done') return recovered === undefined ? 0 : null;
+  if (job.state !== 'stopped') return null;
+  const uncertain = job.sent - job.confirmed;
+  // Require an explicit count, including zero, if paper may have come out.
+  if (uncertain && recovered === undefined) return null;
+  const extra = recovered ?? 0;
+  if (
+    !Number.isSafeInteger(extra) ||
+    extra < 0 ||
+    extra > uncertain ||
+    job.confirmed + extra >= job.total
+  )
+    return null;
+  return job.confirmed + extra;
+}
+/** Skip confirmed and physically recovered copies, preserving line order. */
 export function remainingJobs(snapshot: Job[], from: number): Job[] {
   const out: Job[] = [];
   let skip = Math.max(0, from);
@@ -152,6 +171,7 @@ async function device(tx: ScopedTransaction, counter: string) {
 }
 async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
   const { can, config, version, tx, user, name } = s;
+  const providers = resolveVisionOrder();
   const racks = (
     await tx.execute(sql`select code from rack order by code limit 500`)
   ).rows;
@@ -193,11 +213,20 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     can,
     shop: name,
     margin: can.read || can.save ? config.margin : null,
+    ...(can.read
+      ? {
+          reader: !providers.length
+            ? 'off'
+            : s.level !== 'full' || !config.consent
+              ? 'consent'
+              : 'configured',
+        }
+      : {}),
     ...(can.owner
       ? {
           config,
           coded: !!s.key,
-          providers: resolveVisionOrder(),
+          providers,
         }
       : {}),
     racks,
@@ -308,6 +337,11 @@ async function local(s: Shop, x: LabelCommand) {
     case 'printer': {
       const d = await device(tx, x.counter);
       if (x.version !== d.version) return conflict();
+      try {
+        validateLabelGeometry(layout(s.name, x.profile));
+      } catch {
+        return fail('INVALID_LABEL');
+      }
       if (
         (
           await tx.execute(
@@ -356,17 +390,16 @@ async function local(s: Shop, x: LabelCommand) {
             snapshot: Job[];
             state: string;
             confirmed: number;
+            sent: number;
+            total: number;
           }>(
-            sql`select snapshot,state,confirmed from print_job where id=${x.id} and state in ('stopped','done')`,
+            sql`select snapshot,state,confirmed,sent,total from print_job where id=${x.id} and state in ('stopped','done')`,
           )
         ).rows[0];
         if (!old) return conflict();
-        // A stopped batch reprints only the stickers nobody confirmed as
-        // printed. A finished batch reprints in full.
-        jobs =
-          old.state === 'stopped'
-            ? remainingJobs(old.snapshot, old.confirmed)
-            : old.snapshot;
+        const offset = reprintOffset(old, x.recovered);
+        if (offset === null) return fail('INVALID_LABEL');
+        jobs = remainingJobs(old.snapshot, offset);
         if (!jobs.length) return conflict();
       } else {
         const p = {
@@ -382,12 +415,14 @@ async function local(s: Shop, x: LabelCommand) {
         if (x.kind === 'rack') {
           const saved = (
             await tx.execute<{ code: string }>(
-              sql`select code from rack where upper(code)=upper(${x.item}) limit 1`,
+              sql`select code from rack where code=${x.item} limit 1`,
             )
           ).rows[0];
           if (!saved) return fail('INVALID_RACK');
           item = saved.code;
           p.item = saved.code;
+          p.rate = 0;
+          p.style = '';
         }
         if (x.kind === 'carton' && x.copies > 999) return fail('INVALID_LABEL');
         try {
@@ -417,7 +452,7 @@ async function local(s: Shop, x: LabelCommand) {
                   : [
                       {
                         p,
-                        qtyOnLabel: x.pack,
+                        qtyOnLabel: x.kind === 'rack' ? 1 : x.pack,
                         copies: x.copies,
                         ...(x.kind === 'rack' ? { tag: 'RJLOC|' + item } : {}),
                       },
@@ -463,7 +498,8 @@ async function local(s: Shop, x: LabelCommand) {
           return conflict();
         try {
           validateLabelPrint(cfg, job.snapshot);
-          if (cfg.output === 'qz') validateLabelBitmapJob(cfg, job.snapshot);
+          if (cfg.output === 'qz' || cfg.transport === 'serial')
+            validateLabelBitmapJob(cfg, job.snapshot);
         } catch {
           return fail('INVALID_LABEL');
         }

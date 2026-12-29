@@ -304,7 +304,7 @@ function Prices({
     </div>
   );
 }
-export function ShopPlans() {
+export function ShopPlans({ shop = '' }: { shop?: string } = {}) {
   const t = useTranslations('nej'),
     a = useActions();
   const [data, set] = useState<z.infer<typeof membership>>(),
@@ -317,6 +317,7 @@ export function ShopPlans() {
   if (!error && data) {
     return (
       <PlansShowcase
+        wanted={shop}
         data={data}
         busy={a.busy}
         notice={a.notice}

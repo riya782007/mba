@@ -1144,3 +1144,190 @@
     float: right;
   }
 }
+@media screen {
+  .labels .batch {
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+  }
+  .labels .batch > div:first-child {
+    flex: 1 1 15rem;
+    overflow-wrap: anywhere;
+  }
+  .labels .batch h3 {
+    margin: 0;
+  }
+  .labels .batch-proof {
+    flex: 0 1 28rem;
+    max-width: 100%;
+  }
+  .labels .proof-heading,
+  .labels .rack-result {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 0.87rem;
+  }
+  .labels .proof-heading {
+    margin-bottom: 0.45rem;
+    color: var(--muted);
+  }
+  .labels .proof-heading strong {
+    color: var(--accent);
+    margin-right: auto;
+  }
+  .labels .proof-heading button {
+    font-size: 1.1rem;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+  .labels .proof {
+    border: 1px dashed var(--line);
+    gap: 0.45rem;
+    padding: 0.65rem;
+    overflow-x: auto;
+  }
+  .labels .proof .lbl {
+    flex: none;
+  }
+  .labels .recover-batch {
+    display: grid;
+    gap: 0.5rem;
+    max-width: 27rem;
+  }
+  .labels .recover-batch input {
+    max-width: 7rem;
+  }
+  .labels .recover-batch span,
+  .labels .recover-batch small {
+    font-size: 0.87rem;
+    color: var(--muted);
+  }
+  .labels .recover-batch button {
+    justify-self: start;
+  }
+  .labels .rack-error {
+    color: var(--danger);
+  }
+  .labels .rack-result {
+    color: var(--accent);
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 760px) {
+    .labels .batch {
+      padding: 0.8rem;
+      gap: 0.75rem;
+    }
+    .labels .batch-proof {
+      flex-basis: 100%;
+    }
+    .labels .proof-heading > span {
+      width: 100%;
+    }
+  }
+}
+@media screen {
+  .labels .paper-guide {
+    display: grid;
+    gap: 0.45rem;
+    margin-bottom: 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 0.7rem 0.85rem;
+    background: var(--background);
+    font-size: 0.86rem;
+    min-width: 0;
+  }
+  .labels .media-strip,
+  .labels .guide-buttons,
+  .labels .print-route {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .labels .print-route {
+    margin: 0.65rem 0;
+    font-size: 0.89rem;
+  }
+  .labels .check-paper {
+    background: var(--info-soft);
+    color: var(--info);
+    border-radius: 7px;
+    padding: 0.6rem 0.8rem;
+  }
+  .labels .paper-guide .media-strip strong {
+    color: var(--accent);
+  }
+  .labels .setupWizard .paper-guide details {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .labels .setupWizard .paper-guide summary {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--line);
+    padding: 0.45rem 0 0;
+    margin: 0;
+    border-radius: 0;
+    font-weight: 650;
+    min-height: 34px;
+    cursor: pointer;
+  }
+  .labels .paper-guide ol {
+    list-style: decimal;
+    padding-inline-start: 1.25rem;
+    margin: 0.3rem 0 0.7rem;
+  }
+  .labels .paper-guide li {
+    margin: 0.28rem 0;
+  }
+  .labels .adjustments {
+    display: grid;
+    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  }
+  .labels .adjustments input {
+    margin-top: 0.35rem;
+  }
+  .labels .paper-guide button {
+    background: var(--card);
+  }
+  .labels .paper-guide .guide-buttons button:first-child:not(:disabled) {
+    color: var(--accent-ink);
+    background: var(--accent);
+  }
+  .labels .studio-preview .fit-state {
+    overflow-wrap: anywhere;
+  }
+  .labels .setupWizard > form > .billGrid > label:first-child {
+    grid-column: span 2;
+  }
+  .labels .studio-preview .flexLine button {
+    min-width: 0;
+    white-space: normal;
+  }
+  @media (max-width: 760px) {
+    .labels .setupWizard > form > .billGrid > label:first-child {
+      grid-column: 1/-1;
+    }
+    .labels .setupWizard > .studio-preview {
+      max-height: none;
+    }
+    .labels .setupWizard .paper-guide {
+      margin: 0.6rem 0;
+    }
+  }
+}
+@media screen {
+  .labels .grid-preview svg {
+    width: min(210px, 62vw);
+    height: auto;
+    max-height: 29dvh;
+  }
+}

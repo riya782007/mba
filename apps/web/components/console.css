@@ -1941,12 +1941,15 @@
 /* WhatsApp chats: list on the left, the open chat on the right. */
 .erpChatsGrid {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) 2fr;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
   gap: 12px;
 }
 @media (max-width: 720px) {
   .erpChatsGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .erpChats .erpChatList {
+    max-height: 25dvh;
   }
 }
 .erpChatList {
@@ -1956,10 +1959,63 @@
   max-height: 60vh;
   overflow-y: auto;
 }
-.erpChatList button {
+.erpChats .erpChatList button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  align-items: center;
+  justify-items: start;
   width: 100%;
   text-align: left;
   border-bottom: 1px solid var(--line);
+}
+.erpChatList button b,
+.erpChatList button small {
+  width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.erpChatList button small {
+  grid-column: 1 / -1;
+}
+.erpChatThread {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.erpChatThread form {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+.erpChatThread form label {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 5px;
+  font-weight: 600;
+}
+.erpChatThread form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  border: 1px solid color-mix(in srgb, var(--gem) 55%, var(--sheet));
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  background: var(--sheet);
+}
+.erpChatThread form textarea:focus-visible {
+  outline: 2px solid var(--gem);
+  outline-offset: 2px;
+}
+.erpChatThread form .primary {
+  min-width: 84px;
+  min-height: 44px;
 }
 .erpChatList button[aria-pressed='true'] {
   background: var(--tint);
@@ -1993,4 +2049,78 @@
 .erpChatOut {
   align-self: flex-end;
   background: var(--tint);
+}
+
+@media screen {
+  .nej.standalone.planPage {
+    padding-block: 1rem;
+    font-family: 'Inter Variable', 'Noto Sans Devanagari Variable', sans-serif;
+    font-size: 0.95rem;
+  }
+  .planPage .planBack {
+    font-size: 0.86rem;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .nej.standalone.planPage :is(h1, h2) {
+    font-family: inherit;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+  .nej.standalone.planPage h1 {
+    font-size: 1.55rem;
+  }
+  .nej.standalone.planPage h2 {
+    font-size: 1.03rem;
+  }
+  .planPage .planHead {
+    align-items: center;
+    gap: 0.5rem;
+    padding-block: 0.65rem;
+  }
+  .planPage .planHead > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    align-items: center;
+    min-width: 0;
+  }
+  .planPage .planShopPick {
+    max-width: 100%;
+    margin: 0;
+  }
+  .planPage .planShopPick select {
+    min-height: 42px;
+    max-width: 100%;
+  }
+  .planPage .planCard strong {
+    display: inline;
+    font-size: inherit;
+    letter-spacing: 0;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .planPage .planCard {
+    border-radius: 10px;
+    min-width: 0;
+    background: color-mix(in srgb, var(--background) 85%, var(--surface));
+    overflow-wrap: anywhere;
+  }
+  .planPage .planPeriod {
+    padding-block: 0.45rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.91rem;
+  }
+  .planPage .planPayments :is(td, th) {
+    overflow-wrap: normal;
+    min-width: 5rem;
+  }
+  .planPage .planLinks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
 }

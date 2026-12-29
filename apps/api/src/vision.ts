@@ -238,6 +238,19 @@ async function vision(
     return await readBill({ image: data, strips, expected }, enabled, send);
   } catch (err) {
     if (err instanceof AccountProblem) throw err;
+    // Preserve a safe, actionable reason when the primary pass failed.
+    if (err instanceof Error && err.message === 'AI_BEDROCK') {
+      switch (reasons.bedrock) {
+        case 'timed_out':
+          return fail('AI_TIMEOUT', 504);
+        case 'busy':
+          return fail('AI_READER_BUSY', 429);
+        case 'unreadable_reply':
+          return fail('AI_READER_UNREADABLE', 422);
+        default:
+          return fail('AI_READER_OFFLINE');
+      }
+    }
     return fail(
       err instanceof Error && /^AI_[A-Z_]+$/.test(err.message)
         ? err.message

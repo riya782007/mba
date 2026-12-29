@@ -4647,7 +4647,7 @@ describe('authenticated account API', () => {
         action: 'connectionSave',
         credentials: {
           provider: 'whatsapp',
-          phoneNumberId: '123456789012345',
+          phoneNumberId: '123456789012346',
           accessToken: 'EAAG' + 'x'.repeat(40),
         },
       });
@@ -4666,7 +4666,7 @@ describe('authenticated account API', () => {
       expect(JSON.stringify(list)).not.toContain('right-secret');
       expect(JSON.stringify(list)).not.toContain('secret-pass');
       expect(
-        outside.some((u) => u.includes('graph.facebook.com/123456789012345')),
+        outside.some((u) => u.includes('graph.facebook.com/123456789012346')),
       ).toBe(true);
       // Remove, then test again: nothing left to test.
       expect(
@@ -4690,6 +4690,169 @@ describe('authenticated account API', () => {
           })
         ).status,
       ).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }, 60000);
+  it('ERP connections: independent shops keep their own signed WhatsApp messages and working credentials', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    vi.stubEnv(
+      'WEBSITE_ENCRYPTION_KEY',
+      Buffer.alloc(32, 9).toString('base64'),
+    );
+    const secret = 'isolated-signature-fixture';
+    vi.stubEnv('META_APP_SECRET', secret);
+    const actor = () => {
+      const sub = randomUUID();
+      return { sub, email: sub + '@example.invalid', verified: true };
+    };
+    const admin = actor();
+    async function retailer(name: string) {
+      const owner = actor();
+      identity = owner;
+      const headers = bearer(owner.sub);
+      await bootstrap(headers);
+      const shop = (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/me/shop',
+          headers,
+          payload: {
+            name,
+            kind: 'retailer',
+            city: 'Delhi',
+            phone: '9876543210',
+          },
+        })
+      ).json().id as string;
+      identity = admin;
+      const grant = await app.inject({
+        method: 'POST',
+        url: '/v1/me/console',
+        headers: { ...bearer(admin.sub), 'idempotency-key': randomUUID() },
+        payload: {
+          action: 'grant',
+          shop,
+          feature: 'erp',
+          end: new Date(Date.now() + 86400000).toISOString(),
+          note: 'isolated trial',
+        },
+      });
+      expect(grant.statusCode).toBe(200);
+      return {
+        shop,
+        async erp(payload: Record<string, unknown>, target = shop) {
+          identity = owner;
+          const r = await app.inject({
+            method: 'POST',
+            url: '/v1/me/erp/' + target,
+            headers,
+            payload,
+          });
+          return { status: r.statusCode, body: r.json() as unknown };
+        },
+      };
+    }
+    const first = '800000000000001',
+      second = '800000000000002';
+    const good = 'fixture-valid-credentials-12345';
+    const save = (phoneNumberId: string, accessToken = good) => ({
+      action: 'connectionSave',
+      credentials: { provider: 'whatsapp', phoneNumberId, accessToken },
+    });
+    async function deliver(phone: string, body: string) {
+      const payload = JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  metadata: { phone_number_id: phone },
+                  messages: [
+                    {
+                      from: '919000000000',
+                      type: 'text',
+                      text: { body },
+                      id: 'wamid.local.' + phone,
+                      timestamp: String(now()),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      return app.inject({
+        method: 'POST',
+        url: '/v1/webhooks/whatsapp',
+        payload,
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256':
+            'sha256=' +
+            createHmac('sha256', secret).update(payload).digest('hex'),
+        },
+      });
+    }
+    try {
+      identity = admin;
+      const staff = accountViewSchema.parse((await bootstrap()).json());
+      await postgres.provisionAdmin(platform.orgId, staff.id);
+      const a = await retailer('Shop A');
+      const b = await retailer('Shop B');
+      expect(a.shop).not.toBe(b.shop);
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        if (!String(url).startsWith('https://graph.facebook.com/'))
+          throw new Error('Unexpected provider');
+        return new Headers(init?.headers).get('authorization') ===
+          'Bearer ' + good
+          ? Response.json({
+              display_phone_number:
+                'Fixture ' + (url.includes(first) ? 'A' : 'B'),
+            })
+          : Response.json({}, { status: 401 });
+      });
+      expect(await a.erp(save(first))).toMatchObject({
+        status: 200,
+        body: { status: 'ok' },
+      });
+      expect(await b.erp(save(first))).toMatchObject({
+        status: 409,
+        body: { code: 'WHATSAPP_NUMBER_IN_USE' },
+      });
+      expect(await b.erp({ action: 'connections' })).toMatchObject({
+        body: { connections: [] },
+      });
+      expect(await b.erp(save(second))).toMatchObject({ status: 200 });
+      expect(
+        await a.erp(save(second, 'fixture-refused-credentials')),
+      ).toMatchObject({ status: 422, body: { code: 'KEYS_REFUSED' } });
+      expect(await a.erp(save(second))).toMatchObject({ status: 409 });
+      expect(
+        await a.erp({ action: 'connectionTest', provider: 'whatsapp' }),
+      ).toMatchObject({ status: 200, body: { status: 'ok' } });
+      expect((await deliver(first, 'Only for A')).statusCode).toBe(200);
+      expect((await deliver(first, 'Only for A')).statusCode).toBe(200);
+      expect((await deliver(second, 'Only for B')).statusCode).toBe(200);
+      const list = { action: 'chats' };
+      expect(await a.erp(list)).toMatchObject({
+        status: 200,
+        body: { chats: [{ preview: 'Only for A', unread: 1 }] },
+      });
+      expect(await b.erp(list)).toMatchObject({
+        status: 200,
+        body: { chats: [{ preview: 'Only for B', unread: 1 }] },
+      });
+      expect([403, 404]).toContain((await b.erp(list, a.shop)).status);
+      expect(
+        await a.erp({ action: 'connectionRemove', provider: 'whatsapp' }),
+      ).toMatchObject({ status: 200 });
+      expect(await b.erp(save(first))).toMatchObject({ status: 200 });
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
