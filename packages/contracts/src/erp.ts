@@ -1455,6 +1455,15 @@ export const erpCommand = z.discriminatedUnion('action', [
       .trim()
       .regex(/^[0-9]{8,20}$/),
   }),
+  // ---- WhatsApp inbox: customers' messages to the shop's number ----
+  z.strictObject({ action: z.literal('chats') }),
+  z.strictObject({ action: z.literal('chatMessages'), chat: id }),
+  z.strictObject({ action: z.literal('chatSeen'), chat: id }),
+  z.strictObject({
+    action: z.literal('chatReply'),
+    chat: id,
+    text: z.string().trim().min(1).max(4096),
+  }),
 ]);
 export type ErpCommand = z.infer<typeof erpCommand>;
 

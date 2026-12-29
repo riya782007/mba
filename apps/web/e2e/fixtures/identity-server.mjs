@@ -3209,6 +3209,57 @@ async function route(req, res) {
               },
             ],
           });
+        // WhatsApp chats: one customer who wrote an hour ago.
+        case 'chats': {
+          actor.erpChats ??= [
+            {
+              id: '01938e2a-0000-7000-8000-0000000c4a75',
+              waId: '919876543210',
+              name: 'Asha',
+              lastAt: new Date(Date.now() - 3600000).toISOString(),
+              unread: 1,
+              openUntil: new Date(Date.now() + 23 * 3600000).toISOString(),
+              preview: 'Is the red kurta there in M?',
+              messages: [
+                {
+                  id: 'm1',
+                  direction: 'in',
+                  kind: 'text',
+                  body: 'Is the red kurta there in M?',
+                  status: 'received',
+                  sentAt: new Date(Date.now() - 3600000).toISOString(),
+                },
+              ],
+            },
+          ];
+          return json(res, 200, {
+            chats: actor.erpChats.map(({ messages, ...c }) => c),
+          });
+        }
+        case 'chatMessages':
+        case 'chatSeen':
+        case 'chatReply': {
+          const chat = (actor.erpChats ?? []).find((c) => c.id === x.chat);
+          if (!chat) return json(res, 404, { code: 'CHAT_NOT_FOUND' });
+          if (x.action === 'chatMessages')
+            return json(res, 200, { messages: chat.messages });
+          if (x.action === 'chatSeen') {
+            chat.unread = 0;
+            return json(res, 200, { id: chat.id });
+          }
+          if (actor.erpConnections?.whatsapp?.status !== 'ok')
+            return json(res, 409, { code: 'WHATSAPP_NOT_CONNECTED' });
+          chat.messages.push({
+            id: 'm' + (chat.messages.length + 1),
+            direction: 'out',
+            kind: 'text',
+            body: x.text,
+            status: 'sent',
+            sentAt: new Date().toISOString(),
+          });
+          chat.preview = x.text;
+          return json(res, 200, { id: 'sent', status: 'sent' });
+        }
         default:
           return json(res, 200, {
             id: randomUUID(),

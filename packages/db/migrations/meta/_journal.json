@@ -295,6 +295,13 @@
       "when": 1800400000000,
       "tag": "0041_erp_website",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1800500000000,
+      "tag": "0042_erp_whatsapp_inbox",
+      "breakpoints": true
     }
   ]
 }

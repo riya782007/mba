@@ -1937,3 +1937,60 @@
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
+
+/* WhatsApp chats: list on the left, the open chat on the right. */
+.erpChatsGrid {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) 2fr;
+  gap: 12px;
+}
+@media (max-width: 720px) {
+  .erpChatsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.erpChatList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.erpChatList button {
+  width: 100%;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.erpChatList button[aria-pressed='true'] {
+  background: var(--tint);
+}
+.erpChatList .erpBadge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--gem);
+  color: var(--background);
+  font-size: 0.8em;
+}
+.erpChatMessages {
+  max-height: 50vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.erpChatMessages p {
+  margin: 0;
+  max-width: 80%;
+  padding: 6px 10px;
+  border-radius: 10px;
+  white-space: pre-wrap;
+}
+.erpChatIn {
+  align-self: flex-start;
+  border: 1px solid var(--line);
+}
+.erpChatOut {
+  align-self: flex-end;
+  background: var(--tint);
+}

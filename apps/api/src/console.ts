@@ -18,10 +18,12 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Inject,
   Param,
   Post,
+  Query,
   type RawBodyRequest,
   Req,
   UseGuards,
@@ -37,6 +39,7 @@ import {
   AccountGuard,
   type AccountRequest,
 } from './account-routes';
+import * as whatsappInbox from './erp-whatsapp-inbox';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { prepare, receive, type Remote } from './razorpay';
@@ -229,5 +232,16 @@ export class Webhooks {
   @HttpCode(200)
   webhook(@Req() req: RawBodyRequest<FastifyRequest>) {
     return receive(this.db, req);
+  }
+  // Meta's WhatsApp webhook for every connected shop.
+  @Get('whatsapp')
+  @Header('content-type', 'text/plain')
+  whatsappVerify(@Query() query: Record<string, unknown>) {
+    return whatsappInbox.verify(query);
+  }
+  @Post('whatsapp')
+  @HttpCode(200)
+  whatsapp(@Req() req: RawBodyRequest<FastifyRequest>) {
+    return whatsappInbox.receive(this.db, req);
   }
 }

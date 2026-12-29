@@ -4,6 +4,7 @@ import { v7 } from 'uuid';
 
 import { fail } from './billing-book';
 import { type Ctx, rows } from './erp-stock';
+import { routeClear, routeSet } from './erp-whatsapp-inbox';
 import { seal, unseal } from './website-core';
 
 // Connections: a shop links outside services to the ERP with its own keys,
@@ -169,6 +170,9 @@ export async function connectionSave(c: Ctx, x: Cmd<'connectionSave'>) {
         status='saved',problem=null,checked_at=null,
         updated_at=now(),updated_by=excluded.updated_by,version=erp_connection.version+1`,
   );
+  // Replies to this number now reach this shop's inbox.
+  if (x.credentials.provider === 'whatsapp')
+    await routeSet(c, x.credentials.phoneNumberId);
   return record(c, p, await check(x.credentials));
 }
 
@@ -203,5 +207,6 @@ export async function connectionRemove(c: Ctx, x: Cmd<'connectionRemove'>) {
   );
   const [row] = gone;
   if (!row) return fail('CONNECTION_NOT_FOUND', 404);
+  if (x.provider === 'whatsapp') await routeClear(c);
   return { id: row.id };
 }

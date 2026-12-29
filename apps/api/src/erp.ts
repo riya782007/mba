@@ -60,6 +60,7 @@ import * as todayRules from './erp-today';
 import * as vendorPrices from './erp-vendor-prices';
 import * as website from './erp-website';
 import * as whatsappRules from './erp-whatsapp';
+import * as whatsappInbox from './erp-whatsapp-inbox';
 import * as whatsappSignup from './erp-whatsapp-signup';
 import * as workspaceRules from './erp-workspace';
 import { AccountProblem, ZodValidationPipe } from './errors';
@@ -70,6 +71,8 @@ import { platformId } from './shop';
 // period locks and the style x size x colour item master.
 
 const READS = new Set([
+  'chats',
+  'chatMessages',
   'workspace',
   'workspaceUnread',
   'view',
@@ -156,6 +159,9 @@ const COUNTER = new Set([
   'voucherSell',
   'shopperConsent',
   'counterClaim',
+  // Shop staff answer customers' WhatsApp messages.
+  'chatSeen',
+  'chatReply',
 ]);
 function mayWrite(role: string, action: string) {
   if (role === 'owner' || role === 'admin') return true;
@@ -178,6 +184,8 @@ function mayWrite(role: string, action: string) {
 // screens need. Books, GST, TDS, purchase costs, reports and the staff list
 // stay with back-office roles (owner, admin, accountant, viewer).
 const COUNTER_READS = new Set([
+  'chats',
+  'chatMessages',
   'workspace',
   'workspaceUnread',
   'view',
@@ -533,6 +541,14 @@ async function run(c: Ctx, x: ErpCommand) {
       };
     case 'whatsappConnect':
       return whatsappSignup.whatsappConnect(c, x);
+    case 'chats':
+      return whatsappInbox.chats(c);
+    case 'chatMessages':
+      return whatsappInbox.chatMessages(c, x);
+    case 'chatSeen':
+      return whatsappInbox.chatSeen(c, x);
+    case 'chatReply':
+      return whatsappInbox.chatReply(c, x);
     case 'connectionSave':
       return connectionRules.connectionSave(c, x);
     case 'connectionTest':
