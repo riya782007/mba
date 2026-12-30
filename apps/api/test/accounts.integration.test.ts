@@ -1987,6 +1987,34 @@ describe('authenticated account API', () => {
         (d: { id: string }) => d.id === numbered.id,
       ).number,
     ).toMatch(/^EST\/[0-9]{2}-[0-9]{2}\/Main\/0101$/);
+    // The owner voids old estimates in one go; they stay in the records.
+    const open = (await call(view)).documents.find(
+      (d: { id: string }) => d.id === numbered.id,
+    );
+    const before = (await call(view)).kachhaReport.today.kachhaCount;
+    const pick = { estimates: [{ id: open.id, version: open.version }] };
+    expect(
+      (await send({ action: 'archive', ...pick, reason: 'Old' }, staff))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      await call({ action: 'archive', ...pick, reason: 'Old' }),
+    ).toMatchObject({
+      id: shop,
+      archived: 1,
+    });
+    const after = await call(view);
+    expect(
+      after.documents.find((d: { id: string }) => d.id === open.id),
+    ).toMatchObject({ state: 'void', reason: 'Old' });
+    expect(after.kachhaReport.today.kachhaCount).toBe(before - 1);
+    expect(
+      after.kachhaReport.log.map((l: { action: string }) => l.action),
+    ).toContain('billing.archive');
+    // A second try on the same estimate is refused.
+    expect(
+      (await send({ action: 'archive', ...pick, reason: 'Old' })).statusCode,
+    ).toBe(409);
   }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),

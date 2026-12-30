@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
 
 import { accountRequest, AccountRequestError } from '../account/client';
-import { rupees } from './common';
+import { type Run, rupees } from './common';
 
 // Kachha book for the "both" billing style (docs/plans/BILLING-STYLES.md).
 // Estimates hide on this screen when someone presses Ctrl+Q or the lock,
@@ -172,7 +172,90 @@ export function KachhaButton({
 
 // Owner only: today's kachha and pakka sales apart, and who opened,
 // changed or voided kachha bills.
-export function KachhaSummary({ v }: { v: BillingView }) {
+// Old open estimates the owner can void in one go. Voiding keeps every
+// record: the estimate leaves lists and totals and stays in the kachha log.
+export function oldEstimates(v: BillingView, days: number, now = Date.now()) {
+  const cut = now - days * 86400000;
+  return v.documents.filter(
+    (d) =>
+      d.kind === 'estimate' &&
+      ['draft', 'held'].includes(d.state) &&
+      new Date(d.date).getTime() < cut,
+  );
+}
+
+function Archive({ v, run }: { v: BillingView; run: Run }) {
+  const t = useTranslations('pos');
+  const [days, setDays] = useState(30),
+    [picked, pick] = useState<string[]>([]),
+    [reason, setReason] = useState('');
+  const list = oldEstimates(v, days).slice(0, 25);
+  const chosen = list.filter((d) => picked.includes(d.id));
+  return (
+    <details className="kachha-archive">
+      <summary>{t('archiveOld')}</summary>
+      <p>{t('archiveHint')}</p>
+      <label>
+        {t('archiveDays')}
+        <input
+          type="number"
+          min={0}
+          value={days}
+          onChange={(e) => setDays(Math.max(0, Number(e.target.value) || 0))}
+        />
+      </label>
+      {list.length ? (
+        <ul>
+          {list.map((d) => (
+            <li key={d.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={picked.includes(d.id)}
+                  onChange={(e) =>
+                    pick((p) =>
+                      e.target.checked
+                        ? [...p, d.id]
+                        : p.filter((x) => x !== d.id),
+                    )
+                  }
+                />
+                {d.number} · {d.snapshot.buyer?.name || '—'} · {rupees(d.total)}
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>{t('noDocs')}</p>
+      )}
+      <label>
+        {t('reason')}
+        <input value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <button
+        type="button"
+        disabled={!chosen.length || !reason.trim()}
+        onClick={() =>
+          void run(
+            {
+              action: 'archive',
+              estimates: chosen.map((d) => ({ id: d.id, version: d.version })),
+              reason: reason.trim(),
+            },
+            () => {
+              pick([]);
+              setReason('');
+            },
+          )
+        }
+      >
+        {t('archiveRun', { count: chosen.length })}
+      </button>
+    </details>
+  );
+}
+
+export function KachhaSummary({ v, run }: { v: BillingView; run: Run }) {
   const t = useTranslations('pos');
   const r = v.kachhaReport;
   if (!r) return null;
@@ -204,6 +287,7 @@ export function KachhaSummary({ v }: { v: BillingView }) {
           <p>{t('noDocs')}</p>
         )}
       </details>
+      <Archive v={v} run={run} />
     </section>
   );
 }

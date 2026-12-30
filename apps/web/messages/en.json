@@ -695,7 +695,12 @@
     "log_hold": "held",
     "log_resume": "resumed",
     "log_deny": "cancelled",
-    "log_return": "returned"
+    "log_return": "returned",
+    "archiveOld": "Void old estimates",
+    "archiveHint": "Picked estimates leave every list and total. They stay in the records and in this log.",
+    "archiveDays": "Older than (days)",
+    "archiveRun": "Void {count} estimates",
+    "log_archive": "voided old estimates"
   },
   "catalogue": {
     "catalogue": "Catalogue",

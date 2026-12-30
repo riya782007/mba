@@ -1367,7 +1367,7 @@ export function Counter({ org }: { org: string }) {
             />
           ) : (
             <>
-              {tab === 'history' && <KachhaSummary v={v} />}
+              {tab === 'history' && <KachhaSummary v={v} run={run} />}
               <History
                 v={v}
                 orders={tab === 'orders'}

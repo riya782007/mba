@@ -59,6 +59,8 @@ const kachhaHash = (code: string, salt: string) =>
 // permission when the shop bills both kachha and pakka.
 const hidesKachha = (s: Session) =>
   s.config.style === 'both' && !s.owner && !s.actions.includes('estimate');
+// Archived (voided) estimates leave everyone's lists but the owner's.
+const hidesArchived = (s: Session) => s.config.style === 'both' && !s.owner;
 export class BillingBook {
   constructor(private readonly s: Session) {}
   need(a: BillingAction) {
@@ -97,6 +99,7 @@ export class BillingBook {
       ? (
           await tx.execute<DocumentRow>(sql`${docsSql} where (${x.before ?? null}::uuid is null or b.id<${x.before ?? null}::uuid)
  and (${!hidesKachha(this.s)} or b.kind<>'estimate')
+ and (${!hidesArchived(this.s)} or b.kind<>'estimate' or b.state<>'void')
  and (${!search} or position(lower(${search}) in lower(concat_ws(' ',b.number,b.snapshot#>>'{buyer,name}',b.snapshot#>>'{buyer,phone}',b.snapshot#>>'{buyer,code}',b.total::numeric/100)))>0)
  order by b.id desc limit 100`)
         ).rows
@@ -156,7 +159,7 @@ export class BillingBook {
         sql`select a.created_at::text date,a.action,coalesce(p.full_name,p.email::text,'') "name",b.number
  from audit_log a left join bill b on b.id=a.target_id
  left join app_org_member_profiles(${org}) p on p.id=a.actor_user_id
- where a.action like 'billing.%' and (a.action in ('billing.unlock','billing.kachhaCode') or b.kind='estimate')
+ where a.action like 'billing.%' and (a.action in ('billing.unlock','billing.kachhaCode','billing.archive') or b.kind='estimate')
  order by a.created_at desc limit 50`,
       )
     ).rows;
@@ -929,6 +932,25 @@ export class BillingBook {
       }
       case 'importParties':
         return this.importParties(x.rows);
+      case 'archive': {
+        if (config.style !== 'both') fail('STYLE_NOT_BOTH', 409);
+        for (const ref of x.estimates) {
+          const d = (
+            await tx.execute<DocumentRow>(
+              sql`${docsSql} where b.id=${ref.id} for update of b`,
+            )
+          ).rows[0];
+          if (
+            !d ||
+            d.version !== ref.version ||
+            d.kind !== 'estimate' ||
+            !['draft', 'held'].includes(d.state)
+          )
+            return problem();
+          await this.correct(d, x.reason);
+        }
+        return { id: org, archived: x.estimates.length };
+      }
       case 'seriesStart': {
         const series = await this.seriesOf(x.kind, x.counter);
         // Numbering only moves forward, so no number is ever issued twice.
