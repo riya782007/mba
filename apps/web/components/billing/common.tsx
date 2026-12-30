@@ -196,3 +196,21 @@ export function BuyerForm({
     </form>
   );
 }
+
+/** "Rungnna Jewellery & Co" → "RJ": what an estimate can print in place of
+ * the shop's name. Joining words and company suffixes are skipped. */
+export function initials(name: string) {
+  const words = name
+    .split(/\s+/)
+    .filter(
+      (w) =>
+        /^\p{L}/u.test(w) &&
+        !/^(and|co\.?|company|pvt\.?|ltd\.?|private|limited)$/i.test(w),
+    );
+  return (
+    words
+      .slice(0, 3)
+      .map((w) => [...w][0])
+      .join('') || name
+  ).toUpperCase();
+}

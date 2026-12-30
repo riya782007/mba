@@ -8,7 +8,7 @@ export const NEWVORA_CONTACT = {
   emailHref:
     'mailto:riya@newvora.in?subject=Custom%20AI%20%26%20Automation%20for%20My%20Jewellery%20Business',
   bookingHref: 'https://calendly.com/ry342315/30min',
-  siteHref: 'https://newvora.in',
+  siteHref: 'https://getnewvora.com',
   customHref:
     'mailto:riya@newvora.in?subject=Customisation%20request%20for%20my%20shop',
 } as const;

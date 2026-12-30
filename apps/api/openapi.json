@@ -7345,6 +7345,60 @@
                   "strictIssuedLabels": {
                     "type": "boolean"
                   },
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "quotation",
+                      "pakka",
+                      "both"
+                    ]
+                  },
+                  "estimatePrint": {
+                    "type": "object",
+                    "properties": {
+                      "initials": {
+                        "type": "boolean"
+                      },
+                      "divisor": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "hideGst": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "initials",
+                      "divisor",
+                      "hideGst"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "kachha": {
+                    "type": "object",
+                    "properties": {
+                      "salt": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{32}$"
+                      },
+                      "hash": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{128}$"
+                      },
+                      "minutes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 120
+                      }
+                    },
+                    "required": [
+                      "salt",
+                      "hash",
+                      "minutes"
+                    ],
+                    "additionalProperties": false
+                  },
                   "scanPatterns": {
                     "maxItems": 30,
                     "type": "array",
@@ -8715,6 +8769,48 @@
             "properties": {
               "action": {
                 "type": "string",
+                "const": "kachhaCode"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[0-9]{4,8}$"
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
+              }
+            },
+            "required": [
+              "action",
+              "code",
+              "minutes"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "unlock"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[0-9]{4,8}$"
+              }
+            },
+            "required": [
+              "action",
+              "code"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
                 "const": "debit"
               },
               "customer": {
@@ -9575,6 +9671,11 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
               "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "printerVersion": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991

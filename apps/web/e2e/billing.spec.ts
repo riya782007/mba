@@ -281,6 +281,7 @@ test('counter shortcuts, settings edits and hidden validation stay usable on a s
         .nth(
           [
             'seller',
+            'style',
             'methods',
             'pricing',
             'scanner',
@@ -365,4 +366,93 @@ test('on-device speech fills the item search and never adds stock without select
   await expect(page.getByLabel('Pieces', { exact: true }).first()).toHaveValue(
     '1',
   );
+});
+
+test('an unknown supplier barcode needs an explicit rack and reuses the confirmed pack', async ({
+  page,
+}, info) => {
+  await fixture(page);
+  const input = page.locator('#scan');
+  const scan = async (code: string) => {
+    await input.fill(code);
+    await input.press('Enter');
+  };
+  await scan('RJLOC|A1');
+  await expect(page.locator('.link-sticker')).toHaveCount(0);
+  await scan('00998877');
+  const link = page.locator('.link-sticker');
+  const save = link.getByRole('button', { name: 'Save sticker & add' });
+  await expect(save).toBeDisabled();
+  await link.getByLabel('Find item').fill('Pearl');
+  await link.getByLabel('Item and rack').selectOption({ index: 1 });
+  await link.getByLabel('Pieces per sticker').fill('51');
+  await expect(save).toBeDisabled();
+  await link.getByLabel('Pieces per sticker').fill('6');
+  await expect(link.locator('output')).toContainText('600.00');
+  await page.screenshot({ path: info.outputPath('sticker.png') });
+  await save.click();
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('6');
+  await scan('00998877');
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('12');
+});
+test('estimate print shows initials and trade-code rates, the record keeps real amounts', async ({
+  page,
+}) => {
+  await fixture(page);
+  const org = new URL(page.url()).searchParams.get('shop');
+  const post = (cmd: unknown) =>
+    page.evaluate(
+      async ({ org, cmd }) => {
+        const csrf =
+          document.cookie
+            .split('; ')
+            .find((c) => c.startsWith('__Host-mba-csrf='))
+            ?.split('=')[1] ?? '';
+        const response = await fetch('/api/me/billing/' + org, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-csrf-token': csrf,
+            'idempotency-key': crypto.randomUUID(),
+          },
+          body: JSON.stringify(cmd),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        return response.json();
+      },
+      { org, cmd },
+    );
+  const { config, version } = await post({ action: 'view' });
+  await post({
+    action: 'settings',
+    version,
+    config: {
+      ...config,
+      estimatePrint: { initials: true, divisor: 10, hideGst: true },
+    },
+  });
+  await page.reload();
+  await page
+    .getByRole('heading', { name: 'New bill' })
+    .waitFor({ timeout: 60000 });
+  await page.getByLabel('Salesperson', { exact: true }).fill('Operator');
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).first().click();
+  await click('Estimate');
+  await page
+    .getByRole('button', { name: /Pearl drops/ })
+    .first()
+    .click();
+  await page.getByLabel('Pieces', { exact: true }).first().fill('10');
+  await click('Save estimate');
+  const paper = page.locator('.paper');
+  await expect(paper.getByRole('heading', { level: 1 })).toHaveText('DJ');
+  await expect(paper).not.toContainText('Demo Jewels');
+  await expect(paper).not.toContainText('GSTIN');
+  await expect(paper).toContainText('× ₹10.00');
+  const { documents } = await post({ action: 'view' });
+  const estimate = documents.find(
+    (d: { kind: string }) => d.kind === 'estimate',
+  );
+  expect(estimate.snapshot.lines[0].rate).toBe(10000);
 });

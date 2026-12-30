@@ -117,6 +117,10 @@ function permission(
       return 'convert';
     case 'debit':
       return 'credit';
+    case 'kachhaCode':
+      return 'settings';
+    case 'unlock':
+      return 'estimate';
     default:
       return x.action;
   }
@@ -167,6 +171,9 @@ export class Billing {
           await tx.execute(
             sql`insert into billing_operation(id,org_id,created_by,operation_id,request_hash,result)values(${v7()},${org},${user},${key},${hash},${JSON.stringify(result)}::jsonb)`,
           );
+          // A wrong kachha code is already logged as refused.
+          if (x.action === 'unlock' && !('opened' in result && result.opened))
+            return result;
           await writeAudit(tx, {
             orgId: org,
             actorType: 'user',

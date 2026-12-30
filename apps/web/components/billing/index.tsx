@@ -4,6 +4,7 @@ import './pos.css';
 import {
   type BillingView,
   type DocumentRow,
+  legacySticker,
   quote,
   type RackStock,
   scan,
@@ -30,6 +31,8 @@ import {
 } from './common';
 import { useHidWedge } from './hid-wedge';
 import { History, Khata, Receipt } from './history';
+import { KachhaButton, KachhaSummary, useKachha } from './kachha';
+import { LinkSticker } from './link-sticker';
 import { type Pending, pending } from './outbox';
 import { Camera } from './scanner';
 import { type Section, Settings } from './settings';
@@ -47,6 +50,8 @@ const errorMessages: Record<string, string> = {
   FORBIDDEN: 'noPermission',
   OWNER_REQUIRED: 'noPermission',
   CUSTOMER_REQUIRED: 'needParty',
+  ESTIMATES_OFF: 'estimatesOff',
+  STYLE_NOT_BOTH: 'kachhaSaveFirst',
   feature_locked: 'expired',
 };
 export function Counter({ org }: { org: string }) {
@@ -108,8 +113,7 @@ export function Counter({ org }: { org: string }) {
     [epoch, bump] = useState(0);
   const [online, status] = useState(true),
     [queue, list] = useState<Pending[]>([]),
-    [lastFailedScan, setLastFailedScan] = useState(''),
-    [aliasVariant, setAliasVariant] = useState('');
+    [lastFailedScan, setLastFailedScan] = useState('');
   const lock = useRef(false),
     retry = useRef<{ data: string; key: string } | null>(null),
     wedgeLookupRef = useRef<(raw: string) => void>(() => {});
@@ -298,6 +302,12 @@ export function Counter({ org }: { org: string }) {
       video(false);
     }
   };
+  const kachha = useKachha(view, url);
+  const kachhaOff =
+    view?.config.style === 'pakka' || (kachha.both && kachha.hidden);
+  useEffect(() => {
+    if (kachhaOff && kind === 'estimate') type('cash');
+  }, [kachhaOff, kind]);
   if (!view)
     return (
       <main className="pos">
@@ -305,7 +315,7 @@ export function Counter({ org }: { org: string }) {
         <a href="/plans">Newvora</a>
       </main>
     );
-  const v = view,
+  const v = kachha.apply(view),
     can = (a: string) => v.actions.includes(a),
     cfg = v.config;
   const patch = (change: Partial<BillInput>) =>
@@ -417,7 +427,9 @@ export function Counter({ org }: { org: string }) {
     try {
       const key = raw.trim();
       if (!key) return;
-      const alias = cfg.aliases[key];
+      const alias = Object.hasOwn(cfg.aliases, key)
+        ? cfg.aliases[key]
+        : undefined;
       const tag = scan(
         key,
         (cfg.scanPatterns ?? []) as Parameters<typeof scan>[1],
@@ -428,6 +440,18 @@ export function Counter({ org }: { org: string }) {
         return (p.aliases ?? []).some((a) => a.toUpperCase() === tag.code);
       });
       const match = hit[0];
+      if (
+        tag.kind === 'location' ||
+        tag.kind === 'carton' ||
+        hit.some((p) => p.variant !== match?.variant)
+      ) {
+        setLastFailedScan('');
+        search('');
+        chooseRack(null);
+        say(t('mismatch'));
+        playSfx('warn');
+        return;
+      }
       if (hit.length === 1 && match) {
         const aliasHit = (match.aliases ?? []).some(
           (a) => a.toUpperCase() === tag.code,
@@ -459,8 +483,10 @@ export function Counter({ org }: { org: string }) {
         matches[0] &&
         raw === q &&
         itemMatches([matches[0]], q, false).length === 1 &&
-        !key.includes('~') &&
-        !key.startsWith('RJ')
+        tag.rate === undefined &&
+        tag.pieces === 1 &&
+        tag.kind === 'item' &&
+        /^[\p{L}\p{M} ]+$/u.test(key)
       ) {
         add(matches[0]);
         setLastFailedScan('');
@@ -483,7 +509,7 @@ export function Counter({ org }: { org: string }) {
         playSfx('warn');
       }
     } catch {
-      setLastFailedScan(raw.trim());
+      setLastFailedScan('');
       say(t('mismatch'));
       playSfx('warn');
     }
@@ -593,6 +619,7 @@ export function Counter({ org }: { org: string }) {
             {v.shop}
           </span>
           <div className="tools">
+            <KachhaButton k={kachha} can={view.actions.includes('estimate')} />
             <span className="online" data-online={online}>
               {t(online ? 'connected' : 'offline')}
             </span>
@@ -943,62 +970,45 @@ export function Counter({ org }: { org: string }) {
                     ))}
                   </div>
                 )}
-                {lastFailedScan && can('settings') && (
-                  <div className="fields" style={{ marginTop: '6px' }}>
-                    <small>
-                      {locale === 'hi'
-                        ? `अज्ञात कोड "${lastFailedScan}" को आइटम से जोड़ें:`
-                        : `Unmatched barcode "${lastFailedScan}" — map as alias:`}
-                    </small>
-                    <select
-                      value={aliasVariant || products[0]?.variant || ''}
-                      onChange={(e) => setAliasVariant(e.target.value)}
-                    >
-                      {[
-                        ...new Map(
-                          products.map((p) => [p.variant, p]),
-                        ).values(),
-                      ].map((p) => (
-                        <option key={p.variant} value={p.variant}>
-                          {p.sku} · {p.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetId = aliasVariant || products[0]?.variant;
-                        const picked = products.find(
-                          (p) => p.variant === targetId,
-                        );
-                        if (!picked || !lastFailedScan) return;
-                        const rateVal = priceOf(picked);
-                        const nextAliases = {
-                          ...cfg.aliases,
-                          [lastFailedScan]: {
-                            variant: picked.variant,
-                            rate: rateVal,
-                            pieces: 1,
-                          },
-                        };
+                {lastFailedScan &&
+                  can('settings') &&
+                  online &&
+                  !Object.hasOwn(cfg.aliases, lastFailedScan) && (
+                    <LinkSticker
+                      key={lastFailedScan}
+                      raw={lastFailedScan}
+                      stock={products}
+                      hi={locale === 'hi'}
+                      priceOf={priceOf}
+                      tag={legacySticker(
+                        lastFailedScan,
+                        cfg.scanPatterns as Parameters<typeof scan>[1],
+                      )}
+                      save={(picked, pieces, rate) =>
                         void run(
                           {
                             action: 'settings',
                             version: v.version,
-                            config: { ...cfg, aliases: nextAliases },
+                            config: {
+                              ...cfg,
+                              aliases: {
+                                ...cfg.aliases,
+                                [lastFailedScan]: {
+                                  variant: picked.variant,
+                                  rate,
+                                  pieces,
+                                },
+                              },
+                            },
                           },
                           () => {
-                            add(picked, lastFailedScan, 1, rateVal);
-                            setLastFailedScan('');
+                            add(picked, lastFailedScan, pieces, rate);
                             playSfx('scan');
                           },
-                        );
-                      }}
-                    >
-                      {locale === 'hi' ? 'जोड़ें व बिल में डालें' : 'Save alias & add'}
-                    </button>
-                  </div>
-                )}
+                        )
+                      }
+                    />
+                  )}
                 {camera && (
                   <Camera
                     done={(raw) => {
@@ -1355,12 +1365,15 @@ export function Counter({ org }: { org: string }) {
               back={() => select(undefined)}
             />
           ) : (
-            <History
-              v={v}
-              orders={tab === 'orders'}
-              show={show}
-              refresh={refresh}
-            />
+            <>
+              {tab === 'history' && <KachhaSummary v={v} />}
+              <History
+                v={v}
+                orders={tab === 'orders'}
+                show={show}
+                refresh={refresh}
+              />
+            </>
           ))}
         {tab === 'khata' && <Khata v={v} run={run} />}
         {tab === 'settings' && (

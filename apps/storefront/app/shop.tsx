@@ -334,8 +334,10 @@ export function Shop({
     [styleFilter, setStyleFilter] = useState(initialFilters?.style ?? ''),
     [colourFilter, setColourFilter] = useState(initialFilters?.colour ?? ''),
     [skuFilter, setSkuFilter] = useState<string[]>(initialFilters?.skus ?? []),
-    [priceBand, setPriceBand] = useState<PriceBandId>('all'),
-    [offersOnly, setOffersOnly] = useState(false),
+    [priceBand, setPriceBand] = useState<PriceBandId>(
+      PRICE_BANDS.find((b) => b.id === initialFilters?.band)?.id ?? 'all',
+    ),
+    [offersOnly, setOffersOnly] = useState(!!initialFilters?.offersOnly),
     [filtersOpen, setFiltersOpen] = useState(false),
     [layout, setLayout] = useState<CatalogLayout>(
       sharedCatalog?.share.layout ?? initialFilters?.layout ?? 'grid',
@@ -349,7 +351,8 @@ export function Shop({
     [cardVariants, setCardVariants] = useState<Record<string, string>>({}),
     [savedOpen, setSavedOpen] = useState(false),
     [picking, setPicking] = useState(false),
-    [pickedSkus, setPickedSkus] = useState<string[]>([]),
+    [picks, setPicks] = useState<SiteCard[]>([]),
+    [sharedSearch, searchShared] = useState(''),
     [showQr, setShowQr] = useState(false),
     [sharedCategory, setSharedCategory] = useState(''),
     [error, warn] = useState(''),
@@ -612,11 +615,21 @@ export function Shop({
       size: picked.size ?? p.size,
     };
   }
+  const pickedSkus = picks.map((p) => p.sku);
+  const pageItems =
+    view === 'catalog' ? (data?.items.map(resolveCard) ?? []) : [];
+  const allOnPage =
+    pageItems.length > 0 && pageItems.every((p) => pickedSkus.includes(p.sku));
+  const merged = [
+    ...new Map([...picks, ...pageItems].map((p) => [p.sku, p])).values(),
+  ];
   function buildCatalogHref(selectedSkus: string[]) {
     const u = new URL('/catalog', location.origin);
     if (selectedSkus.length) {
       u.searchParams.set('skus', selectedSkus.join(','));
     } else {
+      if (priceBand !== 'all') u.searchParams.set('band', priceBand);
+      if (offersOnly) u.searchParams.set('offers', '1');
       if (category) u.searchParams.set('category', category);
       if (subcategory) u.searchParams.set('subcategory', subcategory);
       if (styleFilter) u.searchParams.set('style', styleFilter);
@@ -650,9 +663,13 @@ export function Shop({
       })
       .catch(() => undefined);
   }
-  function togglePick(sku: string) {
-    setPickedSkus((prev) =>
-      prev.includes(sku) ? prev.filter((s) => s !== sku) : [...prev, sku],
+  function togglePick(item: SiteCard) {
+    setPicks((prev) =>
+      prev.some((p) => p.sku === item.sku)
+        ? prev.filter((p) => p.sku !== item.sku)
+        : prev.length >= 250
+          ? prev
+          : [...prev, item],
     );
   }
   function clearAllFilters() {
@@ -996,7 +1013,7 @@ export function Shop({
     const showQuickAdd =
       !share && !p.hidePrice && !opts?.hideShopActions && !trade;
     const onCardClick = () => {
-      if (opts?.selectable && picking) togglePick(p.sku);
+      if (opts?.selectable && picking) togglePick(p);
       else openDetail(p);
     };
     return (
@@ -1029,7 +1046,7 @@ export function Shop({
               className="tile-action no-print"
               aria-pressed={picked}
               aria-label={(picked ? 'Unselect ' : 'Select ') + p.name}
-              onClick={() => togglePick(p.sku)}
+              onClick={() => togglePick(p)}
             >
               {picked ? '✓' : '+'}
             </button>
@@ -1779,7 +1796,7 @@ export function Shop({
                 aria-pressed={picking}
                 onClick={() => {
                   setPicking((v) => !v);
-                  if (picking) setPickedSkus([]);
+                  if (picking) setPicks([]);
                 }}
               >
                 {picking
@@ -1790,22 +1807,46 @@ export function Shop({
                 <>
                   <button
                     type="button"
+                    disabled={!allOnPage && merged.length > 250}
                     onClick={() =>
-                      setPickedSkus(
-                        pickedSkus.length === data.items.length
-                          ? []
-                          : data.items.map((i) => i.sku),
+                      setPicks(
+                        allOnPage
+                          ? picks.filter(
+                              (p) => !pageItems.some((i) => i.sku === p.sku),
+                            )
+                          : merged,
                       )
                     }
                   >
-                    {pickedSkus.length === data.items.length
-                      ? t('Clear all', 'सभी हटाएँ')
+                    {allOnPage
+                      ? t('Clear page', 'पेज हटाएँ')
                       : t('Select page', 'सभी चुनें') + ` (${data.items.length})`}
                   </button>
                   <small>
-                    {pickedSkus.length} {t('selected', 'चुने')}
+                    {pickedSkus.length} / 250 {t('selected', 'चुने')}
                   </small>
                 </>
+              )}
+              {!trade && !share && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.open(
+                      'https://wa.me/?text=' +
+                        encodeURIComponent(
+                          brand.name +
+                            ' · ' +
+                            t('Catalogue', 'कैटलॉग') +
+                            '\n' +
+                            buildCatalogHref(pickedSkus),
+                        ),
+                      '_blank',
+                      'noopener,noreferrer',
+                    )
+                  }
+                >
+                  WhatsApp ↗
+                </button>
               )}
               <button
                 type="button"
@@ -1834,13 +1875,31 @@ export function Shop({
               <button
                 type="button"
                 className="solid"
-                disabled={!data?.items.length}
+                disabled={!data?.items.length && !picks.length}
                 onClick={() => window.print()}
               >
-                {t('Print / Save PDF', 'प्रिंट / PDF सेव करें')}
-                {pickedSkus.length ? ` (${pickedSkus.length})` : ''}
+                {pickedSkus.length
+                  ? t('Print / Save PDF', 'प्रिंट / PDF सेव करें') +
+                    ' (' +
+                    pickedSkus.length +
+                    ')'
+                  : t('Print this page / PDF', 'यह पेज प्रिंट / PDF')}
               </button>
             </div>
+            {!!picks.length && (
+              <div className={gridClass(layout) + ' print-shortlist'}>
+                {picks.map((p) => (
+                  <article className="piece" key={p.sku}>
+                    <Photo item={p} />
+                    <strong>{p.name}</strong>
+                    <div>
+                      {p.sku} · {p.colour}
+                    </div>
+                    {!p.hidePrice && <b>{amount(p.price)}</b>}
+                  </article>
+                ))}
+              </div>
+            )}
             {!data && !error && (
               <p role="status">
                 {t('Loading catalogue…', 'कैटलॉग लोड हो रहा है…')}
@@ -1849,7 +1908,29 @@ export function Shop({
             {data && (
               <>
                 {renderFacetToolbar(true)}
-                <div className={gridClass(layout)}>
+                {!!picks.length && (
+                  <div
+                    className="picked-rail no-print"
+                    aria-label={t('Selected designs', 'चुने डिज़ाइन')}
+                  >
+                    {picks.map((p) => (
+                      <button
+                        type="button"
+                        key={p.sku}
+                        onClick={() => togglePick(p)}
+                        aria-label={t('Remove', 'हटाएँ') + ' ' + p.sku}
+                      >
+                        <Photo item={p} />
+                        {p.sku} ×
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div
+                  className={
+                    gridClass(layout) + (picks.length ? ' no-print' : '')
+                  }
+                >
                   {data.items.map((p) =>
                     renderTile(p, {
                       selectable: true,
@@ -1876,9 +1957,14 @@ export function Shop({
           </section>
         ) : view === 'shared' && sharedCatalog ? (
           (() => {
-            const visibleShared = sharedCategory
-              ? sharedCatalog.items.filter((i) => i.category === sharedCategory)
-              : sharedCatalog.items;
+            const visibleShared = sharedCatalog.items.filter(
+              (i) =>
+                (!sharedCategory || i.category === sharedCategory) &&
+                [i.name, i.sku, i.category, i.colour, i.style]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(sharedSearch.trim().toLowerCase()),
+            );
             const shareTitle =
               hi && sharedCatalog.share.titleHi
                 ? sharedCatalog.share.titleHi
@@ -1979,6 +2065,32 @@ export function Shop({
                     </div>
                   </div>
                 )}
+                <div className="bar no-print">
+                  <input
+                    type="search"
+                    aria-label={t('Search this collection', 'इस संग्रह में खोजें')}
+                    placeholder={t(
+                      'Design, colour or SKU',
+                      'डिज़ाइन, रंग या SKU',
+                    )}
+                    value={sharedSearch}
+                    onChange={(e) => searchShared(e.target.value)}
+                  />
+                  <small role="status">
+                    {visibleShared.length} / {sharedCatalog.items.length}{' '}
+                    {t('designs', 'डिज़ाइन')}
+                  </small>
+                  {(sharedSearch || sharedCategory) && (
+                    <button
+                      onClick={() => {
+                        searchShared('');
+                        setSharedCategory('');
+                      }}
+                    >
+                      {t('Show all', 'सभी दिखाएँ')}
+                    </button>
+                  )}
+                </div>
                 {sharedCatalog.categories.length > 1 && (
                   <nav className="no-print">
                     {['', ...sharedCatalog.categories].map((c) => (

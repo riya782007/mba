@@ -67,4 +67,18 @@ export type BillingView = {
   documents: DocumentRow[];
   entries: Entry[];
   active: boolean;
+  // Kachha book lock for the "both" billing style: minutes before the
+  // estimates hide again on a screen, or null when the owner set no code.
+  kachhaLock: { minutes: number } | null;
+  // Owner only: today's kachha and pakka totals and who touched kachha bills.
+  kachhaReport?: KachhaReport;
+};
+export type KachhaReport = {
+  today: {
+    kachha: number;
+    pakka: number;
+    kachhaCount: number;
+    pakkaCount: number;
+  };
+  log: { date: string; action: string; name: string; number: string | null }[];
 };

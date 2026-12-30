@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { compareOrder, invoiceRows } from '../lib/trade-review';
+import { csv, Table } from './erp-gst';
 import { InvoicePhoto } from './erp-invoice-photo';
 import { LabelSend } from './erp-labels';
 import { type EntryItem as Found, LineEntry } from './erp-line-entry';
@@ -1326,9 +1327,165 @@ type Move = {
   date: string;
   site: string;
   docType: string;
+  reference: string;
+  balance: string;
   qty: string;
   value: string;
 };
+
+function ItemHistory({
+  bi,
+  call,
+  row,
+  site,
+  close,
+}: {
+  bi: Bi;
+  call: Call;
+  row: Row;
+  site: string;
+  close: () => void;
+}) {
+  const [filter, set] = useState({ from: '', to: '', q: '', page: 0 });
+  const [data, show] = useState<{ moves: Move[]; more: boolean }>(),
+    [failed, fail] = useState(false);
+  useEffect(() => {
+    let active = true;
+    show(undefined);
+    fail(false);
+    void call({
+      action: 'moves',
+      site: row.site,
+      item: row.item,
+      ...filter,
+      from: filter.from || undefined,
+      to: filter.to || undefined,
+    })
+      .then((r) => {
+        if (active) show(r as { moves: Move[]; more: boolean });
+      })
+      .catch(() => {
+        if (active) fail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [call, row, filter]);
+  const head = [
+    bi('Date', 'तारीख'),
+    bi('Document', 'दस्तावेज़'),
+    bi('Movement', 'मूवमेंट'),
+    bi('In', 'आया'),
+    bi('Out', 'गया'),
+    bi('Balance', 'शेष'),
+    bi('Cost change', 'लागत परिवर्तन'),
+  ];
+  return (
+    <section className="item-history" aria-busy={!data && !failed}>
+      <div className="erpFilters">
+        <h3>
+          {bi('Movements', 'मूवमेंट')} · {row.sku} · {site}
+        </h3>
+        <button onClick={close} type="button">
+          {bi('Back to stock', 'स्टॉक पर लौटें')}
+        </button>
+      </div>
+      <form
+        className="erpFilters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = new FormData(e.currentTarget);
+          set({
+            q: String(form.get('q')),
+            from: String(form.get('from')),
+            to: String(form.get('to')),
+            page: 0,
+          });
+        }}
+      >
+        <label>
+          {bi('Document or movement', 'दस्तावेज़ या मूवमेंट')}
+          <input name="q" type="search" maxLength={80} placeholder="TR/00001" />
+        </label>
+        <label>
+          {bi('From', 'से')}
+          <input name="from" type="date" />
+        </label>
+        <label>
+          {bi('To', 'तक')}
+          <input name="to" type="date" />
+        </label>
+        <button type="submit">{bi('Filter', 'फ़िल्टर')}</button>
+      </form>
+      {failed ? (
+        <p role="alert">{bi('Could not load movements', 'मूवमेंट नहीं खुले')}</p>
+      ) : !data ? (
+        <p role="status">{bi('Loading…', 'लोड हो रहा है…')}</p>
+      ) : (
+        <>
+          <div className="erpFilters">
+            {!!data.moves.length && (
+              <button
+                type="button"
+                onClick={() =>
+                  csv(
+                    'movements-' + (filter.page + 1) + '.csv',
+                    ['SKU', 'Site', ...head],
+                    data.moves.map((m) => [
+                      row.sku,
+                      site,
+                      m.date,
+                      m.reference,
+                      m.docType,
+                      Math.max(0, Number(m.qty)) / 1000,
+                      Math.max(0, -Number(m.qty)) / 1000,
+                      Number(m.balance) / 1000,
+                      Number(m.value) / 100,
+                    ]),
+                  )
+                }
+              >
+                {bi('Export page CSV', 'पेज CSV डाउनलोड')}
+              </button>
+            )}
+            {(filter.page > 0 || data.more) && (
+              <>
+                <button
+                  type="button"
+                  disabled={!filter.page}
+                  onClick={() => set({ ...filter, page: filter.page - 1 })}
+                >
+                  {bi('Newer', 'नए')}
+                </button>
+                {filter.page + 1}
+                <button
+                  type="button"
+                  disabled={!data.more}
+                  onClick={() => set({ ...filter, page: filter.page + 1 })}
+                >
+                  {bi('Older', 'पुराने')}
+                </button>
+              </>
+            )}
+          </div>
+          <Table
+            head={head}
+            empty={bi('No matching movements', 'कोई मूवमेंट नहीं')}
+            rows={data.moves.map((m) => [
+              m.date,
+              m.reference,
+              m.docType.replace(/_/g, ' '),
+              Number(m.qty) > 0 ? pcs(m.qty) : '—',
+              Number(m.qty) < 0 ? pcs(-Number(m.qty)) : '—',
+              pcs(m.balance),
+              rupees(m.value),
+            ])}
+          />
+        </>
+      )}
+    </section>
+  );
+}
 
 export function StockTab({
   bi,
@@ -1342,7 +1499,7 @@ export function StockTab({
   const [rows, setRows] = useState<Row[]>(),
     [site, setSite] = useState(''),
     [q, setQ] = useState(''),
-    [ledger, setLedger] = useState<{ sku: string; moves: Move[] }>();
+    [ledger, setLedger] = useState<Row>();
   const name = (id: string) => sites.find((s) => s.id === id)?.code ?? '—';
   const load = async () =>
     setRows(
@@ -1357,6 +1514,18 @@ export function StockTab({
       setRows((r as { stock: Row[] }).stock),
     );
   }, [call]);
+  if (ledger)
+    return (
+      <div className="nejCard">
+        <ItemHistory
+          bi={bi}
+          call={call}
+          row={ledger}
+          site={name(ledger.site)}
+          close={() => setLedger(undefined)}
+        />
+      </div>
+    );
   const total = (rows ?? []).reduce((a, r) => a + Number(r.value), 0);
   return (
     <section className="nejCard">
@@ -1394,16 +1563,7 @@ export function StockTab({
             type="button"
             className="erpRow"
             key={r.site + r.item}
-            onClick={async () =>
-              setLedger({
-                sku: r.sku,
-                moves: (
-                  (await call({ action: 'moves', item: r.item })) as {
-                    moves: Move[];
-                  }
-                ).moves,
-              })
-            }
+            onClick={() => setLedger(r)}
           >
             <b>{r.sku}</b>
             <span>{name(r.site)}</span>
@@ -1412,25 +1572,6 @@ export function StockTab({
           </button>
         ))}
       </div>
-      {ledger && (
-        <>
-          <h3>
-            {bi('Movements', 'मूवमेंट')} · {ledger.sku}
-          </h3>
-          <div className="nejList">
-            {ledger.moves.map((m, i) => (
-              <div className="erpRow" key={i}>
-                <b>{m.date}</b>
-                <span>
-                  {name(m.site)} · {m.docType.replace(/_/g, ' ')}
-                </span>
-                <span>{Number(m.qty) > 0 ? '+' + pcs(m.qty) : pcs(m.qty)}</span>
-                <span>{rupees(m.value)}</span>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
     </section>
   );
 }

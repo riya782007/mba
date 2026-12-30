@@ -1,6 +1,9 @@
 'use client';
 
+import { stopsOffers } from '@mba/contracts';
 import { useEffect, useRef, useState } from 'react';
+
+import { shopReply } from '../lib/shop-reply';
 
 // WhatsApp chats: customers' messages to the shop's WhatsApp number, and the
 // shop's answers. Meta lets a shop answer in its own words for 24 hours after
@@ -42,6 +45,8 @@ const phone = (waId: string) =>
     : '+' + waId;
 
 export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
+  const [q, search] = useState(''),
+    [unread, onlyUnread] = useState(false);
   const [chats, setChats] = useState<Chat[] | null>(null),
     [open, setOpen] = useState<string>(''),
     [messages, setMessages] = useState<Message[]>([]),
@@ -129,6 +134,20 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
   }, [messages.length]);
 
   const chat = chats?.find((c) => c.id === open);
+  const visible = chats?.filter(
+    (c) =>
+      (!unread || c.unread > 0) &&
+      [c.name, c.waId, c.preview]
+        .join(' ')
+        .toLowerCase()
+        .includes(q.trim().toLowerCase()),
+  );
+  const last = messages.at(-1);
+  const incoming =
+    last?.direction === 'in' && (last.kind === 'text' || last.kind === 'button')
+      ? (last.body ?? '')
+      : '';
+  const draft = shopReply(incoming);
   const send = async () => {
     if (busy || !chat || !text.trim()) return;
     wait(true);
@@ -159,10 +178,34 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
           )}
         </p>
       )}
+      {!!chats?.length && (
+        <div className="erpFilters">
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => search(e.target.value)}
+            aria-label={bi('Search conversations', 'चैट खोजें')}
+            placeholder={bi(
+              'Name, phone or last message',
+              'नाम, फोन या आखिरी मैसेज',
+            )}
+          />
+          <button
+            type="button"
+            aria-pressed={unread}
+            onClick={() => onlyUnread(!unread)}
+          >
+            {bi('Unread', 'अनपढ़े')} · {chats.filter((c) => c.unread > 0).length}
+          </button>
+        </div>
+      )}
       <div className="erpChatsGrid">
         {!!chats?.length && (
           <ul className="erpChatList" aria-label={bi('Chats', 'चैट')}>
-            {chats.map((c) => (
+            {!visible?.length && (
+              <li>{bi('No matching chats', 'कोई चैट नहीं मिली')}</li>
+            )}
+            {visible?.map((c) => (
               <li key={c.id}>
                 <button
                   type="button"
@@ -222,33 +265,65 @@ export function ChatsTab({ bi, call }: { bi: Bi; call: Call }) {
               ))}
               <div ref={end} />
             </div>
-            {chat.openUntil ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void send();
-                }}
-              >
-                <label>
-                  {bi('Reply', 'जवाब')}
-                  <textarea
-                    disabled={busy}
-                    value={text}
-                    maxLength={4096}
-                    rows={2}
-                    onChange={(e) => setText(e.target.value)}
-                  />
-                </label>
-                <small>
-                  {bi(
-                    `You can reply in your own words until ${when(chat.openUntil)}.`,
-                    `${when(chat.openUntil)} तक अपने शब्दों में जवाब दे सकते हैं।`,
-                  )}
-                </small>
-                <button className="primary" disabled={busy || !text.trim()}>
-                  {bi('Send', 'भेजें')}
-                </button>
-              </form>
+            {stopsOffers(incoming) && (
+              <p role="status">
+                {bi(
+                  'Opt-out request. Do not send offers.',
+                  'ऑफ़र रोकने का अनुरोध। ऑफ़र न भेजें।',
+                )}
+              </p>
+            )}
+            {chat.openUntil && Date.parse(chat.openUntil) > Date.now() ? (
+              <>
+                {draft && !text && (
+                  <div className="erpFilters chatDraft">
+                    <small>
+                      {bi(draft.en, draft.hi)} ·{' '}
+                      {bi('Draft reply', 'जवाब का मसौदा')}
+                    </small>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setText(draft.english)}
+                    >
+                      English
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setText(draft.hindi)}
+                    >
+                      हिंदी
+                    </button>
+                  </div>
+                )}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void send();
+                  }}
+                >
+                  <label>
+                    {bi('Reply', 'जवाब')}
+                    <textarea
+                      disabled={busy}
+                      value={text}
+                      maxLength={4096}
+                      rows={2}
+                      onChange={(e) => setText(e.target.value)}
+                    />
+                  </label>
+                  <small>
+                    {bi(
+                      `You can reply in your own words until ${when(chat.openUntil)}.`,
+                      `${when(chat.openUntil)} तक अपने शब्दों में जवाब दे सकते हैं।`,
+                    )}
+                  </small>
+                  <button className="primary" disabled={busy || !text.trim()}>
+                    {bi('Send', 'भेजें')}
+                  </button>
+                </form>
+              </>
             ) : (
               <p>{PROBLEM.WINDOW_CLOSED}</p>
             )}

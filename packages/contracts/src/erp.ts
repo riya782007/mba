@@ -388,7 +388,15 @@ export const erpCommand = z.discriminatedUnion('action', [
     site: id.optional(),
     q: z.string().trim().max(40).default(''),
   }),
-  z.strictObject({ action: z.literal('moves'), item: id, site: id.optional() }),
+  z.strictObject({
+    action: z.literal('moves'),
+    item: id,
+    site: id.optional(),
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
+    q: z.string().trim().max(80).optional(),
+    page: z.int().min(0).max(10000).optional(),
+  }),
   z.strictObject({
     action: z.literal('documents'),
     kind: z.enum(['po', 'grc', 'transfer']),

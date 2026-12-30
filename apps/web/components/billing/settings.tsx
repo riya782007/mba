@@ -1,4 +1,4 @@
-import type { BillingView } from '@mba/billing';
+import { type BillingView, legacySticker, matchesSticker } from '@mba/billing';
 import type { BillingSettings } from '@mba/contracts';
 import {
   cutterTestJob,
@@ -15,6 +15,7 @@ import {
   Amount,
   decimal,
   details,
+  initials,
   paise,
   PartyFields,
   type Run,
@@ -35,6 +36,7 @@ const DEFAULT_RECEIPT: ReceiptCfg = {
 
 const sections = [
   'seller',
+  'style',
   'methods',
   'pricing',
   'scanner',
@@ -78,12 +80,24 @@ export function Settings({
     [patPrefix, setPatPrefix] = useState(''),
     [patSep, setPatSep] = useState('|'),
     [patMap, setPatMap] = useState('style,rate,qty'),
-    [patDiv, setPatDiv] = useState('1');
+    [patDiv, setPatDiv] = useState('1'),
+    [style, setStyle] = useState(c.style ?? 'quotation'),
+    [estimatePrint, setEstimatePrint] = useState(
+      c.estimatePrint ?? { initials: false, divisor: 1, hideGst: false },
+    ),
+    [kachhaCode, setKachhaCode] = useState(''),
+    [kachhaMinutes, setKachhaMinutes] = useState(
+      String(v.kachhaLock?.minutes ?? 10),
+    );
   const stock = [...new Map(v.stock.map((p) => [p.variant, p])).values()];
-  const [variant, choose] = useState(stock[0]?.variant ?? ''),
+  const [variant, choose] = useState(''),
     [alias, code] = useState(''),
     [rate, set] = useState(0),
     [pieces, count] = useState(1);
+  const tag = legacySticker(
+    alias,
+    scanPatterns as Parameters<typeof legacySticker>[1],
+  );
   const roles = ['manager', 'member', 'admin', 'viewer', 'accountant'] as const;
   const patch = (
     i: number,
@@ -93,6 +107,7 @@ export function Settings({
   const formRef = useRef<HTMLFormElement>(null);
   const summary = {
     seller: t('shopHint'),
+    style: t('style_' + style),
     methods: methods
       .map((m) => m.name)
       .filter(Boolean)
@@ -161,6 +176,14 @@ export function Settings({
           prices,
           taxes,
           strictIssuedLabels,
+          style,
+          estimatePrint:
+            style === 'pakka' ||
+            (!estimatePrint.initials &&
+              estimatePrint.divisor === 1 &&
+              !estimatePrint.hideGst)
+              ? undefined
+              : estimatePrint,
           scanPatterns,
           receipt,
           tax: hsn ? { hsn, bps: paise(String(bps)) } : undefined,
@@ -436,6 +459,7 @@ export function Settings({
             <label data-draft>
               {t('item')}
               <select value={variant} onChange={(e) => choose(e.target.value)}>
+                <option value="">{t('item')}</option>
                 {stock.map((p) => (
                   <option key={p.variant} value={p.variant}>
                     {p.sku} · {p.name}
@@ -502,7 +526,10 @@ export function Settings({
               <button
                 type="button"
                 disabled={
-                  !variant || !alias.trim() || !(rate > 0) || !(pieces > 0)
+                  !variant ||
+                  !tag ||
+                  Object.hasOwn(aliases, alias.trim()) ||
+                  !matchesSticker(tag, pieces, rate)
                 }
                 onClick={() => {
                   mark(true);
@@ -518,7 +545,8 @@ export function Settings({
             </div>
             {Object.entries(aliases).map(([key, m]) => (
               <div key={key} className="pair">
-                {key} · {m.pieces} × {decimal(m.rate)}
+                {key} · {stock.find((p) => p.variant === m.variant)?.sku} ·{' '}
+                {m.pieces} × {decimal(m.rate)}
                 <button
                   type="button"
                   onClick={() => {
@@ -823,6 +851,159 @@ export function Settings({
               </button>
               {receiptStatus && <small>{receiptStatus}</small>}
             </div>
+          </section>
+          <section
+            className="box"
+            data-section="style"
+            hidden={active !== 'style'}
+          >
+            <h2>
+              <SymbolIcon name="style" />
+              {t('style')}
+            </h2>
+            <p>{t('styleHint')}</p>
+            <div className="fields style-fields" role="radiogroup">
+              {(['quotation', 'pakka', 'both'] as const).map((k) => (
+                <label key={k}>
+                  <input
+                    type="radio"
+                    name="style"
+                    value={k}
+                    checked={style === k}
+                    onChange={() => setStyle(k)}
+                  />
+                  <span>
+                    <b>{t('style_' + k)}</b>
+                    <small>{t('styleHint_' + k)}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {style !== 'pakka' && (
+              <fieldset className="box">
+                <legend>{t('estimatePrint')}</legend>
+                <p>{t('estimatePrintHint')}</p>
+                <div className="fields">
+                  <label
+                    style={{
+                      display: 'flex',
+                      gap: '8px',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={estimatePrint.initials}
+                      onChange={(e) =>
+                        setEstimatePrint({
+                          ...estimatePrint,
+                          initials: e.target.checked,
+                        })
+                      }
+                    />
+                    {t('estimateInitials', { code: initials(c.seller.name) })}
+                  </label>
+                  <label>
+                    {t('estimateDivisor')}
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      step={1}
+                      value={estimatePrint.divisor}
+                      onChange={(e) =>
+                        setEstimatePrint({
+                          ...estimatePrint,
+                          divisor: Math.min(
+                            1000,
+                            Math.max(
+                              1,
+                              Math.round(Number(e.target.value) || 1),
+                            ),
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                  <label
+                    style={{
+                      display: 'flex',
+                      gap: '8px',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={estimatePrint.hideGst}
+                      onChange={(e) =>
+                        setEstimatePrint({
+                          ...estimatePrint,
+                          hideGst: e.target.checked,
+                        })
+                      }
+                    />
+                    {t('estimateHideGst')}
+                  </label>
+                </div>
+                <small>{t('estimateStored')}</small>
+              </fieldset>
+            )}
+            {style === 'both' && (
+              <div className="box" data-draft>
+                <h3>{t('kachhaCode')}</h3>
+                <p>{t(v.kachhaLock ? 'kachhaCodeSet' : 'kachhaCodeNone')}</p>
+                <div className="fields">
+                  <label>
+                    {t('kachhaNewCode')}
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="new-password"
+                      pattern="[0-9]{4,8}"
+                      value={kachhaCode}
+                      onChange={(e) =>
+                        setKachhaCode(
+                          e.target.value.replace(/\D/g, '').slice(0, 8),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t('kachhaMinutes')}
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      value={kachhaMinutes}
+                      onChange={(e) => setKachhaMinutes(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={
+                      kachhaCode.length < 4 ||
+                      !(
+                        Number(kachhaMinutes) >= 1 &&
+                        Number(kachhaMinutes) <= 120
+                      )
+                    }
+                    onClick={() =>
+                      void run(
+                        {
+                          action: 'kachhaCode',
+                          code: kachhaCode,
+                          minutes: Math.round(Number(kachhaMinutes)),
+                        },
+                        () => setKachhaCode(''),
+                      )
+                    }
+                  >
+                    {t('kachhaSetCode')}
+                  </button>
+                </div>
+                <small>{t('kachhaKeep')}</small>
+              </div>
+            )}
           </section>
           <section
             className="box"

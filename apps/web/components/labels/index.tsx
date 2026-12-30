@@ -38,7 +38,7 @@ import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
 import { ThemeToggle } from '../theme-toggle';
-import { BatchProof, Reprint } from './batch-tools';
+import { BatchProof, QueueAlignment, Reprint } from './batch-tools';
 import { type LabelDestination, labelHref } from './destination';
 import { LabelStudio } from './label-studio';
 import {
@@ -356,7 +356,14 @@ export function Workspace({
     }
     const answer = z
       .object({ from: z.number(), to: z.number(), profile })
-      .parse(await api({ action: 'claim', id: job.id, version: job.version }));
+      .parse(
+        await api({
+          action: 'claim',
+          id: job.id,
+          version: job.version,
+          printerVersion: device.version,
+        }),
+      );
     const jobs = expandJobs(job.snapshot)
       .slice(answer.from, answer.to)
       .map((j, i) => ({ ...j, copies: 1, labelIndex: answer.from + i }));
@@ -1452,8 +1459,8 @@ export function Workspace({
             <h1>{t('queue')}</h1>
             <div className="print-route">
               <strong>
-                {counter} · {cfg.w} × {cfg.h} mm · {cfg.cols}{' '}
-                {bi('across', 'कॉलम')}
+                {counter} · {cfg.symbology?.toUpperCase()} · {cfg.w} × {cfg.h}{' '}
+                mm · {cfg.cols} {bi('across', 'कॉलम')}
               </strong>
               {enabled.settings && (
                 <button
@@ -1466,6 +1473,37 @@ export function Workspace({
                 </button>
               )}
             </div>
+            {can.design &&
+              !state.jobs.some((j) => j.state === 'sending') &&
+              state.jobs
+                .filter((j) => j.state === 'ready')
+                .slice(0, 1)
+                .map((job) => (
+                  <QueueAlignment
+                    key={
+                      counter +
+                      ':' +
+                      device.version +
+                      ':' +
+                      job.id +
+                      ':' +
+                      job.version
+                    }
+                    saved={d}
+                    job={job}
+                    shop={shop}
+                    save={(next) =>
+                      void work(() =>
+                        act({
+                          action: 'printer',
+                          counter,
+                          version: device.version,
+                          profile: next,
+                        }),
+                      )
+                    }
+                  />
+                ))}
             {!device.verified && state.jobs.length > 0 && (
               <p className="check-paper">
                 {bi(
@@ -1580,7 +1618,11 @@ export function Workspace({
                     )}
                   </div>
                 </div>
-                <BatchProof key={job.version} cfg={cfg} job={job} />
+                <BatchProof
+                  key={job.version + ':' + device.version}
+                  cfg={cfg}
+                  job={job}
+                />
               </section>
             ))}
             <button
