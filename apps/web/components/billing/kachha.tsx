@@ -12,36 +12,26 @@ import { type Run, rupees } from './common';
 // and by themselves after the owner's idle minutes. The owner's kachha code
 // opens them again; the server checks the code and logs who opened them.
 // Hiding changes only this screen: every estimate stays in the records.
-const KEY = 'pos_kachha_hidden';
-
 export function useKachha(view: BillingView | undefined, url: string) {
   const both = view?.config.style === 'both';
   const lock = view?.kachhaLock ?? null;
-  const [hidden, setHidden] = useState(false);
-  useEffect(() => {
-    if (!both || !lock) return setHidden(false);
-    try {
-      setHidden(localStorage.getItem(KEY) !== '0');
-    } catch {
-      setHidden(true);
-    }
-  }, [both, lock]);
-  const keep = (v: boolean) => {
-    setHidden(v);
-    try {
-      localStorage.setItem(KEY, v ? '1' : '0');
-    } catch {
-      /* private mode */
-    }
-  };
-  const hide = useCallback(() => keep(true), []);
+  // Screen privacy is scoped to this mounted shop and user. A reload or a new
+  // counter starts closed, even if another tab on this device was opened.
+  const scope =
+    lock && both
+      ? [url, view?.user, view?.version, lock.minutes].join('/')
+      : '';
+  const [opened, setOpened] = useState('');
+  const hidden = !!scope && scope !== opened;
+  const idleMinutes = lock?.minutes;
+  const hide = useCallback(() => setOpened(''), []);
   // Ctrl+Q hides at once; idle minutes hide by themselves.
   useEffect(() => {
-    if (!both || !lock || hidden) return;
-    let timer = setTimeout(hide, lock.minutes * 60_000);
+    if (!both || !idleMinutes || hidden) return;
+    let timer = setTimeout(hide, idleMinutes * 60_000);
     const poke = () => {
       clearTimeout(timer);
-      timer = setTimeout(hide, lock.minutes * 60_000);
+      timer = setTimeout(hide, idleMinutes * 60_000);
     };
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'q') {
@@ -56,7 +46,7 @@ export function useKachha(view: BillingView | undefined, url: string) {
       window.removeEventListener('keydown', key);
       window.removeEventListener('pointerdown', poke);
     };
-  }, [both, lock, hidden, hide]);
+  }, [both, idleMinutes, hidden, hide]);
   const open = async (code: string) => {
     const r = z
       .object({ opened: z.boolean() })
@@ -68,7 +58,7 @@ export function useKachha(view: BillingView | undefined, url: string) {
           crypto.randomUUID(),
         ),
       );
-    if (r.opened) keep(false);
+    if (r.opened) setOpened(scope);
     return r.opened;
   };
   // What this screen may show: no estimates for a pakka-only shop, and
@@ -102,7 +92,8 @@ export function KachhaButton({
   can: boolean;
 }) {
   const t = useTranslations('pos');
-  const [asking, ask] = useState(false),
+  const [waiting, wait] = useState(false),
+    [asking, ask] = useState(false),
     [code, type] = useState(''),
     [problem, say] = useState('');
   if (!k.both || !k.lock || !can) return null;
@@ -128,6 +119,8 @@ export function KachhaButton({
       className="kachha-open"
       onSubmit={(e) => {
         e.preventDefault();
+        if (waiting) return;
+        wait(true);
         say('');
         void k
           .open(code)
@@ -145,7 +138,11 @@ export function KachhaButton({
                   : 'attention',
               ),
             ),
-          );
+          )
+          .finally(() => {
+            wait(false);
+            type('');
+          });
       }}
     >
       <input
@@ -159,10 +156,18 @@ export function KachhaButton({
         onChange={(e) => type(e.target.value.replace(/\D/g, '').slice(0, 8))}
         autoFocus
       />
-      <button type="submit" disabled={code.length < 4}>
+      <button type="submit" disabled={waiting || code.length < 4}>
         {t('kachhaOpen')}
       </button>
-      <button type="button" onClick={() => ask(false)}>
+      <button
+        type="button"
+        disabled={waiting}
+        onClick={() => {
+          type('');
+          say('');
+          ask(false);
+        }}
+      >
         {t('cancel')}
       </button>
       {problem && <small role="alert">{problem}</small>}
@@ -186,10 +191,15 @@ export function oldEstimates(v: BillingView, days: number, now = Date.now()) {
 
 function Archive({ v, run }: { v: BillingView; run: Run }) {
   const t = useTranslations('pos');
-  const [days, setDays] = useState(30),
+  const [days, setDays] = useState('30'),
+    [review, confirm] = useState(false),
     [picked, pick] = useState<string[]>([]),
     [reason, setReason] = useState('');
-  const list = oldEstimates(v, days).slice(0, 25);
+  const list = /^\d{1,5}$/.test(days)
+    ? oldEstimates(v, Number(days)).sort(
+        (a, b) => Date.parse(a.date) - Date.parse(b.date),
+      )
+    : [];
   const chosen = list.filter((d) => picked.includes(d.id));
   return (
     <details className="kachha-archive">
@@ -201,17 +211,24 @@ function Archive({ v, run }: { v: BillingView; run: Run }) {
           type="number"
           min={0}
           value={days}
-          onChange={(e) => setDays(Math.max(0, Number(e.target.value) || 0))}
+          disabled={review}
+          onChange={(e) => {
+            setDays(e.target.value);
+            pick([]);
+          }}
         />
       </label>
       {list.length ? (
         <ul>
-          {list.map((d) => (
+          {(review ? chosen : list).map((d) => (
             <li key={d.id}>
               <label>
                 <input
                   type="checkbox"
                   checked={picked.includes(d.id)}
+                  disabled={
+                    review || (!picked.includes(d.id) && picked.length >= 25)
+                  }
                   onChange={(e) =>
                     pick((p) =>
                       e.target.checked
@@ -220,7 +237,19 @@ function Archive({ v, run }: { v: BillingView; run: Run }) {
                     )
                   }
                 />
-                {d.number} · {d.snapshot.buyer?.name || '—'} · {rupees(d.total)}
+                <span>
+                  <b>{d.number}</b> ·{' '}
+                  {d.snapshot.buyer?.code ||
+                    d.snapshot.buyer?.name ||
+                    t('walk')}
+                  <small>
+                    {new Date(d.date).toLocaleDateString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                    })}{' '}
+                    · {t(d.state)}
+                  </small>
+                </span>{' '}
+                <b>{rupees(d.total)}</b>
               </label>
             </li>
           ))}
@@ -228,29 +257,59 @@ function Archive({ v, run }: { v: BillingView; run: Run }) {
       ) : (
         <p>{t('noDocs')}</p>
       )}
-      <label>
-        {t('reason')}
-        <input value={reason} onChange={(e) => setReason(e.target.value)} />
-      </label>
-      <button
-        type="button"
-        disabled={!chosen.length || !reason.trim()}
-        onClick={() =>
-          void run(
-            {
-              action: 'archive',
-              estimates: chosen.map((d) => ({ id: d.id, version: d.version })),
-              reason: reason.trim(),
-            },
-            () => {
-              pick([]);
-              setReason('');
-            },
-          )
-        }
-      >
-        {t('archiveRun', { count: chosen.length })}
-      </button>
+      {chosen.length > 0 && (
+        <>
+          <div className="archive-total">
+            {t('pickedQuotes', { count: chosen.length })} ·{' '}
+            {rupees(chosen.reduce((n, d) => n + d.total, 0))} ·{' '}
+            {t('heldQuotes', {
+              count: chosen.filter((d) => d.state === 'held').length,
+            })}
+          </div>
+          <label>
+            {t('reason')}
+            <input
+              maxLength={100}
+              readOnly={review}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={!reason.trim()}
+            onClick={() => confirm(!review)}
+          >
+            {t(review ? 'cancel' : 'reviewQuotes')}
+          </button>
+          {review && (
+            <button
+              className="void-confirm"
+              type="button"
+              disabled={!chosen.length || !reason.trim()}
+              onClick={() =>
+                void run(
+                  {
+                    action: 'archive',
+                    estimates: chosen.map((d) => ({
+                      id: d.id,
+                      version: d.version,
+                    })),
+                    reason: reason.trim(),
+                  },
+                  () => {
+                    confirm(false);
+                    pick([]);
+                    setReason('');
+                  },
+                )
+              }
+            >
+              {t('archiveRun', { count: chosen.length })}
+            </button>
+          )}
+        </>
+      )}
     </details>
   );
 }
@@ -261,33 +320,50 @@ export function KachhaSummary({ v, run }: { v: BillingView; run: Run }) {
   if (!r) return null;
   return (
     <section className="box kachha-summary" aria-label={t('kachhaToday')}>
-      <h2>{t('kachhaToday')}</h2>
-      <p>
-        <b>{t('kachha')}</b> {rupees(r.today.kachha)} · {r.today.kachhaCount}{' '}
-        {t('bills')}
-        <br />
-        <b>{t('pakka')}</b> {rupees(r.today.pakka)} · {r.today.pakkaCount}{' '}
-        {t('bills')}
-      </p>
-      <details>
-        <summary>{t('kachhaLog')}</summary>
-        {r.log.length ? (
-          <ul>
-            {r.log.map((l, i) => (
-              <li key={i}>
-                {new Date(l.date).toLocaleString()} · {l.name || '—'} ·{' '}
-                {t.has('log_' + l.action.replace('billing.', ''))
-                  ? t('log_' + l.action.replace('billing.', ''))
-                  : l.action.replace('billing.', '')}
-                {l.number ? ' · ' + l.number : ''}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>{t('noDocs')}</p>
-        )}
-      </details>
-      <Archive v={v} run={run} />
+      <div className="book-totals">
+        <h2>{t('kachhaToday')}</h2>
+        <div>
+          <span>
+            {t('openQuotes')} · {r.today.kachhaCount}
+          </span>
+          <strong>{rupees(r.today.kachha)}</strong>
+        </div>
+        <div>
+          <span>
+            {t('issuedSales')} · {r.today.pakkaCount}
+          </span>
+          <strong>{rupees(r.today.pakka)}</strong>
+        </div>
+      </div>
+      <div className="book-actions">
+        <details>
+          <summary>{t('kachhaLog')}</summary>
+          {r.log.length ? (
+            <ul>
+              {r.log.map((l, i) => (
+                <li key={i}>
+                  {new Date(l.date).toLocaleString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                  })}{' '}
+                  · {l.name || '—'} ·{' '}
+                  {t.has('log_' + l.action.replace('billing.', ''))
+                    ? t('log_' + l.action.replace('billing.', ''))
+                    : l.action.replace('billing.', '')}
+                  {l.number ? ' · ' + l.number : ''}
+                  {l.reason ? ' · ' + l.reason : ''}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{t('noDocs')}</p>
+          )}
+        </details>
+        <Archive
+          key={v.documents.map((d) => d.id + d.version).join()}
+          v={v}
+          run={run}
+        />
+      </div>
     </section>
   );
 }

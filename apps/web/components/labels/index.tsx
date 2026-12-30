@@ -898,15 +898,27 @@ export function Workspace({
                       list={k === 'supplier' ? 'suppliers' : undefined}
                       type={k === 'date' ? 'date' : 'text'}
                       onChange={(e) => {
-                        // A supplier's short code becomes its full name.
-                        const typed = e.target.value;
-                        const coded =
-                          k === 'supplier' &&
-                          state.suppliers.find(
-                            (s) =>
-                              s.code && s.code === typed.trim().toUpperCase(),
+                        edit({ ...data, [k]: e.target.value });
+                      }}
+                      onBlur={(e) => {
+                        if (k !== 'supplier') return;
+                        const typed = e.target.value.trim().toUpperCase();
+                        if (
+                          !typed ||
+                          state.suppliers.some(
+                            (s) => s.name.toUpperCase() === typed,
+                          )
+                        )
+                          return;
+                        const coded = state.suppliers.find(
+                          (s) => s.code === typed,
+                        );
+                        if (coded)
+                          edit((prev) =>
+                            prev.supplier.trim().toUpperCase() === typed
+                              ? { ...prev, supplier: coded.name }
+                              : prev,
                           );
-                        edit({ ...data, [k]: coded ? coded.name : typed });
                       }}
                     />
                   </label>
@@ -944,6 +956,24 @@ export function Workspace({
                 </button>
               )}
               <div className="match-strip">
+                {data.supplier.trim() &&
+                  state.suppliers
+                    .filter(
+                      (s) =>
+                        s.code?.startsWith(
+                          data.supplier.trim().toUpperCase(),
+                        ) && s.name !== data.supplier,
+                    )
+                    .slice(0, 4)
+                    .map((s) => (
+                      <button
+                        key={'code-' + s.name}
+                        type="button"
+                        onClick={() => edit({ ...data, supplier: s.name })}
+                      >
+                        {s.code} · {s.name}
+                      </button>
+                    ))}
                 {data.supplier &&
                   nameMatches(
                     state.suppliers.map((s) => s.name),

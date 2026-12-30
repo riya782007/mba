@@ -1426,6 +1426,404 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Separate the quote from the actual sale in both languages. */
+@media screen {
+  .pos .prefs-nav .box button {
+    padding: 0.68em 0.75em;
+    gap: 0.55em;
+  }
+  .pos .prefs-nav button small {
+    margin-top: 0.16em;
+    font-size: 0.83em;
+  }
+  .pos .prefs-nav button span {
+    min-width: 0;
+  }
+  .pos .prefs-nav button[aria-pressed='true'] {
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .pos .prefs-body,
+  .pos .estimate-options > *,
+  .pos .move-grid > * {
+    min-width: 0;
+  }
+  .pos .style-fields,
+  .pos .estimate-options,
+  .pos .move-grid,
+  .pos .book-totals,
+  .pos .book-actions {
+    display: grid;
+    gap: 0.8em;
+    align-items: stretch;
+  }
+  .pos .style-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pos .style-fields label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55em;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 0.85em;
+    cursor: pointer;
+    background: var(--card);
+  }
+  .pos .style-fields label:is(:focus-within, :hover) {
+    border-color: var(--accent);
+  }
+  .pos .style-fields label[data-selected='true'] {
+    border-color: var(--accent);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .pos .style-fields label[data-selected='true'] b {
+    color: var(--accent);
+  }
+  .pos .style-fields input[type='radio'] {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    min-height: 18px;
+    border: none;
+    padding: 0;
+    margin: 0.1em 0;
+    accent-color: var(--accent);
+  }
+  .pos .style-fields small,
+  .pos .quote-example small,
+  .pos .move-grid small,
+  .pos .kachha-summary small {
+    display: block;
+    line-height: 1.4;
+    margin: 0.28em 0;
+    font-weight: 450;
+    color: var(--muted);
+  }
+  .pos .estimate-options,
+  .pos .move-grid {
+    grid-template-columns: minmax(0, 1.3fr) minmax(15em, 1fr);
+    gap: 1.4em;
+  }
+  .pos .estimate-options,
+  .pos .book-lock {
+    border-top: 1px solid var(--line);
+    padding-top: 0.95em;
+    margin-top: 1em;
+  }
+  .pos .prefs :is(.estimate-options, .book-lock) h3 {
+    margin: 0 0 0.45em;
+    font-size: 1.02em;
+  }
+  .pos .estimate-options .print-flag,
+  .pos .print-divisor {
+    display: flex;
+    align-items: center;
+    min-height: 38px;
+    gap: 0.75em;
+    cursor: pointer;
+  }
+  .pos .print-divisor {
+    justify-content: space-between;
+  }
+  .pos .print-divisor input {
+    max-width: 6em;
+  }
+  .pos .prefs .quote-example {
+    background: var(--background);
+    border: 1px dashed var(--line);
+    border-radius: 10px;
+    display: grid;
+    padding: 0.9em 1.1em;
+    gap: 0.35em;
+    align-content: center;
+    font-size: 0.93em;
+  }
+  .pos .quote-example strong {
+    font-size: 1.15em;
+  }
+  .pos .quote-example .pair {
+    border-block: 1px dashed var(--line);
+    padding: 0.48em 0;
+  }
+  .pos .book-lock h3 small {
+    display: inline-block;
+    margin-inline-start: 0.4em;
+    color: var(--accent);
+    background: var(--surface);
+    border-radius: 6px;
+    padding: 0.16em 0.45em;
+  }
+  .pos .prefs .book-lock .fields {
+    align-items: end;
+    grid-template-columns: 1.5fr 1.2fr auto;
+    margin-bottom: 0.5em;
+  }
+  .pos .book-lock button,
+  .pos .series-row button {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .pos .move-grid {
+    margin-top: 0.75em;
+    align-items: start;
+  }
+  .pos .move-panel {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 0.8em 1em 1em;
+    display: grid;
+    gap: 0.6em;
+    margin: 0;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pos .move-panel legend {
+    font-weight: 700;
+    padding: 0 0.4em;
+  }
+  .pos .move-panel p,
+  .pos .kachha-archive p {
+    font-size: 0.92em;
+    line-height: 1.4;
+    margin: 0;
+    color: var(--muted);
+  }
+  .pos .move-panel p[role='alert'],
+  .pos .void-confirm {
+    color: var(--danger);
+    background: var(--danger-soft);
+    padding: 0.62em;
+    border-radius: 8px;
+  }
+  .pos .move-table {
+    overflow: auto;
+    max-height: 15rem;
+  }
+  .pos .move-table th {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+  }
+  .pos .move-table :is(td, th) {
+    text-align: left;
+    font-size: 0.9em;
+    padding: 0.55em 0.4em;
+  }
+  .pos .move-table :is(td, th):last-child {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .pos .series-row {
+    display: grid;
+    gap: 0.6em;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+  .pos .move-panel .csv-pick input {
+    font-size: 0.94em;
+    border: 1px dashed var(--accent);
+    background: var(--surface);
+    padding: 0.9em;
+  }
+  .pos .seg [data-style='estimate'][aria-pressed='true'],
+  .pos .quote-notice,
+  .pos .archive-total {
+    color: var(--warn);
+    background: var(--warn-soft);
+    padding: 0.58em 0.72em;
+    border-radius: 7px;
+  }
+  .pos .seg [data-style='gst'][aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .pos .book-totals {
+    grid-template-columns: 1fr 2fr 2fr;
+    align-items: center;
+  }
+  .pos .book-totals h2 {
+    margin: 0;
+    font-size: 1.12em;
+  }
+  .pos .book-totals > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    background: var(--surface);
+    color: var(--accent);
+    padding: 0.6em 0.85em;
+    border-radius: 8px;
+    gap: 0.4em;
+  }
+  .pos .book-totals > div:first-of-type {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+  .pos .book-totals span {
+    font-size: 0.88em;
+  }
+  .pos .book-totals strong {
+    font-size: 1.12em;
+  }
+  .pos .book-actions {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    margin-top: 0.65em;
+  }
+  .pos .book-actions details {
+    margin: 0;
+    min-width: 0;
+  }
+  .pos .book-actions summary {
+    text-align: left;
+    background: transparent;
+    border-color: var(--line);
+    min-height: 36px;
+  }
+  .pos .book-actions:has(details[open]) {
+    grid-template-columns: 1fr;
+  }
+  .pos .book-actions details[open] {
+    grid-column: 1/-1;
+  }
+  .pos .book-actions details[open] summary {
+    margin-bottom: 0.7em;
+  }
+  .pos .book-actions ul {
+    list-style: none;
+    padding: 0;
+    max-height: 16rem;
+    overflow: auto;
+    margin: 0.6em 0;
+  }
+  .pos .book-actions li {
+    padding: 0.45em 0.25em;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.9em;
+  }
+  .pos .book-actions label:has(input[type='checkbox']) {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 0.65em;
+    cursor: pointer;
+  }
+  .pos .book-actions li:has(input:checked) {
+    background: var(--surface);
+  }
+  .pos .kachha-archive > label {
+    margin: 0.55em 0;
+  }
+  .pos .kachha-archive input[type='number'] {
+    width: 7rem;
+  }
+  .pos .void-confirm {
+    margin-left: 0.5em;
+    border-color: var(--danger);
+  }
+  .pos .kachha-open {
+    display: flex;
+    gap: 0.4em;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: 100%;
+  }
+  .pos .kachha-open input {
+    width: 11em;
+    max-width: 100%;
+    color: var(--foreground);
+  }
+  .pos .tools .kachha-open small {
+    color: #fff;
+  }
+  @media (max-width: 960px) {
+    .pos .move-grid,
+    .pos .estimate-options {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.9em;
+    }
+    .pos .style-fields label {
+      padding: 0.65em;
+    }
+    .pos .prefs .book-lock .fields {
+      grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    }
+  }
+  @media (max-width: 680px) {
+    .pos .style-fields {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.4em;
+    }
+    .pos .style-fields label {
+      align-items: center;
+      padding: 0.5em 0.65em;
+    }
+    .pos .style-fields small {
+      margin: 0.1em 0;
+    }
+    .pos .estimate-options .print-flag {
+      min-height: 44px;
+    }
+    .pos .book-totals {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5em;
+    }
+    .pos .book-totals h2 {
+      grid-column: 1/-1;
+    }
+    .pos .book-actions {
+      gap: 0.5em;
+    }
+    .pos .book-actions summary {
+      font-size: 0.86em;
+      min-height: 44px;
+    }
+    .pos .move-panel {
+      padding: 0.6em;
+    }
+    .pos .kachha-open input {
+      flex: 1 1 7rem;
+      min-width: 0;
+    }
+    .pos .tools:has(.kachha-open),
+    .pos header .pos-inner:has(.kachha-open) {
+      flex-wrap: wrap;
+    }
+  }
+}
+
+@media screen and (min-width: 961px) and (max-height: 840px) {
+  .pos:has(.prefs) .notice[data-level='ok'] {
+    padding: 0.24em 0.75em;
+    margin: 0.22em 0 0.5em;
+    font-size: 0.86em;
+  }
+  .pos .prefs .style-fields label {
+    padding: 0.58em 0.64em;
+  }
+  .pos .prefs :is(.book-lock, .estimate-options) {
+    margin-top: 0.65em;
+    padding-top: 0.62em;
+  }
+  .pos .prefs .quote-example {
+    padding: 0.6em 1em;
+    gap: 0.16em;
+  }
+  .pos .prefs .estimate-options .print-flag {
+    min-height: 34px;
+  }
+  .pos .prefs .book-lock .fields {
+    margin-bottom: 0.32em;
+  }
+  .pos .prefs .move-panel {
+    gap: 0.42em;
+  }
+  .pos .prefs .move-panel .primary {
+    margin: 0;
+  }
+}
+
 /* Teach Newvora your stickers. */
 .pos .sticker-teacher {
   display: grid;

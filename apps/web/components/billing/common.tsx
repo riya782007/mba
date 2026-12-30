@@ -8,7 +8,17 @@ import { useState } from 'react';
 export type T = (key: string) => string;
 export type Run = (
   x: Record<string, unknown>,
-  onDone?: (id: string, view: BillingView) => void,
+  onDone?: (
+    id: string,
+    view: BillingView,
+    result: {
+      customers?: number;
+      suppliers?: number;
+      skipped?: number;
+      droppedCodes?: number;
+      next?: number;
+    },
+  ) => void,
 ) => Promise<void>;
 export type Line = BillInput['lines'][number];
 export const blank = (): BillInput => ({

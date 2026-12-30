@@ -77,6 +77,8 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
+Codex reviewed the five billing style steps on `fix/counter-billing-review`, based on #129 after #127 and #128. Scope is shop privacy, estimate safety, party import accuracy and compact bilingual controls. No new migration.
+
 Codex is comparing Rungnna and Blythe Diva workflows and improving the ten-shop jewellery pilot on `feat/ten-shop-pilot`. Focus on label compatibility, staff and customer records, stock history, sharing and messaging. No migration claimed.
 
 Codex implemented [automatic routing for bill reading and dashboard assistance](../erp/aws-assistance.md) on `feat/approved-shop-ai`. Existing Bedrock-only permissions stay unchanged until the owner approves external processing. No migration.
