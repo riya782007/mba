@@ -362,7 +362,7 @@ describe('Purchase reader routing', () => {
   });
 });
 
-describe('Trader ROI, ₹2k/₹5k/₹8k tier progression & Newvora contact metadata', () => {
+describe('Trader ROI, ₹3k/₹5k/₹8k tier progression & Newvora contact metadata', () => {
   it('computes ROI payback and recommends labels -> labels_billing -> combo', () => {
     const starter = computeTraderRoi({
       weeklyPurchaseBills: 4,
@@ -389,9 +389,9 @@ describe('Trader ROI, ₹2k/₹5k/₹8k tier progression & Newvora contact metad
     expect(high.totalMonthlyValueInr).toBeGreaterThan(8000);
   });
 
-  it('defines 2k/5k/8k plans, 4 connected workflow stages, and verified Newvora contact without WhatsApp', () => {
+  it('defines 3k/5k/8k plans, 4 connected workflow stages, and verified Newvora contact without WhatsApp', () => {
     expect(PACKAGE_TIERS.map((p) => [p.code, p.priceNetInr])).toEqual([
-      ['labels', 2000],
+      ['labels', 3000],
       ['labels_billing', 5000],
       ['combo', 8000],
     ]);

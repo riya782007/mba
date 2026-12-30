@@ -1,6 +1,6 @@
 import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
 
-import { type Checkout, code, type Command } from '@mba/contracts';
+import { type Checkout, code, type Command, planTiming } from '@mba/contracts';
 import type { createDatabase } from '@mba/db';
 import type { RawBodyRequest } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -92,9 +92,11 @@ export async function prepare(
       provider = providerId.parse(row.provider_id);
     const price =
       x.action === 'change' ? await quote(c, x.code, x.priceVersion) : null;
-    const tiers = ['labels', 'labels_billing', 'combo'];
-    if (price && (price.code === old || !tiers.includes(old))) conflict();
-    const immediate = price && tiers.indexOf(price.code) > tiers.indexOf(old);
+    // Replacing a module (e.g. stock with ERP-only) removes access. Keep
+    // the old grant until the renewal is validated, even if the new fee is higher.
+    const timing = price ? planTiming(old, price.code) : undefined;
+    if (price && !timing) conflict();
+    const immediate = timing === 'now';
     await c.tx.execute(
       sql`update subscription set version=version+1,updated_by=${c.user},updated_at=now(),status='changing' where id=${x.id}`,
     );

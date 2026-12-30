@@ -107,6 +107,41 @@ export type Command = z.infer<typeof command>;
 export type Checkout = z.infer<typeof checkout>;
 export type Feature = z.infer<typeof feature>;
 export type Code = z.infer<typeof code>;
+// Reference prices in paise. Existing plan versions and provider mandates
+// retain their amounts. Checkout always uses the platform's current quote.
+export const listPrices = {
+  labels: 300000,
+  labels_billing: 500000,
+  combo: 800000,
+  erp: 1000000,
+  erp_suite: 1200000,
+  website: 300000,
+  build: 1500000,
+} as const satisfies Record<Code, number>;
+export const planAccess = {
+  labels: ['ai_labels'],
+  labels_billing: ['ai_labels', 'billing'],
+  combo: ['ai_labels', 'billing', 'catalogue_stock'],
+  website: ['website_retail', 'website_trade'],
+  build: [],
+  erp: ['erp'],
+  erp_suite: ['ai_labels', 'billing', 'catalogue_stock', 'erp'],
+} as const satisfies Record<Code, readonly Feature[]>;
+export function planTiming(current: Code, next: Code) {
+  if (
+    current === next ||
+    current === 'build' ||
+    next === 'build' ||
+    current === 'website' ||
+    next === 'website'
+  )
+    return;
+  const incoming: readonly Feature[] = planAccess[next];
+  return planAccess[current].every((f) => incoming.includes(f))
+    ? 'now'
+    : 'cycle_end';
+}
+
 export const price = z.object({ code, version, net: z.int(), amount: z.int() });
 export const access = z.object({
   id,
@@ -146,7 +181,12 @@ export const billingView = z.object({
 });
 export type BillingView = z.infer<typeof billingView>;
 export const membership = z.object({
-  shops: z.array(access),
+  shops: z.array(
+    access.extend({
+      orders: z.array(code).optional(),
+      built: z.boolean().optional(),
+    }),
+  ),
   prices: z.array(price),
 });
 export const dashboard = z.object({

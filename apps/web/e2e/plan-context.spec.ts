@@ -110,6 +110,19 @@ test('the plan follows the selected shop and a change of shop needs fresh agreem
     page.getByText(/Website access is sold separately/),
   ).toBeVisible();
   const agreement = page.locator('.plansAgree input[type=checkbox]');
+  await page.screenshot({
+    path: info.outputPath('compare.png'),
+    fullPage: true,
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  await agreement.check();
+  await page.getByRole('button', { name: /Jewellery Suite/ }).click();
+  await expect(agreement).not.toBeChecked();
+  await expect(page.locator('.fit-detail')).toContainText('7,000');
   await agreement.check();
   await picker.selectOption(east.id);
   await expect(agreement).not.toBeChecked();
