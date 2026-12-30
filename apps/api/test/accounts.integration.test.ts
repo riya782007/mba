@@ -1822,7 +1822,12 @@ describe('authenticated account API', () => {
     ).toMatchObject({ code: 'ESTIMATES_OFF' });
     await style('both', 1);
     await call({ action: 'save', kind: 'estimate', input });
-    await call({ action: 'save', kind: 'cash', input });
+    await call({
+      action: 'save',
+      kind: 'cash',
+      input,
+      payments: [{ method: 'Cash', amount: 10000 }],
+    });
     const set = await call({ action: 'kachhaCode', code: '4321', minutes: 5 });
     // Setting the code leaves an open settings screen's version alone.
     expect(set.version).toBe(2);
