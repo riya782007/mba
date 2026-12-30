@@ -3195,22 +3195,34 @@ async function route(req, res) {
           });
         case 'moves':
           return json(res, 200, {
+            more: false,
             moves: [
               {
                 date: '2026-12-16',
                 site: sites[0].id,
-                docType: 'grc',
-                qty: '60000',
-                value: '1860000',
+                docType: 'transfer_out',
+                reference: 'TR/00001',
+                qty: '-30000',
+                balance: '30000',
+                value: '-930000',
               },
               {
                 date: '2026-12-16',
                 site: sites[0].id,
-                docType: 'transfer_out',
-                qty: '-30000',
-                value: '-930000',
+                docType: 'grc',
+                reference: 'GR/00001',
+                qty: '60000',
+                balance: '60000',
+                value: '1860000',
               },
-            ],
+            ].filter(
+              (m) =>
+                (!x.from || m.date >= x.from) &&
+                (!x.to || m.date <= x.to) &&
+                (m.reference + ' ' + m.docType.replaceAll('_', ' '))
+                  .toLowerCase()
+                  .includes((x.q ?? '').toLowerCase()),
+            ),
           });
         // WhatsApp chats: one customer who wrote an hour ago.
         case 'chats': {

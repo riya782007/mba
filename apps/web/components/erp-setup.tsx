@@ -1149,12 +1149,27 @@ export function ErpSetup({ org }: { org: string }) {
             />
           )}
           {tab === 'stock' && (
-            <>
-              <StockTab bi={bi} sites={v.sites} call={call} />
-              <OpeningStockCard bi={bi} sites={v.sites} call={call} />
-              <StockCountCard bi={bi} sites={v.sites} call={call} />
-              <BinsCard bi={bi} sites={v.sites} call={call} />
-            </>
+            <SectionLinks
+              bi={bi}
+              panels={{
+                ledger: [
+                  bi('Book & movements', 'स्टॉक और मूवमेंट'),
+                  <StockTab bi={bi} sites={v.sites} call={call} />,
+                ],
+                opening: [
+                  bi('Opening stock', 'ओपनिंग स्टॉक'),
+                  <OpeningStockCard bi={bi} sites={v.sites} call={call} />,
+                ],
+                count: [
+                  bi('Count pieces', 'गिनती'),
+                  <StockCountCard bi={bi} sites={v.sites} call={call} />,
+                ],
+                bins: [
+                  bi('Bin locations', 'बिन की जगह'),
+                  <BinsCard bi={bi} sites={v.sites} call={call} />,
+                ],
+              }}
+            />
           )}
           {tab === 'sales' && (
             <SalesTab
@@ -1197,30 +1212,57 @@ export function ErpSetup({ org }: { org: string }) {
             </>
           )}
           {tab === 'reports' && (
-            <>
-              <ReportsTab
-                key={revision}
-                bi={bi}
-                units={v.units}
-                sites={v.sites}
-                call={call}
-              />
-              <RestockCard bi={bi} sites={v.sites} call={call} />
-              <ShoppersCard bi={bi} sites={v.sites} call={call} />
-              <SalespersonSalesCard bi={bi} sites={v.sites} call={call} />
-              {manages && <PrivacyCard bi={bi} call={call} />}
-              {manages && <BreachCard bi={bi} call={call} />}
-              {manages && (
-                <details
-                  className="nejCard"
-                  open={showLab}
-                  onToggle={(e) => setShowLab(e.currentTarget.open)}
-                >
-                  <summary>{bi('Provider sandbox', 'प्रदाता सैंडबॉक्स')}</summary>
-                  {showLab && <ProviderLab hi={hi} />}
-                </details>
-              )}
-            </>
+            <SectionLinks
+              bi={bi}
+              panels={{
+                summary: [
+                  bi('Sales & stock', 'बिक्री और स्टॉक'),
+                  <ReportsTab
+                    key={revision}
+                    bi={bi}
+                    units={v.units}
+                    sites={v.sites}
+                    call={call}
+                  />,
+                ],
+                restock: [
+                  bi('Reorder', 'फिर खरीदें'),
+                  <RestockCard bi={bi} sites={v.sites} call={call} />,
+                ],
+                customers: [
+                  bi('Customers', 'ग्राहक'),
+                  <ShoppersCard bi={bi} sites={v.sites} call={call} />,
+                ],
+                teamSales: [
+                  bi('Staff sales', 'कर्मचारी बिक्री'),
+                  <SalespersonSalesCard bi={bi} sites={v.sites} call={call} />,
+                ],
+                ...(manages
+                  ? {
+                      privacy: [
+                        bi('Privacy', 'प्राइवेसी'),
+                        <>
+                          <PrivacyCard bi={bi} call={call} />
+                          <BreachCard bi={bi} call={call} />
+                        </>,
+                      ],
+                      providers: [
+                        bi('Provider tests', 'प्रदाता जाँच'),
+                        <details
+                          className="nejCard"
+                          open={showLab}
+                          onToggle={(e) => setShowLab(e.currentTarget.open)}
+                        >
+                          <summary>
+                            {bi('Provider sandbox', 'प्रदाता सैंडबॉक्स')}
+                          </summary>
+                          {showLab && <ProviderLab hi={hi} />}
+                        </details>,
+                      ],
+                    }
+                  : {}),
+              }}
+            />
           )}
           {tab === 'gst' && <GstTab bi={bi} units={v.units} call={call} />}
           {tab === 'promotions' && (
@@ -1275,6 +1317,67 @@ export function ErpSetup({ org }: { org: string }) {
 
 type Bi = (en: string, hi: string) => string;
 type SendFn = (body: Record<string, unknown>, ok: string) => Promise<boolean>;
+
+// Jump without remounting an unfinished count or losing a report filter.
+// The link targets stay local to the screen so report URLs still work.
+function SectionLinks({
+  bi,
+  panels,
+}: {
+  bi: Bi;
+  panels: Record<string, [string, ReactNode]>;
+}) {
+  const label = bi('Jump to section', 'सीधे जाएँ');
+  const items = Object.entries(panels);
+  const jump = (id: string) => {
+    const target = document.getElementById('erp-panel-' + id);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  };
+  return (
+    <>
+      <div className="erpSectionLinks" role="group" aria-label={label}>
+        {items.map(([id, [name]]) => (
+          <button
+            type="button"
+            key={id}
+            onClick={() => jump(id)}
+            aria-controls={'erp-panel-' + id}
+          >
+            {name}
+          </button>
+        ))}
+        <select
+          aria-label={label}
+          value=""
+          onChange={(e) => jump(e.target.value)}
+        >
+          <option value="" disabled>
+            {label}
+          </option>
+          {items.map(([id, [name]]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {items.map(([id, [name, content]]) => (
+        <div
+          className="erpJumpTarget"
+          key={id}
+          id={'erp-panel-' + id}
+          role="group"
+          aria-label={name}
+          tabIndex={-1}
+        >
+          {content}
+        </div>
+      ))}
+    </>
+  );
+}
 
 function SeriesTab({
   v,

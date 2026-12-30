@@ -1347,6 +1347,8 @@ function ItemHistory({
   close: () => void;
 }) {
   const [filter, set] = useState({ from: '', to: '', q: '', page: 0 });
+  const [editing, edit] = useState(false);
+  const [invalid, warn] = useState(false);
   const [data, show] = useState<{ moves: Move[]; more: boolean }>(),
     [failed, fail] = useState(false);
   useEffect(() => {
@@ -1392,15 +1394,22 @@ function ItemHistory({
       </div>
       <form
         className="erpFilters"
+        onChange={() => {
+          edit(true);
+          warn(false);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           const form = new FormData(e.currentTarget);
-          set({
-            q: String(form.get('q')),
-            from: String(form.get('from')),
-            to: String(form.get('to')),
-            page: 0,
-          });
+          const from = String(form.get('from'));
+          const to = String(form.get('to'));
+          if (from && to && from > to) {
+            warn(true);
+            return;
+          }
+          warn(false);
+          edit(false);
+          set({ q: String(form.get('q')).trim(), from, to, page: 0 });
         }}
       >
         <label>
@@ -1417,7 +1426,21 @@ function ItemHistory({
         </label>
         <button type="submit">{bi('Filter', 'फ़िल्टर')}</button>
       </form>
-      {failed ? (
+      {invalid ? (
+        <p role="alert">
+          {bi(
+            'The end date is before the start date.',
+            'आखिरी तारीख शुरू से पहले है।',
+          )}
+        </p>
+      ) : editing ? (
+        <p role="status">
+          {bi(
+            'Apply the filter to view and export movements.',
+            'मूवमेंट देखने और डाउनलोड करने के लिए फ़िल्टर दबाएँ।',
+          )}
+        </p>
+      ) : failed ? (
         <p role="alert">{bi('Could not load movements', 'मूवमेंट नहीं खुले')}</p>
       ) : !data ? (
         <p role="status">{bi('Loading…', 'लोड हो रहा है…')}</p>
@@ -1501,19 +1524,27 @@ export function StockTab({
     [q, setQ] = useState(''),
     [ledger, setLedger] = useState<Row>();
   const name = (id: string) => sites.find((s) => s.id === id)?.code ?? '—';
-  const load = async () =>
-    setRows(
-      (
-        (await call({ action: 'stock', ...(site ? { site } : {}), q })) as {
-          stock: Row[];
-        }
-      ).stock,
-    );
+  const [failed, fail] = useState(false);
+  const [search, apply] = useState({ site: '', q: '' });
   useEffect(() => {
-    void call({ action: 'stock', q: '' }).then((r) =>
-      setRows((r as { stock: Row[] }).stock),
-    );
-  }, [call]);
+    let active = true;
+    fail(false);
+    setRows(undefined);
+    void call({
+      action: 'stock',
+      ...(search.site ? { site: search.site } : {}),
+      q: search.q,
+    })
+      .then((r) => {
+        if (active) setRows((r as { stock: Row[] }).stock);
+      })
+      .catch(() => {
+        if (active) fail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [call, search]);
   if (ledger)
     return (
       <div className="nejCard">
@@ -1526,14 +1557,24 @@ export function StockTab({
         />
       </div>
     );
-  const total = (rows ?? []).reduce((a, r) => a + Number(r.value), 0);
+  const changed = q.trim() !== search.q || site !== search.site;
+  const total = rows?.reduce((a, r) => a + Number(r.value), 0);
   return (
     <section className="nejCard">
       <h3>{bi('Stock book', 'स्टॉक बुक')}</h3>
-      <div className="erpFilters">
+      <form
+        className="erpFilters"
+        onSubmit={(event) => {
+          event.preventDefault();
+          apply({ site, q: q.trim() });
+        }}
+      >
         <select
           value={site}
-          onChange={(e) => setSite(e.target.value)}
+          onChange={(e) => {
+            setSite(e.target.value);
+            apply({ site: e.target.value, q: q.trim() });
+          }}
           aria-label={bi('Site', 'साइट')}
         >
           <option value="">{bi('All sites', 'सभी साइट')}</option>
@@ -1547,30 +1588,48 @@ export function StockTab({
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          aria-label={bi('SKU or style', 'SKU या स्टाइल')}
           placeholder={bi('SKU or style', 'SKU या स्टाइल')}
         />
-        <button type="button" onClick={() => void load()}>
-          {bi('Show', 'दिखाएँ')}
-        </button>
-      </div>
-      <p>
-        {bi('Stock value at FIFO cost', 'FIFO लागत पर स्टॉक मूल्य')}:{' '}
-        <b>{rupees(total)}</b>
-      </p>
+        <button type="submit">{bi('Show', 'दिखाएँ')}</button>
+      </form>
+      {changed ? (
+        <p role="status">
+          {bi(
+            'Press Enter or Show to search.',
+            'खोजने के लिए Enter या दिखाएँ दबाएँ।',
+          )}
+        </p>
+      ) : failed ? (
+        <p role="alert">
+          {bi(
+            'Stock unavailable. Press Show to retry.',
+            'स्टॉक नहीं खुला। दोबारा दिखाएँ दबाएँ।',
+          )}
+        </p>
+      ) : total === undefined ? (
+        <p role="status">{bi('Loading stock…', 'स्टॉक लोड हो रहा है…')}</p>
+      ) : (
+        <p>
+          {bi('Stock value at FIFO cost', 'FIFO लागत पर स्टॉक मूल्य')}:{' '}
+          <b>{rupees(total)}</b>
+        </p>
+      )}
       <div className="nejList">
-        {(rows ?? []).map((r) => (
-          <button
-            type="button"
-            className="erpRow"
-            key={r.site + r.item}
-            onClick={() => setLedger(r)}
-          >
-            <b>{r.sku}</b>
-            <span>{name(r.site)}</span>
-            <span>{pcs(r.qty)}</span>
-            <span>{rupees(r.value)}</span>
-          </button>
-        ))}
+        {!changed &&
+          (rows ?? []).map((r) => (
+            <button
+              type="button"
+              className="erpRow"
+              key={r.site + r.item}
+              onClick={() => setLedger(r)}
+            >
+              <b>{r.sku}</b>
+              <span>{name(r.site)}</span>
+              <span>{pcs(r.qty)}</span>
+              <span>{rupees(r.value)}</span>
+            </button>
+          ))}
       </div>
     </section>
   );
