@@ -31,6 +31,7 @@ import {
 } from './common';
 import { useHidWedge } from './hid-wedge';
 import { History, Khata, Receipt } from './history';
+import { KachhaButton, KachhaSummary, useKachha } from './kachha';
 import { LinkSticker } from './link-sticker';
 import { type Pending, pending } from './outbox';
 import { Camera } from './scanner';
@@ -49,6 +50,8 @@ const errorMessages: Record<string, string> = {
   FORBIDDEN: 'noPermission',
   OWNER_REQUIRED: 'noPermission',
   CUSTOMER_REQUIRED: 'needParty',
+  ESTIMATES_OFF: 'estimatesOff',
+  STYLE_NOT_BOTH: 'kachhaSaveFirst',
   feature_locked: 'expired',
 };
 export function Counter({ org }: { org: string }) {
@@ -299,6 +302,12 @@ export function Counter({ org }: { org: string }) {
       video(false);
     }
   };
+  const kachha = useKachha(view, url);
+  const kachhaOff =
+    view?.config.style === 'pakka' || (kachha.both && kachha.hidden);
+  useEffect(() => {
+    if (kachhaOff && kind === 'estimate') type('cash');
+  }, [kachhaOff, kind]);
   if (!view)
     return (
       <main className="pos">
@@ -306,7 +315,7 @@ export function Counter({ org }: { org: string }) {
         <a href="/plans">Newvora</a>
       </main>
     );
-  const v = view,
+  const v = kachha.apply(view),
     can = (a: string) => v.actions.includes(a),
     cfg = v.config;
   const patch = (change: Partial<BillInput>) =>
@@ -610,6 +619,7 @@ export function Counter({ org }: { org: string }) {
             {v.shop}
           </span>
           <div className="tools">
+            <KachhaButton k={kachha} can={view.actions.includes('estimate')} />
             <span className="online" data-online={online}>
               {t(online ? 'connected' : 'offline')}
             </span>
@@ -1355,12 +1365,15 @@ export function Counter({ org }: { org: string }) {
               back={() => select(undefined)}
             />
           ) : (
-            <History
-              v={v}
-              orders={tab === 'orders'}
-              show={show}
-              refresh={refresh}
-            />
+            <>
+              {tab === 'history' && <KachhaSummary v={v} />}
+              <History
+                v={v}
+                orders={tab === 'orders'}
+                show={show}
+                refresh={refresh}
+              />
+            </>
           ))}
         {tab === 'khata' && <Khata v={v} run={run} />}
         {tab === 'settings' && (

@@ -35,6 +35,7 @@ const DEFAULT_RECEIPT: ReceiptCfg = {
 
 const sections = [
   'seller',
+  'style',
   'methods',
   'pricing',
   'scanner',
@@ -78,7 +79,12 @@ export function Settings({
     [patPrefix, setPatPrefix] = useState(''),
     [patSep, setPatSep] = useState('|'),
     [patMap, setPatMap] = useState('style,rate,qty'),
-    [patDiv, setPatDiv] = useState('1');
+    [patDiv, setPatDiv] = useState('1'),
+    [style, setStyle] = useState(c.style ?? 'quotation'),
+    [kachhaCode, setKachhaCode] = useState(''),
+    [kachhaMinutes, setKachhaMinutes] = useState(
+      String(v.kachhaLock?.minutes ?? 10),
+    );
   const stock = [...new Map(v.stock.map((p) => [p.variant, p])).values()];
   const [variant, choose] = useState(''),
     [alias, code] = useState(''),
@@ -97,6 +103,7 @@ export function Settings({
   const formRef = useRef<HTMLFormElement>(null);
   const summary = {
     seller: t('shopHint'),
+    style: t('style_' + style),
     methods: methods
       .map((m) => m.name)
       .filter(Boolean)
@@ -165,6 +172,7 @@ export function Settings({
           prices,
           taxes,
           strictIssuedLabels,
+          style,
           scanPatterns,
           receipt,
           tax: hsn ? { hsn, bps: paise(String(bps)) } : undefined,
@@ -832,6 +840,90 @@ export function Settings({
               </button>
               {receiptStatus && <small>{receiptStatus}</small>}
             </div>
+          </section>
+          <section
+            className="box"
+            data-section="style"
+            hidden={active !== 'style'}
+          >
+            <h2>
+              <SymbolIcon name="style" />
+              {t('style')}
+            </h2>
+            <p>{t('styleHint')}</p>
+            <div className="fields style-fields" role="radiogroup">
+              {(['quotation', 'pakka', 'both'] as const).map((k) => (
+                <label key={k}>
+                  <input
+                    type="radio"
+                    name="style"
+                    value={k}
+                    checked={style === k}
+                    onChange={() => setStyle(k)}
+                  />
+                  <span>
+                    <b>{t('style_' + k)}</b>
+                    <small>{t('styleHint_' + k)}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {style === 'both' && (
+              <div className="box" data-draft>
+                <h3>{t('kachhaCode')}</h3>
+                <p>{t(v.kachhaLock ? 'kachhaCodeSet' : 'kachhaCodeNone')}</p>
+                <div className="fields">
+                  <label>
+                    {t('kachhaNewCode')}
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="new-password"
+                      pattern="[0-9]{4,8}"
+                      value={kachhaCode}
+                      onChange={(e) =>
+                        setKachhaCode(
+                          e.target.value.replace(/\D/g, '').slice(0, 8),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t('kachhaMinutes')}
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      value={kachhaMinutes}
+                      onChange={(e) => setKachhaMinutes(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={
+                      kachhaCode.length < 4 ||
+                      !(
+                        Number(kachhaMinutes) >= 1 &&
+                        Number(kachhaMinutes) <= 120
+                      )
+                    }
+                    onClick={() =>
+                      void run(
+                        {
+                          action: 'kachhaCode',
+                          code: kachhaCode,
+                          minutes: Math.round(Number(kachhaMinutes)),
+                        },
+                        () => setKachhaCode(''),
+                      )
+                    }
+                  >
+                    {t('kachhaSetCode')}
+                  </button>
+                </div>
+                <small>{t('kachhaKeep')}</small>
+              </div>
+            )}
           </section>
           <section
             className="box"

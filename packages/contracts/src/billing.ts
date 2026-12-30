@@ -61,6 +61,18 @@ export const billingSettings = z.strictObject({
     }),
   ),
   strictIssuedLabels: z.boolean().optional(),
+  // How the shop bills (docs/plans/BILLING-STYLES.md). Unset means
+  // quotation: estimates hold stock until the customer collects.
+  style: z.enum(['quotation', 'pakka', 'both']).optional(),
+  // Kachha book lock for the "both" style. The code is kept only as a
+  // salted scrypt hash and never sent back to any screen.
+  kachha: z
+    .strictObject({
+      salt: z.string().regex(/^[0-9a-f]{32}$/),
+      hash: z.string().regex(/^[0-9a-f]{128}$/),
+      minutes: z.int().min(1).max(120),
+    })
+    .optional(),
   scanPatterns: z
     .array(
       z.strictObject({
@@ -192,6 +204,15 @@ export const billingCommand = z.discriminatedUnion('action', [
     ...ref,
     reason: name,
     amount: positive,
+  }),
+  z.strictObject({
+    ...action('kachhaCode'),
+    code: z.string().regex(/^[0-9]{4,8}$/),
+    minutes: z.int().min(1).max(120),
+  }),
+  z.strictObject({
+    ...action('unlock'),
+    code: z.string().regex(/^[0-9]{4,8}$/),
   }),
   z.strictObject({
     ...action('debit'),
