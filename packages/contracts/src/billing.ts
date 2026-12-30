@@ -64,6 +64,18 @@ export const billingSettings = z.strictObject({
   // How the shop bills (docs/plans/BILLING-STYLES.md). Unset means
   // quotation: estimates hold stock until the customer collects.
   style: z.enum(['quotation', 'pakka', 'both']).optional(),
+  // How an estimate prints. Only the print changes: every amount is
+  // stored as it really is.
+  estimatePrint: z
+    .strictObject({
+      // The shop's initials in place of its name, address and phone.
+      initials: z.boolean(),
+      // Rates and amounts printed divided by this trade code (1 = as is).
+      divisor: z.int().min(1).max(1000),
+      // Leave the GST lines off the estimate.
+      hideGst: z.boolean(),
+    })
+    .optional(),
   // Kachha book lock for the "both" style. The code is kept only as a
   // salted scrypt hash and never sent back to any screen.
   kachha: z

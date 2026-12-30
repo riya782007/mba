@@ -1,7 +1,7 @@
 import type { BillingView, DocumentRow } from '@mba/billing';
 import { useTranslations } from 'next-intl';
 
-import { decimal, rupees } from './common';
+import { decimal, initials, rupees } from './common';
 
 function words(n: number): string {
   const units =
@@ -47,7 +47,16 @@ export function Paper({
     s = a.seller,
     c = a.totals;
   const groups = new Map<string, number[]>();
-  const taxed = a.tax !== 'none' && d.kind !== 'order';
+  // Estimate print options change only the paper: amounts stay stored as
+  // they really are (docs/plans/BILLING-STYLES.md).
+  const plain =
+    d.kind === 'estimate' && v.config.style !== 'pakka'
+      ? v.config.estimatePrint
+      : undefined;
+  const div = plain?.divisor ?? 1;
+  const money = (n: number) => rupees(Math.round(n / div));
+  const total = Math.round(d.total / div);
+  const taxed = a.tax !== 'none' && d.kind !== 'order' && !plain?.hideGst;
   const thermal = size.endsWith('mm');
   const source = v.documents.find((x) => x.id === d.source);
   const entries = v.entries.filter(
@@ -68,15 +77,17 @@ export function Paper({
           ' } }'}
       </style>
       <div className="bar">
-        <h1>{s.name}</h1>
+        <h1>{plain?.initials ? initials(s.name) : s.name}</h1>
         <b>
           {t(packing ? 'pack' : d.kind)}{' '}
           {duplicate && !packing && t('duplicate')}
         </b>
       </div>
-      <p>
-        {s.address} {s.phone} {taxed && 'GSTIN ' + s.gstin}
-      </p>
+      {!plain?.initials && (
+        <p>
+          {s.address} {s.phone} {taxed && 'GSTIN ' + s.gstin}
+        </p>
+      )}
       <div className="pair">
         <b>
           {d.number} · {t(d.state)}
@@ -135,15 +146,15 @@ export function Paper({
                 {!packing && (l.off || l.discount || a.discount)
                   ? ' · ' +
                     (l.off
-                      ? t('off') + ' ' + rupees(l.off)
+                      ? t('off') + ' ' + money(l.off)
                       : t('discount') + ' ' + decimal(l.discount ?? a.discount))
                   : ''}
               </small>
             </span>
             <span>
-              {l.pieces} {packing ? t('pieces') : ' × ' + rupees(l.rate)}
+              {l.pieces} {packing ? t('pieces') : ' × ' + money(l.rate)}
             </span>
-            {!packing && <strong>{rupees(line.net)}</strong>}
+            {!packing && <strong>{money(line.net)}</strong>}
           </div>
         );
       })}
@@ -154,14 +165,14 @@ export function Paper({
               {a.lines.reduce((sum, l) => sum + l.pieces, 0)} {t('pieces')} ·{' '}
               {t('subtotal')}
             </span>
-            <strong>{rupees(c.subtotal)}</strong>
+            <strong>{money(c.subtotal)}</strong>
           </div>
           {(['fixed', 'packing', 'courier', 'adjustment', 'tcs'] as const)
             .filter((k) => a[k])
             .map((k) => (
               <div className="pair" key={k}>
                 <span>{t(k)}</span>
-                <b>{rupees(k === 'fixed' ? -a[k] : a[k])}</b>
+                <b>{money(k === 'fixed' ? -a[k] : a[k])}</b>
               </div>
             ))}
           {taxed && (
@@ -178,7 +189,7 @@ export function Paper({
                   <tr key={hsn}>
                     <td>{hsn}</td>
                     {values.map((n, i) => (
-                      <td key={i}>{rupees(n)}</td>
+                      <td key={i}>{money(n)}</td>
                     ))}
                   </tr>
                 ))}
@@ -187,25 +198,22 @@ export function Paper({
           )}
           <div className="pair">
             <span>{t('round')}</span>
-            <span>{rupees(c.round)}</span>
+            <span>{money(c.round)}</span>
           </div>
           <div className="grand">
             <span>{t('total')}</span>
-            <strong>{rupees(d.total)}</strong>
+            <strong>{rupees(total)}</strong>
           </div>
           <p lang="en">
-            INR {words(Math.floor(d.total / 100))}
-            {d.total % 100
-              ? ' and ' + words(d.total % 100) + ' paise'
-              : ''}{' '}
-            only
+            INR {words(Math.floor(total / 100))}
+            {total % 100 ? ' and ' + words(total % 100) + ' paise' : ''} only
           </p>
           {entries.map((e) => (
             <div className="pair" key={e.id}>
               <span>
                 {t(e.kind)} · {e.account}
               </span>
-              <b>{rupees(Math.abs(e.amount))}</b>
+              <b>{money(Math.abs(e.amount))}</b>
             </div>
           ))}
           {d.state === 'final' && ['cash', 'gst'].includes(d.kind) && (
