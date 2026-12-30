@@ -69,6 +69,10 @@ Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDR
 
 Claude added [Connect with Facebook](../erp/whatsapp-connect.md) for WhatsApp on `feat/whatsapp-connect`. No migration. Claude added the Meta webhook and WhatsApp chats inbox on `feat/whatsapp-inbox`, migration `0042_erp_whatsapp_inbox` (waiting on the owner to run on production before merging).
 
+## Shop trial and manual
+
+Codex is improving the 14-day trial, shop-specific Settings manual and plan comparison on `feat/trader-trial-guide`. No migration or new charges.
+
 ## Scheduled reports
 
 Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migration.
