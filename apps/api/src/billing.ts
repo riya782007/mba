@@ -178,16 +178,22 @@ export class Billing {
           // A wrong kachha code is already logged as refused.
           if (x.action === 'unlock' && !('opened' in result && result.opened))
             return result;
-          await writeAudit(tx, {
-            orgId: org,
-            actorType: 'user',
-            actorUserId: user,
-            action: 'billing.' + x.action,
-            targetType: 'bill',
-            targetId: 'id' in result ? result.id : org,
-            requestId: req.id,
-            summary: { action: x.action, operation: key },
-          });
+          // Each archived quote remains traceable even after it leaves the first page.
+          const targets =
+            x.action === 'archive'
+              ? x.estimates.map((e) => e.id)
+              : ['id' in result ? result.id : org];
+          for (const targetId of targets)
+            await writeAudit(tx, {
+              orgId: org,
+              actorType: 'user',
+              actorUserId: user,
+              action: 'billing.' + x.action,
+              targetType: 'bill',
+              targetId,
+              requestId: req.id,
+              summary: { action: x.action, operation: key },
+            });
           return result;
         },
       );
