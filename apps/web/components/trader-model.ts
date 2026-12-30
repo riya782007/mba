@@ -261,6 +261,14 @@ export const CUSTOMISATIONS = [
     detailHi: 'एंट्री आपके अकाउंटेंट के सॉफ़्टवेयर में। तब तक उनके फ़ॉर्मेट में Excel।',
   },
   {
+    titleEn: 'Ad sales tracking (Meta)',
+    titleHi: 'विज्ञापन से बिक्री ट्रैकिंग (Meta)',
+    detailEn:
+      'See which Facebook and Instagram ads that open WhatsApp turned into bills. Needs your own Meta ad account running those ads.',
+    detailHi:
+      'देखें कि WhatsApp खोलने वाले कौन-से Facebook व Instagram विज्ञापन बिल में बदले। उन विज्ञापनों वाला आपका अपना Meta विज्ञापन अकाउंट चाहिए।',
+  },
+  {
     titleEn: 'Courier booking',
     titleHi: 'कूरियर बुकिंग',
     detailEn:
