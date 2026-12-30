@@ -121,6 +121,7 @@ function permission(
     case 'kachhaCode':
     case 'importParties':
     case 'seriesStart':
+    case 'archive':
       return 'settings';
     case 'unlock':
       return 'estimate';

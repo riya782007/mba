@@ -265,6 +265,13 @@ export const billingCommand = z.discriminatedUnion('action', [
       .min(1)
       .max(1000),
   }),
+  // Void up to 25 open estimates at once with one reason. They leave every
+  // list and total but stay in the records and in the owner's kachha log.
+  z.strictObject({
+    ...action('archive'),
+    estimates: z.array(z.strictObject(ref)).min(1).max(25),
+    reason: name,
+  }),
   // Carry on the old software's numbering: the next number for one series.
   z.strictObject({
     ...action('seriesStart'),
