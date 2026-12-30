@@ -80,5 +80,11 @@ export type KachhaReport = {
     kachhaCount: number;
     pakkaCount: number;
   };
-  log: { date: string; action: string; name: string; number: string | null }[];
+  log: {
+    date: string;
+    action: string;
+    name: string;
+    number: string | null;
+    reason?: string | null;
+  }[];
 };

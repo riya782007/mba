@@ -1813,7 +1813,7 @@ describe('authenticated account API', () => {
         config: {
           ...first.config,
           style: value,
-          grants: { member: ['sell', 'history'] },
+          grants: { member: ['sell', 'history', 'hold', 'convert'] },
         },
       });
     await style('pakka', 0);
@@ -1860,6 +1860,17 @@ describe('authenticated account API', () => {
     expect(seen.kachhaReport).toBeUndefined();
     expect(
       (await send({ action: 'unlock', code: '4321' }, staff)).statusCode,
+    ).toBe(403);
+    const original = owner.documents.find(
+      (d: { kind: string }) => d.kind === 'estimate',
+    );
+    expect(
+      (
+        await send(
+          { action: 'hold', id: original.id, version: original.version },
+          staff,
+        )
+      ).statusCode,
     ).toBe(403);
     // A wrong code is refused and logged; the right one is logged as opened.
     expect(await call({ action: 'unlock', code: '1111' })).toMatchObject({
@@ -1975,12 +1986,14 @@ describe('authenticated account API', () => {
       next: 101,
     });
     // Numbering never moves back.
-    await call({
-      action: 'seriesStart',
-      kind: 'estimate',
-      counter: 'Main',
-      next: 50,
-    });
+    expect(
+      await call({
+        action: 'seriesStart',
+        kind: 'estimate',
+        counter: 'Main',
+        next: 50,
+      }),
+    ).toMatchObject({ next: 101 });
     const numbered = await call({ action: 'save', kind: 'estimate', input });
     expect(
       (await call(view)).documents.find(
@@ -2011,6 +2024,40 @@ describe('authenticated account API', () => {
     expect(
       after.kachhaReport.log.map((l: { action: string }) => l.action),
     ).toContain('billing.archive');
+    expect(after.kachhaReport.log).toContainEqual(
+      expect.objectContaining({
+        action: 'billing.archive',
+        number: open.number,
+        reason: 'Old',
+      }),
+    );
+    const sale = after.documents.find(
+      (d: { kind: string }) => d.kind === 'cash',
+    );
+    const ref = { id: original.id, version: original.version };
+    expect(
+      (
+        await send({
+          action: 'archive',
+          reason: 'Invalid batch',
+          estimates: [ref, { id: sale.id, version: sale.version }],
+        })
+      ).statusCode,
+    ).toBe(409);
+    // A mixed batch rolls back as a whole. Conversion moves value to sales once.
+    await call({
+      action: 'convert',
+      ...ref,
+      kind: 'cash',
+      input,
+      payments: [{ method: 'Cash', amount: 10000 }],
+    });
+    expect((await call(view)).kachhaReport.today).toEqual({
+      kachha: 0,
+      kachhaCount: 0,
+      pakka: 20000,
+      pakkaCount: 2,
+    });
     // A second try on the same estimate is refused.
     expect(
       (await send({ action: 'archive', ...pick, reason: 'Old' })).statusCode,

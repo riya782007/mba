@@ -107,14 +107,42 @@ export function partyColumns(headers: string[]): PartyColumns {
 
 /** "1,234.50 Dr" → 123450 paise; Cr and minus signs give a negative. */
 export function paiseOf(text: string, side = ''): number {
-  const t = text.replace(/[₹,\s]/g, '');
+  const cleaned = text
+    .trim()
+    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966))
+    .replace(/^₹\s*/, '')
+    .replace(/\s+(?=dr$|cr$)/i, '');
+  if (!cleaned) return 0;
+  if (
+    cleaned.includes(',') &&
+    !/^-?\(?(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?\)?(?:dr|cr)?$/i.test(
+      cleaned,
+    )
+  )
+    return NaN;
+  const t = cleaned.replaceAll(',', '');
   const m = /^(-)?\(?(\d+(?:\.\d{1,2})?)\)?(dr|cr)?$/i.exec(t);
-  if (!m) return 0;
+  if (
+    !m ||
+    t.includes('(') !== t.includes(')') ||
+    (side.trim() && !/^(dr|cr|debit|credit)$/i.test(side.trim()))
+  )
+    return NaN;
+  if (
+    /^(dr|debit)$/i.test(side.trim()) &&
+    (m[1] || t.includes('(') || /cr/i.test(t))
+  )
+    return NaN;
+  if (
+    /^dr$/i.test(m[3] ?? '') &&
+    (m[1] || t.includes('(') || /^cr/i.test(side.trim()))
+  )
+    return NaN;
   const [whole, frac = ''] = (m[2] ?? '0').split('.');
   const paise = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
   const cr =
     !!m[1] ||
-    /^\(.*\)$/.test(t) ||
+    t.includes('(') ||
     /cr/i.test(m[3] ?? '') ||
     /^cr/i.test(side.trim());
   return cr ? -paise : paise;
@@ -137,21 +165,33 @@ export function partyRows(
   rows: string[][],
   columns: PartyColumns,
   fallback: PartyRow['type'],
-): { parties: PartyRow[]; problems: number } {
+): { parties: PartyRow[]; problems: number; rejected: number[] } {
   const at = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '') : '');
   const parties: PartyRow[] = [];
-  let problems = 0;
-  for (const r of rows) {
+  const rejected: number[] = [];
+  const width = Math.max(...Object.values(columns));
+  for (const [i, r] of rows.entries()) {
     const name = tidy(at(r, columns.name));
-    const gstin = tidy(at(r, columns.gstin), 15).toUpperCase();
+    const gstin = tidy(at(r, columns.gstin)).toUpperCase();
     if (
       !name ||
+      at(r, columns.name).trim().length > 100 ||
+      at(r, columns.address).trim().length > 100 ||
+      r.length <= width ||
+      at(r, columns.code).trim().length > 12 ||
       (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gstin))
     ) {
-      problems++;
+      rejected.push(i + 2);
       continue;
     }
     const group = clean(at(r, columns.type));
+    if (
+      group &&
+      !/creditor|supplier|vendor|debtor|customer|buyer/.test(group)
+    ) {
+      rejected.push(i + 2);
+      continue;
+    }
     const type: PartyRow['type'] = /creditor|supplier|vendor|purchase/.test(
       group,
     )
@@ -160,7 +200,7 @@ export function partyRows(
         ? 'customer'
         : fallback;
     let digits = at(r, columns.phone).replace(/\D/g, '');
-    if (digits.length > 10 && digits.startsWith('91'))
+    if (digits.length === 12 && digits.startsWith('91'))
       digits = digits.slice(-10);
     const phone = /^[0-9]{7,15}$/.test(digits) ? digits : '';
     const written = tidy(at(r, columns.state));
@@ -177,6 +217,15 @@ export function partyRows(
         ? paiseOf(at(r, columns.receivable)) -
           Math.abs(paiseOf(at(r, columns.payable)))
         : paiseOf(at(r, columns.opening), at(r, columns.side));
+    if (
+      !Number.isSafeInteger(opening) ||
+      Math.abs(opening) > 99999999999 ||
+      !/^[A-Z0-9-]{0,12}$/.test(code) ||
+      (digits && !phone)
+    ) {
+      rejected.push(i + 2);
+      continue;
+    }
     parties.push({
       type,
       name,
@@ -188,5 +237,5 @@ export function partyRows(
       opening: type === 'customer' ? opening : 0,
     });
   }
-  return { parties, problems };
+  return { parties, problems: rejected.length, rejected };
 }

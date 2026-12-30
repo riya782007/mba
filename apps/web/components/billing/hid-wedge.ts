@@ -94,6 +94,11 @@ export function useHidWedge(
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
+      // A fast PIN or passphrase must never enter the barcode buffer.
+      if (target instanceof HTMLInputElement && target.type === 'password') {
+        buffer.reset();
+        return;
+      }
       const tag = target?.tagName ?? '';
       const isScanBox = target?.id === 'scan';
       // When typing in an unrelated input box, still monitor rapid burst speed; only intercept if burst triggered

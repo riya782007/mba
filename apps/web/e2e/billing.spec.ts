@@ -461,10 +461,166 @@ test('estimate print shows initials, a customer code and trade-code rates, the r
   await expect(paper).toContainText('DC1');
   await expect(paper).not.toContainText('Demo Customer');
   await expect(paper).not.toContainText('GSTIN');
-  await expect(paper).toContainText('× ₹10.00');
+  await expect(paper).toContainText('× ₹100.00');
+  await expect(paper).toContainText('Trade code ÷10 · 10.00');
+  await expect(paper).toContainText('₹1,000.00');
+  await expect(paper).toContainText('Quotation only');
   const { documents } = await post({ action: 'view' });
   const estimate = documents.find(
     (d: { kind: string }) => d.kind === 'estimate',
   );
   expect(estimate.snapshot.lines[0].rate).toBe(10000);
+});
+
+test('billing style preview, private drafts and reviewed party imports', async ({
+  page,
+}, info) => {
+  await fixture(page);
+  const desktop = info.project.name === 'desktop';
+  if (desktop) await page.setViewportSize({ width: 1366, height: 768 });
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).first().click();
+  const selectTab = async (name: 'style' | 'movein') => {
+    if (desktop)
+      await page
+        .locator('.prefs-nav button')
+        .nth(name === 'style' ? 1 : 7)
+        .click();
+    else await page.locator('.prefs-nav select').selectOption(name);
+  };
+  const widthOk = async () =>
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  await click('Settings');
+  await selectTab('style');
+  await page.getByRole('radio', { name: /Kachha and pakka/ }).check();
+  await page.getByLabel(/Shop initials/).check();
+  await page.getByLabel('Customer code only').check();
+  await page.getByLabel('Trade code divisor').fill('10');
+  const sample = page.locator('.quote-example');
+  await expect(sample).toContainText('RK7');
+  await expect(sample).toContainText('DJ');
+  await expect(sample).toContainText('Trade code ÷10 · 50.00');
+  await click('Save changes');
+  await expect(page.getByLabel(/New code/)).toBeVisible();
+  await widthOk();
+  await page.screenshot({
+    path: info.outputPath('style.png'),
+    fullPage: !desktop,
+  });
+  if (desktop)
+    await expect(page.getByRole('button', { name: 'Set code' })).toBeInViewport(
+      { ratio: 1 },
+    );
+  await page.getByLabel(/New code/).fill('4567');
+  await click('Set code');
+  const unlock = async () => {
+    await click('Unlock quotes');
+    await page.getByLabel('Estimate screen lock', { exact: true }).fill('4567');
+    await click('Unlock quotes');
+    await expect(
+      page.getByRole('button', { name: 'Lock quotes', exact: true }),
+    ).toBeVisible();
+  };
+  await unlock();
+  await click('Counter');
+  // The global scanner must ignore fast PIN entry, including the terminator.
+  await click('Lock quotes');
+  await click('Unlock quotes');
+  const pin = page.locator('.kachha-open input');
+  await pin.pressSequentially('4567', { delay: 8 });
+  await pin.press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Lock quotes', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('#scan')).toHaveValue('');
+  await expect(page.locator('.link-sticker')).toHaveCount(0);
+  await click('Estimate · Kachha');
+  await page
+    .getByRole('button', { name: /Pearl drops/ })
+    .first()
+    .click();
+  await click('Lock quotes');
+  await expect(page.locator('.sale')).toHaveCount(0);
+  await expect(page.locator('.paused-quote')).toBeVisible();
+  await unlock();
+  await expect(page.locator('.row')).toHaveCount(1);
+  await click('Save estimate');
+  await expect(page.locator('.paper')).toContainText('Quotation only');
+  await click('Back to list');
+  await page.getByText('Review old estimates', { exact: true }).click();
+  await page.getByLabel('Older than (days)').fill('0');
+  await page.locator('.kachha-archive input[type=checkbox]').first().check();
+  await page
+    .locator(
+      '.kachha-archive input[type=text],.kachha-archive input:not([type])',
+    )
+    .fill('Duplicate quote');
+  await click('Review selection');
+  await expect(page.locator('.void-confirm')).toBeEnabled();
+  await widthOk();
+  await page.screenshot({
+    path: info.outputPath('review.png'),
+    fullPage: !desktop,
+  });
+  await click('Cancel');
+  await expect(page.locator('.void-confirm')).toHaveCount(0);
+  await page.reload();
+  await expect(
+    page.getByRole('button', { name: 'Unlock quotes' }),
+  ).toBeVisible();
+  await click('Settings');
+  await selectTab('movein');
+  const file = page.locator('.csv-pick input');
+  const load = (amount: string) =>
+    file.setInputFiles({
+      name: 'sample.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        'Name,Group,Opening Balance,Code\nLotus Sample,Sundry Debtors,' +
+          amount +
+          ',LS1\nDemo Vendor,Sundry Creditors,120 Cr,DV2\n',
+      ),
+    });
+  await load('50O');
+  await expect(page.locator('.move-panel [role=alert]')).toContainText(
+    'Rows to check · 1',
+  );
+  await expect(page.getByRole('button', { name: /Bring in/ })).toBeDisabled();
+  await load('५००');
+  await expect(page.locator('.move-table')).toContainText('₹500.00');
+  await widthOk();
+  await page.screenshot({
+    path: info.outputPath('import.png'),
+    fullPage: !desktop,
+  });
+  await page.route(
+    '**/api/me/billing/*',
+    async (route) => {
+      if (route.request().postDataJSON()?.action === 'importParties') {
+        await route.fulfill({ status: 503, json: { code: 'RETRY' } });
+        return;
+      }
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await click('Bring in 2 parties');
+  await expect(page.locator('.move-panel [role=alert]')).toContainText(
+    'Import stopped',
+  );
+  await click('Bring in 2 parties');
+  await expect(page.locator('.move-panel').first()).toContainText('Added 2');
+  await page.goto(page.url().replace('/en/billing', '/hi/billing'));
+  await page.locator('nav button').last().click();
+  await selectTab('style');
+  await expect(page.locator('.style-fields')).toContainText('कच्चा');
+  await widthOk();
+  await page.screenshot({
+    path: info.outputPath('hindi.png'),
+    fullPage: !desktop,
+  });
 });

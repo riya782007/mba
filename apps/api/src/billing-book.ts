@@ -148,7 +148,7 @@ export class BillingBook {
  coalesce(sum(b.total) filter(where p),0)::float8 pakka,
  count(*) filter(where k)::int "kachhaCount",
  count(*) filter(where p)::int "pakkaCount"
- from (select b.total,b.kind='estimate' and b.state in ('draft','held','final','converted') k,
+ from (select b.total,b.kind='estimate' and b.state in ('draft','held') k,
  b.kind in ('cash','gst') and b.state='final' p
  from bill b,organization o where o.id=${org}
  and b.created_at>=date_trunc('day',now(),o.timezone)) b`,
@@ -156,7 +156,7 @@ export class BillingBook {
     ).rows[0] ?? { kachha: 0, pakka: 0, kachhaCount: 0, pakkaCount: 0 };
     const log = (
       await tx.execute<KachhaReport['log'][number]>(
-        sql`select a.created_at::text date,a.action,coalesce(p.full_name,p.email::text,'') "name",b.number
+        sql`select a.created_at::text date,a.action,coalesce(p.full_name,p.email::text,'') "name",b.number,case when a.action='billing.archive' then b.reason end reason
  from audit_log a left join bill b on b.id=a.target_id
  left join app_org_member_profiles(${org}) p on p.id=a.actor_user_id
  where a.action like 'billing.%' and (a.action in ('billing.unlock','billing.kachhaCode','billing.archive') or b.kind='estimate')
@@ -220,7 +220,8 @@ export class BillingBook {
     rows: Extract<BillingCommand, { action: 'importParties' }>['rows'],
   ) {
     const { tx, org, user } = this.s;
-    let customers = 0,
+    let droppedCodes = 0,
+      customers = 0,
       suppliers = 0,
       skipped = 0;
     for (const p of rows) {
@@ -240,8 +241,10 @@ export class BillingBook {
         const r = await tx.execute(
           sql`insert into supplier(id,org_id,created_by,name,identity_key,defaults,code) values(${v7()},${org},${user},${p.name},${key},'{}'::jsonb,${taken ? '' : p.code}) on conflict(org_id,identity_key) do nothing returning id`,
         );
-        if (r.rows.length) suppliers++;
-        else skipped++;
+        if (r.rows.length) {
+          suppliers++;
+          if (taken) droppedCodes++;
+        } else skipped++;
         continue;
       }
       const known = (
@@ -272,9 +275,10 @@ export class BillingBook {
         id,
         'Opening balance',
       );
+      if (taken) droppedCodes++;
       customers++;
     }
-    return { id: org, customers, suppliers, skipped };
+    return { id: org, customers, suppliers, skipped, droppedCodes };
   }
   /** A customer's short code is unique in the shop. */
   private async codeFree(code: string, customer?: string) {
@@ -954,10 +958,10 @@ export class BillingBook {
       case 'seriesStart': {
         const series = await this.seriesOf(x.kind, x.counter);
         // Numbering only moves forward, so no number is ever issued twice.
-        await tx.execute(
-          sql`insert into bill_series(id,org_id,created_by,series,next_no) values(${v7()},${org},${user},${series},${x.next}) on conflict(org_id,series) do update set next_no=greatest(bill_series.next_no,excluded.next_no),version=bill_series.version+1,updated_at=now(),updated_by=${user}`,
+        const result = await tx.execute<{ next: number }>(
+          sql`insert into bill_series(id,org_id,created_by,series,next_no) values(${v7()},${org},${user},${series},${x.next}) on conflict(org_id,series) do update set next_no=greatest(bill_series.next_no,excluded.next_no),version=bill_series.version+1,updated_at=now(),updated_by=${user} returning next_no::int as next`,
         );
-        return { id: org, series };
+        return { id: org, series, next: result.rows[0]?.next };
       }
       case 'receive':
         return this.receive(x);
@@ -1020,6 +1024,7 @@ export class BillingBook {
         sql`${docsSql} where b.id=${x.id} for update of b`,
       )
     ).rows[0];
+    if (d?.kind === 'estimate' && hidesKachha(this.s)) fail('FORBIDDEN', 403);
     if (!d || d.version !== x.version) return problem();
     const { state, kind, snapshot: a } = d;
     const response = { id: d.id, version: d.version + 1 };
