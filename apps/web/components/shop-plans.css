@@ -320,3 +320,25 @@
   padding: 0.3em 0.5em;
   margin: 0;
 }
+.setupPay {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.nej .setupPay label {
+  display: flex;
+  gap: 0.5em;
+  align-items: flex-start;
+  margin: 0;
+  color: inherit;
+  font-size: 0.9em;
+}
+.nej .setupPay input[type='checkbox'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  padding: 0;
+  margin: 0.15em 0 0;
+  accent-color: var(--gem);
+}

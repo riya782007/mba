@@ -8,12 +8,15 @@ import { type Context, inShop, member, prices, summary } from './shop';
 /** Newvora as the issuer of receipts; GSTIN only once it is registered. */
 export function seller() {
   const gstin = (process.env.NEWVORA_GSTIN ?? '').trim().toUpperCase();
+  const pan = (process.env.NEWVORA_PAN ?? '').trim().toUpperCase();
   return {
     name: process.env.NEWVORA_LEGAL_NAME?.trim() || 'Newvora',
     address:
       process.env.NEWVORA_ADDRESS?.trim() ||
       '13-I Pocket 4, Mayur Vihar Phase 3, Delhi 110096',
     gstin: gstRegistered(gstin) ? gstin : null,
+    // Shown on receipts until Newvora has a GSTIN; a PAN is 5 letters, 4 digits, 1 letter.
+    pan: /^[A-Z]{5}\d{4}[A-Z]$/.test(pan) ? pan : null,
     email: 'riya@newvora.in',
     phone: '+91 83770 62790',
   };
@@ -52,6 +55,13 @@ export async function billingPage(c: Context, id: string) {
       sql`select id,code,status,method,amount::int,period_end::text "periodEnd",access_end::text "accessEnd",next_code "next",invoice_id invoice,created_at::text date,version from subscription where shop_id=${id} order by created_at desc limit 50`,
     )
   ).rows;
+  const setupOrders = view.owner
+    ? (
+        await tx.execute(
+          sql`select id,amount::int,status,created_at::text date,lines from setup_order where shop_id=${id} and status<>'creating' order by created_at desc limit 20`,
+        )
+      ).rows
+    : [];
   const grace = subscriptions.some(
     (s) =>
       s.code !== 'build' &&
@@ -74,6 +84,7 @@ export async function billingPage(c: Context, id: string) {
       resumeAt: pause.resumeAt ? new Date(pause.resumeAt).toISOString() : null,
     },
     seller: seller(),
+    setupOrders,
     buyer: view.owner
       ? {
           name: view.buyer?.name ?? view.shop.name,

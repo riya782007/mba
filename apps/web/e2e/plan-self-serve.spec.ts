@@ -21,6 +21,7 @@ const prices = [
 }));
 
 async function setup(page: Page, paused: boolean) {
+  const setupId = randomUUID();
   const shop = {
     id: randomUUID(),
     name: 'Sample Sadar',
@@ -82,6 +83,7 @@ async function setup(page: Page, paused: boolean) {
           name: 'Newvora',
           address: '13-I Pocket 4, Mayur Vihar Phase 3, Delhi 110096',
           gstin: null,
+          pan: 'ABCDE1234F',
           email: 'riya@newvora.in',
           phone: '+91 83770 62790',
         },
@@ -90,6 +92,30 @@ async function setup(page: Page, paused: boolean) {
           address: 'Rui Mandi, Sadar Bazar, Delhi 110006',
           gstin: null,
         },
+        setupOrders: [
+          {
+            id: setupId,
+            amount: 1_750_000,
+            status: 'paid',
+            date: '2026-12-30T12:00:00.000Z',
+            lines: [
+              {
+                id: 'base',
+                en: 'Onboarding',
+                hi: 'ऑनबोर्डिंग',
+                units: 1,
+                inr: 10_000,
+              },
+              {
+                id: 'sticker_format',
+                en: 'Extra sticker formats',
+                hi: 'अतिरिक्त स्टिकर फ़ॉर्मेट',
+                units: 2,
+                inr: 2_000,
+              },
+            ],
+          },
+        ],
         usage: [],
         terms: {
           current: '2026-12-30',
@@ -104,7 +130,18 @@ async function setup(page: Page, paused: boolean) {
     sent.push(r.request().postDataJSON());
     return r.fulfill({ json: { ok: true } });
   });
-  return { shop, sub, sent };
+  const setups: unknown[] = [];
+  await page.route('**/api/me/setup-checkout', (r) => {
+    setups.push(r.request().postDataJSON());
+    return r.fulfill({ json: { ok: true, url: 'https://rzp.io/setup-test' } });
+  });
+  await page.route('https://rzp.io/**', (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: '<h1>Razorpay test page</h1>',
+    }),
+  );
+  return { shop, sub, sent, setupId, setups };
 }
 
 test('owner sees reminders, pauses autopay and prints a receipt and the agreement', async ({
@@ -142,7 +179,23 @@ test('owner sees reminders, pauses autopay and prints a receipt and the agreemen
     path: info.outputPath('billing.png'),
     fullPage: true,
   });
-  await page.getByRole('link', { name: /Receipt NV-/ }).click();
+  await page
+    .getByRole('row', { name: /One-time setup/ })
+    .getByRole('link')
+    .click();
+  await expect(page.locator('.planDocPaper')).toContainText(
+    'Newvora one-time setup',
+  );
+  await expect(page.locator('.planDocPaper')).toContainText(
+    'Extra sticker formats × 2',
+  );
+  await expect(page.locator('.planDocPaper')).toContainText('PAN ABCDE1234F');
+  await expect(page.locator('.planDocPaper tfoot')).toContainText('17,500');
+  await page.goBack();
+  await page
+    .getByRole('link', { name: /Receipt NV-/ })
+    .first()
+    .click();
   await expect(
     page.getByRole('heading', { name: 'Payment receipt' }),
   ).toBeVisible();
@@ -180,7 +233,7 @@ test('a paused plan shows when it resumes and can resume early', async ({
 test('setup fee adds up from what the shop picks, capped at ₹40,000', async ({
   page,
 }, info) => {
-  const { shop } = await setup(page, false);
+  const { shop, setups } = await setup(page, false);
   await page.goto('/en/plans?shop=' + shop.id);
   const total = page.locator('.setupTotal');
   await expect(total.locator('.setupSum')).toContainText('₹10,000');
@@ -198,6 +251,28 @@ test('setup fee adds up from what the shop picks, capped at ₹40,000', async ({
   await expect(total.locator('.setupSum')).toContainText(
     'An expert will plan it with you',
   );
+  // Back under ₹40,000, the owner pays here after agreeing to the terms.
+  const items = page.locator('.setupItems');
+  await items.getByText("Accountant's Tally or Busy format").click();
+  await items.getByText('Ad sales tracking (Meta)').click();
+  const payButton = page.getByRole('button', {
+    name: 'Pay ₹32,500 securely with Razorpay',
+  });
+  await expect(payButton).toBeDisabled();
+  await page.locator('.setupPay').getByRole('checkbox').check();
+  await payButton.click();
+  await expect(
+    page.getByRole('heading', { name: 'Razorpay test page' }),
+  ).toBeVisible();
+  expect(setups).toEqual([
+    {
+      shop: shop.id,
+      picked: { stock_small: 1, sticker_format: 2, whatsapp: 1, website: 1 },
+      total: 32_500,
+      terms: '2026-12-30',
+    },
+  ]);
+  await page.goBack();
   await expect(page.locator('.fit-who')).toBeVisible();
   await expect(page.locator('.fit-payback')).toBeVisible();
   await page.screenshot({ path: info.outputPath('plans.png'), fullPage: true });

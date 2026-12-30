@@ -246,6 +246,44 @@ const eventSchema = z.object({
       .optional(),
   }),
 });
+/** A paid link for a one-time setup order: recorded once, only for the full amount. */
+async function setupPaid(
+  c: Context,
+  provider: string,
+  eventId: string,
+  raw: Buffer,
+  secret: string,
+  link: { amount: number; amount_paid: number } | undefined,
+) {
+  const order = (
+    await c.tx.execute(
+      sql`select id,shop_id,amount,status from setup_order where provider_id=${provider} for update`,
+    )
+  ).rows[0];
+  if (!order) conflict();
+  const id = z.uuid().parse(order.id);
+  const inserted = await c.tx.execute(
+    sql`insert into razorpay_event(id,org_id,event_id,kind,raw,setup_order_id)values(${v7()},${c.platform},${eventId},'payment_link.paid',${encrypted(raw, secret)},${id})on conflict do nothing`,
+  );
+  if (!inserted.rowCount || order.status === 'paid') return { ok: true };
+  if (
+    link?.amount_paid !== Number(order.amount) ||
+    link.amount !== link.amount_paid
+  )
+    conflict();
+  await c.tx.execute(
+    sql`update setup_order set status='paid',updated_at=now(),version=version+1 where id=${id}`,
+  );
+  await audit(
+    c,
+    'setup.paid',
+    id,
+    { shop: String(order.shop_id), amount: Number(order.amount) },
+    c.platform,
+    true,
+  );
+  return { ok: true };
+}
 function encrypted(raw: Buffer, secret: string) {
   const iv = randomBytes(12),
     salt = randomBytes(16);
@@ -295,6 +333,8 @@ export async function receive(
         sql`select * from subscription where provider_id=${provider} for update`,
       )
     ).rows[0];
+    if (!row && build)
+      return setupPaid(c, provider, key.data, raw, secret, link);
     if (!row) conflict();
     const id = z.uuid().parse(row.id),
       shop = z.uuid().parse(row.shop_id);

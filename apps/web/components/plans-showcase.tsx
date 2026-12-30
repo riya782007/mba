@@ -430,6 +430,8 @@ export function PlansShowcase({
             </section>
           )}
           <SetupEstimator
+            shopId={shop.id}
+            owner={!!shop.owner}
             shopName={shop.name}
             websiteInr={build ? Math.round(build.net / 100) : undefined}
           />

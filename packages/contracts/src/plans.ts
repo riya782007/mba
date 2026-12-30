@@ -118,6 +118,15 @@ export const ownerPlan = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('resume'), ...shop, id, version }),
 ]);
 export type OwnerPlan = z.infer<typeof ownerPlan>;
+/** The owner pays the one-time setup fee for the items picked on the Plans page. */
+export const setupCheckout = z.strictObject({
+  ...shop,
+  picked: z.record(z.string().regex(/^[a-z_]{2,30}$/), z.int().min(0).max(10)),
+  /** The total the owner saw, in rupees; refused if Newvora's price differs. */
+  total: z.int().min(10_000).max(40_000),
+  terms: z.literal(TERMS_VERSION),
+});
+export type SetupCheckout = z.infer<typeof setupCheckout>;
 export const reminderKind = z.enum([
   'trial_ending',
   'trial_ended',
@@ -207,6 +216,26 @@ export const billingView = z.object({
       }),
     )
     .default([]),
+  /** One-time setup orders, newest first. */
+  setupOrders: z
+    .array(
+      z.object({
+        id,
+        amount: z.int(),
+        status: z.string(),
+        date: z.string(),
+        lines: z.array(
+          z.object({
+            id: z.string(),
+            en: z.string(),
+            hi: z.string(),
+            units: z.int(),
+            inr: z.int(),
+          }),
+        ),
+      }),
+    )
+    .default([]),
   /** Self-serve pause allowance over the last 365 days. */
   pause: z
     .object({
@@ -221,6 +250,7 @@ export const billingView = z.object({
       name: z.string(),
       address: z.string(),
       gstin: z.string().nullable(),
+      pan: z.string().nullable().optional(),
       email: z.string(),
       phone: z.string(),
     })
