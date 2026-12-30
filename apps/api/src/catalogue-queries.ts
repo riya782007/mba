@@ -68,7 +68,10 @@ export async function view(
             count(*) filter (where c.classification='dead')::int dead,
             count(*) filter (where c.classification='inactive')::int inactive
             from variant v
-            cross join lateral (select coalesce(sum(pieces),0) available,max(last_move) last_move from catalogue_positions where variant_id=v.id) a
+            left join (
+              select variant_id,sum(pieces) available,max(last_move) last_move
+              from catalogue_positions group by variant_id
+            ) a on a.variant_id=v.id
             cross join lateral (select case when a.last_move is null then 'inactive' when a.last_move<=now()-make_interval(days=>${config.deadDays}) then 'dead' when a.available<=${config.lowQty} then 'low' else 'healthy' end classification) c`)
         )[0] ?? { healthy: 0, low: 0, dead: 0, inactive: 0 })
       : undefined;
