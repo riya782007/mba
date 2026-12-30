@@ -108,7 +108,7 @@ async function keys(c: Ctx, fill = true): Promise<Map<string, string>> {
   return map;
 }
 
-async function seed(c: Ctx) {
+export async function seed(c: Ctx) {
   for (const [code, name, kind, key, cash] of CHART)
     await c.tx.execute(
       sql`insert into erp_account(id,org_id,created_by,updated_by,code,name,kind,system_key,is_cash)values(${v7()},${c.org},${c.user},${c.user},${code},${name},${kind},${key},${cash ?? false}) on conflict do nothing`,

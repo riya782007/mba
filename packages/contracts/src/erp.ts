@@ -920,6 +920,8 @@ export const erpCommand = z.discriminatedUnion('action', [
       .enum(['day', 'month', 'store', 'style', 'brand', 'category'])
       .default('day'),
   }),
+  // One book: make the shop's ERP company and store from its bill details.
+  z.strictObject({ action: z.literal('provision') }),
   // The owner's first screen: today's sales, cash, dues and what waits.
   z.strictObject({ action: z.literal('today'), on: date.optional() }),
   // Plain-words dashboard summary; ai asks a model to write it up.

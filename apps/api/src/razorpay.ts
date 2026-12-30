@@ -37,10 +37,8 @@ function unavailable(): never {
 // https://github.com/razorpay/razorpay-node/tree/master/documents
 // https://razorpay.com/docs/api/payments/subscriptions/
 // https://razorpay.com/docs/api/payments/payment-links/
-export async function prepare(
-  c: Context,
-  x: Checkout | Extract<Command, { action: 'pause' | 'change' }>,
-): Promise<Remote> {
+/** Razorpay's REST API with Newvora's keys; refuses when the keys are not set. */
+export function razorpayClient() {
   const config = z
     .object({
       RAZORPAY_KEY_ID: z.string().min(1),
@@ -72,6 +70,13 @@ export async function prepare(
       unavailable();
     }
   }
+  return { call, env };
+}
+export async function prepare(
+  c: Context,
+  x: Checkout | Extract<Command, { action: 'pause' | 'change' }>,
+): Promise<Remote> {
+  const { call, env } = razorpayClient();
   async function monthly(name: string, amount: number) {
     return (
       await call('plans', {
@@ -214,6 +219,8 @@ const eventSchema = z.object({
     'subscription.halted',
     'subscription.cancelled',
     'subscription.completed',
+    'subscription.paused',
+    'subscription.resumed',
     'payment_link.paid',
   ]),
   created_at: z.int().positive(),
@@ -295,12 +302,14 @@ export async function receive(
       sql`insert into razorpay_event(id,org_id,event_id,kind,raw,subscription_id)values(${v7()},${platform},${key.data},${event},${encrypted(raw, secret)},${id})on conflict do nothing`,
     );
     if (!inserted.rowCount) return { ok: true };
-    const status = event.split('.')[1] ?? conflict();
+    const received = event.split('.')[1] ?? conflict();
+    // A resumed subscription is an ordinary active one again.
+    const status = received === 'resumed' ? 'active' : received;
     await audit(
       c,
       'razorpay.' + event,
       id,
-      { before: row.status, received: status },
+      { before: row.status, received },
       platform,
       true,
     );

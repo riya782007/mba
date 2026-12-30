@@ -16,8 +16,12 @@ test('Find a report, restore filters and return through browser history', async 
   await page.goto(path);
   const find = page.getByRole('button', { name: /Find a screen/ });
   await expect(find).toBeVisible();
-  await page.keyboard.press('Control+k');
   const search = page.getByRole('combobox', { name: 'Find a screen' });
+  // The shortcut listener attaches after hydration; press until it opens.
+  await expect(async () => {
+    await page.keyboard.press('Control+k');
+    await expect(search).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await search.fill('dues');
   await expect(page.getByRole('dialog').getByRole('option')).toHaveCount(2);
   await search.press('ArrowDown');
