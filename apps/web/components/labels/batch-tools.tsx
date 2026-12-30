@@ -1,13 +1,13 @@
 import {
   expandJobs,
-  layout,
-  type Profile,
-  profile,
-  validateLabelPrint,
-  validateLabelBitmapJob,
   type LabelCfg,
   LabelView,
+  layout,
   numericDigits,
+  type Profile,
+  profile,
+  validateLabelBitmapJob,
+  validateLabelPrint,
 } from '@mba/labels';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';

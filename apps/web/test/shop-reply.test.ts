@@ -1,5 +1,6 @@
 import { stopsOffers } from '@mba/contracts';
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
+
 import { shopReply } from '../lib/shop-reply';
 
 describe('Jewellery inbox', () => {

@@ -1,4 +1,4 @@
-import { legacySticker, matchesSticker, type BillingView } from '@mba/billing';
+import { type BillingView, legacySticker, matchesSticker } from '@mba/billing';
 import type { BillingSettings } from '@mba/contracts';
 import {
   cutterTestJob,

@@ -77,11 +77,13 @@ describe('Phase C — universal POS scan() parser', () => {
 
 describe('Shop-specific sticker learning', () => {
   it('preserves the pack and cost on old stock, and accepts a plain supplier barcode', () => {
-    const tag = legacySticker('202~24~12~183~~K5208/K-LT~W/LP/B')!;
+    const tag = legacySticker('202~24~12~183~~K5208/K-LT~W/LP/B');
+    const simple = legacySticker('000408');
+    if (!tag || !simple) throw new Error('Expected valid labels');
     expect(matchesSticker(tag, 12, 2400)).toBe(true);
     expect(matchesSticker(tag, 1, 2400)).toBe(false);
     expect(matchesSticker(tag, 12, 2401)).toBe(false);
-    expect(matchesSticker(legacySticker('000408')!, 6, 12500)).toBe(true);
+    expect(matchesSticker(simple, 6, 12500)).toBe(true);
     expect(matchesSticker(tag, 12.5, 2400)).toBe(false);
   });
   it.each([
