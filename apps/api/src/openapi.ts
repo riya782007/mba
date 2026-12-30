@@ -16,6 +16,7 @@ import {
   membership,
   organizationCreatedSchema,
   organizationCreateSchema,
+  ownerPlan,
   passkeyListSchema,
   passkeyRegistrationSchema,
   probes,
@@ -155,6 +156,14 @@ const operations: Operation[] = [
     output: 'Result',
   },
   {
+    path: '/plan-action',
+    method: 'post',
+    id: 'planAction',
+    summary: "Owner pauses or resumes the shop's own autopay plan",
+    input: 'OwnerPlan',
+    output: 'Result',
+  },
+  {
     path: '',
     method: 'get',
     id: 'getAccount',
@@ -269,7 +278,7 @@ for (const endpoint of operations) {
     operationId: endpoint.id,
     summary: endpoint.summary,
     security: [{ accessToken: [] }],
-    ...(['manage', 'checkout'].includes(endpoint.id) && {
+    ...(['manage', 'checkout', 'planAction'].includes(endpoint.id) && {
       parameters: [
         {
           in: 'header',
@@ -349,6 +358,14 @@ const document = {
         responses: {
           200: response('Verified merchant event', 'WebsiteResponse'),
         },
+      },
+    },
+    '/v1/jobs/plan-resume': {
+      get: {
+        operationId: 'resumeDuePauses',
+        summary: 'Daily: resume plans whose chosen pause has ended',
+        security: [{ jobToken: [] }],
+        responses: { 200: response('Plans resumed', 'Result') },
       },
     },
     '/v1/jobs/website-domains': {
@@ -502,6 +519,7 @@ const document = {
       LabelResponse: { type: 'object' },
       Command: z.toJSONSchema(command),
       Checkout: z.toJSONSchema(checkout),
+      OwnerPlan: z.toJSONSchema(ownerPlan),
       Membership: z.toJSONSchema(membership),
       Dashboard: z.toJSONSchema(dashboard),
       Result: z.toJSONSchema(result),
