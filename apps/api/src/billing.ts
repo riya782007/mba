@@ -119,6 +119,8 @@ function permission(
     case 'debit':
       return 'credit';
     case 'kachhaCode':
+    case 'importParties':
+    case 'seriesStart':
       return 'settings';
     case 'unlock':
       return 'estimate';

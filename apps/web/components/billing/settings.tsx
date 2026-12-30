@@ -20,6 +20,7 @@ import {
   PartyFields,
   type Run,
 } from './common';
+import { MoveIn } from './move-in-panel';
 import { SymbolIcon } from './symbol';
 
 type ReceiptCfg = NonNullable<BillingSettings['receipt']>;
@@ -42,6 +43,7 @@ const sections = [
   'scanner',
   'printer',
   'grants',
+  'movein',
 ] as const;
 export type Section = (typeof sections)[number];
 
@@ -124,6 +126,7 @@ export function Settings({
       { 32: 58, 42: 76, 48: 80 }[receipt.widthCols] +
       ' mm',
     grants: t('rolesHint'),
+    movein: t('moveinHint'),
   };
   const changeSection = (key: Section) => {
     open(key);
@@ -1057,6 +1060,17 @@ export function Settings({
                 </div>
               </fieldset>
             ))}
+          </section>
+          <section
+            className="box"
+            data-section="movein"
+            hidden={active !== 'movein'}
+          >
+            <h2>
+              <SymbolIcon name="movein" />
+              {t('movein')}
+            </h2>
+            <MoveIn run={run} />
           </section>
         </div>
       </div>
