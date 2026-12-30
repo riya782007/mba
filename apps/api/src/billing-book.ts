@@ -206,6 +206,18 @@ export class BillingBook {
       ).rows[0] ?? fail('INVALID_CUSTOMER')
     );
   }
+  /** A customer's short code is unique in the shop. */
+  private async codeFree(code: string, customer?: string) {
+    if (
+      code &&
+      (
+        await this.s.tx.execute(
+          sql`select 1 from billing_customer where code=${code} and id is distinct from ${customer ?? null}::uuid`,
+        )
+      ).rows.length
+    )
+      fail('DUPLICATE', 409);
+  }
   private async snapshot(
     input: BillInput,
     kind: BillKind,
@@ -823,6 +835,7 @@ export class BillingBook {
         const id = v7();
         if (x.gstin && (!x.state || !x.gstin.startsWith(x.state)))
           fail('GST_DETAILS');
+        await this.codeFree(x.code);
         await tx.execute(
           sql`insert into billing_customer(id,org_id,created_by,name,phone,address,state,gstin,code)values(${id},${org},${user},${x.name},${x.phone},${x.address},${x.state},${x.gstin},${x.code})`,
         );
@@ -835,6 +848,7 @@ export class BillingBook {
           )
         )
           fail('FORBIDDEN', 403);
+        await this.codeFree(x.code, x.customer);
         const r = await tx.execute(
           sql`update billing_customer set code=${x.code},version=version+1,updated_at=now(),updated_by=${user} where id=${x.customer} returning id`,
         );
