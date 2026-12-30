@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { type ErpCommand } from '@mba/contracts';
+import { type ErpCommand, stopsOffers } from '@mba/contracts';
 import { type createDatabase } from '@mba/db';
 import { type RawBodyRequest } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -202,6 +202,17 @@ async function record(tx: Tx, v: z.infer<typeof change>['value']) {
         on conflict(org_id,provider_id) do nothing`,
     );
     if (!added.rowCount) continue;
+    // Office-side opt-out. Never infer opt-in, never match a foreign number
+    // by suffix. The tenant transaction and provider ID also cover retries.
+    if (
+      (kind === 'text' || kind === 'button') &&
+      body &&
+      stopsOffers(body) &&
+      /^91[6-9]\d{9}$/.test(m.data.from)
+    ) {
+      await tx.execute(sql`insert into erp_shopper_consent(id,org_id,phone,purpose,granted,source)
+        values(${v7()},nullif(current_setting('app.org_id',true),'')::uuid,${m.data.from.slice(2)},'marketing',false,'office')`);
+    }
     await tx.execute(
       sql`update erp_chat set unread=unread+1,last_at=greatest(last_at,${at}::timestamptz),
         last_inbound_at=greatest(coalesce(last_inbound_at,${at}::timestamptz),${at}::timestamptz)

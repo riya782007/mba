@@ -665,3 +665,92 @@ label select {
     object-fit: cover;
   }
 }
+
+@media screen {
+  .print-shortlist {
+    display: none !important;
+  }
+  .catalogue-view .catalogue-cover {
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    align-items: center;
+    padding: clamp(0.85rem, 2.5vw, 1.65rem) 0;
+    margin: 0;
+    gap: 0.75rem;
+  }
+  .catalogue-view h1 {
+    font-size: clamp(1.8em, 3.3vw, 2.9em);
+    margin: 0.12em 0;
+    line-height: 1.08;
+  }
+  .catalogue-view .catalogue-cover p {
+    margin: 0;
+    font-size: 0.9em;
+  }
+  .catalogue-view .eyebrow {
+    font-size: 0.72em;
+    letter-spacing: 0.14em;
+  }
+  .catalogue-view .share-bar {
+    padding: 0.65rem 0;
+    margin-bottom: 0.45rem;
+    background: var(--background);
+    gap: 0.4rem;
+  }
+  .catalogue-view .share-bar button,
+  .picked-rail button {
+    font-size: 0.87em;
+    min-height: 42px;
+    padding: 0.55em 0.9em;
+  }
+  .catalogue-view .piece-media {
+    background: var(--wash);
+    border-radius: 0.8rem;
+    overflow: hidden;
+  }
+  .catalogue-view .piece.picked {
+    outline: 2px solid var(--jewel);
+    outline-offset: 3px;
+  }
+  .picked-rail {
+    display: flex;
+    gap: 0.4rem;
+    overflow: auto;
+    padding: 0.5rem 0.25rem 1rem;
+  }
+  .picked-rail button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+    background: var(--wash);
+  }
+  .picked-rail .photo {
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .catalogue-view .cover-search input {
+    width: 100%;
+  }
+}
+@media screen and (min-width: 750px) {
+  .catalogue-view .share-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    border-bottom: 1px solid var(--line);
+  }
+}
+@media screen and (max-width: 749px) {
+  .catalogue-view .share-bar button {
+    flex: auto;
+  }
+  .catalogue-view .cover-search {
+    flex: 1;
+  }
+}

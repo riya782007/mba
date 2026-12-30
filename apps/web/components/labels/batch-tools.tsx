@@ -1,4 +1,14 @@
-import { type LabelCfg, LabelView, numericDigits } from '@mba/labels';
+import {
+  expandJobs,
+  layout,
+  type Profile,
+  profile,
+  validateLabelPrint,
+  validateLabelBitmapJob,
+  type LabelCfg,
+  LabelView,
+  numericDigits,
+} from '@mba/labels';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 
@@ -8,25 +18,33 @@ export function BatchProof({ job, cfg }: { job: Batch; cfg: LabelCfg }) {
   const hi = useLocale() === 'hi',
     t = useTranslations('labels');
   const cartons = job.snapshot[0]?.tag?.startsWith('CARTON|');
-  const [from, show] = useState(
-    cartons && job.state !== 'done' ? job.confirmed : 0,
-  );
-  const page = job.snapshot.slice(from, from + 3);
+  const [from, show] = useState(job.state !== 'done' ? job.confirmed : 0);
+  const page = expandJobs(job.snapshot).slice(from, from + 3);
   return (
     <div className="batch-proof">
       <div className="proof-heading">
         <span>{t('preview')}</span>
-        {cartons && (
+        {(cartons || job.total > 1) && (
           <>
             <strong aria-live="polite">
-              {hi ? 'कार्टन' : 'Cartons'} {page[0]?.line} – {page.at(-1)?.line}
+              {cartons ? (hi ? 'कार्टन' : 'Cartons') : hi ? 'स्टिकर' : 'Stickers'}{' '}
+              {cartons ? page[0]?.line : from + 1} –{' '}
+              {cartons ? page.at(-1)?.line : from + page.length}
             </strong>
             {job.total > 3 && (
               <>
                 <button
                   type="button"
                   disabled={from === 0}
-                  aria-label={hi ? 'पिछले कार्टन' : 'Previous cartons'}
+                  aria-label={
+                    cartons
+                      ? hi
+                        ? 'पिछले कार्टन'
+                        : 'Previous cartons'
+                      : hi
+                        ? 'पिछले स्टिकर'
+                        : 'Previous stickers'
+                  }
                   onClick={() => show(Math.max(0, from - 3))}
                 >
                   ←
@@ -34,7 +52,15 @@ export function BatchProof({ job, cfg }: { job: Batch; cfg: LabelCfg }) {
                 <button
                   type="button"
                   disabled={from + 3 >= job.total}
-                  aria-label={hi ? 'अगले कार्टन' : 'Next cartons'}
+                  aria-label={
+                    cartons
+                      ? hi
+                        ? 'अगले कार्टन'
+                        : 'Next cartons'
+                      : hi
+                        ? 'अगले स्टिकर'
+                        : 'Next stickers'
+                  }
                   onClick={() => show(from + 3)}
                 >
                   →
@@ -50,6 +76,7 @@ export function BatchProof({ job, cfg }: { job: Batch; cfg: LabelCfg }) {
             key={from + i}
             cfg={cfg}
             {...j}
+            labelIndex={from + i}
             sourceQr={j.tag ?? j.sourceQr}
           />
         ))}
@@ -119,5 +146,122 @@ export function Reprint({
         </button>
       )}
     </div>
+  );
+}
+
+// Keep draft adjustments separate so a click on Print always uses the saved
+// profile. A saved change invalidates verification on the counter.
+export function QueueAlignment({
+  job,
+  saved,
+  shop,
+  save,
+}: {
+  job: Batch;
+  saved: Profile;
+  shop: string;
+  save: (draft: Profile) => void;
+}) {
+  const hi = useLocale() === 'hi';
+  const [draft, set] = useState(saved);
+  const cfg = layout(shop, draft);
+  const bi = (en: string, h: string) => (hi ? h : en);
+  let warning = '';
+  try {
+    profile.parse(draft);
+    validateLabelPrint(cfg, job.snapshot);
+    if (cfg.transport !== 'browser') validateLabelBitmapJob(cfg, job.snapshot);
+  } catch {
+    warning = bi(
+      'This position may clip the sticker. Undo the shift or check the media size.',
+      'स्टिकर कट सकता है। बदलाव वापस लें या पेपर का माप जाँचें।',
+    );
+  }
+  const changed =
+    draft.offX !== saved.offX ||
+    draft.offY !== saved.offY ||
+    draft.density !== saved.density;
+  return (
+    <details className="queue-tune">
+      <summary>
+        {bi('Adjust alignment', 'प्रिंट ठीक करें')} · {cfg.cols} × {cfg.w} mm
+      </summary>
+      <p>
+        {bi(
+          'Move the print towards the centre. If the shift grows down the roll, check the gap and sensor in Printer setup.',
+          'प्रिंट को बीच में लाएँ। हर पंक्ति में अंतर बढ़े तो प्रिंटर सेटअप में गैप और सेंसर जाँचें।',
+        )}
+      </p>
+      <div className="flexLine">
+        {(['offX', 'offY'] as const).map((axis, i) => (
+          <div className="flexLine" key={axis}>
+            <button
+              type="button"
+              aria-label={
+                i
+                  ? bi('Up 0.5 mm', 'ऊपर 0.5 mm')
+                  : bi('Left 0.5 mm', 'बाएँ 0.5 mm')
+              }
+              onClick={() => set({ ...draft, [axis]: draft[axis] - 0.5 })}
+            >
+              {i ? '↑' : '←'}
+            </button>
+            <output>
+              {i ? 'Y' : 'X'} {+draft[axis].toFixed(2)} mm
+            </output>
+            <button
+              type="button"
+              aria-label={
+                i
+                  ? bi('Down 0.5 mm', 'नीचे 0.5 mm')
+                  : bi('Right 0.5 mm', 'दाएँ 0.5 mm')
+              }
+              onClick={() => set({ ...draft, [axis]: draft[axis] + 0.5 })}
+            >
+              {i ? '↓' : '→'}
+            </button>
+          </div>
+        ))}
+        {cfg.transport !== 'browser' && cfg.protocol !== 'prn' && (
+          <label>
+            {bi('Darkness', 'गहराई')} {draft.density}
+            <input
+              value={draft.density}
+              type="range"
+              min={0}
+              max={15}
+              onChange={(e) =>
+                set({ ...draft, density: Number(e.target.value) })
+              }
+            />
+          </label>
+        )}
+      </div>
+      {warning ? (
+        <p role="alert">{warning}</p>
+      ) : (
+        <BatchProof job={job} cfg={cfg} />
+      )}
+      <div className="flexLine">
+        <button type="button" disabled={!changed} onClick={() => set(saved)}>
+          {bi('Undo adjustments', 'बदलाव वापस लें')}
+        </button>
+        <button
+          type="button"
+          disabled={!changed || !!warning}
+          onClick={() => save(draft)}
+        >
+          {bi('Save for this counter', 'इस काउंटर के लिए सहेजें')}
+        </button>
+        {changed && (
+          <small>
+            {bi(
+              'Save before printing. Check the first row again.',
+              'प्रिंट से पहले सहेजें। पहली पंक्ति फिर जाँचें।',
+            )}
+          </small>
+        )}
+      </div>
+    </details>
   );
 }

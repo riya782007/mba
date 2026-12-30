@@ -1404,3 +1404,24 @@
 [data-theme='dark'] .pos {
   --pos-added: #24453a;
 }
+
+.link-sticker {
+  margin-block: 0.6rem;
+  padding: 0.65rem;
+  border: 1px solid currentColor;
+  border-radius: 0.65rem;
+  overflow-wrap: anywhere;
+}
+.link-sticker .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.4rem;
+}
+.link-sticker :is(input, select, label) {
+  min-width: 0;
+  width: 100%;
+}
+.link-sticker output {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

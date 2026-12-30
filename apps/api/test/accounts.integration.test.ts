@@ -3388,6 +3388,26 @@ describe('authenticated account API', () => {
       qty: string;
       value: string;
     }[];
+    const history = (await ok({ action: 'moves', item: A, site: wh }))
+      .moves as { site: string; balance: string; reference: string }[];
+    expect(history.every((m) => m.site === wh)).toBe(true);
+    expect(history[0]?.balance).toBe('2000');
+    const transferHistory = (
+      await ok({
+        action: 'moves',
+        item: A,
+        site: wh,
+        q: 'tr/00001',
+        from: '2026-12-06',
+      })
+    ).moves;
+    expect(transferHistory).toEqual([
+      expect.objectContaining({
+        site: wh,
+        reference: 'TR/00001',
+        balance: '2000',
+      }),
+    ]);
     const at = (site: string, sku: string) =>
       stock.find((r) => r.site === site && r.sku === sku);
     expect(at(wh, 'TEE-M-BLACK')).toMatchObject({
@@ -4889,7 +4909,7 @@ describe('authenticated account API', () => {
       action: 'connectionSave',
       credentials: { provider: 'whatsapp', phoneNumberId, accessToken },
     });
-    async function deliver(phone: string, body: string) {
+    async function deliver(phone: string, body: string, suffix = '') {
       const payload = JSON.stringify({
         object: 'whatsapp_business_account',
         entry: [
@@ -4904,7 +4924,7 @@ describe('authenticated account API', () => {
                       from: '919000000000',
                       type: 'text',
                       text: { body },
-                      id: 'wamid.local.' + phone,
+                      id: 'wamid.local.' + phone + suffix,
                       timestamp: String(now()),
                     },
                   ],
@@ -4976,6 +4996,17 @@ describe('authenticated account API', () => {
         body: { chats: [{ preview: 'Only for B', unread: 1 }] },
       });
       expect([403, 404]).toContain((await b.erp(list, a.shop)).status);
+      const who = { action: 'shopper', phone: '9000000000' };
+      expect((await deliver(first, 'STOP', '.stop')).statusCode).toBe(200);
+      expect((await deliver(first, 'STOP', '.stop')).statusCode).toBe(200);
+      expect(await a.erp(who)).toMatchObject({
+        status: 200,
+        body: { consent: [{ granted: false }] },
+      });
+      expect(await b.erp(who)).toMatchObject({
+        status: 200,
+        body: { consent: [] },
+      });
       expect(
         await a.erp({ action: 'connectionRemove', provider: 'whatsapp' }),
       ).toMatchObject({ status: 200 });
