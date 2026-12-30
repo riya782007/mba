@@ -61,6 +61,8 @@ export type InitialCatalogFilters = {
   colour?: string;
   q?: string;
   skus?: string[];
+  band?: string;
+  offersOnly?: boolean;
   sort?: 'featured' | 'new' | 'offers' | 'price_asc' | 'price_desc';
   layout?: 'lookbook' | 'grid' | 'linesheet';
 };
@@ -302,6 +304,8 @@ export default async function Page({
     style: queryParam(rawQuery.style),
     colour: queryParam(rawQuery.colour),
     q: queryParam(rawQuery.q),
+    band: queryParam(rawQuery.band),
+    offersOnly: queryParam(rawQuery.offers) === '1',
     skus: queryParam(rawQuery.skus)
       ?.split(',')
       .map((s) => s.trim())

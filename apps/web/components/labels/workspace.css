@@ -1390,3 +1390,31 @@
     text-align: center;
   }
 }
+@media screen {
+  .labels .queue-tune {
+    padding: 0.6rem 0.8rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--line);
+    margin-block: 0.65rem;
+  }
+  .labels .queue-tune summary {
+    cursor: pointer;
+    font-weight: 650;
+    color: var(--accent);
+  }
+  .labels .queue-tune .flexLine {
+    gap: 0.45rem;
+  }
+  .labels .queue-tune .batch-proof {
+    margin-block: 0.65rem;
+  }
+  .labels .queue-tune output {
+    font-variant-numeric: tabular-nums;
+    min-width: 5.5rem;
+    text-align: center;
+  }
+  .labels .queue-tune button {
+    min-width: 42px;
+    min-height: 42px;
+  }
+}

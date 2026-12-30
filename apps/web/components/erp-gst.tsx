@@ -67,8 +67,17 @@ const errText = (e: unknown) =>
   e && typeof e === 'object' && 'code' in e ? String(e.code) : 'LOAD_FAILED';
 
 export function csv(name: string, head: string[], body: (string | number)[][]) {
-  const esc = (v: string | number) =>
-    /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  const esc = (v: string | number) => {
+    const value =
+      typeof v === 'number'
+        ? String(v)
+        : /^\s*[=+@-]/.test(v) && !/^-[0-9]+(?:\.[0-9]+)?$/.test(v)
+          ? "'" + v
+          : v;
+    return /[",\n\r]/.test(value)
+      ? '"' + value.replaceAll('"', '""') + '"'
+      : value;
+  };
   const blob = new Blob(
     [[head, ...body].map((row) => row.map(esc).join(',')).join('\n')],
     { type: 'text/csv' },

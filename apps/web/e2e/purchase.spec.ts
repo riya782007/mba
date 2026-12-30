@@ -334,6 +334,17 @@ test('a box without floor keeps its code, rack labels omit price, and interrupte
   await click('Add to queue');
   const first = page.locator('.batch').first();
   await expect(first.locator('.proof')).toContainText('1/5');
+  const tune = page.locator('.queue-tune');
+  await tune.locator('summary').click();
+  await tune.getByRole('button', { name: 'Right 0.5 mm' }).click();
+  await expect(
+    tune.getByRole('button', { name: 'Undo adjustments' }),
+  ).toBeEnabled();
+  await tune.getByRole('button', { name: 'Undo adjustments' }).click();
+  await expect(
+    tune.getByRole('button', { name: 'Save for this counter' }),
+  ).toBeDisabled();
+  await tune.locator('summary').click();
   await click('Next cartons');
   await expect(first.locator('.proof')).toContainText('5/5');
   await page.evaluate(() => {

@@ -125,6 +125,15 @@ test('website owner publishes, two hosts isolate designs, shopper checks the car
   await page.goto('http://' + a + '.localhost:3102/trade');
   await expect(page.getByText('Dealer access')).toBeVisible();
   await expect(page.getByText('Pearl House Pearl drops')).toHaveCount(0);
+  await page.goto('http://' + a + '.localhost:3102/catalog');
+  await page.getByRole('button', { name: 'Select pieces to share' }).click();
+  await page.locator('.piece-thumb').first().click();
+  await expect(page.locator('.picked-rail button')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('collection.png') });
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.piece:visible')).toHaveCount(1);
+  await expect(page.locator('.print-shortlist')).toContainText('Pearl House');
+  await expect(page.locator('.print-shortlist')).not.toContainText('Ruby Lane');
   await other.close();
   expect(info.errors).toEqual([]);
 });

@@ -7,6 +7,8 @@ import {
   type DocumentRow,
   type Entry,
   type KachhaReport,
+  legacySticker,
+  matchesSticker,
   type Party,
   quote,
   type RackStock,
@@ -249,7 +251,9 @@ export class BillingBook {
       const code = config.taxes[l.variant] ?? config.tax;
       if (kind === 'gst' && !code) fail('GST_DETAILS');
       if (l.scan) {
-        const alias = config.aliases[l.scan];
+        const alias = Object.hasOwn(config.aliases, l.scan)
+          ? config.aliases[l.scan]
+          : undefined;
         if (alias) {
           if (
             alias.variant !== l.variant ||
@@ -706,6 +710,36 @@ export class BillingBook {
           x.config.methods.some((m) => (m.kind === 'upi' ? !m.upi : !!m.upi))
         )
           fail('INVALID_SETTINGS');
+        const newCodes: string[] = [];
+        for (const [raw, entry] of Object.entries(x.config.aliases)) {
+          if (Object.hasOwn(config.aliases, raw)) {
+            const old = config.aliases[raw];
+            if (
+              old?.variant !== entry.variant ||
+              old.pieces !== entry.pieces ||
+              old.rate !== entry.rate
+            )
+              fail('LABEL_MISMATCH');
+            continue;
+          }
+          const tag = legacySticker(
+            raw,
+            x.config.scanPatterns as Parameters<typeof scan>[1],
+          );
+          if (!tag || !matchesSticker(tag, entry.pieces, entry.rate))
+            return fail('LABEL_MISMATCH');
+          newCodes.push(tag.code, raw.toUpperCase());
+        }
+        if (
+          newCodes.length &&
+          (
+            await tx.execute(sql`select 1 from variant v
+          where upper(v.sku) in (select jsonb_array_elements_text(${JSON.stringify(newCodes)}::jsonb))
+          or exists (select from jsonb_array_elements_text(v.aliases) a(code)
+            where upper(a.code) in (select jsonb_array_elements_text(${JSON.stringify(newCodes)}::jsonb))) limit 1`)
+          ).rowCount
+        )
+          fail('LABEL_MISMATCH');
         const mapped = [
           ...Object.keys(x.config.prices),
           ...Object.keys(x.config.taxes),

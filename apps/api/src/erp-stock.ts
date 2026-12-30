@@ -760,12 +760,32 @@ export async function stock(c: Ctx, x: Cmd<'stock'>) {
 }
 
 export async function moves(c: Ctx, x: Cmd<'moves'>) {
-  return {
-    moves: await rows(
-      c.tx,
-      sql`select m.on_date::text date,m.site_id site,m.doc_type "docType",m.doc_id doc,sum(m.qty)::bigint::text qty,sum(m.value)::bigint::text value from erp_stock_move m where m.item_id=${x.item} and (${x.site ?? null}::uuid is null or m.site_id=${x.site ?? null}::uuid) group by m.on_date,m.site_id,m.doc_type,m.doc_id,m.created_at order by m.on_date,m.created_at limit 500`,
-    ),
-  };
+  // Compute the closing quantity from all movements at this site. Searching
+  // a receipt or changing dates must never reset the opening balance.
+  const entries = await rows(
+    c.tx,
+    sql`with grouped as (
+  select m.on_date,m.created_at,m.site_id site,m.doc_type,m.doc_id doc,
+    sum(m.qty) qty,sum(m.value) value
+  from erp_stock_move m where m.item_id=${x.item}
+    and (${x.site ?? null}::uuid is null or m.site_id=${x.site ?? null}::uuid)
+  group by m.on_date,m.site_id,m.doc_type,m.doc_id,m.created_at
+  ), ledger as (
+    select g.*,sum(g.qty) over(partition by site order by on_date,created_at,doc,doc_type rows unbounded preceding) balance
+    from grouped g
+  ), history as (
+    select l.*,coalesce(b.doc_no,g.doc_no,t.doc_no,l.doc::text) reference
+    from ledger l left join erp_bill b on b.id=l.doc and l.doc_type in ('sale','sale_return')
+    left join erp_grc g on g.id=l.doc and l.doc_type='grc'
+    left join erp_transfer t on t.id=l.doc and l.doc_type in ('transfer_in','transfer_out')
+  )
+  select on_date::text date,site,doc_type "docType",doc,reference,qty::text,value::text,balance::text
+  from history where (${x.from ?? null}::date is null or on_date>=${x.from ?? null}::date)
+    and (${x.to ?? null}::date is null or on_date<=${x.to ?? null}::date)
+    and strpos(lower(concat_ws(' ',reference,doc,replace(doc_type,'_',' '))),lower(${x.q ?? ''}))>0
+  order by on_date desc,created_at desc,doc desc,doc_type desc,site desc limit 501 offset ${(x.page ?? 0) * 500}`,
+  );
+  return { moves: entries.slice(0, 500), more: entries.length > 500 };
 }
 
 export async function documents(c: Ctx, x: Cmd<'documents'>) {

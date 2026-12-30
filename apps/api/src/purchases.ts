@@ -495,6 +495,7 @@ async function local(s: Shop, x: LabelCommand) {
         signature = digest(printerSig(cfg));
       if (x.action === 'claim') {
         if (
+          (x.printerVersion !== undefined && x.printerVersion !== d.version) ||
           job.state !== 'ready' ||
           (
             await tx.execute(
