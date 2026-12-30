@@ -54,8 +54,8 @@ export function Paper({
       ? v.config.estimatePrint
       : undefined;
   const div = plain?.divisor ?? 1;
-  const money = (n: number) => rupees(Math.round(n / div));
-  const total = Math.round(d.total / div);
+  const money = rupees;
+  const total = d.total;
   const taxed = a.tax !== 'none' && d.kind !== 'order' && !plain?.hideGst;
   const thermal = size.endsWith('mm');
   const source = v.documents.find((x) => x.id === d.source);
@@ -83,6 +83,9 @@ export function Paper({
           {duplicate && !packing && t('duplicate')}
         </b>
       </div>
+      {d.kind === 'estimate' && (
+        <p className="quote-notice">{t('quoteOnly')}</p>
+      )}
       {!plain?.initials && (
         <p>
           {s.address} {s.phone} {taxed && 'GSTIN ' + s.gstin}
@@ -103,13 +106,14 @@ export function Paper({
           {t('source')} · {source.number}
         </p>
       )}
-      {plain?.customerCode && b?.code ? (
+      {plain?.customerCode && b ? (
         <p>
-          <b>{b.code}</b>
+          <b>{b.code || t('noPartyCode')}</b>
         </p>
       ) : (
         <p>
-          <b>{b?.name ?? t('walk')}</b> {b?.address} {b?.phone} {b?.gstin}
+          <b>{b?.name ?? t('walk')}</b> {b?.address} {b?.phone}{' '}
+          {!plain?.hideGst && b?.gstin}
         </p>
       )}
       {taxed && (
@@ -159,6 +163,12 @@ export function Paper({
             </span>
             <span>
               {l.pieces} {packing ? t('pieces') : ' × ' + money(l.rate)}
+              {!packing && div > 1 && (
+                <small>
+                  {t('tradeRate', { factor: div })} ·{' '}
+                  {decimal(Math.round(l.rate / div))}
+                </small>
+              )}
             </span>
             {!packing && <strong>{money(line.net)}</strong>}
           </div>

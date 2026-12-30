@@ -118,9 +118,13 @@ export function Counter({ org }: { org: string }) {
   const lock = useRef(false),
     retry = useRef<{ data: string; key: string } | null>(null),
     wedgeLookupRef = useRef<(raw: string) => void>(() => {});
+  const kachha = useKachha(view, url);
+  const paused =
+    (kachha.hidden || view?.config.style === 'pakka') &&
+    (kind === 'estimate' || current?.doc.kind === 'estimate');
   useHidWedge(
     (code) => wedgeLookupRef.current(code),
-    !!view?.active && tab === 'counter' && !camera,
+    !!view?.active && tab === 'counter' && !paused && !camera,
   );
   const refresh = useCallback(
     async (query = '', before?: string) => {
@@ -253,12 +257,20 @@ export function Counter({ org }: { org: string }) {
         return;
       }
       const response = z
-        .object({ id: z.uuid() })
+        .object({
+          id: z.uuid(),
+          customers: z.int().optional(),
+          suppliers: z.int().optional(),
+          skipped: z.int().optional(),
+          droppedCodes: z.int().optional(),
+          next: z.int().optional(),
+        })
         .parse(await accountRequest(url, 'POST', parsed.data, key));
+      if (parsed.data.action === 'kachhaCode') kachha.hide();
       const next = await refresh();
       retry.current = null;
       say(t('saved'));
-      onDone?.(response.id, next);
+      onDone?.(response.id, next, response);
     } catch (e) {
       if (e instanceof AccountRequestError && e.status < 500) {
         retry.current = null;
@@ -303,12 +315,6 @@ export function Counter({ org }: { org: string }) {
       video(false);
     }
   };
-  const kachha = useKachha(view, url);
-  const kachhaOff =
-    view?.config.style === 'pakka' || (kachha.both && kachha.hidden);
-  useEffect(() => {
-    if (kachhaOff && kind === 'estimate') type('cash');
-  }, [kachhaOff, kind]);
   if (!view)
     return (
       <main className="pos">
@@ -676,7 +682,7 @@ export function Counter({ org }: { org: string }) {
               >
                 <SymbolIcon name={k} />
                 {t(k)}
-                {k === 'counter' && input.lines.length > 0 && (
+                {k === 'counter' && !paused && input.lines.length > 0 && (
                   <span aria-hidden="true">{input.lines.length}</span>
                 )}
               </button>
@@ -693,7 +699,8 @@ export function Counter({ org }: { org: string }) {
             .filter((p) => p.scope === scope)
             .map(
               (p) =>
-                p.command.action === 'save' && (
+                p.command.action === 'save' &&
+                !(kachha.hidden && p.command.kind === 'estimate') && (
                   <details key={p.key}>
                     <summary>
                       {new Date(p.created).toLocaleString()} ·{' '}
@@ -730,12 +737,27 @@ export function Counter({ org }: { org: string }) {
         </p>
       )}
       <fieldset disabled={busy}>
-        {tab === 'counter' && v.active && (
+        {tab === 'counter' && v.active && paused && (
+          <section className="box paused-quote">
+            <p role="status">
+              {t(kachha.hidden ? 'quotePaused' : 'estimatesOff')}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(t('newConfirm'))) reset();
+              }}
+            >
+              {t('cancel')}
+            </button>
+          </section>
+        )}
+        {tab === 'counter' && v.active && !paused && (
           <div className="work sale" key={epoch}>
             <article>
               <div className="bar">
                 <h1>{title}</h1>
-                <div className="seg">
+                <div className="seg" data-kind={kind}>
                   {(['cash', 'gst', 'estimate', 'order', 'openReturn'] as const)
                     .filter((k) =>
                       current?.action === 'edit'
@@ -750,6 +772,7 @@ export function Counter({ org }: { org: string }) {
                     )
                     .map((k) => (
                       <button
+                        data-style={kachha.both ? k : undefined}
                         key={k}
                         aria-pressed={kind === k}
                         onClick={() => {
@@ -758,7 +781,11 @@ export function Counter({ org }: { org: string }) {
                           pay([]);
                         }}
                       >
-                        {t(k)}
+                        {kachha.both && k === 'estimate'
+                          ? t('estimateMode')
+                          : kachha.both && k === 'gst'
+                            ? t('invoiceMode')
+                            : t(k)}
                       </button>
                     ))}
                 </div>

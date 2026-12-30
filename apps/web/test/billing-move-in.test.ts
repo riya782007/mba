@@ -68,3 +68,17 @@ describe('moving parties in', () => {
     ]);
   });
 });
+
+it('distinguishes a blank from an invalid balance and reads Hindi & Indian grouping', () => {
+  expect(paiseOf('₹१,२३,४५६.७८ Cr')).toBe(-12345678);
+  expect(paiseOf('(11.05)')).toBe(-1105);
+  for (const s of ['3,00', '1.999', '2OO', '1)', '(12', '2 3'])
+    expect(paiseOf(s)).toBeNaN();
+  expect(paiseOf('200 Cr', 'Dr')).toBeNaN();
+  expect(paiseOf('200', 'wrong')).toBeNaN();
+  const result = read(
+    'Name,Opening Balance,Group,Code\nA,0,Customer,S1\nB,5O,Customer,S2\nC,500,Bank Accounts,B1\nD,11,Customer,ALONGLONGCODE99\n',
+  );
+  expect(result.rejected).toEqual([3, 4, 5]);
+  expect(result.parties).toHaveLength(1);
+});
