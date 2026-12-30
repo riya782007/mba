@@ -225,3 +225,61 @@ export const CUSTOM_AUTOMATIONS = [
     detailHi: 'हर सुबह बिक्री, कम स्टॉक और छूट अलर्ट का सारांश।',
   },
 ] as const;
+
+/* Customisations (owner, 30 Dec): connections that depend on another
+   company's account or approval are set up on request for a shop, never
+   promised as part of a plan. */
+export const CUSTOMISATIONS = [
+  {
+    titleEn: 'Amazon, Flipkart, Myntra orders',
+    titleHi: 'Amazon, Flipkart, Myntra ऑर्डर',
+    detailEn:
+      'Marketplace orders brought into your books. Needs your seller account and its API access.',
+    detailHi:
+      'मार्केटप्लेस के ऑर्डर आपके खाते में। आपका सेलर अकाउंट और उसका API एक्सेस चाहिए।',
+  },
+  {
+    titleEn: 'Facebook and Instagram catalogue',
+    titleHi: 'Facebook व Instagram कैटलॉग',
+    detailEn:
+      'Your items kept in step with your Meta shop. Needs your Meta business account.',
+    detailHi: 'आपके आइटम Meta शॉप में अपडेट रहें। आपका Meta बिज़नेस अकाउंट चाहिए।',
+  },
+  {
+    titleEn: 'E-invoice and e-way bill filing',
+    titleHi: 'ई-इनवॉइस व ई-वे बिल फ़ाइलिंग',
+    detailEn:
+      'Filed straight from the bill through a GST service provider. Without it, upload the e-invoice file Newvora makes.',
+    detailHi:
+      'GST सेवा प्रदाता से बिल से सीधे फ़ाइल। इसके बिना Newvora की ई-इनवॉइस फ़ाइल पोर्टल पर अपलोड करें।',
+  },
+  {
+    titleEn: 'Tally or Busy live sync',
+    titleHi: 'Tally या Busy लाइव सिंक',
+    detailEn:
+      "Entries sent to your accountant's software. Until then, Excel exports in their format.",
+    detailHi: 'एंट्री आपके अकाउंटेंट के सॉफ़्टवेयर में। तब तक उनके फ़ॉर्मेट में Excel।',
+  },
+  {
+    titleEn: 'Courier booking',
+    titleHi: 'कूरियर बुकिंग',
+    detailEn:
+      'Book Shiprocket pickups from an order. Needs your Shiprocket account.',
+    detailHi: 'ऑर्डर से Shiprocket पिकअप बुक करें। आपका Shiprocket अकाउंट चाहिए।',
+  },
+  {
+    titleEn: 'Online payments',
+    titleHi: 'ऑनलाइन पेमेंट',
+    detailEn:
+      'Payment links and website checkout through your own Razorpay account.',
+    detailHi: 'आपके अपने Razorpay अकाउंट से पेमेंट लिंक और वेबसाइट चेकआउट।',
+  },
+  {
+    titleEn: 'ONDC and SMS',
+    titleHi: 'ONDC व SMS',
+    detailEn:
+      'Selling on ONDC, or bill and reminder SMS. Needs an account with a provider.',
+    detailHi:
+      'ONDC पर बिक्री, या बिल व रिमाइंडर SMS। किसी प्रदाता का अकाउंट चाहिए।',
+  },
+] as const;

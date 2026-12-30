@@ -8,7 +8,11 @@ import type { z } from 'zod';
 import { playSfx } from '../lib/sfx';
 import { selectedShops, shopModules } from '../lib/shop-navigation';
 import { accountRequest } from './account/client';
-import { CUSTOM_AUTOMATIONS, NEWVORA_CONTACT } from './trader-model';
+import {
+  CUSTOM_AUTOMATIONS,
+  CUSTOMISATIONS,
+  NEWVORA_CONTACT,
+} from './trader-model';
 
 type AccessData = z.infer<typeof membership>;
 
@@ -141,6 +145,21 @@ export function TraderWorkspace({
               ' · ',
             )}
           </p>
+          <h3>{bi('Customisations', 'कस्टमाइज़ेशन')}</h3>
+          <p>
+            {bi(
+              'Set up for your shop on request, once you have an account with that service.',
+              'आपके अनुरोध पर, उस सेवा का अकाउंट होने के बाद, आपकी दुकान के लिए लगाया जाता है।',
+            )}
+          </p>
+          <ul className="traderCustomisations">
+            {CUSTOMISATIONS.map((c) => (
+              <li key={c.titleEn}>
+                <strong>{bi(c.titleEn, c.titleHi)}</strong>
+                <span>{bi(c.detailEn, c.detailHi)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
         <div className="traderConciergeLinks">
           <a

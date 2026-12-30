@@ -7,7 +7,7 @@ import {
   printQzRaw,
   printWebSerialRaw,
 } from '@mba/labels';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 
 import { NEWVORA_CONTACT } from '../trader-model';
@@ -21,6 +21,7 @@ import {
   type Run,
 } from './common';
 import { MoveIn } from './move-in-panel';
+import { StickerTeacher } from './sticker-teacher';
 import { SymbolIcon } from './symbol';
 
 type ReceiptCfg = NonNullable<BillingSettings['receipt']>;
@@ -63,6 +64,7 @@ export function Settings({
   mark: (value: boolean) => void;
 }) {
   const t = useTranslations('pos'),
+    hi = useLocale() === 'hi',
     c = v.config;
   const [methods, edit] = useState(c.methods),
     [aliases, map] = useState(c.aliases),
@@ -585,76 +587,85 @@ export function Settings({
               {t('allowScan')}
             </label>
             <small>{t('allowHint')}</small>
-            <h2>{t('scanPattern')}</h2>
-            <div className="fields" data-draft>
-              <label>
-                Pattern name
-                <input
-                  value={patName}
-                  placeholder="Busy QR"
-                  onChange={(e) => setPatName(e.target.value)}
-                />
-              </label>
-              <label>
-                Prefix
-                <input
-                  value={patPrefix}
-                  placeholder="BUSY|"
-                  onChange={(e) => setPatPrefix(e.target.value)}
-                />
-              </label>
-              <label>
-                Separator
-                <input
-                  value={patSep}
-                  maxLength={4}
-                  onChange={(e) => setPatSep(e.target.value)}
-                />
-              </label>
-              <label>
-                Columns (style,rate,qty)
-                <input
-                  value={patMap}
-                  onChange={(e) => setPatMap(e.target.value)}
-                />
-              </label>
-              <label>
-                Rate divisor
-                <input
-                  type="number"
-                  value={patDiv}
-                  onChange={(e) => setPatDiv(e.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                disabled={!patName.trim() || !patMap.trim()}
-                onClick={() => {
-                  const cols = patMap
-                    .split(',')
-                    .map((x) => x.trim())
-                    .filter(Boolean);
-                  if (!cols.length) return;
-                  mark(true);
-                  setScanPatterns([
-                    ...scanPatterns,
-                    {
-                      id: `pat-${Date.now()}`,
-                      name: patName.trim(),
-                      sep: patSep || '|',
-                      count: cols.length,
-                      prefix: patPrefix,
-                      map: cols,
-                      rateDiv: Math.max(0.01, Number(patDiv) || 1),
-                    },
-                  ]);
-                  setPatName('');
-                  setPatPrefix('');
-                }}
-              >
-                {t('add')}
-              </button>
-            </div>
+            <StickerTeacher
+              hi={hi}
+              save={(p) => {
+                mark(true);
+                setScanPatterns([...scanPatterns, p]);
+              }}
+            />
+            <details className="pattern-manual">
+              <summary>{t('scanPattern')}</summary>
+              <div className="fields" data-draft>
+                <label>
+                  Pattern name
+                  <input
+                    value={patName}
+                    placeholder="Busy QR"
+                    onChange={(e) => setPatName(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Prefix
+                  <input
+                    value={patPrefix}
+                    placeholder="BUSY|"
+                    onChange={(e) => setPatPrefix(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Separator
+                  <input
+                    value={patSep}
+                    maxLength={4}
+                    onChange={(e) => setPatSep(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Columns (style,rate,qty)
+                  <input
+                    value={patMap}
+                    onChange={(e) => setPatMap(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Rate divisor
+                  <input
+                    type="number"
+                    value={patDiv}
+                    onChange={(e) => setPatDiv(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={!patName.trim() || !patMap.trim()}
+                  onClick={() => {
+                    const cols = patMap
+                      .split(',')
+                      .map((x) => x.trim())
+                      .filter(Boolean);
+                    if (!cols.length) return;
+                    mark(true);
+                    setScanPatterns([
+                      ...scanPatterns,
+                      {
+                        id: `pat-${Date.now()}`,
+                        name: patName.trim(),
+                        sep: patSep || '|',
+                        count: cols.length,
+                        prefix: patPrefix,
+                        map: cols,
+                        rateDiv: Math.max(0.01, Number(patDiv) || 1),
+                      },
+                    ]);
+                    setPatName('');
+                    setPatPrefix('');
+                  }}
+                >
+                  {t('add')}
+                </button>
+              </div>
+            </details>
             {scanPatterns.map((p) => (
               <div key={p.id} className="pair">
                 {p.name} ({p.prefix || 'no prefix'} · {p.sep} ·{' '}

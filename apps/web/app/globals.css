@@ -1066,3 +1066,20 @@ summary:focus-visible {
 .expert-help.compact {
   padding: 0.6rem 0.9rem;
 }
+
+.traderCustomisations {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.5rem 1rem;
+}
+.traderCustomisations li {
+  display: grid;
+  gap: 0.15rem;
+}
+.traderCustomisations span {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
