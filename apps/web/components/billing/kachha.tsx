@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
 
 import { accountRequest, AccountRequestError } from '../account/client';
-import { type Run,rupees } from './common';
+import { type Run, rupees } from './common';
 
 // Kachha book for the "both" billing style (docs/plans/BILLING-STYLES.md).
 // Estimates hide on this screen when someone presses Ctrl+Q or the lock,
