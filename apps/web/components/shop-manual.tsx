@@ -363,6 +363,14 @@ function ManualBody({ shop, initial }: { shop: Shop; initial: string }) {
           open={!!q.trim() || m.key === initial || available.length === 1}
         >
           <summary>{hi ? m.titleHi : m.titleEn}</summary>
+          {m.key === 'ai_labels' && !q.trim() && (
+            <a className="text-action" href={m.href + '&practice=1'}>
+              {hi
+                ? 'बिना स्टॉक बदले अभ्यास करें'
+                : 'Try a bill without changing stock'}{' '}
+              →
+            </a>
+          )}
           {list.map((row) => (
             <div key={row.title[0]}>
               <h3>{row.title[n]}</h3>

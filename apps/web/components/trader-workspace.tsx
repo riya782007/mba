@@ -96,12 +96,16 @@ export function TraderWorkspace({
               <span>
                 <b>{bi('First run', 'पहली बार')}</b>{' '}
                 {bi(
-                  'Check a sample bill, print one sticker and scan it before adding live stock.',
-                  'पहले नमूना बिल जाँचें। असली स्टॉक जोड़ने से पहले एक स्टिकर छापकर स्कैन करें।',
+                  'Practise checking a sample bill. Your stock stays unchanged.',
+                  'नमूना बिल जाँचकर देखें। स्टॉक नहीं बदलेगा।',
                 )}
               </span>
               {shop.features.includes('ai_labels') && (
-                <a href={'/' + locale + '/labels?shop=' + shop.id}>
+                <a
+                  href={
+                    '/' + locale + '/labels?shop=' + shop.id + '&practice=1'
+                  }
+                >
                   {bi('Try a sample', 'नमूना देखें')} →
                 </a>
               )}

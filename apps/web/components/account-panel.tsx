@@ -49,7 +49,13 @@ export function AccountPanel({
     ? account?.memberships.find((org) => org.slug === activeSlug)
     : undefined;
   const heading =
-    page === 'account' ? t('account') : activeOrg ? activeOrg.name : t('orgs');
+    page === 'account'
+      ? locale === 'hi'
+        ? 'खाता सेटिंग'
+        : 'Account settings'
+      : activeOrg
+        ? activeOrg.name
+        : t('orgs');
 
   return (
     <>

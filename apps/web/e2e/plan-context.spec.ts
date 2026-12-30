@@ -124,7 +124,18 @@ test('the plan follows the selected shop and a change of shop needs fresh agreem
   await expect(agreement).not.toBeChecked();
   await expect(page.locator('.fit-detail')).toContainText('7,000');
   await agreement.check();
+  await page.locator('.choice-helper > summary').click();
+  const helper = page.locator('.nv-fit');
+  for (const name of [/Shop POS/, /ERP & branches/, /Website/])
+    await helper.getByRole('button', { name }).click();
+  await expect(helper.locator('.nv-suggestion')).toContainText('₹11,000/month');
+  await helper.getByRole('button', { name: /Review base plan/ }).click();
+  await expect(agreement).not.toBeChecked();
+  await agreement.check();
   await picker.selectOption(east.id);
+  await expect(
+    helper.locator('.nv-needs button[aria-pressed=true]'),
+  ).toHaveCount(0);
   await expect(agreement).not.toBeChecked();
   await page.goto('/en/account/plan?shop=' + randomUUID());
   const warning = page.locator('.planPage').getByRole('alert');

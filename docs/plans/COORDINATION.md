@@ -71,7 +71,7 @@ Claude added [Connect with Facebook](../erp/whatsapp-connect.md) for WhatsApp on
 
 ## Shop trial and manual
 
-Codex is improving the 14-day trial, shop-specific Settings manual and plan comparison on `feat/trader-trial-guide`. No migration or new charges.
+Codex added the 14-day sign-up path, [shop-specific Settings manual](../erp/shop-manual.md), isolated sample bill and comparison by task on `feat/trader-trial-guide`. No migration or new charges.
 
 ## Scheduled reports
 
