@@ -29,6 +29,7 @@ import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
 
 import { type Mode, type Paid, postBillingDoc } from './erp-channels';
+import { provision } from './erp-provision';
 import { AccountProblem } from './errors';
 import { assertFeature } from './plans';
 
@@ -856,6 +857,16 @@ export class BillingBook {
         await tx.execute(
           sql`insert into billing_settings(id,org_id,created_by,config)values(${v7()},${org},${user},${JSON.stringify(next)}::jsonb) on conflict(org_id) do update set config=excluded.config,version=billing_settings.version+1,updated_at=now(),updated_by=${user}`,
         );
+        // One book: the seller details give the shop its ERP company and
+        // store. Never lets a problem there stop the settings from saving.
+        await tx.execute(sql`savepoint erp_provision`);
+        try {
+          await provision({ tx, org, user, role: 'billing' });
+          await tx.execute(sql`release savepoint erp_provision`);
+        } catch (e) {
+          await tx.execute(sql`rollback to savepoint erp_provision`);
+          console.error('erp provision', e);
+        }
         return { id: org, version: version + 1 };
       }
       case 'kachhaCode': {

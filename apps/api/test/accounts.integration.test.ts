@@ -10443,6 +10443,89 @@ describe('authenticated account API', () => {
       'website_retail',
     ]);
   });
+
+  it('one book: billing details give every shop an ERP company and store', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const call = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/me/billing/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+      expect(r.statusCode, r.body.slice(0, 200)).toBe(200);
+      return r.json();
+    };
+    const book = () =>
+      db.withTenant({ orgId: shop, userId: actor.id }, async (tx) => ({
+        units: (
+          await tx.execute(
+            sql`select code,legal_name,gstin,state_code,gst_scheme from erp_org_unit`,
+          )
+        ).rows,
+        sites: (
+          await tx.execute(sql`select code,kind,state_code from erp_site`)
+        ).rows,
+        accounts: Number(
+          (await tx.execute(sql`select count(*) n from erp_account`)).rows[0]
+            ?.n,
+        ),
+        series: (
+          await tx.execute(
+            sql`select doc_type,prefix from erp_number_series order by doc_type`,
+          )
+        ).rows,
+      }));
+    const config = (await call({ action: 'view' })).config;
+    // No state and no GSTIN yet: settings save, the book waits.
+    await call({
+      action: 'settings',
+      version: 0,
+      config: {
+        ...config,
+        seller: { ...config.seller, name: 'Ganesh Sarees' },
+      },
+    });
+    expect((await book()).units).toEqual([]);
+    // With a GSTIN the company and store are made, once.
+    for (const version of [1, 2])
+      await call({
+        action: 'settings',
+        version,
+        config: {
+          ...config,
+          seller: {
+            ...config.seller,
+            name: 'Ganesh Sarees',
+            state: '27',
+            gstin: '27AAPFU0939F1ZV',
+          },
+        },
+      });
+    const made = await book();
+    expect(made.units).toEqual([
+      {
+        code: 'MAIN',
+        legal_name: 'Ganesh Sarees',
+        gstin: '27AAPFU0939F1ZV',
+        state_code: '27',
+        gst_scheme: 'regular',
+      },
+    ]);
+    expect(made.sites).toEqual([
+      { code: 'SHOP1', kind: 'store_coco', state_code: '27' },
+    ]);
+    expect(made.accounts).toBeGreaterThan(10);
+    expect(made.series.map((s) => s.doc_type)).toEqual([
+      'credit_note',
+      'pos_bill',
+    ]);
+  });
 });
 
 it('accepts the exact 300-second step-up boundary', () => {

@@ -45,6 +45,7 @@ import * as opening from './erp-opening';
 import * as paymentLinkRules from './erp-payment-links';
 import * as privacyRules from './erp-privacy';
 import * as production from './erp-production';
+import * as provisionRules from './erp-provision';
 import * as reports from './erp-reports';
 import * as retail from './erp-retail';
 import * as sales from './erp-sales';
@@ -597,6 +598,8 @@ async function run(c: Ctx, x: ErpCommand) {
       return briefRules.dashboardBrief(c, x);
     case 'today':
       return todayRules.today(c, x);
+    case 'provision':
+      return provisionRules.provision(c);
     case 'breach':
       return privacyRules.breach(c, x);
     case 'breachUpdate':
