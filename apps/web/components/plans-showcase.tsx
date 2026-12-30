@@ -1,5 +1,7 @@
 'use client';
 
+import './shop-plans.css';
+
 import {
   type Checkout,
   type membership,
@@ -13,7 +15,6 @@ import type { z } from 'zod';
 
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../lib/sfx';
 import { CORE_PLANS, NEWVORA_CONTACT } from './trader-model';
-import './shop-plans.css';
 
 type MembershipData = z.infer<typeof membership>;
 type ShopView = MembershipData['shops'][number];

@@ -3,8 +3,8 @@ import {
   access,
   type Code,
   type Command,
-  price,
   listPrices,
+  price,
   type StartShop,
 } from '@mba/contracts';
 import { type ScopedTransaction, writeAudit } from '@mba/db';

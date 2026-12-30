@@ -11,8 +11,8 @@ import {
   command,
   type Dashboard,
   feature,
-  membership,
   listPrices,
+  membership,
   result,
   TERMS_VERSION,
 } from '@mba/contracts';

@@ -10342,6 +10342,24 @@
                 "suspended": {
                   "default": false,
                   "type": "boolean"
+                },
+                "orders": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "labels",
+                      "labels_billing",
+                      "combo",
+                      "website",
+                      "build",
+                      "erp",
+                      "erp_suite"
+                    ]
+                  }
+                },
+                "built": {
+                  "type": "boolean"
                 }
               },
               "required": [

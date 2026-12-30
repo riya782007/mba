@@ -2,6 +2,7 @@
 
 import './landing.css';
 
+import { listPrices } from '@mba/contracts';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { InstallApp } from './install-app';
@@ -13,7 +14,6 @@ import {
   RotatingWord,
   VelocityMarquee,
 } from './motion';
-import { listPrices } from '@mba/contracts';
 import { CORE_PLANS, NEWVORA_CONTACT } from './trader-model';
 
 type ShowcaseProps = {
