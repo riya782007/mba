@@ -91,12 +91,18 @@ export function ShoppersCard({
     lapsed: bi('Lapsed', 'छूटे हुए'),
     top: bi('Top spenders', 'सबसे ज़्यादा खर्च'),
   };
-  const run = async () => {
+  // Never export the previous store or an unfiltered list under a new
+  // consent checkbox. Invalidate detail lookups as well as the visible rows.
+  const clearResults = () => {
     request.current++;
     move(0);
-    wait(true);
     say('');
     setOpen(undefined);
+    setOut(undefined);
+  };
+  const run = async () => {
+    clearResults();
+    wait(true);
     try {
       setOut(
         (await call({
@@ -115,9 +121,10 @@ export function ShoppersCard({
     }
   };
   const show = async (phone: string) => {
+    const token = ++request.current;
+    setOpen(undefined);
     try {
       setErase({ confirm: '', reason: '' });
-      const token = ++request.current;
       const result = (await call({ action: 'shopper', phone })) as Detail;
       if (request.current !== token) return;
       setOpen(result);
@@ -126,12 +133,26 @@ export function ShoppersCard({
         detail.current?.scrollIntoView({ block: 'start' });
       });
     } catch {
+      if (request.current !== token) return;
       say(bi('Could not open this customer', 'यह ग्राहक नहीं खुला'));
     }
   };
   const record = async (phone: string, granted: boolean) => {
+    wait(true);
     try {
       await call({ action: 'shopperConsent', phone, granted });
+      if (agreed && !granted) {
+        await run();
+        say(
+          (previous) =>
+            previous ||
+            bi(
+              'Removed from customers who agreed to offers.',
+              'ऑफ़र के लिए सहमत ग्राहकों से हटाया।',
+            ),
+        );
+        return;
+      }
       say(
         granted
           ? bi('Recorded: agrees to offers', 'दर्ज: ऑफ़र के लिए सहमत')
@@ -149,7 +170,15 @@ export function ShoppersCard({
       );
       await show(phone);
     } catch {
-      say(bi('Could not record the choice', 'पसंद दर्ज नहीं हुई'));
+      clearResults();
+      say(
+        bi(
+          'Check the customer again before exporting.',
+          'डाउनलोड से पहले ग्राहक की पसंद फिर जाँचें।',
+        ),
+      );
+    } finally {
+      wait(false);
     }
   };
   const eraseNow = async (phone: string) => {
@@ -181,23 +210,40 @@ export function ShoppersCard({
       wait(false);
     }
   };
-  const s = out?.summary;
+
   return (
     <section className="nejCard erpImport" aria-busy={busy}>
       <h3>{bi('Store customers', 'स्टोर ग्राहक')}</h3>
-      <div className="erpFilters">
+      <form
+        className="erpFilters"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy) void run();
+        }}
+      >
         <label>
           <span>{bi('Mobile or name', 'मोबाइल या नाम')}</span>
           <input
             type="search"
             value={q}
             maxLength={40}
-            onChange={(e) => setQ(e.target.value)}
+            disabled={busy}
+            onChange={(e) => {
+              clearResults();
+              setQ(e.target.value);
+            }}
           />
         </label>
         <label>
           <span>{bi('Store', 'स्टोर')}</span>
-          <select value={site} onChange={(e) => setSite(e.target.value)}>
+          <select
+            value={site}
+            disabled={busy}
+            onChange={(e) => {
+              clearResults();
+              setSite(e.target.value);
+            }}
+          >
             <option value="">{bi('All stores', 'सभी स्टोर')}</option>
             {stores.map((x) => (
               <option key={x.id} value={x.id}>
@@ -208,7 +254,14 @@ export function ShoppersCard({
         </label>
         <label>
           <span>{bi('Group', 'समूह')}</span>
-          <select value={group} onChange={(e) => setGroup(e.target.value)}>
+          <select
+            value={group}
+            disabled={busy}
+            onChange={(e) => {
+              clearResults();
+              setGroup(e.target.value);
+            }}
+          >
             <option value="">{bi('Everyone', 'सभी')}</option>
             {Object.entries(GROUP).map(([k, v]) => (
               <option key={k} value={k}>
@@ -221,40 +274,39 @@ export function ShoppersCard({
           <input
             type="checkbox"
             checked={agreed}
-            onChange={(e) => setAgreed(e.target.checked)}
+            disabled={busy}
+            onChange={(e) => {
+              clearResults();
+              setAgreed(e.target.checked);
+            }}
           />
           <span>
             {bi('Only those who agreed to offers', 'सिर्फ़ ऑफ़र के लिए सहमत')}
           </span>
         </label>
         <div className="erpImportActions">
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => void run()}
-          >
+          <button type="submit" className="primary" disabled={busy}>
             {bi('Show customers', 'ग्राहक दिखाएँ')}
           </button>
         </div>
-      </div>
+      </form>
       <p role="status" aria-live="polite">
         {msg}
       </p>
-      {out && s && (
+      {out && (
         <>
           <dl className="erpImportSummary">
             <div>
-              <dt>{bi('Customers', 'ग्राहक')}</dt>
-              <dd>{s.shoppers}</dd>
+              <dt>{bi('In this list', 'इस सूची में')}</dt>
+              <dd>{sorted.length}</dd>
             </div>
             <div>
               <dt>{GROUP.regular}</dt>
-              <dd>{s.regular}</dd>
+              <dd>{sorted.filter((r) => r.group === 'regular').length}</dd>
             </div>
             <div>
               <dt>{GROUP.lapsed}</dt>
-              <dd>{s.lapsed}</dd>
+              <dd>{sorted.filter((r) => r.group === 'lapsed').length}</dd>
             </div>
           </dl>
           <div className="erpFilters">
@@ -279,6 +331,55 @@ export function ShoppersCard({
                 </option>
               </select>
             </label>
+            {out.shoppers.length > 0 && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  csv(
+                    'store-customers.csv',
+                    [
+                      'Mobile',
+                      'Name',
+                      'Bills',
+                      'Returns',
+                      'Spend',
+                      'Average bill',
+                      'First visit',
+                      'Last visit',
+                      'Days since',
+                      'Group',
+                      'Top spender',
+                      'Points',
+                      'Last store',
+                      'Agreed to offers',
+                    ],
+                    sorted.map((r) => [
+                      r.phone,
+                      r.name ?? '',
+                      r.bills,
+                      r.returns,
+                      r.spend / 100,
+                      r.average / 100,
+                      r.first,
+                      r.last,
+                      r.daysSince,
+                      r.group,
+                      r.top ? 'yes' : '',
+                      r.points,
+                      r.store,
+                      r.consent === true
+                        ? 'yes'
+                        : r.consent === false
+                          ? 'no'
+                          : '',
+                    ]),
+                  )
+                }
+              >
+                {bi('Download CSV', 'CSV डाउनलोड करें')}
+              </button>
+            )}
             {sorted.length > 25 && (
               <>
                 <button
@@ -314,6 +415,7 @@ export function ShoppersCard({
             rows={sorted.slice(page * 25, page * 25 + 25).map((r) => [
               <button
                 key={r.phone}
+                disabled={busy}
                 type="button"
                 onClick={() => void show(r.phone)}
               >
@@ -343,54 +445,6 @@ export function ShoppersCard({
                 `${out.matched} में से पहले 2,000 दिख रहे हैं। स्टोर या समूह चुनें।`,
               )}
             </p>
-          )}
-          {out.shoppers.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                csv(
-                  'store-customers.csv',
-                  [
-                    'Mobile',
-                    'Name',
-                    'Bills',
-                    'Returns',
-                    'Spend',
-                    'Average bill',
-                    'First visit',
-                    'Last visit',
-                    'Days since',
-                    'Group',
-                    'Top spender',
-                    'Points',
-                    'Last store',
-                    'Agreed to offers',
-                  ],
-                  sorted.map((r) => [
-                    r.phone,
-                    r.name ?? '',
-                    r.bills,
-                    r.returns,
-                    r.spend / 100,
-                    r.average / 100,
-                    r.first,
-                    r.last,
-                    r.daysSince,
-                    r.group,
-                    r.top ? 'yes' : '',
-                    r.points,
-                    r.store,
-                    r.consent === true
-                      ? 'yes'
-                      : r.consent === false
-                        ? 'no'
-                        : '',
-                  ]),
-                )
-              }
-            >
-              {bi('Download CSV', 'CSV डाउनलोड करें')}
-            </button>
           )}
         </>
       )}
@@ -456,11 +510,16 @@ export function ShoppersCard({
               : bi('No consent recorded', 'कोई सहमति दर्ज नहीं')}
           </p>
           <div className="erpImportActions">
-            <button type="button" onClick={() => void record(open.phone, true)}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void record(open.phone, true)}
+            >
               {bi('Record yes to offers', 'ऑफ़र के लिए हाँ दर्ज करें')}
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => void record(open.phone, false)}
             >
               {bi('Record no to offers', 'ऑफ़र के लिए ना दर्ज करें')}

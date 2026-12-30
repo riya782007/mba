@@ -2369,3 +2369,96 @@ test('WhatsApp chats keep drafts and late messages with the intended customer', 
   await expect(panel.getByText('Kavya private message')).toBeVisible();
   await expect(panel.getByText('Rohit private message')).toHaveCount(0);
 });
+
+test('shop exports follow consent, staff selection and stock movement filters', async ({
+  page,
+}, info) => {
+  test.setTimeout(150000);
+  await signIn(page);
+  await page.request.post('http://127.0.0.1:3101/test/erp', {
+    headers: { 'x-playwright-fixture': '1' },
+  });
+  await page.goto('/erp?shop=' + shop);
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const jump = async (id: string, label: string) => {
+    const links = page.locator('.erpSectionLinks');
+    if (info.project.name === 'mobile')
+      await links.getByRole('combobox').selectOption(id);
+    else await links.getByRole('button', { name: label, exact: true }).click();
+    const target = page.locator('#erp-panel-' + id);
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+    return target;
+  };
+  const download = async (control: ReturnType<typeof button>) => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      control.click(),
+    ]);
+    const body = await readFile(await file.path(), 'utf8');
+    expect(body).not.toMatch(/NaN|undefined/);
+    return body;
+  };
+  await button('Reports').click();
+  const people = await jump('customers', 'Customers');
+  const customerCsv = people.getByRole('button', { name: 'Download CSV' });
+  await button('Show customers').click();
+  await expect(customerCsv).toBeVisible();
+  await people.getByLabel('Only those who agreed to offers').check();
+  await expect(customerCsv).toHaveCount(0);
+  await button('Show customers').click();
+  const recipients = await download(customerCsv);
+  expect(recipients).toContain('Asha,4,1,5752');
+  expect(recipients.trim().split('\n')).toHaveLength(2);
+  await expect(people.locator('dd')).toHaveText(['1', '1', '0']);
+  await people.screenshot({ path: info.outputPath('customers.png') });
+  await people.getByRole('button', { name: '9876543210' }).click();
+  await people.getByRole('button', { name: 'Record no to offers' }).click();
+  await expect(
+    people.getByText('Removed from customers who agreed to offers.'),
+  ).toBeVisible();
+  await expect(customerCsv).toHaveCount(0);
+  await expect(people.getByText('Draft a follow-up')).toHaveCount(0);
+  const staff = await jump('teamSales', 'Staff sales');
+  await staff.getByRole('button', { name: 'Show sales' }).click();
+  await staff
+    .getByRole('combobox', { name: /^Salesperson\b/ })
+    .selectOption({ index: 1 });
+  const sales = await download(
+    staff.getByRole('button', { name: 'Download CSV' }),
+  );
+  expect(sales).toContain('Ravi Kumar,3,5,1,2490.00');
+  expect(sales).not.toContain('No salesperson');
+  await staff.screenshot({ path: info.outputPath('staff.png') });
+  await button('Stock').click();
+  await jump('count', 'Count pieces');
+  const book = await jump('ledger', 'Book & movements');
+  await book.locator('button.erpRow').first().click();
+  await expect(book.getByText('GR/00001')).toBeVisible();
+  await book.getByLabel('Document or movement').fill('TR/00001');
+  const exportPage = book.getByRole('button', { name: 'Export page CSV' });
+  await expect(exportPage).toHaveCount(0);
+  await book.getByLabel('From', { exact: true }).fill('2026-12-31');
+  await book.getByLabel('To', { exact: true }).fill('2026-12-01');
+  await book.getByRole('button', { name: 'Filter' }).click();
+  await expect(book.getByRole('alert')).toContainText(
+    'The end date is before the start date.',
+  );
+  await expect(exportPage).toHaveCount(0);
+  await book.getByLabel('From', { exact: true }).fill('2026-12-01');
+  await book.getByLabel('To', { exact: true }).fill('2026-12-31');
+  await book.getByRole('button', { name: 'Filter' }).click();
+  await expect(book.getByText('GR/00001')).toHaveCount(0);
+  const stock = await download(
+    book.getByRole('button', { name: 'Export page CSV' }),
+  );
+  expect(stock).toContain('TR/00001,transfer_out,0,30,30,-9300');
+  expect(stock).not.toContain('GR/00001');
+  await book.screenshot({ path: info.outputPath('movement.png') });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
