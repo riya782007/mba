@@ -7353,6 +7353,28 @@
                       "both"
                     ]
                   },
+                  "estimatePrint": {
+                    "type": "object",
+                    "properties": {
+                      "initials": {
+                        "type": "boolean"
+                      },
+                      "divisor": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "hideGst": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "initials",
+                      "divisor",
+                      "hideGst"
+                    ],
+                    "additionalProperties": false
+                  },
                   "kachha": {
                     "type": "object",
                     "properties": {

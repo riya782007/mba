@@ -395,3 +395,64 @@ test('an unknown supplier barcode needs an explicit rack and reuses the confirme
   await scan('00998877');
   await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('12');
 });
+test('estimate print shows initials and trade-code rates, the record keeps real amounts', async ({
+  page,
+}) => {
+  await fixture(page);
+  const org = new URL(page.url()).searchParams.get('shop');
+  const post = (cmd: unknown) =>
+    page.evaluate(
+      async ({ org, cmd }) => {
+        const csrf =
+          document.cookie
+            .split('; ')
+            .find((c) => c.startsWith('__Host-mba-csrf='))
+            ?.split('=')[1] ?? '';
+        const response = await fetch('/api/me/billing/' + org, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-csrf-token': csrf,
+            'idempotency-key': crypto.randomUUID(),
+          },
+          body: JSON.stringify(cmd),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        return response.json();
+      },
+      { org, cmd },
+    );
+  const { config, version } = await post({ action: 'view' });
+  await post({
+    action: 'settings',
+    version,
+    config: {
+      ...config,
+      estimatePrint: { initials: true, divisor: 10, hideGst: true },
+    },
+  });
+  await page.reload();
+  await page
+    .getByRole('heading', { name: 'New bill' })
+    .waitFor({ timeout: 60000 });
+  await page.getByLabel('Salesperson', { exact: true }).fill('Operator');
+  const click = (name: string) =>
+    page.getByRole('button', { name, exact: true }).first().click();
+  await click('Estimate');
+  await page
+    .getByRole('button', { name: /Pearl drops/ })
+    .first()
+    .click();
+  await page.getByLabel('Pieces', { exact: true }).first().fill('10');
+  await click('Save estimate');
+  const paper = page.locator('.paper');
+  await expect(paper.getByRole('heading', { level: 1 })).toHaveText('DJ');
+  await expect(paper).not.toContainText('Demo Jewels');
+  await expect(paper).not.toContainText('GSTIN');
+  await expect(paper).toContainText('× ₹10.00');
+  const { documents } = await post({ action: 'view' });
+  const estimate = documents.find(
+    (d: { kind: string }) => d.kind === 'estimate',
+  );
+  expect(estimate.snapshot.lines[0].rate).toBe(10000);
+});

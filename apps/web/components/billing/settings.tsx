@@ -15,6 +15,7 @@ import {
   Amount,
   decimal,
   details,
+  initials,
   paise,
   PartyFields,
   type Run,
@@ -81,6 +82,9 @@ export function Settings({
     [patMap, setPatMap] = useState('style,rate,qty'),
     [patDiv, setPatDiv] = useState('1'),
     [style, setStyle] = useState(c.style ?? 'quotation'),
+    [estimatePrint, setEstimatePrint] = useState(
+      c.estimatePrint ?? { initials: false, divisor: 1, hideGst: false },
+    ),
     [kachhaCode, setKachhaCode] = useState(''),
     [kachhaMinutes, setKachhaMinutes] = useState(
       String(v.kachhaLock?.minutes ?? 10),
@@ -173,6 +177,13 @@ export function Settings({
           taxes,
           strictIssuedLabels,
           style,
+          estimatePrint:
+            style === 'pakka' ||
+            (!estimatePrint.initials &&
+              estimatePrint.divisor === 1 &&
+              !estimatePrint.hideGst)
+              ? undefined
+              : estimatePrint,
           scanPatterns,
           receipt,
           tax: hsn ? { hsn, bps: paise(String(bps)) } : undefined,
@@ -868,6 +879,75 @@ export function Settings({
                 </label>
               ))}
             </div>
+            {style !== 'pakka' && (
+              <fieldset className="box">
+                <legend>{t('estimatePrint')}</legend>
+                <p>{t('estimatePrintHint')}</p>
+                <div className="fields">
+                  <label
+                    style={{
+                      display: 'flex',
+                      gap: '8px',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={estimatePrint.initials}
+                      onChange={(e) =>
+                        setEstimatePrint({
+                          ...estimatePrint,
+                          initials: e.target.checked,
+                        })
+                      }
+                    />
+                    {t('estimateInitials', { code: initials(c.seller.name) })}
+                  </label>
+                  <label>
+                    {t('estimateDivisor')}
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      step={1}
+                      value={estimatePrint.divisor}
+                      onChange={(e) =>
+                        setEstimatePrint({
+                          ...estimatePrint,
+                          divisor: Math.min(
+                            1000,
+                            Math.max(
+                              1,
+                              Math.round(Number(e.target.value) || 1),
+                            ),
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                  <label
+                    style={{
+                      display: 'flex',
+                      gap: '8px',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={estimatePrint.hideGst}
+                      onChange={(e) =>
+                        setEstimatePrint({
+                          ...estimatePrint,
+                          hideGst: e.target.checked,
+                        })
+                      }
+                    />
+                    {t('estimateHideGst')}
+                  </label>
+                </div>
+                <small>{t('estimateStored')}</small>
+              </fieldset>
+            )}
             {style === 'both' && (
               <div className="box" data-draft>
                 <h3>{t('kachhaCode')}</h3>
