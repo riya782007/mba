@@ -175,6 +175,10 @@ export function History({
     [auditFilter, setAuditFilter] = useState<AuditFilter>('all'),
     [staffFilter, setStaffFilter] = useState(''),
     [failed, error] = useState(false);
+  const partyLabel = (d: DocumentRow) =>
+    d.snapshot.buyer?.code
+      ? [d.snapshot.buyer.code, d.snapshot.buyer.name].join(' · ')
+      : (label(d) ?? t('walk'));
   const baseDocs = v.documents.filter(
     (d) =>
       (orders ? d.kind === 'order' : !kind || d.kind === kind) &&
@@ -207,7 +211,7 @@ export function History({
   const row = (d: DocumentRow) => [
     day(d.date),
     d.number + ' · ' + t(d.kind),
-    label(d) ?? t('walk'),
+    partyLabel(d),
     d.snapshot.salesperson,
     t(d.state),
     decimal(d.total),
@@ -435,7 +439,7 @@ export function History({
             </small>
           </span>
           <span>
-            {label(d) ?? t('walk')}
+            {partyLabel(d)}
             <small>{d.snapshot.salesperson}</small>
           </span>
           <span>
@@ -511,7 +515,9 @@ export function Receipt({ v, d, run, start, show, back }: ReceiptProps) {
   const thermalPrint = async () => {
     setThermalStatus('');
     const rCfg = v.config.receipt;
-    if (!rCfg || rCfg.transport === 'browser') {
+    // Use the same rendered sheet for estimates, including privacy preferences
+    // and the quotation notice. The raw receipt driver only supports sales.
+    if (estimate || packing || !rCfg || rCfg.transport === 'browser') {
       const targetSize = rCfg?.widthCols === 32 ? '58mm' : '80mm';
       paper(targetSize);
       setTimeout(() => print(), 50);
@@ -615,7 +621,7 @@ export function Receipt({ v, d, run, start, show, back }: ReceiptProps) {
             {t('print')}
           </button>
           <button type="button" onClick={() => void thermalPrint()}>
-            Thermal Print
+            {t(estimate || packing ? 'thermalPreview' : 'thermalAction')}
           </button>
         </div>
         {thermalStatus && <p className="sm">{thermalStatus}</p>}

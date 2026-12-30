@@ -114,7 +114,8 @@ export function PlanDocument({
           <br />
           {seller.gstin
             ? 'GSTIN ' + seller.gstin
-            : bi('Not registered for GST', 'GST में पंजीकृत नहीं')}
+            : bi('Not registered for GST', 'GST में पंजीकृत नहीं') +
+              (seller.pan ? ' · PAN ' + seller.pan : '')}
           <br />
           {seller.phone} · {seller.email}
         </p>
@@ -141,7 +142,21 @@ export function PlanDocument({
   );
 
   if (kind === 'receipt') {
-    const x = data.subscriptions.find((s) => s.id === payment);
+    const setup = data.setupOrders.find(
+      (o) => o.id === payment && o.status === 'paid',
+    );
+    const x = setup
+      ? {
+          id: setup.id,
+          code: 'build' as const,
+          status: 'paid',
+          method: 'razorpay',
+          amount: setup.amount,
+          periodEnd: null,
+          invoice: null,
+          date: setup.date,
+        }
+      : data.subscriptions.find((s) => s.id === payment);
     if (!x || !PAID.has(x.status))
       return (
         <main className="nej standalone planDoc">
@@ -189,15 +204,30 @@ export function PlanDocument({
             <tbody>
               <tr>
                 <td>
-                  {x.code === 'build'
-                    ? bi(
-                        'Newvora website setup (one-time)',
-                        'Newvora वेबसाइट सेटअप (एक बार)',
-                      )
-                    : bi(
-                        `Newvora ${t(x.code)}, monthly subscription`,
-                        `Newvora ${t(x.code)}, मासिक सदस्यता`,
-                      )}
+                  {setup ? (
+                    <>
+                      {bi('Newvora one-time setup', 'Newvora एक बार का सेटअप')}
+                      <ul className="planDocLines">
+                        {setup.lines.map((l) => (
+                          <li key={l.id}>
+                            {bi(l.en, l.hi)}
+                            {l.units > 1 ? ' × ' + l.units : ''} · ₹
+                            {l.inr.toLocaleString('en-IN')}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : x.code === 'build' ? (
+                    bi(
+                      'Newvora website setup (one-time)',
+                      'Newvora वेबसाइट सेटअप (एक बार)',
+                    )
+                  ) : (
+                    bi(
+                      `Newvora ${t(x.code)}, monthly subscription`,
+                      `Newvora ${t(x.code)}, मासिक सदस्यता`,
+                    )
+                  )}
                   {x.periodEnd && x.code !== 'build' && (
                     <>
                       <br />

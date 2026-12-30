@@ -1813,7 +1813,7 @@ describe('authenticated account API', () => {
         config: {
           ...first.config,
           style: value,
-          grants: { member: ['sell', 'history'] },
+          grants: { member: ['sell', 'history', 'hold', 'convert'] },
         },
       });
     await style('pakka', 0);
@@ -1860,6 +1860,17 @@ describe('authenticated account API', () => {
     expect(seen.kachhaReport).toBeUndefined();
     expect(
       (await send({ action: 'unlock', code: '4321' }, staff)).statusCode,
+    ).toBe(403);
+    const original = owner.documents.find(
+      (d: { kind: string }) => d.kind === 'estimate',
+    );
+    expect(
+      (
+        await send(
+          { action: 'hold', id: original.id, version: original.version },
+          staff,
+        )
+      ).statusCode,
     ).toBe(403);
     // A wrong code is refused and logged; the right one is logged as opened.
     expect(await call({ action: 'unlock', code: '1111' })).toMatchObject({
@@ -1975,12 +1986,14 @@ describe('authenticated account API', () => {
       next: 101,
     });
     // Numbering never moves back.
-    await call({
-      action: 'seriesStart',
-      kind: 'estimate',
-      counter: 'Main',
-      next: 50,
-    });
+    expect(
+      await call({
+        action: 'seriesStart',
+        kind: 'estimate',
+        counter: 'Main',
+        next: 50,
+      }),
+    ).toMatchObject({ next: 101 });
     const numbered = await call({ action: 'save', kind: 'estimate', input });
     expect(
       (await call(view)).documents.find(
@@ -2011,6 +2024,40 @@ describe('authenticated account API', () => {
     expect(
       after.kachhaReport.log.map((l: { action: string }) => l.action),
     ).toContain('billing.archive');
+    expect(after.kachhaReport.log).toContainEqual(
+      expect.objectContaining({
+        action: 'billing.archive',
+        number: open.number,
+        reason: 'Old',
+      }),
+    );
+    const sale = after.documents.find(
+      (d: { kind: string }) => d.kind === 'cash',
+    );
+    const ref = { id: original.id, version: original.version };
+    expect(
+      (
+        await send({
+          action: 'archive',
+          reason: 'Invalid batch',
+          estimates: [ref, { id: sale.id, version: sale.version }],
+        })
+      ).statusCode,
+    ).toBe(409);
+    // A mixed batch rolls back as a whole. Conversion moves value to sales once.
+    await call({
+      action: 'convert',
+      ...ref,
+      kind: 'cash',
+      input,
+      payments: [{ method: 'Cash', amount: 10000 }],
+    });
+    expect((await call(view)).kachhaReport.today).toEqual({
+      kachha: 0,
+      kachhaCount: 0,
+      pakka: 20000,
+      pakkaCount: 2,
+    });
     // A second try on the same estimate is refused.
     expect(
       (await send({ action: 'archive', ...pick, reason: 'Old' })).statusCode,
@@ -9849,6 +9896,162 @@ describe('authenticated account API', () => {
     });
     expect(ended.statusCode).toBe(402);
     expect(ended.json()).toMatchObject({ code: 'feature_locked', plan: 'erp' });
+    vi.unstubAllEnvs();
+  }, 30000);
+  it('owner pays the one-time setup fee Newvora priced, once, for the full amount', async () => {
+    const platform = await postgres.seedOrganization();
+    const secret = randomUUID();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId)
+      .stubEnv('RAZORPAY_WEBHOOK_SECRET', secret)
+      .stubEnv('RAZORPAY_KEY_ID', 'rzp_test_' + randomUUID())
+      .stubEnv('RAZORPAY_KEY_SECRET', randomUUID())
+      .stubEnv('RAZORPAY_TOTAL_COUNT', '12')
+      .stubEnv('NEWVORA_GSTIN', '')
+      .stubEnv('NEWVORA_PAN', 'abcde1234f');
+    const owner = identity,
+      headers = bearer(owner.sub);
+    await bootstrap(headers);
+    const shop = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/me/shop',
+        headers,
+        payload: {
+          name: 'Setup Test Jewels',
+          kind: 'wholesaler',
+          city: 'Delhi',
+          phone: '9876543210',
+        },
+      })
+    ).json().id as string;
+    const pay = (payload: Record<string, unknown>, who = headers) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/setup-checkout',
+        headers: { ...who, 'idempotency-key': randomUUID() },
+        payload: { shop, terms: TERMS_VERSION, ...payload },
+      });
+    const picked = { stock_small: 1, sticker_format: 2, whatsapp: 1 };
+    const sent: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        sent.push(JSON.parse(String(init.body)));
+        return Response.json({
+          id: 'plink_setup' + sent.length,
+          short_url: 'https://rzp.io/setup',
+        });
+      }),
+    );
+    try {
+      // A page showing a different total is refused; Newvora's own price wins.
+      expect((await pay({ picked, total: 16_500 })).statusCode).toBe(409);
+      // Work over ₹40,000 is priced by an expert, not paid here.
+      expect(
+        (
+          await pay({
+            picked: { website: 1, marketplace: 3, ad_tracking: 1 },
+            total: 40_000,
+          })
+        ).statusCode,
+      ).toBe(409);
+      const ok = await pay({ picked, total: 17_500 });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json()).toEqual({ ok: true, url: 'https://rzp.io/setup' });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({
+        amount: 1_750_000,
+        currency: 'INR',
+        accept_partial: false,
+      });
+      // A second quote replaces the unpaid one.
+      expect((await pay({ picked, total: 17_500 })).statusCode).toBe(200);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const view = () =>
+      app
+        .inject({ method: 'GET', url: '/v1/me/plan/' + shop, headers })
+        .then((r) => billingView.parse(r.json()));
+    let page = await view();
+    expect(page.seller?.pan).toBe('ABCDE1234F');
+    expect(page.setupOrders.map((o) => o.status)).toEqual([
+      'created',
+      'cancelled',
+    ]);
+    expect(page.setupOrders[0]?.lines.map((l) => l.id)).toEqual([
+      'base',
+      'stock_small',
+      'sticker_format',
+      'whatsapp',
+    ]);
+    const hook = (id: string, eventId: string, paid: number) => {
+      const payload = JSON.stringify({
+        event: 'payment_link.paid',
+        created_at: now() - 5,
+        payload: {
+          payment_link: {
+            entity: {
+              id,
+              amount: 1_750_000,
+              amount_paid: paid,
+              currency: 'INR',
+              status: 'paid',
+            },
+          },
+        },
+      });
+      return app.inject({
+        method: 'POST',
+        url: '/v1/webhooks/razorpay',
+        payload,
+        headers: {
+          'content-type': 'application/json',
+          'x-razorpay-event-id': eventId,
+          'x-razorpay-signature': createHmac('sha256', secret)
+            .update(payload)
+            .digest('hex'),
+        },
+      });
+    };
+    expect((await hook('plink_setup2', 'setup_short', 100)).statusCode).toBe(
+      409,
+    );
+    expect(
+      (await hook('plink_setup2', 'setup_full', 1_750_000)).statusCode,
+    ).toBe(200);
+    expect(
+      (await hook('plink_setup2', 'setup_full', 1_750_000)).statusCode,
+    ).toBe(200);
+    expect((await hook('plink_unknown', 'setup_x', 1_750_000)).statusCode).toBe(
+      409,
+    );
+    page = await view();
+    expect(page.setupOrders[0]).toMatchObject({
+      status: 'paid',
+      amount: 1_750_000,
+    });
+    // Another person, even a member, never sees the shop's setup orders.
+    const other = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = other;
+    await bootstrap(bearer(other.sub));
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/me/plan/' + shop,
+          headers: bearer(other.sub),
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (await pay({ picked, total: 17_500 }, bearer(other.sub))).statusCode,
+    ).toBe(403);
+    identity = owner;
     vi.unstubAllEnvs();
   }, 30000);
   it('binds signed test payments, rejects mismatch, deduplicates replay and applies grace', async () => {

@@ -276,7 +276,7 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
                 'भुगतान केवल दुकान मालिक देख सकते हैं।',
               )}
             </p>
-          ) : data.subscriptions.length ? (
+          ) : data.subscriptions.length || data.setupOrders.length ? (
             <div className="planTableWrap">
               <table>
                 <thead>
@@ -310,6 +310,36 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
                           >
                             {bi(' · Receipt ', ' · रसीद ')}
                             {receiptNumber(x)}
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {data.setupOrders.map((o) => (
+                    <tr key={o.id}>
+                      <td>{date(o.date)}</td>
+                      <td>{bi('One-time setup', 'एक बार का सेटअप')}</td>
+                      <td>{money(o.amount)}</td>
+                      <td>
+                        {o.status === 'paid'
+                          ? bi('Paid', 'भुगतान हुआ')
+                          : o.status === 'cancelled'
+                            ? bi('Replaced by a newer quote', 'नए कोटेशन से बदला')
+                            : bi('Waiting for payment', 'भुगतान बाकी')}
+                        {o.status === 'paid' && (
+                          <a
+                            className="planInvoice"
+                            href={
+                              '/' +
+                              locale +
+                              '/account/plan/receipt?shop=' +
+                              encodeURIComponent(shop) +
+                              '&id=' +
+                              o.id
+                            }
+                          >
+                            {bi(' · Receipt ', ' · रसीद ')}
+                            {receiptNumber({ id: o.id, invoice: null })}
                           </a>
                         )}
                       </td>

@@ -22,6 +22,7 @@ import {
   probes,
   problemDetailsSchema,
   result,
+  setupCheckout,
   storefrontCommand,
   websiteCommand,
 } from '@mba/contracts';
@@ -156,6 +157,14 @@ const operations: Operation[] = [
     output: 'Result',
   },
   {
+    path: '/setup-checkout',
+    method: 'post',
+    id: 'setupCheckout',
+    summary: 'Owner pays the one-time setup fee for the picked items',
+    input: 'SetupCheckout',
+    output: 'Result',
+  },
+  {
     path: '/plan-action',
     method: 'post',
     id: 'planAction',
@@ -278,7 +287,9 @@ for (const endpoint of operations) {
     operationId: endpoint.id,
     summary: endpoint.summary,
     security: [{ accessToken: [] }],
-    ...(['manage', 'checkout', 'planAction'].includes(endpoint.id) && {
+    ...(['manage', 'checkout', 'planAction', 'setupCheckout'].includes(
+      endpoint.id,
+    ) && {
       parameters: [
         {
           in: 'header',
@@ -520,6 +531,7 @@ const document = {
       Command: z.toJSONSchema(command),
       Checkout: z.toJSONSchema(checkout),
       OwnerPlan: z.toJSONSchema(ownerPlan),
+      SetupCheckout: z.toJSONSchema(setupCheckout),
       Membership: z.toJSONSchema(membership),
       Dashboard: z.toJSONSchema(dashboard),
       Result: z.toJSONSchema(result),

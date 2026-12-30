@@ -12,6 +12,8 @@ import {
   type OwnerPlan,
   ownerPlan,
   result,
+  type SetupCheckout,
+  setupCheckout,
   type StartShop,
   startShop,
 } from '@mba/contracts';
@@ -46,6 +48,7 @@ import { AccountProblem, ZodValidationPipe } from './errors';
 import { duePauses, ownerPrepare } from './plan-owner';
 import { assertFeature } from './plans';
 import { prepare, receive, type Remote } from './razorpay';
+import { setupPrepare } from './setup-order';
 import {
   audit,
   type Context,
@@ -193,6 +196,13 @@ export class ConsoleController {
   ) {
     return this.submit(req, x);
   }
+  // The owner pays the one-time setup fee picked on the Plans page.
+  @Post('setup-checkout') @HttpCode(200) setupCheckout(
+    @Req() req: AccountRequest,
+    @Body(new ZodValidationPipe(setupCheckout)) x: SetupCheckout,
+  ) {
+    return this.submit(req, x, true);
+  }
   // The shop owner's own pause and resume, from Plan and billing.
   @Post('plan-action') @HttpCode(200) planAction(
     @Req() req: AccountRequest,
@@ -202,7 +212,7 @@ export class ConsoleController {
   }
   private async submit(
     req: AccountRequest,
-    x: Command | Checkout | OwnerPlan,
+    x: Command | Checkout | OwnerPlan | SetupCheckout,
     self = false,
   ) {
     const key = z.uuid().safeParse(req.headers['idempotency-key']);
@@ -212,7 +222,7 @@ export class ConsoleController {
       const { tx, user, platform } = c;
       let owner = false;
       if (self) {
-        const mineShop = (x as OwnerPlan).shop;
+        const mineShop = (x as OwnerPlan | SetupCheckout).shop;
         owner = await inShop(c, mineShop, async () => {
           await member(c, mineShop, true);
           const mine = await tx.execute(
@@ -253,8 +263,14 @@ export class ConsoleController {
         await inShop(c, x.shop, () =>
           audit(c, 'terms.accept', x.shop, { version: x.terms }, x.shop),
         );
+      if (self && 'picked' in x)
+        await inShop(c, x.shop, () =>
+          audit(c, 'terms.accept', x.shop, { version: x.terms }, x.shop),
+        );
       const op = self
-        ? await ownerPrepare(c, x as OwnerPlan)
+        ? 'picked' in x
+          ? await setupPrepare(c, x)
+          : await ownerPrepare(c, x as OwnerPlan)
         : 'action' in x && x.action !== 'pause' && x.action !== 'change'
           ? await local(
               c,

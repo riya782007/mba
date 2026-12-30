@@ -1,15 +1,18 @@
 'use client';
 
 import {
+  result,
   SETUP_BASE,
   SETUP_ITEMS,
   SETUP_MAX_INR,
   SETUP_MIN_INR,
   setupQuote,
+  TERMS_VERSION,
 } from '@mba/contracts';
 import { useLocale } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
+import { accountRequest, AccountRequestError } from './account/client';
 import { NEWVORA_CONTACT } from './trader-model';
 
 const inr = (n: number) => '₹' + n.toLocaleString('en-IN');
@@ -21,9 +24,14 @@ const GROUPS = [
 
 /** One-time setup fee, built from what the shop asks for. */
 export function SetupEstimator({
+  shopId,
+  owner = false,
   shopName,
   websiteInr,
 }: {
+  /** With the owner's shop, the fee can be paid here by Razorpay. */
+  shopId?: string;
+  owner?: boolean;
   shopName?: string;
   /** The live website build price, so both screens quote the same. */
   websiteInr?: number;
@@ -31,6 +39,36 @@ export function SetupEstimator({
   const hi = useLocale() === 'hi';
   const bi = (en: string, h: string) => (hi ? h : en);
   const [picked, setPicked] = useState<Record<string, number>>({});
+  const [agreed, setAgreed] = useState(false);
+  const [pay, setPay] = useState<'' | 'busy' | 'stale' | 'error'>('');
+  const lock = useRef(false);
+  async function checkout() {
+    if (!shopId || lock.current) return;
+    lock.current = true;
+    setPay('busy');
+    try {
+      const r = result.parse(
+        await accountRequest('/api/me/setup-checkout', 'POST', {
+          shop: shopId,
+          picked: Object.fromEntries(
+            Object.entries(picked).filter(([, n]) => n > 0),
+          ),
+          total: q.totalInr,
+          terms: TERMS_VERSION,
+        }),
+      );
+      if (r.url) window.location.assign(r.url);
+      else setPay('error');
+    } catch (e) {
+      setPay(
+        e instanceof AccountRequestError && e.status === 409
+          ? 'stale'
+          : 'error',
+      );
+    } finally {
+      lock.current = false;
+    }
+  }
   const prices = websiteInr ? { website: websiteInr } : {};
   const q = setupQuote(picked, prices);
   const set = (id: string, n: number) =>
@@ -152,13 +190,64 @@ export function SetupEstimator({
           <p>
             <small>
               {bi(
-                'Items marked "your" need your own account with that company; we set it up, they approve it. Nothing is charged until you agree the quote.',
-                '"आपका" वाले आइटम के लिए उस कंपनी में आपका अपना अकाउंट चाहिए; हम सेटअप करते हैं, वे मंज़ूरी देते हैं। कोटेशन मानने से पहले कुछ नहीं लिया जाता।',
+                'Items marked "your" need your own account with that company; we set it up, they approve it. Nothing is charged until you pay. Not sure? Send it to an expert first.',
+                '"आपका" वाले आइटम के लिए उस कंपनी में आपका अपना अकाउंट चाहिए; हम सेटअप करते हैं, वे मंज़ूरी देते हैं। भुगतान से पहले कुछ नहीं लिया जाता। पक्का नहीं? पहले एक्सपर्ट को भेजें।',
               )}
             </small>
           </p>
+          {owner && shopId && !q.needsExpert && (
+            <div className="setupPay">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(e) => setAgreed(e.target.checked)}
+                />
+                <span>
+                  {bi('I agree to the ', 'मैं ')}
+                  <a href="/terms" target="_blank" rel="noreferrer">
+                    {bi('Terms', 'शर्तों')}
+                  </a>
+                  {bi(' and ', ' और ')}
+                  <a href="/refunds" target="_blank" rel="noreferrer">
+                    {bi('Refund policy', 'रिफंड नीति')}
+                  </a>
+                  {bi('.', ' से सहमत हूँ।')}
+                </span>
+              </label>
+              <button
+                type="button"
+                className="button primary"
+                disabled={!agreed || pay === 'busy'}
+                onClick={() => void checkout()}
+              >
+                {bi(
+                  `Pay ${inr(q.totalInr)} securely with Razorpay`,
+                  `Razorpay से ${inr(q.totalInr)} सुरक्षित भुगतान करें`,
+                )}
+              </button>
+              {pay === 'stale' && (
+                <p role="alert">
+                  {bi(
+                    'The price changed a moment ago. Reload the page to see the current total.',
+                    'कीमत अभी बदली है। नया कुल देखने के लिए पेज दोबारा खोलें।',
+                  )}
+                </p>
+              )}
+              {pay === 'error' && (
+                <p role="alert">
+                  {bi(
+                    "Payment couldn't start. Try again, or send the quote on WhatsApp.",
+                    'भुगतान शुरू नहीं हुआ। फिर कोशिश करें या कोटेशन WhatsApp पर भेजें।',
+                  )}
+                </p>
+              )}
+            </div>
+          )}
           <a
-            className="button primary"
+            className={
+              owner && shopId && !q.needsExpert ? 'button' : 'button primary'
+            }
             href={
               'https://wa.me/' + digits + '?text=' + encodeURIComponent(message)
             }

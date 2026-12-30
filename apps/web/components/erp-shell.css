@@ -781,3 +781,109 @@
     }
   }
 }
+
+.erpShell .erpSectionLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0 0 0.65rem;
+  padding: 0.28rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.erpShell .erpSectionLinks button {
+  flex: 1 1 auto;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--gem);
+  font-weight: 650;
+  border-radius: 7px;
+  padding: 0.42rem 0.6rem;
+  transition: background-color var(--erp-fast) var(--erp-ease);
+}
+.erpShell .erpSectionLinks button:is(:hover, :focus-visible, :active) {
+  background: var(--tint);
+  border-color: var(--gem);
+}
+.erpShell .erpSectionLinks select {
+  display: none;
+}
+.erpShell .erpJumpTarget {
+  scroll-margin-block-start: 6rem;
+  min-width: 0;
+}
+.erpShell .erpJumpTarget:focus-visible {
+  outline: 2px solid var(--gem);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+@media (max-width: 850px) {
+  .erpShell .erpSectionLinks {
+    border: 0;
+    padding: 0;
+    background: none;
+  }
+  .erpShell .erpSectionLinks button {
+    display: none;
+  }
+  .erpShell .erpSectionLinks select {
+    display: block;
+    width: 100%;
+    font-weight: 600;
+    color: var(--gem);
+    min-height: 44px;
+  }
+}
+@media print {
+  .erpShell .erpSectionLinks {
+    display: none;
+  }
+}
+
+/* Keep the customer filter, consent choice and export close to their rows. */
+.erpShell #erp-panel-customers .erpFilters,
+.erpShell #erp-panel-ledger form.erpFilters {
+  align-items: end;
+}
+.erpShell :is(#erp-panel-customers, #erp-panel-ledger) .erpFilters label {
+  margin: 0;
+}
+.erpShell #erp-panel-customers .erpFilters .posConsent {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 42px;
+  padding: 0.28rem 0.5rem;
+  border-radius: 7px;
+}
+.erpShell #erp-panel-customers .posConsent:has(:checked) {
+  background: var(--tint);
+}
+.erpShell #erp-panel-customers .erpImportSummary + .erpFilters label {
+  flex: 0 1 15rem;
+}
+.erpShell #erp-panel-customers .erpImportSummary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin: 0.65rem 0;
+}
+.erpShell #erp-panel-customers .erpImportSummary > div {
+  min-width: 0;
+  padding: 0.45rem 0.65rem;
+  background: var(--background);
+  border: 0;
+  font-variant-numeric: tabular-nums;
+}
+.erpShell #erp-panel-customers .erpImportSummary dt {
+  font-size: 0.8rem;
+}
+.erpShell #erp-panel-customers .erpImportSummary dd {
+  font-size: 1.15rem;
+}
+@media (max-width: 600px) {
+  .erpShell #erp-panel-customers .erpImportSummary + .erpFilters label {
+    flex: 1 1 10rem;
+  }
+}
