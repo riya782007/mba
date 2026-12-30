@@ -2,7 +2,7 @@
 
 import './erp-navigation.css';
 
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 type Bi = (en: string, hi: string) => string;
 export function reportNames(bi: Bi) {
@@ -75,7 +75,8 @@ export function CommandBar<T extends string>({
     modal.current?.showModal();
     input.current?.focus();
   }
-  useEffect(() => {
+  // Make Ctrl+K available as soon as the Find button is painted.
+  useLayoutEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
       if (
         (e.ctrlKey || e.metaKey) &&
