@@ -330,6 +330,26 @@ test('counter shortcuts, settings edits and hidden validation stay usable on a s
       key,
     ).toBeTruthy();
   }
+  // Teach Newvora the shop's existing stickers from two scans.
+  await section('scanner');
+  const scanSticker = page.getByLabel('Scan a sticker');
+  for (const raw of [
+    'BUSY|RING|R1023|1499.00|1',
+    'BUSY|CHAIN|C88A|3250.50|2',
+  ]) {
+    await scanSticker.fill(raw);
+    await scanSticker.press('Enter');
+  }
+  await click('Work out the format');
+  await expect(page.getByLabel('Part 2 means')).toHaveValue('style');
+  await expect(
+    page.getByText('Article R1023 · RING · ₹1,499 · 1 pcs'),
+  ).toBeVisible();
+  await page.getByLabel('Name for these stickers').fill('Busy stickers');
+  await click('Save this sticker format');
+  await expect(page.getByText(/Saved “Busy stickers”/)).toBeVisible();
+  await click('Save changes');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await click('Counter');
   await expect(page.locator('.row')).toHaveCount(1);
 });

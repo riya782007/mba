@@ -1823,3 +1823,64 @@
     margin: 0;
   }
 }
+
+/* Teach Newvora your stickers. */
+.pos .sticker-teacher {
+  display: grid;
+  gap: 0.6rem;
+  padding: 1rem;
+  margin: 0.75rem 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+.pos .sticker-teacher h3,
+.pos .sticker-teacher h4 {
+  margin: 0;
+}
+.pos .sticker-teacher .teacher-scan {
+  display: flex;
+  gap: 0.5rem;
+}
+.pos .sticker-teacher .teacher-scan input {
+  flex: 1;
+  font-family: ui-monospace, monospace;
+}
+.pos .sticker-teacher .teacher-samples {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.25rem;
+}
+.pos .sticker-teacher .teacher-samples li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: center;
+}
+.pos .sticker-teacher code {
+  font-size: 0.85rem;
+  word-break: break-all;
+}
+.pos .sticker-teacher table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pos .sticker-teacher td,
+.pos .sticker-teacher th {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.pos .sticker-teacher td code {
+  display: block;
+}
+.pos .sticker-teacher .teacher-preview {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.pos .sticker-teacher .teacher-done {
+  color: var(--gem, inherit);
+  font-weight: 600;
+}

@@ -45,3 +45,4 @@ export * from './billing';
 export * from './catalogue';
 export * from './website';
 export * from './whatsapp-intent';
+export * from './setup';

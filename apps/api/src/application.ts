@@ -31,7 +31,12 @@ export interface DatabaseProbe {
   ping(): Promise<void>;
 }
 
-import { ConsoleController, databaseToken, Webhooks } from './console';
+import {
+  ConsoleController,
+  databaseToken,
+  PlanJobs,
+  Webhooks,
+} from './console';
 const requestId = z.uuid();
 
 @Controller()
@@ -78,6 +83,7 @@ class ApiModule {
         Storefront,
         Website,
         Webhooks,
+        PlanJobs,
         ...controllers,
       ],
       providers: [

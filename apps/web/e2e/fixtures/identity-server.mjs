@@ -1187,6 +1187,9 @@ async function route(req, res) {
             profit: 4201181,
             lockedThrough: '2027-03-31',
           });
+        // One book: no seller state in these fixtures, so nothing is made.
+        case 'provision':
+          return json(res, 200, { status: 'needs_state' });
         // Home: today's sales, cash, dues and what is waiting.
         case 'today':
           return json(res, 200, {

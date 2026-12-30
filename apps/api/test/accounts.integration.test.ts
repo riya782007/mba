@@ -10118,6 +10118,161 @@ describe('authenticated account API', () => {
       vi.unstubAllEnvs();
     }
   }, 30000);
+  it('lets the owner pause autopay within the yearly allowance and resume it', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    const secret = randomUUID();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId)
+      .stubEnv('RAZORPAY_WEBHOOK_SECRET', secret)
+      .stubEnv('RAZORPAY_KEY_ID', 'rzp_test_' + randomUUID())
+      .stubEnv('RAZORPAY_KEY_SECRET', randomUUID())
+      .stubEnv('RAZORPAY_TOTAL_COUNT', '12');
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    await postgres.ageShop(shop, 30);
+    const gate = (f: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/v1/me/access/' + shop + '/' + f,
+        headers,
+      });
+    const mock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ id: 'plan_own' }))
+      .mockResolvedValueOnce(
+        Response.json({ id: 'sub_own', short_url: 'https://rzp.io/own' }),
+      );
+    vi.stubGlobal('fetch', mock);
+    try {
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/me/checkout',
+            headers: { ...headers, 'idempotency-key': randomUUID() },
+            payload: { shop, code: 'labels', version: 1, terms: TERMS_VERSION },
+          })
+        ).statusCode,
+      ).toBe(200);
+      const payload = JSON.stringify({
+        event: 'subscription.charged',
+        created_at: now() - 5,
+        payload: {
+          subscription: {
+            entity: {
+              id: 'sub_own',
+              plan_id: 'plan_own',
+              current_end: now() + 20 * 86400,
+            },
+          },
+          payment: {
+            entity: { amount: 354000, currency: 'INR', invoice_id: 'inv_own' },
+          },
+        },
+      });
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/webhooks/razorpay',
+            payload,
+            headers: {
+              'content-type': 'application/json',
+              'x-razorpay-event-id': 'own1',
+              'x-razorpay-signature': createHmac('sha256', secret)
+                .update(payload)
+                .digest('hex'),
+            },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect((await gate('ai_labels')).statusCode).toBe(200);
+      // The owner pauses for 30 days, sees when it resumes, then resumes early.
+      const own = async (payload: Record<string, unknown>) =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/me/plan-action',
+          headers: { ...headers, 'idempotency-key': randomUUID() },
+          payload: { shop, ...payload },
+        });
+      const page = async () =>
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/v1/me/plan/' + shop,
+            headers,
+          })
+        ).json() as {
+          pause: { used: number; left: number; resumeAt: string | null };
+          subscriptions: { id: string; status: string; version: number }[];
+        };
+      const live = (await page()).subscriptions.find((x) =>
+        ['active', 'charged'].includes(x.status),
+      );
+      if (!live) throw new Error('No live plan ');
+      expect(
+        (
+          await own({
+            action: 'pause',
+            id: live.id,
+            version: live.version,
+            days: 91,
+          })
+        ).statusCode,
+      ).toBe(400);
+      mock.mockResolvedValueOnce(
+        Response.json({ id: 'sub_own', status: 'paused' }),
+      );
+      expect(
+        (
+          await own({
+            action: 'pause',
+            id: live.id,
+            version: live.version,
+            days: 30,
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(mock).toHaveBeenLastCalledWith(
+        'https://api.razorpay.com/v1/subscriptions/sub_own/pause',
+        expect.objectContaining({ method: 'POST' }),
+      );
+      const paused = await page();
+      // A day of pause counts as soon as it starts.
+      expect(paused.pause.left).toBe(89);
+      expect(
+        Date.parse(paused.pause.resumeAt ?? '') - Date.now(),
+      ).toBeGreaterThan(29 * 86_400_000);
+      const held = paused.subscriptions.find((x) => x.id === live.id);
+      expect(held?.status).toBe('paused');
+      mock.mockResolvedValueOnce(
+        Response.json({ id: 'sub_own', status: 'active' }),
+      );
+      expect(
+        (await own({ action: 'resume', id: live.id, version: held?.version }))
+          .statusCode,
+      ).toBe(200);
+      expect(mock).toHaveBeenLastCalledWith(
+        'https://api.razorpay.com/v1/subscriptions/sub_own/resume',
+        expect.objectContaining({ method: 'POST' }),
+      );
+      const back = await page();
+      expect(back.pause.resumeAt).toBeNull();
+      expect(back.subscriptions.find((x) => x.id === live.id)?.status).toBe(
+        'active',
+      );
+      expect((await gate('ai_labels')).statusCode).toBe(200);
+      // The daily job refuses callers without the cron secret.
+      expect(
+        (await app.inject({ method: 'GET', url: '/v1/jobs/plan-resume' }))
+          .statusCode,
+      ).toBe(403);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }, 30000);
   it('enforces roles and returns a plan hint on locked feature requests', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
@@ -10488,6 +10643,89 @@ describe('authenticated account API', () => {
       'catalogue_stock',
       'erp',
       'website_retail',
+    ]);
+  });
+
+  it('one book: billing details give every shop an ERP company and store', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const call = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/me/billing/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+      expect(r.statusCode, r.body.slice(0, 200)).toBe(200);
+      return r.json();
+    };
+    const book = () =>
+      db.withTenant({ orgId: shop, userId: actor.id }, async (tx) => ({
+        units: (
+          await tx.execute(
+            sql`select code,legal_name,gstin,state_code,gst_scheme from erp_org_unit`,
+          )
+        ).rows,
+        sites: (
+          await tx.execute(sql`select code,kind,state_code from erp_site`)
+        ).rows,
+        accounts: Number(
+          (await tx.execute(sql`select count(*) n from erp_account`)).rows[0]
+            ?.n,
+        ),
+        series: (
+          await tx.execute(
+            sql`select doc_type,prefix from erp_number_series order by doc_type`,
+          )
+        ).rows,
+      }));
+    const config = (await call({ action: 'view' })).config;
+    // No state and no GSTIN yet: settings save, the book waits.
+    await call({
+      action: 'settings',
+      version: 0,
+      config: {
+        ...config,
+        seller: { ...config.seller, name: 'Ganesh Sarees' },
+      },
+    });
+    expect((await book()).units).toEqual([]);
+    // With a GSTIN the company and store are made, once.
+    for (const version of [1, 2])
+      await call({
+        action: 'settings',
+        version,
+        config: {
+          ...config,
+          seller: {
+            ...config.seller,
+            name: 'Ganesh Sarees',
+            state: '27',
+            gstin: '27AAPFU0939F1ZV',
+          },
+        },
+      });
+    const made = await book();
+    expect(made.units).toEqual([
+      {
+        code: 'MAIN',
+        legal_name: 'Ganesh Sarees',
+        gstin: '27AAPFU0939F1ZV',
+        state_code: '27',
+        gst_scheme: 'regular',
+      },
+    ]);
+    expect(made.sites).toEqual([
+      { code: 'SHOP1', kind: 'store_coco', state_code: '27' },
+    ]);
+    expect(made.accounts).toBeGreaterThan(10);
+    expect(made.series.map((s) => s.doc_type)).toEqual([
+      'credit_note',
+      'pos_bill',
     ]);
   });
 });

@@ -262,7 +262,8 @@ export function ErpSetup({ org }: { org: string }) {
       accountRequest(`/api/me/erp/${encodeURIComponent(org)}`, 'POST', body),
     [org],
   );
-  const refresh = useCallback(async () => {
+  const provisioned = useRef(false);
+  const refresh = useCallback(async (): Promise<void> => {
     try {
       const data = (await call({ action: 'view' })) as Omit<View, 'sites'> & {
         sites: Site[];
@@ -276,6 +277,19 @@ export function ErpSetup({ org }: { org: string }) {
         vendors: [],
         accounts: [],
       }).catch(() => undefined);
+      // One book: a shop with seller details on its bills gets its company
+      // and store made once, instead of typing them again here.
+      if (
+        !data.units.length &&
+        (data.role === 'owner' || data.role === 'admin') &&
+        !provisioned.current
+      ) {
+        provisioned.current = true;
+        const made = (await call({ action: 'provision' }).catch(
+          () => null,
+        )) as { status?: string } | null;
+        if (made?.status === 'created') return refresh();
+      }
       const unitCodes = new Map(data.units.map((u) => [u.id, u.code]));
       setView({
         ...data,

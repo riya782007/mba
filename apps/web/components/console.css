@@ -2167,3 +2167,136 @@
 .nej .erpImport [role='region'][tabindex='-1'] {
   scroll-margin-top: 6rem;
 }
+
+/* Plan and billing: reminders, pause, printable receipt and agreement */
+.planReminders {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.planReminder {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: 12px;
+  font-weight: 600;
+}
+a.planInvoice {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.planPauseForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+}
+.planPauseForm label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+.planDoc {
+  max-width: 820px;
+  margin: 0 auto;
+}
+.planDocBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.planDocPaper {
+  padding: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: #1c1917;
+}
+.planDocPaper header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-bottom: 2px solid #1c1917;
+  padding-bottom: 0.8rem;
+  margin-bottom: 1.2rem;
+}
+.planDocPaper h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+.planDocPaper h2 {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #57534e;
+  margin: 1.2rem 0 0.4rem;
+}
+.planDocParties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+.planDocParties p {
+  margin: 0;
+  line-height: 1.6;
+}
+.planDocPaper table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.4rem 0 1rem;
+}
+.planDocPaper th,
+.planDocPaper td {
+  padding: 0.55rem 0.4rem;
+  border-bottom: 1px solid #e7e5e4;
+  text-align: left;
+  vertical-align: top;
+}
+.planDocPaper .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.planDocPaper tfoot th,
+.planDocPaper tfoot td {
+  border-bottom: 0;
+  border-top: 2px solid #1c1917;
+}
+.planDocTerms {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0.6rem 1rem;
+  margin: 0 0 1rem;
+}
+.planDocTerms dt {
+  font-weight: 700;
+}
+.planDocTerms dd {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .planDocParties,
+  .planDocTerms {
+    grid-template-columns: 1fr;
+  }
+  .planDocPaper {
+    padding: 1.1rem;
+  }
+}
+@media print {
+  .planDocBar,
+  .newvora-corner,
+  .expert-help {
+    display: none !important;
+  }
+  .planDoc {
+    max-width: none;
+  }
+  .planDocPaper {
+    border: 0;
+    padding: 0;
+  }
+}

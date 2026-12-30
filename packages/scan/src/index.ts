@@ -454,3 +454,5 @@ export function newCode(device: string) {
   const r = codeSeq.toString(36).toUpperCase().padStart(2, '0');
   return 'R' + device.slice(1, 3) + t + r;
 }
+
+export * from './learn';

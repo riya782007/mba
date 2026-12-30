@@ -9,6 +9,8 @@ import { useEffect, useState } from 'react';
 
 import { accountRequest } from './account/client';
 import { ExpertHelp } from './expert-help';
+import { PAID, receiptNumber } from './plan-document';
+import { PlanPause, PlanReminders } from './plan-self-serve';
 
 const money = (paise: number) =>
   format({ currency: 'INR', amountMinor: BigInt(paise) });
@@ -24,6 +26,7 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
   const [shop, setShop] = useState('');
   const [data, setData] = useState<BillingView>();
   const [error, setError] = useState(false);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -66,7 +69,7 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
     return () => {
       current = false;
     };
-  }, [shop]);
+  }, [shop, tick]);
   const date = (iso: string | null) =>
     iso
       ? new Date(iso).toLocaleDateString(locale === 'hi' ? 'hi-IN' : 'en-IN', {
@@ -197,6 +200,7 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
         </a>
       </header>
 
+      <PlanReminders data={data} date={(iso) => date(iso)} />
       <div className="planGrid">
         <section className="planCard" aria-labelledby="plan-now">
           <h2 id="plan-now">{bi('Your plan now', 'आपका मौजूदा प्लान')}</h2>
@@ -290,11 +294,21 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
                       <td>
                         {paymentWord[x.status] ?? x.status}
                         {x.method !== 'razorpay' && ` · ${t(x.method)}`}
-                        {x.invoice && (
-                          <span className="planInvoice">
+                        {PAID.has(x.status) && (
+                          <a
+                            className="planInvoice"
+                            href={
+                              '/' +
+                              locale +
+                              '/account/plan/receipt?shop=' +
+                              encodeURIComponent(shop) +
+                              '&id=' +
+                              x.id
+                            }
+                          >
                             {bi(' · Receipt ', ' · रसीद ')}
-                            {x.invoice}
-                          </span>
+                            {receiptNumber(x)}
+                          </a>
                         )}
                       </td>
                     </tr>
@@ -329,11 +343,28 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
             </p>
           )}
           <p className="planLinks">
+            {s.owner && (
+              <a
+                href={
+                  '/' +
+                  locale +
+                  '/account/plan/agreement?shop=' +
+                  encodeURIComponent(shop)
+                }
+              >
+                {bi('Print the agreement', 'समझौता प्रिंट करें')}
+              </a>
+            )}
             <a href="/terms">{bi('Terms of service', 'सेवा की शर्तें')}</a>
             <a href="/privacy">{bi('Privacy policy', 'गोपनीयता नीति')}</a>
             <a href="/refunds">{bi('Refund policy', 'रिफंड नीति')}</a>
           </p>
         </section>
+        <PlanPause
+          data={data}
+          date={(iso) => date(iso)}
+          reload={() => setTick((n) => n + 1)}
+        />
       </div>
       <ExpertHelp topic="billing" compact />
     </main>
