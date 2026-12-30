@@ -20,6 +20,10 @@
     {
       "path": "/v1/jobs/website-domains",
       "schedule": "30 0 * * *"
+    },
+    {
+      "path": "/v1/jobs/plan-resume",
+      "schedule": "45 0 * * *"
     }
   ]
 }

@@ -9,6 +9,8 @@ import {
   type Feature,
   feature,
   membership,
+  type OwnerPlan,
+  ownerPlan,
   result,
   type StartShop,
   startShop,
@@ -41,6 +43,7 @@ import {
 } from './account-routes';
 import * as whatsappInbox from './erp-whatsapp-inbox';
 import { AccountProblem, ZodValidationPipe } from './errors';
+import { duePauses, ownerPrepare } from './plan-owner';
 import { assertFeature } from './plans';
 import { prepare, receive, type Remote } from './razorpay';
 import {
@@ -58,6 +61,7 @@ import {
   trial,
 } from './shop';
 import { billingPage } from './shop-billing';
+import { equal } from './website-core';
 export const databaseToken = Symbol('databaseProbe');
 type Database = ReturnType<typeof createDatabase>;
 @Controller('me')
@@ -189,14 +193,35 @@ export class ConsoleController {
   ) {
     return this.submit(req, x);
   }
-  private async submit(req: AccountRequest, x: Command | Checkout) {
+  // The shop owner's own pause and resume, from Plan and billing.
+  @Post('plan-action') @HttpCode(200) planAction(
+    @Req() req: AccountRequest,
+    @Body(new ZodValidationPipe(ownerPlan)) x: OwnerPlan,
+  ) {
+    return this.submit(req, x, true);
+  }
+  private async submit(
+    req: AccountRequest,
+    x: Command | Checkout | OwnerPlan,
+    self = false,
+  ) {
     const key = z.uuid().safeParse(req.headers['idempotency-key']);
     if (!key.success) throw new AccountProblem(400, 'IDEMPOTENCY_KEY_REQUIRED');
     const digest = createHash('sha256').update(JSON.stringify(x)).digest('hex');
     const pending = await this.run(req, async (c) => {
       const { tx, user, platform } = c;
       let owner = false;
-      if ('action' in x) await staff(c);
+      if (self) {
+        const mineShop = (x as OwnerPlan).shop;
+        owner = await inShop(c, mineShop, async () => {
+          await member(c, mineShop, true);
+          const mine = await tx.execute(
+            sql`select 1 from org_member where user_id=${user} and role='owner'`,
+          );
+          if (!mine.rowCount) throw new AccountProblem(403, 'FORBIDDEN');
+          return true;
+        });
+      } else if ('action' in x) await staff(c);
       else
         owner = await inShop(c, x.shop, async () => {
           const allowed = await tx.execute(
@@ -224,14 +249,21 @@ export class ConsoleController {
         return result.parse(existing.response_body);
       }
       // The owner's tick on the plans page, kept once per checkout with the shop's own records.
-      if (!('action' in x) && owner)
+      if (!self && !('action' in x) && owner)
         await inShop(c, x.shop, () =>
           audit(c, 'terms.accept', x.shop, { version: x.terms }, x.shop),
         );
-      const op =
-        'action' in x && x.action !== 'pause' && x.action !== 'change'
-          ? await local(c, x)
-          : await prepare(c, x);
+      const op = self
+        ? await ownerPrepare(c, x as OwnerPlan)
+        : 'action' in x && x.action !== 'pause' && x.action !== 'change'
+          ? await local(
+              c,
+              x as Exclude<Command, { action: 'pause' | 'change' }>,
+            )
+          : await prepare(
+              c,
+              x as Checkout | Extract<Command, { action: 'pause' | 'change' }>,
+            );
       const remote = 'send' in op;
       await tx.execute(
         sql`insert into idempotency_record(org_id,user_id,key,request_hash,response_status,response_body)values(${platform},${user},${key.data},${digest},${remote ? 202 : 200},${JSON.stringify(remote ? {} : op)}::jsonb)`,
@@ -269,5 +301,40 @@ export class Webhooks {
   @HttpCode(200)
   whatsapp(@Req() req: RawBodyRequest<FastifyRequest>) {
     return whatsappInbox.receive(this.db, req);
+  }
+}
+// Vercel Cron, once a day: resumes plans whose chosen pause has ended.
+// https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs
+@Controller('jobs')
+export class PlanJobs {
+  constructor(@Inject(databaseToken) private readonly db: Database) {}
+  @Get('plan-resume')
+  @HttpCode(200)
+  async resume(@Req() req: FastifyRequest) {
+    const secret = process.env.CRON_SECRET;
+    if (
+      !secret ||
+      secret.length < 16 ||
+      !equal(req.headers.authorization ?? '', 'Bearer ' + secret)
+    )
+      throw new AccountProblem(403, 'FORBIDDEN');
+    const platform = platformId();
+    const scope = { orgId: platform, userId: platform };
+    const due = await this.db.withTenant(scope, (tx) =>
+      duePauses({ tx, user: platform, platform, request: v7() }),
+    );
+    let resumed = 0;
+    for (const d of due) {
+      try {
+        const r = await d.remote.send();
+        await this.db.withTenant(scope, (tx) =>
+          d.remote.complete({ tx, user: platform, platform, request: v7() }, r),
+        );
+        resumed++;
+      } catch {
+        // Left paused; tomorrow's run tries again and the owner can resume.
+      }
+    }
+    return { due: due.length, resumed };
   }
 }

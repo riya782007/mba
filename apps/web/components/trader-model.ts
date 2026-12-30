@@ -8,6 +8,8 @@ export const NEWVORA_CONTACT = {
   emailHref:
     'mailto:riya@newvora.in?subject=Custom%20AI%20%26%20Automation%20for%20My%20Jewellery%20Business',
   bookingHref: 'https://calendly.com/ry342315/30min',
+  whatsappHref: 'https://wa.me/918377062790',
+  address: '13-I Pocket 4, Mayur Vihar Phase 3, Delhi 110096',
   siteHref: 'https://getnewvora.com',
   customHref:
     'mailto:riya@newvora.in?subject=Customisation%20request%20for%20my%20shop',
@@ -76,6 +78,14 @@ export const PACKAGE_TIERS = [
     priceNetInr: listPrices.labels / 100,
     title: ['Label Studio', 'लेबल स्टूडियो'],
     task: ['Print labels', 'लेबल छापें'],
+    who: [
+      'Wholesalers who get many supplier bills and still write or stick tags by hand.',
+      'वे थोक व्यापारी जिनके पास बहुत सप्लायर बिल आते हैं और जो अभी हाथ से टैग लगाते हैं।',
+    ],
+    payback: [
+      'A purchase bill becomes printed stickers in about a minute instead of about 35 by hand. At 10 bills a week that is about 25 hours a month.',
+      'एक खरीद बिल हाथ से लगभग 35 मिनट की जगह करीब एक मिनट में स्टिकर बन जाता है। हफ़्ते में 10 बिल पर महीने में लगभग 25 घंटे बचते हैं।',
+    ],
     features: [
       ['Read purchase photos and review rows', 'खरीद की फ़ोटो पढ़ें और पंक्तियाँ जाँचें'],
       ['Print QR or barcode stickers', 'QR या बारकोड स्टिकर छापें'],
@@ -90,6 +100,14 @@ export const PACKAGE_TIERS = [
     priceNetInr: listPrices.labels_billing / 100,
     title: ['Sales Counter', 'बिक्री काउंटर'],
     task: ['Bill by scan', 'स्कैन से बिल'],
+    who: [
+      'Counters making 5 or more bills a day, retail or wholesale, often on WhatsApp orders.',
+      'रोज़ 5 या अधिक बिल बनाने वाले काउंटर, रिटेल या थोक, अक्सर WhatsApp ऑर्डर पर।',
+    ],
+    payback: [
+      'Scanning saves about 2½ minutes a bill and stops typing mistakes in rates. At 20 bills a day that is about 22 hours a month.',
+      'स्कैन से हर बिल पर लगभग ढाई मिनट बचते हैं और रेट टाइप करने की गलतियाँ रुकती हैं। रोज़ 20 बिल पर महीने में लगभग 22 घंटे।',
+    ],
     features: [
       ['Everything in Label Studio', 'लेबल स्टूडियो की सभी सुविधाएँ'],
       [
@@ -107,6 +125,14 @@ export const PACKAGE_TIERS = [
     priceNetInr: listPrices.combo / 100,
     title: ['Stock & Counter', 'स्टॉक और काउंटर'],
     task: ['Track every rack', 'रैक का हिसाब'],
+    who: [
+      'Shops with many designs, racks and staff, where stock goes missing or counts never match.',
+      'बहुत डिज़ाइन, रैक और स्टाफ वाली दुकानें, जहाँ माल कम होता है या गिनती मेल नहीं खाती।',
+    ],
+    payback: [
+      'Every sale takes stock off the right rack, so gaps show the same day. Stopping even 1% leakage on ₹35,000 a day of sales is about ₹9,000 a month.',
+      'हर बिक्री सही रैक से स्टॉक घटाती है, इसलिए कमी उसी दिन दिखती है। रोज़ ₹35,000 की बिक्री पर 1% नुकसान रोकना भी लगभग ₹9,000 महीना है।',
+    ],
     features: [
       ['Everything in Sales Counter', 'बिक्री काउंटर की सभी सुविधाएँ'],
       ['Design catalogue and rack balances', 'डिज़ाइन कैटलॉग और रैक में शेष माल'],
@@ -123,6 +149,14 @@ export const ERP_TIERS = [
     priceNetInr: listPrices.erp / 100,
     title: ['ERP', 'ERP'],
     task: ['Manage stores', 'स्टोर प्रबंधन'],
+    who: [
+      'Brands and multi-store businesses that already have labels and need purchases, transfers, GST returns and books.',
+      'वे ब्रांड और कई स्टोर वाले कारोबार जिनके पास लेबल हैं और जिन्हें खरीद, ट्रांसफ़र, GST रिटर्न और खाते चाहिए।',
+    ],
+    payback: [
+      'Purchases, stock, GST returns and accounts in one book, so month-end needs no copying between software.',
+      'खरीद, स्टॉक, GST रिटर्न और खाते एक ही बही में, इसलिए महीने के अंत में सॉफ़्टवेयर के बीच कॉपी नहीं करनी पड़ती।',
+    ],
     features: [
       ['ERP counter, purchases and transfers', 'ERP काउंटर, खरीद और ट्रांसफ़र'],
       [
@@ -140,6 +174,14 @@ export const ERP_TIERS = [
     priceNetInr: listPrices.erp_suite / 100,
     title: ['Jewellery Suite', 'ज्वेलरी सुइट'],
     task: ['Run the full shop', 'पूरी दुकान चलाएँ'],
+    who: [
+      'Established wholesalers with a second branch, manufacturers, and D2C, lab-grown or export brands.',
+      'दूसरी शाखा वाले पुराने थोक व्यापारी, निर्माता, और D2C, लैब-ग्रोन या एक्सपोर्ट ब्रांड।',
+    ],
+    payback: [
+      'Labels, counter, stock and books together, with staff reports and customer history for every branch. Replaces two or three separate tools.',
+      'लेबल, काउंटर, स्टॉक और खाते साथ में, हर शाखा की स्टाफ रिपोर्ट और ग्राहक इतिहास के साथ। दो-तीन अलग टूल की जगह।',
+    ],
     features: [
       ['Stock & Counter plus ERP', 'स्टॉक और काउंटर के साथ ERP'],
       ['Purchase planning and branch transfers', 'खरीद योजना और शाखा ट्रांसफ़र'],

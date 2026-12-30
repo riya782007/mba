@@ -22,7 +22,7 @@ const id = z.uuid(),
 const shop = { shop: id };
 const tier = code.exclude(['website', 'build']);
 /** The terms a shop owner agrees to when paying. Bump it whenever the Terms page changes. */
-export const TERMS_VERSION = '2026-12-26';
+export const TERMS_VERSION = '2026-12-30';
 export const checkout = z.strictObject({
   ...shop,
   code,
@@ -104,6 +104,30 @@ export const command = z.discriminatedUnion('action', [
   }),
 ]);
 export type Command = z.infer<typeof command>;
+/** A shop can pause its own plan for at most this many days in any 365. */
+export const PAUSE_DAYS_PER_YEAR = 90;
+/** What the shop owner can do to their own plan from Plan and billing. */
+export const ownerPlan = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('pause'),
+    ...shop,
+    id,
+    version,
+    days: z.int().min(7).max(PAUSE_DAYS_PER_YEAR),
+  }),
+  z.strictObject({ action: z.literal('resume'), ...shop, id, version }),
+]);
+export type OwnerPlan = z.infer<typeof ownerPlan>;
+export const reminderKind = z.enum([
+  'trial_ending',
+  'trial_ended',
+  'renewal',
+  'pay_manual',
+  'payment_failed',
+  'paused',
+  'resuming',
+]);
+export type ReminderKind = z.infer<typeof reminderKind>;
 export type Checkout = z.infer<typeof checkout>;
 export type Feature = z.infer<typeof feature>;
 export type Code = z.infer<typeof code>;
@@ -169,8 +193,45 @@ export const billingView = z.object({
       next: code.nullable(),
       invoice: z.string().nullable(),
       date: z.string(),
+      version: version.optional(),
     }),
   ),
+  /** Timely notes for the owner: trial end, renewals, failed payments, pauses. */
+  reminders: z
+    .array(
+      z.object({
+        kind: reminderKind,
+        date: z.string(),
+        amount: z.int().optional(),
+        code: code.optional(),
+      }),
+    )
+    .default([]),
+  /** Self-serve pause allowance over the last 365 days. */
+  pause: z
+    .object({
+      used: z.int(),
+      left: z.int(),
+      resumeAt: z.string().nullable(),
+    })
+    .default({ used: 0, left: PAUSE_DAYS_PER_YEAR, resumeAt: null }),
+  /** Who issues Newvora's receipts and invoices, and who they are made out to. */
+  seller: z
+    .object({
+      name: z.string(),
+      address: z.string(),
+      gstin: z.string().nullable(),
+      email: z.string(),
+      phone: z.string(),
+    })
+    .optional(),
+  buyer: z
+    .object({
+      name: z.string(),
+      address: z.string().nullable(),
+      gstin: z.string().nullable(),
+    })
+    .optional(),
   usage: z.array(z.object({ metric: z.string(), units: z.int() })),
   terms: z.object({
     current: z.string(),

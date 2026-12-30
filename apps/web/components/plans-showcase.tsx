@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../lib/sfx';
+import { SetupEstimator } from './setup-estimator';
 import { CORE_PLANS, NEWVORA_CONTACT } from './trader-model';
 
 type MembershipData = z.infer<typeof membership>;
@@ -249,6 +250,14 @@ export function PlansShowcase({
                   {rate(current.code)} + {paise(price.amount - price.net)} GST
                 </small>
               )}
+              <p className="fit-who">
+                <b>{bi('Who it is for: ', 'किसके लिए: ')}</b>
+                {bi(current.who[0], current.who[1])}
+              </p>
+              <p className="fit-payback">
+                <b>{bi('What you get back: ', 'आपको क्या मिलता है: ')}</b>
+                {bi(current.payback[0], current.payback[1])}
+              </p>
               <ul>
                 {current.features.map((f) => (
                   <li key={f[0]}>{bi(f[0], f[1])}</li>
@@ -420,6 +429,10 @@ export function PlansShowcase({
               </div>
             </section>
           )}
+          <SetupEstimator
+            shopName={shop.name}
+            websiteInr={build ? Math.round(build.net / 100) : undefined}
+          />
         </>
       )}
     </main>
