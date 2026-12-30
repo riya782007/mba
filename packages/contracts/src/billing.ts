@@ -11,6 +11,12 @@ const positive = amount.positive();
 const pct = z.int().min(0).max(10000);
 const version = z.int().nonnegative();
 const ref = { id, version };
+// A customer's short code, typed and printed in place of the name.
+const customerCode = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9-]{0,12}$/);
 const party = {
   name,
   phone: z
@@ -74,6 +80,8 @@ export const billingSettings = z.strictObject({
       divisor: z.int().min(1).max(1000),
       // Leave the GST lines off the estimate.
       hideGst: z.boolean(),
+      // The customer's short code in place of their name and address.
+      customerCode: z.boolean().optional(),
     })
     .optional(),
   // Kachha book lock for the "both" style. The code is kept only as a
@@ -152,7 +160,16 @@ export const billingCommand = z.discriminatedUnion('action', [
     query: text.optional(),
   }),
   z.strictObject({ ...action('settings'), version, config: billingSettings }),
-  z.strictObject({ ...action('customer'), ...party }),
+  z.strictObject({
+    ...action('customer'),
+    ...party,
+    code: customerCode.default(''),
+  }),
+  z.strictObject({
+    ...action('customerCode'),
+    customer: id,
+    code: customerCode,
+  }),
   z.strictObject({
     ...action('save'),
     kind: z.enum(['cash', 'gst', 'estimate', 'order', 'openReturn']),

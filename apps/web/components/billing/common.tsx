@@ -130,12 +130,48 @@ export function Customer({
         <option value="">{t('walk')}</option>
         {v.customers.map((c) => (
           <option key={c.id} value={c.id}>
+            {c.code ? c.code + ' · ' : ''}
             {c.name}
             {c.phone ? ' · ' + c.phone : ''}
           </option>
         ))}
       </select>
     </label>
+  );
+}
+/** Sets or clears one customer's short code. */
+export function CustomerCode({
+  customer,
+  run,
+}: {
+  customer: BillingView['customers'][number];
+  run: Run;
+}) {
+  const t = useTranslations('pos');
+  const [code, setCode] = useState(customer.code ?? '');
+  const valid = /^[A-Za-z0-9-]{0,12}$/.test(code);
+  return (
+    <form
+      className="fields"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run({ action: 'customerCode', customer: customer.id, code });
+      }}
+    >
+      <label>
+        {t('customerCode')}
+        <input
+          value={code}
+          maxLength={12}
+          autoCapitalize="characters"
+          aria-invalid={!valid}
+          onChange={(e) => setCode(e.target.value.toUpperCase())}
+        />
+      </label>
+      <button type="submit" disabled={!valid || code === (customer.code ?? '')}>
+        {t('saveCode')}
+      </button>
+    </form>
   );
 }
 export function methodOptions(v: BillingView) {
@@ -192,6 +228,15 @@ export function BuyerForm({
       }}
     >
       <PartyFields />
+      <label>
+        {t('customerCode')}
+        <input
+          name="code"
+          maxLength={12}
+          pattern="[A-Za-z0-9\-]{0,12}"
+          autoCapitalize="characters"
+        />
+      </label>
       <button className="primary">{t('addCustomer')}</button>
     </form>
   );

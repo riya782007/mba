@@ -88,7 +88,7 @@ export class BillingBook {
       actions.some((a) => ['sell', 'estimate', 'receive', 'credit'].includes(a))
         ? (
             await tx.execute<Party>(
-              sql`select id,name,phone,address,gstin,state from billing_customer order by name`,
+              sql`select id,name,phone,address,gstin,state,code from billing_customer order by name`,
             )
           ).rows
         : [];
@@ -96,7 +96,7 @@ export class BillingBook {
       ? (
           await tx.execute<DocumentRow>(sql`${docsSql} where (${x.before ?? null}::uuid is null or b.id<${x.before ?? null}::uuid)
  and (${!hidesKachha(this.s)} or b.kind<>'estimate')
- and (${!search} or position(lower(${search}) in lower(concat_ws(' ',b.number,b.snapshot#>>'{buyer,name}',b.snapshot#>>'{buyer,phone}',b.total::numeric/100)))>0)
+ and (${!search} or position(lower(${search}) in lower(concat_ws(' ',b.number,b.snapshot#>>'{buyer,name}',b.snapshot#>>'{buyer,phone}',b.snapshot#>>'{buyer,code}',b.total::numeric/100)))>0)
  order by b.id desc limit 100`)
         ).rows
       : [];
@@ -201,7 +201,7 @@ export class BillingBook {
     return (
       (
         await this.s.tx.execute<Party>(
-          sql`select id,name,phone,gstin,address,state from billing_customer where id=${customer}`,
+          sql`select id,name,phone,gstin,address,state,code from billing_customer where id=${customer}`,
         )
       ).rows[0] ?? fail('INVALID_CUSTOMER')
     );
@@ -824,9 +824,22 @@ export class BillingBook {
         if (x.gstin && (!x.state || !x.gstin.startsWith(x.state)))
           fail('GST_DETAILS');
         await tx.execute(
-          sql`insert into billing_customer(id,org_id,created_by,name,phone,address,state,gstin)values(${id},${org},${user},${x.name},${x.phone},${x.address},${x.state},${x.gstin})`,
+          sql`insert into billing_customer(id,org_id,created_by,name,phone,address,state,gstin,code)values(${id},${org},${user},${x.name},${x.phone},${x.address},${x.state},${x.gstin},${x.code})`,
         );
         return { id };
+      }
+      case 'customerCode': {
+        if (
+          !(['sell', 'estimate', 'receive'] as const).some((a) =>
+            this.s.actions.includes(a),
+          )
+        )
+          fail('FORBIDDEN', 403);
+        const r = await tx.execute(
+          sql`update billing_customer set code=${x.code},version=version+1,updated_at=now(),updated_by=${user} where id=${x.customer} returning id`,
+        );
+        if (!r.rows.length) fail('INVALID_CUSTOMER');
+        return { id: x.customer };
       }
       case 'receive':
         return this.receive(x);

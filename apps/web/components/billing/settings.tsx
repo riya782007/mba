@@ -181,7 +181,8 @@ export function Settings({
             style === 'pakka' ||
             (!estimatePrint.initials &&
               estimatePrint.divisor === 1 &&
-              !estimatePrint.hideGst)
+              !estimatePrint.hideGst &&
+              !estimatePrint.customerCode)
               ? undefined
               : estimatePrint,
           scanPatterns,
@@ -943,6 +944,25 @@ export function Settings({
                       }
                     />
                     {t('estimateHideGst')}
+                  </label>
+                  <label
+                    style={{
+                      display: 'flex',
+                      gap: '8px',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!!estimatePrint.customerCode}
+                      onChange={(e) =>
+                        setEstimatePrint({
+                          ...estimatePrint,
+                          customerCode: e.target.checked,
+                        })
+                      }
+                    />
+                    {t('estimateCustomerCode')}
                   </label>
                 </div>
                 <small>{t('estimateStored')}</small>

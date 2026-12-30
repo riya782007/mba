@@ -1885,6 +1885,32 @@ describe('authenticated account API', () => {
         (await tx.execute(sql`select kind from bill order by kind`)).rows,
       ).toEqual([{ kind: 'cash' }, { kind: 'estimate' }]);
     });
+    // Customers carry short codes, unique per shop, set when added or later.
+    const ramesh = await call({
+      action: 'customer',
+      name: 'Ramesh Kumar',
+      code: 'rk7',
+    });
+    const second = await call({ action: 'customer', name: 'Sita Devi' });
+    expect(
+      (
+        await send({
+          action: 'customerCode',
+          customer: second.id,
+          code: 'RK7',
+        })
+      ).json(),
+    ).toMatchObject({ code: 'DUPLICATE' });
+    await call({ action: 'customerCode', customer: second.id, code: 'SD2' });
+    const coded = (await call(view)).customers;
+    expect(
+      coded.map((c: { id: string; code: string }) => [c.id, c.code]),
+    ).toEqual(
+      expect.arrayContaining([
+        [ramesh.id, 'RK7'],
+        [second.id, 'SD2'],
+      ]),
+    );
   }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),

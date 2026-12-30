@@ -10,6 +10,7 @@ import { useState } from 'react';
 import {
   Amount,
   Customer,
+  CustomerCode,
   decimal,
   details,
   label,
@@ -845,6 +846,11 @@ export function Khata({ v, run }: { v: BillingView; run: Run }) {
             amount(0);
           }}
         />
+        {v.customers
+          .filter((c) => c.id === id)
+          .map((c) => (
+            <CustomerCode key={c.id} customer={c} run={run} />
+          ))}
         <div className="grand">
           <span>{t('balance')}</span>
           <strong>{rupees(balance)}</strong>

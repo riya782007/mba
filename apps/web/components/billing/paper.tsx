@@ -103,9 +103,15 @@ export function Paper({
           {t('source')} · {source.number}
         </p>
       )}
-      <p>
-        <b>{b?.name ?? t('walk')}</b> {b?.address} {b?.phone} {b?.gstin}
-      </p>
+      {plain?.customerCode && b?.code ? (
+        <p>
+          <b>{b.code}</b>
+        </p>
+      ) : (
+        <p>
+          <b>{b?.name ?? t('walk')}</b> {b?.address} {b?.phone} {b?.gstin}
+        </p>
+      )}
       {taxed && (
         <p>
           {t('place')} · {a.place || b?.state} · {t('reverse')}

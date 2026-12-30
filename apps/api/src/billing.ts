@@ -107,6 +107,7 @@ function permission(
           : 'sell';
     case 'edit':
     case 'customer':
+    case 'customerCode':
     case 'convert':
     case 'confirm':
       return null;
