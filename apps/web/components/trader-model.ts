@@ -1,3 +1,4 @@
+import { listPrices } from '@mba/contracts';
 export const NEWVORA_CONTACT = {
   founder: 'Riya',
   studio: 'Newvora',
@@ -44,11 +45,11 @@ export function computeTraderRoi(input: RoiInput): RoiResult {
     hoursSavedPerMonth * 300 + leakageSavedInr,
   );
   const paybackMultiple5k = Math.max(
-    1,
+    0,
     Math.round((totalMonthlyValueInr / 5000) * 10) / 10,
   );
   const paybackMultiple8k = Math.max(
-    1,
+    0,
     Math.round((totalMonthlyValueInr / 8000) * 10) / 10,
   );
 
@@ -69,119 +70,87 @@ export function computeTraderRoi(input: RoiInput): RoiResult {
   };
 }
 
-export type PackageSpec = {
-  code: 'labels' | 'labels_billing' | 'combo';
-  priceNetInr: number;
-  badgeEn: string;
-  badgeHi: string;
-  titleEn: string;
-  titleHi: string;
-  ratioEn: string;
-  ratioHi: string;
-  summaryEn: string;
-  summaryHi: string;
-  chainNoteEn: string;
-  chainNoteHi: string;
-  features: readonly { en: string; hi: string }[];
-  featured?: boolean;
-};
-
-export const PACKAGE_TIERS: readonly PackageSpec[] = [
+export const PACKAGE_TIERS = [
   {
     code: 'labels',
-    priceNetInr: 2000,
-    badgeEn: 'Starter · P1',
-    badgeHi: 'स्टार्टर · P1',
-    titleEn: 'AI Purchase -> Barcode Labels',
-    titleHi: 'AI खरीद बिल -> बारकोड लेबल',
-    ratioEn: '40% capture · 35% lines · 25% print',
-    ratioHi: '40% फोटो · 35% पंक्तियाँ · 25% प्रिंट',
-    summaryEn:
-      'Snap any handwritten or printed wholesale purchase bill and print encrypted-cost TSPL/PDF jewellery tags in under 60 seconds.',
-    summaryHi:
-      'किसी भी हाथ या छपे खरीद बिल की फोटो लें और 60 सेकंड में गुप्त लागत वाले TSPL/PDF ज्वेलरी स्टिकर प्रिंट करें।',
-    chainNoteEn: 'Every printed sticker is ready to scan later in Billing POS.',
-    chainNoteHi: 'हर छपा स्टिकर आगे बिलिंग POS में तुरंत स्कैन के लिए तैयार रहता है।',
+    priceNetInr: listPrices.labels / 100,
+    title: ['Label Studio', 'लेबल स्टूडियो'],
+    task: ['Print labels', 'लेबल छापें'],
     features: [
-      {
-        en: 'Multi-provider AI bill reading + proofreading pass',
-        hi: 'मल्टी-प्रोवाइडर AI बिल रीडिंग और क्रॉस-चेक',
-      },
-      {
-        en: '3-tier printer stack: Browser PDF, Direct USB Serial & QZ Tray',
-        hi: '3-लेयर प्रिंटिंग: ब्राउज़र PDF, USB सीरियल व QZ Tray',
-      },
-      {
-        en: 'Ciphered purchase cost codes + pack/dozen math',
-        hi: 'गुप्त खरीद कोड + पैकेट/दर्जन ऑटो गणित',
-      },
+      ['Read purchase photos and review rows', 'खरीद की फ़ोटो पढ़ें और पंक्तियाँ जाँचें'],
+      ['Print QR or barcode stickers', 'QR या बारकोड स्टिकर छापें'],
+      [
+        'Set up each printer and resume batches',
+        'हर प्रिंटर का सेटअप और बाकी स्टिकर दोबारा प्रिंट',
+      ],
     ],
   },
   {
     code: 'labels_billing',
-    priceNetInr: 5000,
-    badgeEn: 'Most Popular · P1 + P2',
-    badgeHi: 'सबसे लोकप्रिय · P1 + P2',
-    titleEn: 'AI Labels + Counter Billing POS',
-    titleHi: 'AI लेबल + काउंटर बिलिंग POS',
-    ratioEn: '62% live cart & totals · 38% scan & tender',
-    ratioHi: '62% बिल कार्ट व टोटल · 38% स्कैन व भुगतान',
-    summaryEn:
-      'Full Vyapar/Busy-grade counter billing with barcode scan speed, GST/Estimate conversion, Khata receipts, and staff discount-leak audit.',
-    summaryHi:
-      'बारकोड स्कैन स्पीड, GST/कच्चा एस्टीमेट कन्वर्ज़न, खाता बकाया और स्टाफ छूट ऑडिट के साथ पूरा POS काउंटर।',
-    chainNoteEn:
-      'AI stickers -> instant counter scan -> GST invoice + staff guard.',
-    chainNoteHi: 'AI स्टिकर -> तुरंत काउंटर स्कैन -> GST बिल + स्टाफ सुरक्षा।',
-    featured: true,
+    priceNetInr: listPrices.labels_billing / 100,
+    title: ['Sales Counter', 'बिक्री काउंटर'],
+    task: ['Bill by scan', 'स्कैन से बिल'],
     features: [
-      {
-        en: 'Everything in ₹2,000 AI Labels included',
-        hi: '₹2,000 AI लेबल की सभी सुविधाएँ शामिल',
-      },
-      {
-        en: 'Barcode/camera counter billing, GST + Estimates + Split UPI/Cash',
-        hi: 'बारकोड/कैमरा बिलिंग, GST + एस्टीमेट + स्प्लिट UPI/कैश',
-      },
-      {
-        en: 'Owner Audit & Discount-Leak Guard (≥10% discount flags + CSV)',
-        hi: 'मालिक ऑडिट और छूट नियंत्रण (10%+ छूट अलर्ट + CSV)',
-      },
+      ['Everything in Label Studio', 'लेबल स्टूडियो की सभी सुविधाएँ'],
+      [
+        'Scan old stickers and bill packs',
+        'पुराने स्टिकर स्कैन करें और पैक का बिल बनाएँ',
+      ],
+      [
+        'Estimates, GST bills, returns and khata',
+        'एस्टिमेट, GST बिल, वापसी और खाता',
+      ],
     ],
   },
   {
     code: 'combo',
-    priceNetInr: 8000,
-    badgeEn: 'Full Jewellery OS · P1 + P2 + P3',
-    badgeHi: 'संपूर्ण ज्वेलरी OS · P1 + P2 + P3',
-    titleEn: 'Complete Combo + Catalogue & Stock Ledger',
-    titleHi: 'पूर्ण कॉम्बो + कैटलॉग व स्टॉक लेज़र',
-    ratioEn: 'Real-time rack ledger + Vyapar/Excel 5-min onboarding',
-    ratioHi: 'लाइव रैक लेज़र + Vyapar/Excel 5-मिनट माइग्रेशन',
-    summaryEn:
-      'Connects every purchase paper, sticker print, counter sale, return, and rack count into one live gold-standard ledger.',
-    summaryHi:
-      'खरीद बिल, लेबल प्रिंट, बिक्री, वापसी और रैक गिनती को एक लाइव स्टॉक लेज़र में जोड़ता है।',
-    chainNoteEn:
-      'Unlocks live sync across Purchase -> Labels -> Inventory -> Billing -> Online Store.',
-    chainNoteHi: 'खरीद -> लेबल -> इन्वेंट्री -> बिलिंग -> ऑनलाइन स्टोर का लाइव सिंक।',
+    priceNetInr: listPrices.combo / 100,
+    title: ['Stock & Counter', 'स्टॉक और काउंटर'],
+    task: ['Track every rack', 'रैक का हिसाब'],
     features: [
-      {
-        en: 'Everything in ₹5,000 Labels + Billing included',
-        hi: '₹5,000 लेबल + बिलिंग की सभी सुविधाएँ शामिल',
-      },
-      {
-        en: '5-minute Vyapar / Busy / Excel column auto-migration wizard',
-        hi: '5-मिनट Vyapar / Busy / Excel कॉलम ऑटो-माइग्रेशन विज़ार्ड',
-      },
-      {
-        en: 'Rack-wise stock alerts, dead/fast mover analytics & VIP margin tiers',
-        hi: 'रैक-वार स्टॉक अलर्ट, तेज़/धीमी चाल और VIP मार्जिन स्तर',
-      },
+      ['Everything in Sales Counter', 'बिक्री काउंटर की सभी सुविधाएँ'],
+      ['Design catalogue and rack balances', 'डिज़ाइन कैटलॉग और रैक में शेष माल'],
+      [
+        'Stock import, movement history and pricing',
+        'स्टॉक इम्पोर्ट, मूवमेंट और दाम तय करें',
+      ],
     ],
   },
-];
-
+] as const;
+export const ERP_TIERS = [
+  {
+    code: 'erp',
+    priceNetInr: listPrices.erp / 100,
+    title: ['ERP', 'ERP'],
+    task: ['Manage stores', 'स्टोर प्रबंधन'],
+    features: [
+      ['ERP counter, purchases and transfers', 'ERP काउंटर, खरीद और ट्रांसफ़र'],
+      [
+        'Customers, staff sales and connected inbox',
+        'ग्राहक, स्टाफ बिक्री और जुड़ा इनबॉक्स',
+      ],
+      [
+        'Standalone ERP without Label Studio or shop modules',
+        'सिर्फ़ ERP, लेबल स्टूडियो और अलग दुकान मॉड्यूल शामिल नहीं',
+      ],
+    ],
+  },
+  {
+    code: 'erp_suite',
+    priceNetInr: listPrices.erp_suite / 100,
+    title: ['Jewellery Suite', 'ज्वेलरी सुइट'],
+    task: ['Run the full shop', 'पूरी दुकान चलाएँ'],
+    features: [
+      ['Stock & Counter plus ERP', 'स्टॉक और काउंटर के साथ ERP'],
+      ['Purchase planning and branch transfers', 'खरीद योजना और शाखा ट्रांसफ़र'],
+      [
+        'Staff reports, shopper history and connected inbox',
+        'स्टाफ रिपोर्ट, ग्राहक इतिहास और जुड़ा इनबॉक्स',
+      ],
+    ],
+  },
+] as const;
+export const CORE_PLANS = [...PACKAGE_TIERS, ...ERP_TIERS] as const;
 export const WORKFLOW_CHAIN = [
   {
     step: '01',
@@ -215,8 +184,8 @@ export const WORKFLOW_CHAIN = [
     feature: 'website_retail',
     titleEn: 'Retail + Wholesale Store',
     titleHi: 'रिटेल + होलसेल वेबसाइट',
-    detailEn: '7-day live preview -> ₹15k build + ₹2k/mo online orders',
-    detailHi: '7-दिन लाइव प्रीव्यू -> ₹15k सेटअप + ₹2k/माह ऑर्डर',
+    detailEn: 'Optional website with separate setup and monthly billing',
+    detailHi: 'वैकल्पिक वेबसाइट का अलग सेटअप और मासिक शुल्क',
     href: '/website',
   },
 ] as const;

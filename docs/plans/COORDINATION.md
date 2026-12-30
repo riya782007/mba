@@ -23,6 +23,10 @@ start or finish one.
 6. **Money and tax stay deterministic.** AI suggests; rules in
    `@mba/erp-core` compute and post.
 
+## Subscription choices
+
+Codex is aligning subscription access, quote display and upgrade timing on `feat/shop-plan-fit`. No migration or change to existing mandates.
+
 ## Supplier review
 
 Codex connected shop and ERP records with a read-only reconciliation view on `feat/shop-reconciliation`. No migration.

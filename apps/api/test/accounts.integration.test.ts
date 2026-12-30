@@ -9394,6 +9394,46 @@ describe('authenticated account API', () => {
     expect((await gate()).statusCode).toBe(200);
     vi.unstubAllEnvs();
   }, 60000);
+  it('versions untouched launch defaults once, preserving deliberate price changes', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    try {
+      const headers = bearer(identity.sub);
+      const actor = accountViewSchema.parse((await bootstrap(headers)).json());
+      await postgres.provisionAdmin(platform.orgId, actor.id);
+      await db.withTenant(
+        { userId: actor.id, orgId: platform.orgId },
+        async (tx) => {
+          for (const [code, version, net] of [
+            ['labels', 1, 200000],
+            ['website', 1, 200000],
+            ['website', 2, 350000],
+          ] as const) {
+            await tx.execute(
+              sql`insert into plan(id,org_id,created_by,code,version,net_paise) values(${randomUUID()},${platform.orgId},${actor.id},${code},${version},${net})`,
+            );
+          }
+        },
+      );
+      for (let i = 0; i < 2; i++) {
+        const result = dashboard.parse(
+          (
+            await app.inject({ method: 'GET', url: '/v1/me/console', headers })
+          ).json(),
+        );
+        expect(result.prices.find((p) => p.code === 'labels')).toMatchObject({
+          version: 2,
+          net: 300000,
+        });
+        expect(result.prices.find((p) => p.code === 'website')).toMatchObject({
+          version: 2,
+          net: 350000,
+        });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 30000);
   it('shows each shop its own plan, payments, usage and agreed terms', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId)
@@ -9540,7 +9580,7 @@ describe('authenticated account API', () => {
         event: string,
         eventId: string,
         created_at: number,
-        amount = 236000,
+        amount = 354000,
       ) => {
         const payload = JSON.stringify({
           event,

@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 
+import { listPrices, planTiming } from '@mba/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -113,4 +114,24 @@ it.each([
     else expect(check(10)).toThrow();
     expect(check(20)).toThrow();
   }
+});
+
+describe('Published subscriptions', () => {
+  it('covers each recurring base plan and keeps the store add-on independent', () => {
+    expect(listPrices.labels).toBe(300000);
+    expect(listPrices.erp_suite + listPrices.website).toBe(1500000);
+    expect(features.erp_suite).toEqual([...features.combo, 'erp']);
+    expect(features.website).toEqual(['website_retail', 'website_trade']);
+    expect(features.build).toEqual([]);
+  });
+  it('never loses a paid feature before renewal', () => {
+    expect(planTiming('combo', 'erp')).toBe('cycle_end');
+    expect(planTiming('erp', 'combo')).toBe('cycle_end');
+    expect(planTiming('erp_suite', 'combo')).toBe('cycle_end');
+    expect(planTiming('erp', 'erp_suite')).toBe('now');
+    expect(planTiming('labels', 'erp_suite')).toBe('now');
+    expect(planTiming('erp_suite', 'website')).toBeUndefined();
+    expect(planTiming('website', 'combo')).toBeUndefined();
+    expect(planTiming('labels', 'labels')).toBeUndefined();
+  });
 });

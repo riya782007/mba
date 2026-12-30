@@ -1,0 +1,163 @@
+.nej.plansHub {
+  width: min(1080px, 94vw);
+  gap: 1rem;
+}
+.plansHub .fit-heading,
+.plansHub .fit-online {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.plansHub .fit-heading h1,
+.plansHub .fit-detail h2,
+.plansHub .fit-online h2 {
+  margin: 0;
+  font-size: clamp(1.3em, 2.3vw, 1.85em);
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+}
+.plansHub .fit-heading span,
+.fit-online span {
+  font-size: 0.83em;
+  color: var(--gem);
+  font-weight: 650;
+}
+.fit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 0.7rem 1.15rem;
+  align-items: start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fit-list {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.nej .fit-list button {
+  justify-content: space-between;
+  gap: 0.45em;
+  padding: 0.65em 0.95em;
+  min-width: 0;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  transition: background 0.14s;
+}
+.nej .fit-list button[aria-pressed='true'] {
+  border-color: var(--gem);
+  background: var(--tint);
+  box-shadow: inset 4px 0 var(--gem);
+}
+.nej .fit-list button:hover {
+  border-color: var(--gem);
+}
+.fit-list button span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.fit-list small,
+.fit-detail small,
+.fit-online small {
+  display: block;
+  font-size: 0.81em;
+  color: var(--muted);
+  font-weight: 450;
+}
+.fit-detail,
+.fit-online {
+  background: var(--sheet);
+  padding: clamp(0.9rem, 2vw, 1.45rem);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  min-width: 0;
+}
+.fit-detail strong {
+  font-size: 1.4em;
+  color: var(--gem);
+}
+.fit-detail strong small {
+  display: inline;
+  font-size: 0.6em;
+}
+.fit-detail ul {
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  margin: 0.95em 0;
+}
+.fit-detail li:before {
+  content: '✓';
+  color: var(--gem);
+  font-weight: bold;
+  margin-right: 0.5em;
+}
+.fit-detail p,
+.fit-online p {
+  margin: 0.7em 0;
+  font-size: 0.92em;
+}
+.fit-detail .nejChips {
+  flex-wrap: wrap;
+  gap: 0.35em;
+}
+.fit-detail .primary,
+.fit-online button {
+  width: 100%;
+}
+.fit-terms {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.plansHub .plansAgree {
+  margin: 0;
+  padding: 0.45em 0.7em;
+  font-size: 0.9em;
+}
+.plansHub .plansAgree a {
+  display: inline;
+  padding: 0;
+  min-height: 0;
+  text-decoration: underline;
+}
+.plansHub .plansAgree input {
+  flex: none;
+}
+.fit-online > div:last-child {
+  display: grid;
+  gap: 0.35em;
+}
+.nej .fit-online button {
+  border: 1px solid var(--gem);
+}
+@media (max-width: 740px) {
+  .fit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plansHub .fit-heading h1 {
+    font-size: 1.4em;
+  }
+  .nej .fit-list button {
+    padding: 0.5em 0.75em;
+  }
+  .fit-list button small {
+    font-size: 0.75em;
+  }
+  .fit-online > div:last-child {
+    width: 100%;
+  }
+  .nej .plansTopBar {
+    padding: 0.55em 0;
+  }
+  .nej .plansUtilities {
+    gap: 0.3rem;
+    min-width: 0;
+    font-size: 0.85em;
+  }
+}

@@ -12,6 +12,7 @@ import {
   type Dashboard,
   feature,
   membership,
+  listPrices,
   result,
   TERMS_VERSION,
 } from '@mba/contracts';
@@ -260,11 +261,19 @@ function Prices({
   shop?: string;
 }) {
   const t = useTranslations('nej');
+  const hi = useLocale() === 'hi';
   return (
     <div className="nejGrid">
       {prices.map((p) => (
         <section key={p.code + p.version} className="nejCard">
           <h2>{t(p.code)}</h2>
+          {!shop && send && listPrices[p.code] !== p.net && (
+            <p>
+              {hi ? 'नई सूची का दाम' : 'Reference price for new orders'} ·{' '}
+              <b>{money(listPrices[p.code])}</b> ({listPrices[p.code]}{' '}
+              {hi ? 'पैसे' : 'paise'})
+            </p>
+          )}
           <p>
             {t(p.code === 'build' ? 'once' : 'month')} · {money(p.net)}
           </p>
