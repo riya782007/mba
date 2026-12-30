@@ -1733,6 +1733,154 @@ describe('authenticated account API', () => {
       skipped: 1,
     });
   }, 30000);
+  it('billing styles: pakka only refuses estimates; kachha and pakka hides estimates from staff behind an owner code', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const send = (
+      payload: Record<string, unknown>,
+      who = headers,
+      path = 'billing',
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...who, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      who = headers,
+      path = 'billing',
+    ) => {
+      const r = await send(payload, who, path);
+      expect(
+        r.statusCode,
+        JSON.stringify([payload.action, r.body.slice(0, 150)]),
+      ).toBe(200);
+      return r.json();
+    };
+    const view = { action: 'view' };
+    await call({ action: 'rack', code: 'A' }, headers, 'labels');
+    await call(
+      {
+        action: 'save',
+        version: 0,
+        counter: 'Main',
+        input: {
+          supplier: 'Studio',
+          bill: '1',
+          date: '2026-12-10',
+          rack: 'A',
+          tax: 0,
+          freight: 0,
+          lines: [
+            {
+              name: 'Ring',
+              article: 'Ring',
+              colour: '',
+              sr: '1',
+              quantity: 20,
+              unit: 'piece',
+              cost: 5000,
+              rate: 10000,
+            },
+          ],
+        },
+      },
+      headers,
+      'labels',
+    );
+    const first = await call(view);
+    const s = first.stock[0];
+    const input = {
+      counter: 'Main',
+      salesperson: 'Operator',
+      lines: [{ variant: s.variant, rack: s.rack, rate: 10000, pieces: 1 }],
+    };
+    expect(first.kachhaLock).toBeNull();
+    // The code waits for the Kachha and pakka style to be saved.
+    expect(
+      (await send({ action: 'kachhaCode', code: '4321', minutes: 5 })).json(),
+    ).toMatchObject({ code: 'STYLE_NOT_BOTH' });
+    const style = (value: string, version: number) =>
+      call({
+        action: 'settings',
+        version,
+        config: {
+          ...first.config,
+          style: value,
+          grants: { member: ['sell', 'history'] },
+        },
+      });
+    await style('pakka', 0);
+    expect(
+      (await send({ action: 'save', kind: 'estimate', input })).json(),
+    ).toMatchObject({ code: 'ESTIMATES_OFF' });
+    await style('both', 1);
+    await call({ action: 'save', kind: 'estimate', input });
+    await call({ action: 'save', kind: 'cash', input });
+    const set = await call({ action: 'kachhaCode', code: '4321', minutes: 5 });
+    // Setting the code leaves an open settings screen's version alone.
+    expect(set.version).toBe(2);
+    const owner = await call(view);
+    expect(owner.kachhaLock).toEqual({ minutes: 5 });
+    expect(JSON.stringify(owner)).not.toMatch(/"salt"|"hash"/);
+    expect(owner.config.style).toBe('both');
+    expect(owner.kachhaReport.today).toEqual({
+      kachha: 10000,
+      pakka: 10000,
+      kachhaCount: 1,
+      pakkaCount: 1,
+    });
+    // Saving the settings keeps the code.
+    await style('both', 2);
+    expect((await call(view)).kachhaLock).toEqual({ minutes: 5 });
+    // Staff without the Estimate permission never receive kachha bills.
+    identity = {
+      ...identity,
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+    };
+    const staff = bearer(identity.sub),
+      employee = accountViewSchema.parse((await bootstrap(staff)).json());
+    await postgres.addShopMember(shop, employee.id, 'member');
+    const seen = await call(view, staff);
+    expect(seen.documents.map((d: { kind: string }) => d.kind)).toEqual([
+      'cash',
+    ]);
+    expect(seen.kachhaReport).toBeUndefined();
+    expect(
+      (await send({ action: 'unlock', code: '4321' }, staff)).statusCode,
+    ).toBe(403);
+    // A wrong code is refused and logged; the right one is logged as opened.
+    expect(await call({ action: 'unlock', code: '1111' })).toMatchObject({
+      opened: false,
+    });
+    expect(await call({ action: 'unlock', code: '4321' })).toMatchObject({
+      opened: true,
+    });
+    const log = (await call(view)).kachhaReport.log.map(
+      (l: { action: string }) => l.action,
+    );
+    expect(log).toEqual(
+      expect.arrayContaining([
+        'billing.unlock',
+        'billing.kachhaCode',
+        'billing.save',
+      ]),
+    );
+    expect(log.filter((a: string) => a === 'billing.unlock')).toHaveLength(1);
+    // Every bill is still in the records.
+    await db.withTenant({ orgId: shop, userId: actor.id }, async (tx) => {
+      expect(
+        (await tx.execute(sql`select kind from bill order by kind`)).rows,
+      ).toEqual([{ kind: 'cash' }, { kind: 'estimate' }]);
+    });
+  }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;

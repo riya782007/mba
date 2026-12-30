@@ -1,9 +1,12 @@
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+
 import { type BillingAction } from '@mba/authz';
 import {
   type BillingView,
   type BillKind,
   type DocumentRow,
   type Entry,
+  type KachhaReport,
   type Party,
   quote,
   type RackStock,
@@ -46,6 +49,13 @@ from stock s join rack r on r.id=s.rack_id join variant v on v.id=s.variant_id j
 const docsSql = sql`select b.id,b.version,b.number,b.kind,b.state,b.snapshot,b.total::float8 total,b.created_at::text date,b.source_id as source,b.returned,b.reason,b.website_order_id as "websiteOrder",b.dispatch,
 coalesce((select sum(amount) from billing_entry where bill_id=b.id),0)::float8 due from bill b`;
 const problem = () => fail('VERSION_CONFLICT', 409);
+// Kachha code: a 4 to 8 digit code kept only as a salted scrypt hash.
+const kachhaHash = (code: string, salt: string) =>
+  scryptSync(code, salt, 64).toString('hex');
+// Estimates (kachha bills) are hidden from anyone without the estimate
+// permission when the shop bills both kachha and pakka.
+const hidesKachha = (s: Session) =>
+  s.config.style === 'both' && !s.owner && !s.actions.includes('estimate');
 export class BillingBook {
   constructor(private readonly s: Session) {}
   need(a: BillingAction) {
@@ -83,6 +93,7 @@ export class BillingBook {
     const documents = history
       ? (
           await tx.execute<DocumentRow>(sql`${docsSql} where (${x.before ?? null}::uuid is null or b.id<${x.before ?? null}::uuid)
+ and (${!hidesKachha(this.s)} or b.kind<>'estimate')
  and (${!search} or position(lower(${search}) in lower(concat_ws(' ',b.number,b.snapshot#>>'{buyer,name}',b.snapshot#>>'{buyer,phone}',b.total::numeric/100)))>0)
  order by b.id desc limit 100`)
         ).rows
@@ -90,22 +101,63 @@ export class BillingBook {
     const entries = history
       ? (
           await tx.execute<Entry>(
-            sql`select id,operation_id as operation,bill_id bill,customer_id customer,amount::float8 amount,account,kind,created_at::text date,note from billing_entry order by created_at,id`,
+            sql`select e.id,e.operation_id as operation,e.bill_id bill,e.customer_id customer,e.amount::float8 amount,e.account,e.kind,e.created_at::text date,e.note from billing_entry e
+ where ${!hidesKachha(this.s)} or e.bill_id is null or not exists(select 1 from bill b where b.id=e.bill_id and b.kind='estimate')
+ order by e.created_at,e.id`,
           )
         ).rows
       : [];
+    const { kachha, ...shown } = config;
     return {
       user,
       shop,
       active,
       actions,
       version,
-      config: owner ? config : { ...config, grants: {} },
+      config: owner ? shown : { ...shown, grants: {} },
+      kachhaLock:
+        config.style === 'both' && kachha ? { minutes: kachha.minutes } : null,
+      kachhaReport:
+        owner && config.style === 'both'
+          ? await this.kachhaReport()
+          : undefined,
       stock,
       customers,
       documents,
       entries,
     };
+  }
+  // Owner only: today's kachha (estimate) and pakka (cash and GST) totals
+  // in the shop's time zone, and the latest kachha actions with who did them.
+  private async kachhaReport(): Promise<KachhaReport> {
+    const { tx, org } = this.s;
+    const today = (
+      await tx.execute<{
+        kachha: number;
+        pakka: number;
+        kachhaCount: number;
+        pakkaCount: number;
+      }>(
+        sql`select coalesce(sum(b.total) filter(where k),0)::float8 kachha,
+ coalesce(sum(b.total) filter(where p),0)::float8 pakka,
+ count(*) filter(where k)::int "kachhaCount",
+ count(*) filter(where p)::int "pakkaCount"
+ from (select b.total,b.kind='estimate' and b.state in ('draft','held','final','converted') k,
+ b.kind in ('cash','gst') and b.state='final' p
+ from bill b,organization o where o.id=${org}
+ and b.created_at>=date_trunc('day',now(),o.timezone)) b`,
+      )
+    ).rows[0] ?? { kachha: 0, pakka: 0, kachhaCount: 0, pakkaCount: 0 };
+    const log = (
+      await tx.execute<KachhaReport['log'][number]>(
+        sql`select a.created_at::text date,a.action,coalesce(p.full_name,p.email::text,'') "name",b.number
+ from audit_log a left join bill b on b.id=a.target_id
+ left join app_org_member_profiles(${org}) p on p.id=a.actor_user_id
+ where a.action like 'billing.%' and (a.action in ('billing.unlock','billing.kachhaCode') or b.kind='estimate')
+ order by a.created_at desc limit 50`,
+      )
+    ).rows;
+    return { today, log };
   }
   // ERP channel sales: the ERP copies final bills, credit notes and
   // cancellations when the shop has picked a store for billing counter sales.
@@ -678,10 +730,54 @@ export class BillingBook {
           x.config.methods.length
         )
           fail('INVALID_METHOD');
+        // The kachha code is set only with its own command, never here.
+        const next = { ...x.config, kachha: config.kachha };
         await tx.execute(
-          sql`insert into billing_settings(id,org_id,created_by,config)values(${v7()},${org},${user},${JSON.stringify(x.config)}::jsonb) on conflict(org_id) do update set config=excluded.config,version=billing_settings.version+1,updated_at=now(),updated_by=${user}`,
+          sql`insert into billing_settings(id,org_id,created_by,config)values(${v7()},${org},${user},${JSON.stringify(next)}::jsonb) on conflict(org_id) do update set config=excluded.config,version=billing_settings.version+1,updated_at=now(),updated_by=${user}`,
         );
         return { id: org, version: version + 1 };
+      }
+      case 'kachhaCode': {
+        if (!this.s.owner) fail('FORBIDDEN', 403);
+        // The style is saved with the settings first.
+        if (config.style !== 'both') fail('STYLE_NOT_BOTH', 409);
+        const salt = randomBytes(16).toString('hex');
+        const next = {
+          ...config,
+          kachha: {
+            salt,
+            hash: kachhaHash(x.code, salt),
+            minutes: x.minutes,
+          },
+        };
+        // The code is not part of the settings form, so it leaves the
+        // settings version alone and an open settings screen keeps its edits.
+        await tx.execute(
+          sql`insert into billing_settings(id,org_id,created_by,config)values(${v7()},${org},${user},${JSON.stringify(next)}::jsonb) on conflict(org_id) do update set config=excluded.config,updated_at=now(),updated_by=${user}`,
+        );
+        return { id: org, version };
+      }
+      case 'unlock': {
+        const lock = config.kachha;
+        if (config.style !== 'both' || !lock) fail('NO_KACHHA_CODE', 409);
+        // Ten wrong codes in ten minutes stop further tries for a while.
+        const tries = (
+          await tx.execute<{ n: number }>(
+            sql`select count(*)::int n from audit_log where action='billing.unlockRefused' and created_at>now()-interval '10 minutes'`,
+          )
+        ).rows[0]?.n;
+        if ((tries ?? 0) >= 10) fail('TOO_MANY_TRIES', 429);
+        const ok = timingSafeEqual(
+          Buffer.from(kachhaHash(x.code, lock.salt), 'hex'),
+          Buffer.from(lock.hash, 'hex'),
+        );
+        if (!ok) {
+          await tx.execute(
+            sql`insert into audit_log(id,org_id,actor_user_id,actor_type,action,target_type,target_id,request_id)values(${v7()},${org},${user},'user','billing.unlockRefused','organization',${org},${v7()})`,
+          );
+          return { id: org, opened: false };
+        }
+        return { id: org, opened: true };
       }
       case 'customer': {
         if (
@@ -714,6 +810,8 @@ export class BillingBook {
       case 'save': {
         if (x.settingsVersion !== undefined && x.settingsVersion !== version)
           return problem();
+        if (x.kind === 'estimate' && config.style === 'pakka')
+          fail('ESTIMATES_OFF', 409);
         if (x.kind !== 'openReturn' && x.refund) fail('INVALID_METHOD');
         if (x.mode && x.kind !== 'order') fail('INVALID_MODE');
         if (x.mode === 'online' || x.mode === 'trade')

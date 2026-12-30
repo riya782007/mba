@@ -15,6 +15,7 @@ const paths = {
   printer: 'M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v7H6ZM17 11h1',
   grants:
     'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM16 4a3.5 3.5 0 0 1 0 7m1 3a5 5 0 0 1 5 5v2',
+  style: 'M4 4h7v16H4ZM13 4h7v16h-7ZM6.5 8h2m7 0h2',
   check: 'm5 12 4 4L19 6',
   sound: 'M3 9h4l5-5v16l-5-5H3ZM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
   muted: 'M3 9h4l5-5v16l-5-5H3ZM16 10l5 5m0-5-5 5',

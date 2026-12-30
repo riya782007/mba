@@ -7345,6 +7345,38 @@
                   "strictIssuedLabels": {
                     "type": "boolean"
                   },
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "quotation",
+                      "pakka",
+                      "both"
+                    ]
+                  },
+                  "kachha": {
+                    "type": "object",
+                    "properties": {
+                      "salt": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{32}$"
+                      },
+                      "hash": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{128}$"
+                      },
+                      "minutes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 120
+                      }
+                    },
+                    "required": [
+                      "salt",
+                      "hash",
+                      "minutes"
+                    ],
+                    "additionalProperties": false
+                  },
                   "scanPatterns": {
                     "maxItems": 30,
                     "type": "array",
@@ -8707,6 +8739,48 @@
               "version",
               "reason",
               "amount"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "kachhaCode"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[0-9]{4,8}$"
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
+              }
+            },
+            "required": [
+              "action",
+              "code",
+              "minutes"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "unlock"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[0-9]{4,8}$"
+              }
+            },
+            "required": [
+              "action",
+              "code"
             ],
             "additionalProperties": false
           },
