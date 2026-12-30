@@ -23,6 +23,7 @@ import {
   type BillInput,
 } from '@mba/contracts';
 import { type ScopedTransaction } from '@mba/db';
+import { normalize } from '@mba/labels';
 import { fifo } from '@mba/ledger';
 import { sql } from 'drizzle-orm';
 import { v7 } from 'uuid';
@@ -206,6 +207,72 @@ export class BillingBook {
       ).rows[0] ?? fail('INVALID_CUSTOMER')
     );
   }
+  /**
+   * Customers and suppliers from another program's party list. A party the
+   * shop already has (same GSTIN, or same name and phone) is skipped, and a
+   * code already in use is left off. Customers' opening balances go into the
+   * khata as one entry each.
+   */
+  private async importParties(
+    rows: Extract<BillingCommand, { action: 'importParties' }>['rows'],
+  ) {
+    const { tx, org, user } = this.s;
+    let customers = 0,
+      suppliers = 0,
+      skipped = 0;
+    for (const p of rows) {
+      if (p.gstin && (!p.state || !p.gstin.startsWith(p.state))) {
+        skipped++;
+        continue;
+      }
+      if (p.type === 'supplier') {
+        const key = normalize(p.name);
+        const taken =
+          p.code &&
+          (
+            await tx.execute(
+              sql`select 1 from supplier where code=${p.code} and identity_key<>${key}`,
+            )
+          ).rows.length;
+        const r = await tx.execute(
+          sql`insert into supplier(id,org_id,created_by,name,identity_key,defaults,code) values(${v7()},${org},${user},${p.name},${key},'{}'::jsonb,${taken ? '' : p.code}) on conflict(org_id,identity_key) do nothing returning id`,
+        );
+        if (r.rows.length) suppliers++;
+        else skipped++;
+        continue;
+      }
+      const known = (
+        await tx.execute(
+          sql`select 1 from billing_customer where (${p.gstin}<>'' and gstin=${p.gstin}) or (lower(name)=lower(${p.name}) and phone=${p.phone})`,
+        )
+      ).rows.length;
+      if (known) {
+        skipped++;
+        continue;
+      }
+      const taken =
+        p.code &&
+        (
+          await tx.execute(
+            sql`select 1 from billing_customer where code=${p.code}`,
+          )
+        ).rows.length;
+      const id = v7();
+      await tx.execute(
+        sql`insert into billing_customer(id,org_id,created_by,name,phone,address,state,gstin,code)values(${id},${org},${user},${p.name},${p.phone},${p.address},${p.state},${p.gstin},${taken ? '' : p.code})`,
+      );
+      await this.post(
+        'debit',
+        p.opening,
+        'opening',
+        undefined,
+        id,
+        'Opening balance',
+      );
+      customers++;
+    }
+    return { id: org, customers, suppliers, skipped };
+  }
   /** A customer's short code is unique in the shop. */
   private async codeFree(code: string, customer?: string) {
     if (
@@ -361,23 +428,15 @@ export class BillingBook {
       totals,
     };
   }
-  private async create(
-    kind: BillKind,
-    state: string,
-    snapshot: Snapshot,
-    source?: string,
-    reason?: string,
-    total = snapshot.totals.grand,
-    websiteOrder?: string,
-  ) {
-    const { tx, org, user, config } = this.s;
+  /** A bill's number series: kind, Indian financial year and counter. */
+  private async seriesOf(kind: BillKind, counter: string) {
     const fy = (
-      await tx.execute<{ y: number }>(
+      await this.s.tx.execute<{ y: number }>(
         sql`select extract(year from (now() at time zone 'Asia/Kolkata')-interval '3 months')::int y`,
       )
     ).rows[0]?.y;
     if (!fy) return fail('INVALID_DATE');
-    const series =
+    return (
       {
         estimate: 'EST',
         cash: 'CM',
@@ -391,8 +450,21 @@ export class BillingBook {
       '-' +
       String(fy + 1).slice(-2) +
       '/' +
-      snapshot.counter +
-      '/';
+      counter +
+      '/'
+    );
+  }
+  private async create(
+    kind: BillKind,
+    state: string,
+    snapshot: Snapshot,
+    source?: string,
+    reason?: string,
+    total = snapshot.totals.grand,
+    websiteOrder?: string,
+  ) {
+    const { tx, org, user, config } = this.s;
+    const series = await this.seriesOf(kind, snapshot.counter);
     const serial = (
       await tx.execute<{ n: string }>(
         sql`insert into bill_series(id,org_id,created_by,series,next_no) values(${v7()},${org},${user},${series},2) on conflict(org_id,series) do update set next_no=bill_series.next_no+1,version=bill_series.version+1,updated_at=now(),updated_by=${user} returning (next_no-1)::text n`,
@@ -854,6 +926,16 @@ export class BillingBook {
         );
         if (!r.rows.length) fail('INVALID_CUSTOMER');
         return { id: x.customer };
+      }
+      case 'importParties':
+        return this.importParties(x.rows);
+      case 'seriesStart': {
+        const series = await this.seriesOf(x.kind, x.counter);
+        // Numbering only moves forward, so no number is ever issued twice.
+        await tx.execute(
+          sql`insert into bill_series(id,org_id,created_by,series,next_no) values(${v7()},${org},${user},${series},${x.next}) on conflict(org_id,series) do update set next_no=greatest(bill_series.next_no,excluded.next_no),version=bill_series.version+1,updated_at=now(),updated_by=${user}`,
+        );
+        return { id: org, series };
       }
       case 'receive':
         return this.receive(x);

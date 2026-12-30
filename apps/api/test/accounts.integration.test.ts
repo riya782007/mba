@@ -1934,6 +1934,59 @@ describe('authenticated account API', () => {
         )
       ).json(),
     ).toMatchObject({ code: 'INVALID_INPUT' });
+    // Moving in: parties from another program, skipping ones already here,
+    // and bill numbering that carries on from it.
+    expect(
+      await call({
+        action: 'importParties',
+        rows: [
+          {
+            type: 'customer',
+            name: 'Mohan Stores',
+            code: 'MS1',
+            opening: 200000,
+          },
+          { type: 'customer', name: 'ramesh kumar' },
+          { type: 'supplier', name: 'Kalpesh Bangles', code: 'KP1' },
+        ],
+      }),
+    ).toMatchObject({ customers: 1, suppliers: 1, skipped: 1 });
+    const moved = await call(view);
+    const mohan = moved.customers.find(
+      (c: { code: string }) => c.code === 'MS1',
+    );
+    expect(
+      moved.entries
+        .filter((e: { customer: string }) => e.customer === mohan.id)
+        .reduce((n: number, e: { amount: number }) => n + e.amount, 0),
+    ).toBe(200000);
+    expect(
+      (
+        await send(
+          { action: 'importParties', rows: [{ type: 'customer', name: 'X' }] },
+          staff,
+        )
+      ).statusCode,
+    ).toBe(403);
+    await call({
+      action: 'seriesStart',
+      kind: 'estimate',
+      counter: 'Main',
+      next: 101,
+    });
+    // Numbering never moves back.
+    await call({
+      action: 'seriesStart',
+      kind: 'estimate',
+      counter: 'Main',
+      next: 50,
+    });
+    const numbered = await call({ action: 'save', kind: 'estimate', input });
+    expect(
+      (await call(view)).documents.find(
+        (d: { id: string }) => d.id === numbered.id,
+      ).number,
+    ).toMatch(/^EST\/[0-9]{2}-[0-9]{2}\/Main\/0101$/);
   }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),

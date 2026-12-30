@@ -249,5 +249,28 @@ export const billingCommand = z.discriminatedUnion('action', [
     reason: name,
     amount: positive,
   }),
+  // Moving in from Vyapar, Busy or Tally: customers and suppliers, with
+  // customers' opening balances (positive when the customer owes the shop).
+  z.strictObject({
+    ...action('importParties'),
+    rows: z
+      .array(
+        z.strictObject({
+          type: z.enum(['customer', 'supplier']),
+          ...party,
+          code: customerCode.default(''),
+          opening: z.int().min(-99999999999).max(99999999999).default(0),
+        }),
+      )
+      .min(1)
+      .max(1000),
+  }),
+  // Carry on the old software's numbering: the next number for one series.
+  z.strictObject({
+    ...action('seriesStart'),
+    kind: z.enum(['estimate', 'cash', 'gst', 'order']),
+    counter: name.regex(/^[\p{L}\p{N} _-]{1,24}$/u),
+    next: z.int().min(2).max(999999),
+  }),
 ]);
 export type BillingCommand = z.infer<typeof billingCommand>;
