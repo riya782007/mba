@@ -8,7 +8,6 @@ export const NEWVORA_CONTACT = {
   emailHref:
     'mailto:riya@newvora.in?subject=Custom%20AI%20%26%20Automation%20for%20My%20Jewellery%20Business',
   bookingHref: 'https://calendly.com/ry342315/30min',
-  whatsappHref: 'https://wa.me/918377062790',
   address: '13-I Pocket 4, Mayur Vihar Phase 3, Delhi 110096',
   siteHref: 'https://getnewvora.com',
   customHref:
@@ -101,8 +100,8 @@ export const PACKAGE_TIERS = [
     title: ['Sales Counter', 'बिक्री काउंटर'],
     task: ['Bill by scan', 'स्कैन से बिल'],
     who: [
-      'Counters making 5 or more bills a day, retail or wholesale, often on WhatsApp orders.',
-      'रोज़ 5 या अधिक बिल बनाने वाले काउंटर, रिटेल या थोक, अक्सर WhatsApp ऑर्डर पर।',
+      'Counters making 5 or more bills a day, retail or wholesale, including phone orders.',
+      'रोज़ 5 या अधिक बिल बनाने वाले काउंटर, रिटेल या थोक, फ़ोन ऑर्डर सहित।',
     ],
     payback: [
       'Scanning saves about 2½ minutes a bill and stops typing mistakes in rates. At 20 bills a day that is about 22 hours a month.',
