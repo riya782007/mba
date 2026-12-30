@@ -511,6 +511,10 @@ test('billing style preview, private drafts and reviewed party imports', async (
     path: info.outputPath('style.png'),
     fullPage: !desktop,
   });
+  if (desktop)
+    await expect(page.getByRole('button', { name: 'Set code' })).toBeInViewport(
+      { ratio: 1 },
+    );
   await page.getByLabel(/New code/).fill('4567');
   await click('Set code');
   const unlock = async () => {
@@ -523,6 +527,17 @@ test('billing style preview, private drafts and reviewed party imports', async (
   };
   await unlock();
   await click('Counter');
+  // The global scanner must ignore fast PIN entry, including the terminator.
+  await click('Lock quotes');
+  await click('Unlock quotes');
+  const pin = page.locator('.kachha-open input');
+  await pin.pressSequentially('4567', { delay: 8 });
+  await pin.press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Lock quotes', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('#scan')).toHaveValue('');
+  await expect(page.locator('.link-sticker')).toHaveCount(0);
   await click('Estimate · Kachha');
   await page
     .getByRole('button', { name: /Pearl drops/ })
@@ -572,7 +587,7 @@ test('billing style preview, private drafts and reviewed party imports', async (
     });
   await load('50O');
   await expect(page.locator('.move-panel [role=alert]')).toContainText(
-    'Check 1 rows',
+    'Rows to check · 1',
   );
   await expect(page.getByRole('button', { name: /Bring in/ })).toBeDisabled();
   await load('५००');
@@ -599,4 +614,13 @@ test('billing style preview, private drafts and reviewed party imports', async (
   );
   await click('Bring in 2 parties');
   await expect(page.locator('.move-panel').first()).toContainText('Added 2');
+  await page.goto(page.url().replace('/en/billing', '/hi/billing'));
+  await page.locator('nav button').last().click();
+  await selectTab('style');
+  await expect(page.locator('.style-fields')).toContainText('कच्चा');
+  await widthOk();
+  await page.screenshot({
+    path: info.outputPath('hindi.png'),
+    fullPage: !desktop,
+  });
 });

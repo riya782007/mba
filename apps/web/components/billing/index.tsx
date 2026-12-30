@@ -282,6 +282,8 @@ export function Counter({ org }: { org: string }) {
     }
   };
   const shortcut = (e: React.KeyboardEvent) => {
+    if (e.target instanceof HTMLInputElement && e.target.type === 'password')
+      return;
     const el = (id: string) => document.getElementById(id);
     if (e.key === 'F2') {
       e.preventDefault();

@@ -1547,12 +1547,14 @@
     padding: 0.48em 0;
   }
   .pos .book-lock h3 small {
+    display: inline-block;
+    margin-inline-start: 0.4em;
     color: var(--accent);
     background: var(--surface);
     border-radius: 6px;
     padding: 0.16em 0.45em;
   }
-  .pos .book-lock .fields {
+  .pos .prefs .book-lock .fields {
     align-items: end;
     grid-template-columns: 1.5fr 1.2fr auto;
     margin-bottom: 0.5em;
@@ -1680,6 +1682,9 @@
     border-color: var(--line);
     min-height: 36px;
   }
+  .pos .book-actions:has(details[open]) {
+    grid-template-columns: 1fr;
+  }
   .pos .book-actions details[open] {
     grid-column: 1/-1;
   }
@@ -1741,7 +1746,7 @@
     .pos .style-fields label {
       padding: 0.65em;
     }
-    .pos .book-lock .fields {
+    .pos .prefs .book-lock .fields {
       grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
     }
   }
@@ -1785,5 +1790,36 @@
     .pos header .pos-inner:has(.kachha-open) {
       flex-wrap: wrap;
     }
+  }
+}
+
+@media screen and (min-width: 961px) and (max-height: 840px) {
+  .pos:has(.prefs) .notice[data-level='ok'] {
+    padding: 0.24em 0.75em;
+    margin: 0.22em 0 0.5em;
+    font-size: 0.86em;
+  }
+  .pos .prefs .style-fields label {
+    padding: 0.58em 0.64em;
+  }
+  .pos .prefs :is(.book-lock, .estimate-options) {
+    margin-top: 0.65em;
+    padding-top: 0.62em;
+  }
+  .pos .prefs .quote-example {
+    padding: 0.6em 1em;
+    gap: 0.16em;
+  }
+  .pos .prefs .estimate-options .print-flag {
+    min-height: 34px;
+  }
+  .pos .prefs .book-lock .fields {
+    margin-bottom: 0.32em;
+  }
+  .pos .prefs .move-panel {
+    gap: 0.42em;
+  }
+  .pos .prefs .move-panel .primary {
+    margin: 0;
   }
 }

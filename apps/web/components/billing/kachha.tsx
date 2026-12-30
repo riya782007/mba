@@ -23,14 +23,15 @@ export function useKachha(view: BillingView | undefined, url: string) {
       : '';
   const [opened, setOpened] = useState('');
   const hidden = !!scope && scope !== opened;
+  const idleMinutes = lock?.minutes;
   const hide = useCallback(() => setOpened(''), []);
   // Ctrl+Q hides at once; idle minutes hide by themselves.
   useEffect(() => {
-    if (!both || !lock || hidden) return;
-    let timer = setTimeout(hide, lock.minutes * 60_000);
+    if (!both || !idleMinutes || hidden) return;
+    let timer = setTimeout(hide, idleMinutes * 60_000);
     const poke = () => {
       clearTimeout(timer);
-      timer = setTimeout(hide, lock.minutes * 60_000);
+      timer = setTimeout(hide, idleMinutes * 60_000);
     };
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'q') {
@@ -45,7 +46,7 @@ export function useKachha(view: BillingView | undefined, url: string) {
       window.removeEventListener('keydown', key);
       window.removeEventListener('pointerdown', poke);
     };
-  }, [both, lock, hidden, hide]);
+  }, [both, idleMinutes, hidden, hide]);
   const open = async (code: string) => {
     const r = z
       .object({ opened: z.boolean() })
@@ -341,7 +342,10 @@ export function KachhaSummary({ v, run }: { v: BillingView; run: Run }) {
             <ul>
               {r.log.map((l, i) => (
                 <li key={i}>
-                  {new Date(l.date).toLocaleString()} · {l.name || '—'} ·{' '}
+                  {new Date(l.date).toLocaleString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                  })}{' '}
+                  · {l.name || '—'} ·{' '}
                   {t.has('log_' + l.action.replace('billing.', ''))
                     ? t('log_' + l.action.replace('billing.', ''))
                     : l.action.replace('billing.', '')}
