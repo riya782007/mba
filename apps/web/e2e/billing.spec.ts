@@ -395,7 +395,7 @@ test('an unknown supplier barcode needs an explicit rack and reuses the confirme
   await scan('00998877');
   await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('12');
 });
-test('estimate print shows initials and trade-code rates, the record keeps real amounts', async ({
+test('estimate print shows initials, a customer code and trade-code rates, the record keeps real amounts', async ({
   page,
 }) => {
   await fixture(page);
@@ -422,13 +422,22 @@ test('estimate print shows initials and trade-code rates, the record keeps real 
       },
       { org, cmd },
     );
-  const { config, version } = await post({ action: 'view' });
+  const { config, version, customers } = await post({ action: 'view' });
+  const buyer = customers.find(
+    (c: { name: string }) => c.name === 'Demo Customer',
+  );
+  await post({ action: 'customerCode', customer: buyer.id, code: 'DC1' });
   await post({
     action: 'settings',
     version,
     config: {
       ...config,
-      estimatePrint: { initials: true, divisor: 10, hideGst: true },
+      estimatePrint: {
+        initials: true,
+        divisor: 10,
+        hideGst: true,
+        customerCode: true,
+      },
     },
   });
   await page.reload();
@@ -436,6 +445,7 @@ test('estimate print shows initials and trade-code rates, the record keeps real 
     .getByRole('heading', { name: 'New bill' })
     .waitFor({ timeout: 60000 });
   await page.getByLabel('Salesperson', { exact: true }).fill('Operator');
+  await page.getByLabel('Customer', { exact: true }).selectOption(buyer.id);
   const click = (name: string) =>
     page.getByRole('button', { name, exact: true }).first().click();
   await click('Estimate');
@@ -448,6 +458,8 @@ test('estimate print shows initials and trade-code rates, the record keeps real 
   const paper = page.locator('.paper');
   await expect(paper.getByRole('heading', { level: 1 })).toHaveText('DJ');
   await expect(paper).not.toContainText('Demo Jewels');
+  await expect(paper).toContainText('DC1');
+  await expect(paper).not.toContainText('Demo Customer');
   await expect(paper).not.toContainText('GSTIN');
   await expect(paper).toContainText('× ₹10.00');
   const { documents } = await post({ action: 'view' });

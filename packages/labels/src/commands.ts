@@ -290,6 +290,16 @@ export const labelCommand = z.discriminatedUnion('action', [
   }),
   z.strictObject({ ...action('printer'), counter, version, profile }),
   z.strictObject({ ...action('rack'), code: name.regex(/^[^~|]+$/) }),
+  // A supplier's short code, typed on a purchase bill in place of the name.
+  z.strictObject({
+    ...action('supplierCode'),
+    supplier: name,
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9-]{0,12}$/),
+  }),
   z.strictObject({
     ...action('save'),
     version,

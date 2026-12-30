@@ -150,6 +150,7 @@ function allowed(s: Shop, x: LabelCommand) {
       return can.read;
     case 'printer':
     case 'rack':
+    case 'supplierCode':
       return can.design;
     default:
       return can.print;
@@ -183,7 +184,7 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     can.read || can.save
       ? (
           await tx.execute(
-            sql`select name,defaults from supplier order by updated_at desc limit 200`,
+            sql`select name,defaults,code from supplier order by updated_at desc limit 200`,
           )
         ).rows
       : [];
@@ -367,6 +368,23 @@ async function local(s: Shop, x: LabelCommand) {
         sql`insert into rack(id,org_id,created_by,code)values(${v7()},${org},${user},${x.code}) on conflict do nothing`,
       );
       break;
+    case 'supplierCode': {
+      const key = normalize(x.supplier);
+      if (
+        x.code &&
+        (
+          await tx.execute(
+            sql`select 1 from supplier where code=${x.code} and identity_key<>${key}`,
+          )
+        ).rows.length
+      )
+        return fail('DUPLICATE', 409);
+      const r = await tx.execute(
+        sql`update supplier set code=${x.code},version=version+1,updated_at=now(),updated_by=${user} where identity_key=${key} returning id`,
+      );
+      if (!r.rows.length) return fail('INVALID_INPUT');
+      break;
+    }
     case 'draft': {
       const id = x.id ?? v7(),
         payload = JSON.stringify(x.payload);

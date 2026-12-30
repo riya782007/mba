@@ -45,6 +45,7 @@ export const supplier = pgTable('supplier', {
   name: text('name').notNull(),
   identity_key: text('identity_key').notNull(),
   defaults: jsonb('defaults').notNull(),
+  code: text('code').notNull(),
   id: uuid('id').primaryKey(),
   org_id: uuid('org_id').notNull(),
   created_at: timestamp('created_at', { withTimezone: true }).notNull(),

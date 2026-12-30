@@ -1,7 +1,7 @@
 import type { BillingSettings, BillInput } from '@mba/contracts';
 
 import type { Totals } from './index';
-export type Party = BillingSettings['seller'] & { id: string };
+export type Party = BillingSettings['seller'] & { id: string; code?: string };
 export type RackStock = {
   wholesale?: number;
   variant: string;

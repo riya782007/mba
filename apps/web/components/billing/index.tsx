@@ -52,6 +52,7 @@ const errorMessages: Record<string, string> = {
   CUSTOMER_REQUIRED: 'needParty',
   ESTIMATES_OFF: 'estimatesOff',
   STYLE_NOT_BOTH: 'kachhaSaveFirst',
+  DUPLICATE: 'codeTaken',
   feature_locked: 'expired',
 };
 export function Counter({ org }: { org: string }) {
