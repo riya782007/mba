@@ -281,6 +281,7 @@ test('counter shortcuts, settings edits and hidden validation stay usable on a s
         .nth(
           [
             'seller',
+            'style',
             'methods',
             'pricing',
             'scanner',
