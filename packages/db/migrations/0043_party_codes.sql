@@ -13,3 +13,11 @@ ALTER TABLE supplier ADD COLUMN code text NOT NULL DEFAULT ''
   CHECK(code ~ '^[A-Z0-9-]{0,12}$');
 --> statement-breakpoint
 CREATE UNIQUE INDEX supplier_code ON supplier(org_id,code) WHERE code<>'';
+--> statement-breakpoint
+-- The app may change only the code (and its row's bookkeeping) on either
+-- table, and may add suppliers when a shop moves in from other software.
+GRANT UPDATE(code,version,updated_at,updated_by) ON billing_customer TO mba_app;
+--> statement-breakpoint
+GRANT UPDATE(code,version,updated_at,updated_by) ON supplier TO mba_app;
+--> statement-breakpoint
+GRANT INSERT ON supplier TO mba_app;
