@@ -1,20 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import type { Feature } from '@mba/contracts';
+import { type Feature, planAccess } from '@mba/contracts';
 import type { ScopedTransaction } from '@mba/db';
 import { add, percentOf } from '@mba/money';
 import { sql } from 'drizzle-orm';
 
 import { AccountProblem } from './errors';
-export const features = {
-  labels: ['ai_labels'],
-  labels_billing: ['ai_labels', 'billing'],
-  combo: ['ai_labels', 'billing', 'catalogue_stock'],
-  website: ['website_retail', 'website_trade'],
-  build: [],
-  erp: ['erp'],
-  erp_suite: ['ai_labels', 'billing', 'catalogue_stock', 'erp'],
-} as const;
+export const features = planAccess;
 const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 /** Newvora adds GST only once it is registered and its GSTIN is set. */
 export function gstRegistered(raw = process.env.NEWVORA_GSTIN) {

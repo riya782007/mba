@@ -2,6 +2,7 @@
 
 import './landing.css';
 
+import { listPrices } from '@mba/contracts';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { InstallApp } from './install-app';
@@ -13,7 +14,7 @@ import {
   RotatingWord,
   VelocityMarquee,
 } from './motion';
-import { NEWVORA_CONTACT } from './trader-model';
+import { CORE_PLANS, NEWVORA_CONTACT } from './trader-model';
 
 type ShowcaseProps = {
   locale: string;
@@ -813,112 +814,65 @@ export function LandingShowcase({
           </Reveal>
 
           <div className="ed-price-grid">
-            <Reveal delayMs={0} className="ed-price-card">
-              <span className="ed-flow-tag">Starter · P1</span>
-              <h3>{bi('AI Purchase -> Labels', 'AI खरीद -> बारकोड लेबल')}</h3>
-              <div className="ed-price-num">
-                ₹2,000<small> /{bi('mo', 'माह')}</small>
-              </div>
-              <ul>
-                <li>
-                  ✓ {bi('Multi-AI purchase bill OCR', 'मल्टी-AI बिल रीडिंग')}
-                </li>
-                <li>✓ {bi('Ciphered cost code tags', 'गुप्त लागत कोड स्टिकर')}</li>
-                <li>
-                  ✓{' '}
-                  {bi(
-                    'PDF, USB Serial & QZ Tray print',
-                    'PDF, USB व थर्मल प्रिंट',
-                  )}
-                </li>
-              </ul>
-              <a
-                href={`/auth/login?returnTo=${locale === 'hi' ? '/hi/plans' : '/plans'}`}
-                className="ed-outline-cta"
+            {CORE_PLANS.map((tier, index) => (
+              <Reveal
+                key={tier.code}
+                delayMs={index * 35}
+                className={
+                  'ed-price-card' + (tier.code === 'combo' ? ' is-raised' : '')
+                }
               >
-                {bi('Start 14-day free trial', '14-दिन मुफ्त ट्रायल')}
-              </a>
-            </Reveal>
-
-            <Reveal delayMs={60} className="ed-price-card is-raised">
-              <span className="ed-flow-tag">Most Popular · P1 + P2</span>
-              <h3>{bi('AI Labels + Billing POS', 'AI लेबल + बिलिंग POS')}</h3>
+                <span className="ed-flow-tag">
+                  {bi(tier.task[0], tier.task[1])}
+                </span>
+                <h3>{bi(tier.title[0], tier.title[1])}</h3>
+                <div className="ed-price-num">
+                  ₹{tier.priceNetInr.toLocaleString('en-IN')}
+                  <small> /{bi('mo', 'माह')}</small>
+                </div>
+                <ul>
+                  {tier.features.map((f) => (
+                    <li key={f[0]}>✓ {bi(f[0], f[1])}</li>
+                  ))}
+                </ul>
+                <a
+                  href={`/auth/login?returnTo=${locale === 'hi' ? '/hi/plans' : '/plans'}`}
+                  className="ed-outline-cta"
+                >
+                  {bi('See shop price', 'दुकान का दाम देखें')}
+                </a>
+              </Reveal>
+            ))}
+            <Reveal className="ed-price-card">
+              <span className="ed-flow-tag">
+                {bi('Optional storefront', 'वैकल्पिक वेबसाइट')}
+              </span>
+              <h3>{bi('Suite + website', 'सुइट और वेबसाइट')}</h3>
               <div className="ed-price-num">
-                ₹5,000<small> /{bi('mo', 'माह')}</small>
+                ₹
+                {(
+                  (listPrices.erp_suite + listPrices.website) /
+                  100
+                ).toLocaleString('en-IN')}
+                <small> /{bi('mo', 'माह')}</small>
               </div>
-              <ul>
-                <li>
-                  ✓{' '}
-                  {bi(
-                    'Everything in ₹2,000 AI Labels',
-                    '₹2,000 प्लान के सभी फीचर्स',
-                  )}
-                </li>
-                <li>
-                  ✓{' '}
-                  {bi(
-                    '1-scan GST & Kacha Estimates',
-                    '1-स्कैन GST व कच्चा एस्टीमेट',
-                  )}
-                </li>
-                <li>
-                  ✓{' '}
-                  {bi(
-                    'Owner discount-leak & void audit',
-                    'स्टाफ छूट व रिटर्न अलर्ट',
-                  )}
-                </li>
-              </ul>
-              <a
-                href={`/auth/login?returnTo=${locale === 'hi' ? '/hi/plans' : '/plans'}`}
-                className="ed-lime-cta roll-btn"
-              >
-                <RollLabel
-                  text={bi('Try 14 days free →', '14 दिन मुफ्त आज़माएं →')}
-                />
-              </a>
-            </Reveal>
-
-            <Reveal delayMs={120} className="ed-price-card">
-              <span className="ed-flow-tag">Full Combo · P1 + P2 + P3</span>
-              <h3>
-                {bi('Labels + POS + Live Stock', 'लेबल + POS + लाइव स्टॉक')}
-              </h3>
-              <div className="ed-price-num">
-                ₹8,000<small> /{bi('mo', 'माह')}</small>
-              </div>
-              <ul>
-                <li>
-                  ✓{' '}
-                  {bi(
-                    'Everything in ₹5,000 POS Combo',
-                    '₹5,000 कॉम्बो के सभी फीचर्स',
-                  )}
-                </li>
-                <li>
-                  ✓{' '}
-                  {bi(
-                    'Live rack stock & Vyapar import',
-                    'लाइव रैक स्टॉक व Vyapar इम्पोर्ट',
-                  )}
-                </li>
-                <li>
-                  ✓{' '}
-                  {bi(
-                    'Wholesale margin & formula editor',
-                    'होलसेल मार्जिन व फॉर्मूला सेटिंग्स',
-                  )}
-                </li>
-              </ul>
-              <a
-                href={`/auth/login?returnTo=${locale === 'hi' ? '/hi/plans' : '/plans'}`}
-                className="ed-outline-cta"
-              >
-                {bi('Explore full combo', 'पूरा कॉम्बो देखें')}
+              <p>
+                {bi(
+                  'Two subscriptions and a one-time ₹15,000 website setup. Includes retail and trade catalogue sharing.',
+                  'दो सदस्यताएँ और वेबसाइट सेटअप का एक बार ₹15,000। रिटेल और थोक कैटलॉग शेयर करें।',
+                )}
+              </p>
+              <a className="ed-outline-cta" href={NEWVORA_CONTACT.bookingHref}>
+                {bi('Book setup call', 'सेटअप कॉल बुक करें')}
               </a>
             </Reveal>
           </div>
-
+          <p>
+            {bi(
+              'List prices before applicable GST. Confirm your shop’s current quote before checkout. WhatsApp requires Meta approval and separate messaging charges may apply.',
+              'लागू GST से पहले के सूची मूल्य। भुगतान से पहले अपनी दुकान का दाम जाँचें। WhatsApp के लिए Meta की मंज़ूरी और अलग मैसेज शुल्क लागू हो सकते हैं।',
+            )}
+          </p>
           <div className="ed-pledge-strip">
             <div className="ed-pledge-lead">
               <img
@@ -931,8 +885,8 @@ export function LandingShowcase({
               <div>
                 <strong>
                   {bi(
-                    'Storefront Upsell (P4): ₹15,000 setup + ₹2,000/mo · Live 7-day preview on <shop>.newvora.in',
-                    'ऑनलाइन वेबसाइट (P4): ₹15,000 सेटअप + ₹2,000/माह · <shop>.newvora.in पर 7-दिन लाइव प्रीव्यू',
+                    'Add a retail and trade website for ₹3,000/month after ₹15,000 setup.',
+                    'रिटेल और थोक वेबसाइट ₹15,000 सेटअप के बाद ₹3,000/माह।',
                   )}
                 </strong>
                 <p className="ed-muted-dark">

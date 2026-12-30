@@ -138,8 +138,34 @@ export class ConsoleController {
         shops.push(
           await inShop(c, id, async () => summary(c, id, await member(c, id))),
         );
+      // Filter by verified owner memberships before returning any order
+      // state. Never expose invoices, amounts or provider IDs here.
+      const owners = shops.filter((s) => s.owner).map((s) => s.id);
+      const orders = owners.length
+        ? (
+            await tx.execute<{
+              shop: string;
+              code: string;
+              built: boolean;
+            }>(sql`
+        select distinct shop_id shop,code,code='build' and status='paid' built from subscription
+        where shop_id in (${sql.join(
+          owners.map((id) => sql`${id}`),
+          sql`,`,
+        )})
+        and (status not in ('cancelled','completed','failed','expired') or period_end>now())`)
+          ).rows
+        : [];
       return membership.parse({
-        shops,
+        shops: shops.map((s) => {
+          if (!s.owner) return s;
+          const mine = orders.filter((o) => o.shop === s.id);
+          return {
+            ...s,
+            orders: mine.map((o) => o.code),
+            built: mine.some((o) => o.built),
+          };
+        }),
         prices: shops.length ? await prices(c) : [],
       });
     });

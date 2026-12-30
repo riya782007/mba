@@ -3,6 +3,7 @@ import {
   access,
   type Code,
   type Command,
+  listPrices,
   price,
   type StartShop,
 } from '@mba/contracts';
@@ -87,15 +88,7 @@ export async function member(c: Context, id: string, checkout = false) {
   }
   return role === 'owner';
 }
-const seeds = {
-  labels: 200000,
-  labels_billing: 500000,
-  combo: 800000,
-  website: 200000,
-  build: 1500000,
-  erp: 1000000,
-  erp_suite: 1200000,
-};
+const seeds = listPrices;
 export async function prices(c: Context) {
   const { tx } = c;
   const rows = async () =>
@@ -109,7 +102,30 @@ export async function prices(c: Context) {
   const missing = Object.entries(seeds).filter(
     ([key]) => !all.some((row) => row.code === key),
   );
-  if (missing.length) {
+  // The original starter and site were both seeded at ₹2,000. Publish a
+  // new version only for those untouched launch defaults. An old open tab
+  // must re-quote, and a later custom price must never be overwritten.
+  let refresh = false;
+  for (const key of ['labels', 'website'] as const) {
+    if (
+      !all.some(
+        (row) => row.code === key && row.version === 1 && row.net === 200000,
+      )
+    )
+      continue;
+    const id = v7();
+    const result =
+      await tx.execute(sql`insert into plan(id,org_id,created_by,code,version,net_paise)
+      values(${id},${c.platform},${c.user},${key},2,${seeds[key]}) on conflict do nothing`);
+    if (result.rowCount)
+      await audit(c, 'price.seed', id, {
+        code: key,
+        version: 2,
+        net: seeds[key],
+      });
+    refresh = true;
+  }
+  if (missing.length || refresh) {
     for (const [key, value] of missing) {
       const id = v7();
       const created = await tx.execute(
