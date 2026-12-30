@@ -236,7 +236,7 @@
   display: none;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1140px) {
   .mega-links {
     display: none;
   }
@@ -261,8 +261,9 @@
     text-align: center;
   }
 }
-@media (max-width: 650px) {
-  .nav-book-pill {
+@media (max-width: 740px) {
+  .editorial-nav .nav-book-pill,
+  .editorial-nav .nav-install span {
     display: none;
   }
 }
@@ -602,8 +603,9 @@
     padding: 0.1rem;
   }
   .editorial-nav .sign-in-link {
+    white-space: nowrap;
     font-size: 0.85rem;
-    padding-inline: 0;
+    padding-inline: 0.45rem;
   }
   .editorial-nav .brand {
     font-size: 1.32rem;
@@ -620,8 +622,28 @@
     width: 36px;
   }
 }
-@media (max-width: 359px) {
+@media (max-width: 410px) {
   .editorial-nav .mark {
+    display: none;
+  }
+}
+
+@media (max-width: 740px) {
+  .editorial-nav .utility.nav-install {
+    padding: 0;
+    width: 36px;
+    min-width: 36px;
+    border: 0;
+  }
+  .editorial-nav .nav-controls {
+    flex-shrink: 0;
+  }
+  .editorial-nav .sign-in-link svg {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .editorial-nav .sign-in-link {
     display: none;
   }
 }

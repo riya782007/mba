@@ -4,7 +4,14 @@ import { v7 } from 'uuid';
 
 import { gross } from './plans';
 import { razorpayClient, type Remote } from './razorpay';
-import { audit, conflict, type Context, prices } from './shop';
+import {
+  audit,
+  available,
+  conflict,
+  type Context,
+  lockShopOrders,
+  prices,
+} from './shop';
 
 /**
  * The owner's one-time setup fee. Newvora prices the picked items itself, so a
@@ -25,6 +32,18 @@ export async function setupPrepare(
   const items = Object.fromEntries(
     q.lines.filter((l) => l.id !== 'base').map((l) => [l.id, l.units]),
   );
+  // The standalone website link and itemised checkout share a shop lock.
+  // Never replace a pending website payment with a second, different link.
+  await lockShopOrders(c, x.shop);
+  if (items.website) await available(c, x.shop, 'build');
+  else if (
+    (
+      await c.tx.execute(
+        sql`select 1 from setup_order where shop_id=${x.shop} and status in ('creating','created') and items @> '{"website":1}'::jsonb limit 1`,
+      )
+    ).rowCount
+  )
+    conflict();
   const { call } = razorpayClient();
   // A new quote replaces an unpaid one, so a shop never holds two open links.
   await c.tx.execute(

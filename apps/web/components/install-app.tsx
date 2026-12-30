@@ -86,7 +86,13 @@ export function InstallApp({
 
   return (
     <>
-      <button type="button" className={className} onClick={click}>
+      <button
+        type="button"
+        className={className}
+        onClick={click}
+        aria-label={t.install}
+        title={t.install}
+      >
         <svg
           aria-hidden="true"
           width="16"
@@ -100,7 +106,7 @@ export function InstallApp({
         >
           <path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14" />
         </svg>
-        {t.install}
+        <span>{t.install}</span>
       </button>
       {help && (
         <div className="install-help" role="dialog" aria-live="polite">

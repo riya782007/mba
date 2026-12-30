@@ -1141,11 +1141,49 @@ summary:focus-visible {
   margin: 0.55rem 0;
 }
 .manual details {
-  border-top: 1px solid var(--line);
-  padding: 0.2rem 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 0.35rem 0;
+  padding-inline: 0.75rem;
 }
 .manual details[open] {
-  padding-bottom: 0.8rem;
+  padding-bottom: 0.7rem;
+  border-color: var(--accent);
+}
+.manual details[open] > summary {
+  color: var(--accent);
+  background: var(--surface);
+  margin: 0 -0.75rem 0.55rem;
+  padding-inline: 1rem;
+  border-radius: 10px 10px 0 0;
+}
+.manual summary:hover {
+  color: var(--accent);
+}
+.manual details > .text-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  line-height: 1.25;
+  padding: 0.5rem 0.8rem;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--foreground);
+  text-decoration: none;
+  font-weight: 650;
+}
+.manual details > .text-action:last-child,
+.manual details > .text-action:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.manual li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+.manual summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 .manual summary {
   cursor: pointer;

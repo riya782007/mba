@@ -132,7 +132,14 @@ test('the plan follows the selected shop and a change of shop needs fresh agreem
   await helper.getByRole('button', { name: /Review base plan/ }).click();
   await expect(agreement).not.toBeChecked();
   await agreement.check();
+  const setupTerms = page.locator('.setupPay input[type=checkbox]');
+  await setupTerms.check();
+  await page.getByText('Stock import, up to 2,000 items').click();
+  await expect(setupTerms).not.toBeChecked();
+  await setupTerms.check();
   await picker.selectOption(east.id);
+  await expect(setupTerms).not.toBeChecked();
+  await expect(page.locator('.setupSum')).toContainText('₹10,000');
   await expect(
     helper.locator('.nv-needs button[aria-pressed=true]'),
   ).toHaveCount(0);

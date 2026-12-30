@@ -42,6 +42,7 @@ export function PlansShowcase({
   const [shopId, setShopId] = useState(wanted || data.shops[0]?.id || '');
   const [selected, choose] =
     useState<(typeof CORE_PLANS)[number]['code']>('labels');
+  const [setupBusy, setSetupBusy] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [needsAgree, setNeedsAgree] = useState(false);
   const agreeBox = useRef<HTMLInputElement>(null);
@@ -70,7 +71,7 @@ export function PlansShowcase({
   const websiteOrder = shop?.orders?.includes('website');
   const building = shop?.orders?.includes('build');
   const siteStep = shop?.built ? 'website' : 'build';
-  const disabled = !shop?.owner || shop.suspended || busy;
+  const disabled = !shop?.owner || shop.suspended || busy || setupBusy;
   const perMonth = bi('/month', '/माह');
   const account = '/' + locale + '/account/plan?shop=' + shopId;
   function toggleSfx() {
@@ -133,7 +134,7 @@ export function PlansShowcase({
             <label className="plansShopPick">
               <span className="srOnly">{bi('Shop', 'दुकान')}</span>
               <select
-                disabled={busy}
+                disabled={busy || setupBusy}
                 value={shop?.id ?? ''}
                 onChange={(e) => {
                   playSfx('tap');
@@ -217,7 +218,7 @@ export function PlansShowcase({
                 data.prices.map((p) => [p.code, p.amount]),
               )}
               built={shop.built ?? false}
-              disabled={busy}
+              disabled={busy || setupBusy}
               choose={(code) => {
                 choose(code);
                 setNeedsAgree(false);
@@ -226,7 +227,7 @@ export function PlansShowcase({
               }}
             />
           </details>
-          <fieldset disabled={busy} className="fit-grid">
+          <fieldset disabled={busy || setupBusy} className="fit-grid">
             <div
               className="fit-list"
               role="group"
@@ -277,6 +278,16 @@ export function PlansShowcase({
                 </small>
               )}
               <p className="fit-who">{bi(current.who[0], current.who[1])}</p>
+              {price && (
+                <p className="fit-payback">
+                  {bi(
+                    'To cover the monthly fee over 26 workdays, aim to save ',
+                    '26 कार्यदिवस में मासिक शुल्क निकालने के लिए रोज़ ',
+                  )}
+                  <b>{paise(Math.ceil(price.amount / 26))}</b>
+                  {bi(' per day.', ' बचाने का लक्ष्य रखें।')}
+                </p>
+              )}
               <ul>
                 {current.features.map((f) => (
                   <li key={f[0]}>{bi(f[0], f[1])}</li>
@@ -394,8 +405,18 @@ export function PlansShowcase({
                   )}
                 </p>
                 <p>
-                  {bi('One-time setup', 'एक बार सेटअप')} <b>{quote('build')}</b>{' '}
-                  · {bi('Then', 'फिर')}{' '}
+                  {shop.built ? (
+                    bi('Setup paid', 'सेटअप का भुगतान हुआ')
+                  ) : building ? (
+                    bi('Setup pending', 'सेटअप लंबित')
+                  ) : (
+                    <>
+                      {bi('One-time setup', 'एक बार सेटअप')}{' '}
+                      <b>{quote('build')}</b>
+                    </>
+                  )}
+                  {' · '}
+                  {bi('Then', 'फिर')}{' '}
                   <b>
                     {quote('website')}
                     {perMonth}
@@ -437,8 +458,13 @@ export function PlansShowcase({
             </section>
           )}
           <SetupEstimator
+            key={JSON.stringify([shop.id, shop.built, building, build?.amount])}
             shopId={shop.id}
-            owner={!!shop.owner}
+            owner={shop.owner && !shop.suspended}
+            blocked={busy}
+            chargeGst={data.prices.some((p) => p.amount > p.net)}
+            onBusy={setSetupBusy}
+            websiteOrdered={!!(building || shop.built)}
             shopName={shop.name}
             websiteInr={build ? Math.round(build.net / 100) : undefined}
           />

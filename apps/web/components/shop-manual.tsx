@@ -44,8 +44,8 @@ const chapters: Record<Topic, Chapter[]> = {
           'एलाइन में 100% पर ग्रिड देखें। ब्राउज़र मार्जिन और हेडर बंद रखें। स्केल गलत हो तो पहले ड्राइवर में पेपर आकार सुधारें।',
         ],
         [
-          'Enter the measured shift in mm. Right and down are positive. If each row slips further, check the gap and calibrate the sensor. Scan a first and last sticker before a batch.',
-          'खिसकाव mm में भरें। दायाँ और नीचे धनात्मक हैं। हर लाइन में अंतर बढ़े तो गैप और सेंसर जाँचें। बैच से पहले पहला और आखिरी स्टिकर स्कैन करें।',
+          'Measure the shift in mm. Right and down are positive. On sheets, enter only the extra drift at the last row or column. If each row slips further, check the gap and calibrate the sensor. Scan a first and last sticker before a batch.',
+          'खिसकाव mm में भरें। दायाँ और नीचे धनात्मक हैं। शीट में आखिरी पंक्ति या कॉलम का सिर्फ़ अतिरिक्त अंतर दें। हर लाइन में अंतर बढ़े तो गैप और सेंसर जाँचें। बैच से पहले पहला और आखिरी स्टिकर स्कैन करें।',
         ],
       ],
     },
