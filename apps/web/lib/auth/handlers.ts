@@ -163,7 +163,13 @@ export function login(req: NextRequest) {
         config.web,
       ),
     };
-    const res = redirect(authorizeUrl(config, flow));
+    const join = req.nextUrl.searchParams.get('signup') === '1' && !flow.stepUp;
+    if (join && flow.originalSub) return redirect(config.web + flow.returnTo);
+    // Cognito's hosted sign-up uses the same authorization-code challenge,
+    // state and callback as sign-in. Never create a shop on a GET.
+    const destination = authorizeUrl(config, flow);
+    if (join) destination.pathname = '/signup';
+    const res = redirect(destination);
     setFlow(res, config.key, flow);
     return res;
   } catch {

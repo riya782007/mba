@@ -33,8 +33,8 @@ const COL_CORE: readonly MenuLink[] = [
     icon: '◈',
     titleEn: 'AI Purchase Labels',
     titleHi: 'AI खरीद लेबल',
-    outcomeEn: 'Bill photo to barcode tags in 60s',
-    outcomeHi: 'बिल फोटो से 60 सेकंड में स्टिकर',
+    outcomeEn: 'Review a bill and print labels',
+    outcomeHi: 'बिल जाँचें और स्टिकर छापें',
     href: '#workflow',
     badge: 'New',
   },
@@ -78,7 +78,7 @@ const COL_GROW: readonly MenuLink[] = [
     icon: '✦',
     titleEn: 'Custom AI Studio',
     titleHi: 'कस्टम AI स्टूडियो',
-    outcomeEn: 'Tally sync & morning owner digests',
+    outcomeEn: 'Discuss a custom workflow',
     outcomeHi: 'Tally सिंक व सुबह की मालिक रिपोर्ट',
     href: NEWVORA_CONTACT.bookingHref,
   },
@@ -125,6 +125,7 @@ export function SiteNav({
   function onMenuKeyDown(e: KeyboardEvent<HTMLElement>) {
     if (e.key === 'Escape') {
       setOpen(false);
+      setMobileOpen(false);
       triggerRef.current?.focus();
     }
   }
@@ -322,19 +323,12 @@ export function SiteNav({
                 loading="lazy"
                 decoding="async"
               />
-              <span className="new-pill">
-                {bi('Connaught Place Live Stack', 'लाइव डेमो सिस्टम')}
-              </span>
-              <strong>
-                {bi(
-                  '60-Second Jewellery Counter Chain',
-                  '60 सेकंड में बिल से स्टिकर व स्टॉक',
-                )}
-              </strong>
+              <span className="new-pill">{bi('Try a sample', 'नमूना देखें')}</span>
+              <strong>{bi('From purchase to sale', 'खरीद से बिक्री तक')}</strong>
               <p>
                 {bi(
-                  'Start a 14-day free store trial in seconds — zero build fee on ₹2k / ₹5k / ₹8k plans.',
-                  'बिना किसी बिल्डिंग शुल्क के ₹2k / ₹5k / ₹8k प्लान में 14-दिन का मुफ्त ट्रायल देखें।',
+                  'Try the tools for 14 days. No card needed.',
+                  '14 दिन मुफ़्त आज़माएँ। कार्ड नहीं चाहिए।',
                 )}
               </p>
               <a
@@ -355,16 +349,13 @@ export function SiteNav({
             {overviewLabel}
           </a>
           <a href="#workflow" onClick={() => setMobileOpen(false)}>
-            {bi('60-Second Workflow', '60-सेकंड प्रक्रिया')}
+            {bi('How it works', 'काम का तरीका')}
           </a>
           <a href="#segments" onClick={() => setMobileOpen(false)}>
-            {bi('Built For Jewellery Houses', 'ज्वेलरी व्यापार')}
+            {bi('Choose your tools', 'सुविधाएँ चुनें')}
           </a>
           <a href="#pricing" onClick={() => setMobileOpen(false)}>
-            {bi(
-              'Published Pricing (₹2k / ₹5k / ₹8k)',
-              'कीमतें (₹2k / ₹5k / ₹8k)',
-            )}
+            {bi('Plans and prices', 'प्लान और कीमतें')}
           </a>
           <a href={`/auth/login?returnTo=${returnTo}`}>{signInLabel} ↗</a>
           <a

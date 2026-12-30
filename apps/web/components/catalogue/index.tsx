@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { SymbolIcon } from '../billing/symbol';
 import { labelHref } from '../labels/destination';
+import { ManualLink } from '../manual-link';
 import { ThemeToggle } from '../theme-toggle';
 import { Field, field, type Result, type Run, type View } from './common';
 import { Create, Detail, Edit } from './Editor';
@@ -225,6 +226,7 @@ export function Catalogue({ org }: { org: string }) {
       </nav>
       <div className="bar">
         <h1>{t(tab)}</h1>
+        {tab === 'prices' && <ManualLink shop={org} topic="catalogue_stock" />}
         {(tab === 'inventory' || tab === 'catalogue') && can('settings') && (
           <a
             className="setup-printer"

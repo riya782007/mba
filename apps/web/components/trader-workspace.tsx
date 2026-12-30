@@ -8,6 +8,7 @@ import type { z } from 'zod';
 import { playSfx } from '../lib/sfx';
 import { selectedShops, shopModules } from '../lib/shop-navigation';
 import { accountRequest } from './account/client';
+import { ManualLink } from './manual-link';
 import {
   CUSTOM_AUTOMATIONS,
   CUSTOMISATIONS,
@@ -71,6 +72,7 @@ export function TraderWorkspace({
               <h2>{shop.name}</h2>
             </div>
             <div className="traderHeadActions">
+              <ManualLink shop={shop.id} />
               <a
                 className="action-secondary"
                 href={
@@ -89,12 +91,32 @@ export function TraderWorkspace({
             </div>
           </div>
 
+          {shop.status === 'trial' && !shop.suspended && (
+            <div className="trial-entry">
+              <span>
+                <b>{bi('First run', 'पहली बार')}</b>{' '}
+                {bi(
+                  'Check a sample bill, print one sticker and scan it before adding live stock.',
+                  'पहले नमूना बिल जाँचें। असली स्टॉक जोड़ने से पहले एक स्टिकर छापकर स्कैन करें।',
+                )}
+              </span>
+              {shop.features.includes('ai_labels') && (
+                <a href={'/' + locale + '/labels?shop=' + shop.id}>
+                  {bi('Try a sample', 'नमूना देखें')} →
+                </a>
+              )}
+            </div>
+          )}
           <div className="traderModuleGrid">
             {shopModules(shop, locale).map((m) => {
               return (
                 <a
                   key={m.key}
-                  href={m.href}
+                  href={
+                    m.available
+                      ? m.href
+                      : m.href + '?shop=' + encodeURIComponent(shop.id)
+                  }
                   className={'traderTile' + (m.active ? ' activeTile' : '')}
                   onClick={() => playSfx('tap')}
                 >

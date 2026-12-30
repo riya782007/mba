@@ -1,0 +1,92 @@
+.nv-fit {
+  color: var(--foreground);
+  text-align: left;
+  font:
+    500 0.95rem/1.45 'DM Sans Variable',
+    system-ui,
+    sans-serif;
+  background: var(--background);
+  border: 1px solid var(--line);
+  padding: 1rem;
+  border-radius: 14px;
+  min-width: 0;
+}
+.nv-fit fieldset {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: none;
+}
+.nv-fit legend {
+  font-weight: 700;
+  margin-bottom: 0.55rem;
+}
+.nv-needs,
+.nv-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.nv-fit .nv-needs button,
+.nv-fit .nv-suggestion button {
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-height: 42px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding: 0.45rem 0.75rem;
+  cursor: pointer;
+}
+.nv-fit .nv-needs button[aria-pressed='true'],
+.nv-fit .nv-suggestion button {
+  background: #09665c;
+  color: #fff;
+  border-color: #09665c;
+}
+.nv-fit .nv-needs button:hover {
+  border-color: currentColor;
+}
+.nv-fit .nv-needs button:active {
+  transform: translateY(1px);
+}
+.nv-suggestion {
+  margin-top: 0.8rem;
+  justify-content: space-between;
+}
+.nv-fit small,
+.nv-fit output {
+  display: block;
+  font: inherit;
+  margin: 0.3rem 0;
+  font-size: 0.87rem;
+}
+.nv-fit summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 0.65rem 0 0.1rem;
+}
+.nv-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 0.6rem;
+  margin: 0.65rem 0;
+}
+.nv-inputs label {
+  display: grid;
+  align-items: end;
+  gap: 0.25rem;
+  font-size: 0.87rem;
+}
+.nv-inputs input {
+  font-size: 1rem;
+  color: inherit;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--background);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}

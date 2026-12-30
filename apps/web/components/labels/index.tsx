@@ -37,6 +37,7 @@ import { z } from 'zod';
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
+import { ManualLink } from '../manual-link';
 import { ThemeToggle } from '../theme-toggle';
 import { BatchProof, QueueAlignment, Reprint } from './batch-tools';
 import { type LabelDestination, labelHref } from './destination';
@@ -1754,6 +1755,7 @@ export function Workspace({
             <div className="settings-head">
               <h1>{t('settings')}</h1>
               <div className="preference-links">
+                <ManualLink shop={org} topic="ai_labels" />
                 <button type="button" onClick={() => jumpTo('label-roll')}>
                   {bi('Size & printer', 'आकार और प्रिंटर')}
                 </button>

@@ -6,7 +6,7 @@ test('landing page is accessible and the workspace overview is reachable', async
 }, testInfo) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText(
-    'Your businesses',
+    'From the first tag',
   );
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.locator('.hero-art img').evaluate(async (image) => {
@@ -22,10 +22,10 @@ test('landing page is accessible and the workspace overview is reachable', async
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
     .analyze();
   expect(results.violations).toEqual([]);
-  await page.getByRole('link', { name: 'Explore the workspace' }).click();
+  await page.getByRole('link', { name: 'See how it works' }).click();
   await expect(page).toHaveURL(/#overview$/);
   await expect(
-    page.getByRole('heading', { name: 'Organization' }),
+    page.getByRole('heading', { name: 'Check a purchase' }),
   ).toBeInViewport();
 });
 
@@ -38,7 +38,7 @@ test('theme survives reload and Hindi navigation', async ({ page }) => {
   await page.getByRole('link', { name: 'Read in Hindi' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi-IN');
   await expect(page.getByRole('heading', { level: 1 })).toContainText(
-    'आपके व्यवसाय',
+    'पहले लेबल से',
   );
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])

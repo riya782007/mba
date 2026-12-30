@@ -1379,6 +1379,7 @@ export function Counter({ org }: { org: string }) {
         {tab === 'khata' && <Khata v={v} run={run} />}
         {tab === 'settings' && (
           <Settings
+            org={org}
             key={v.version}
             v={v}
             run={run}

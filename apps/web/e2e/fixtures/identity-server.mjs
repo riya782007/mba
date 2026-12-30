@@ -165,7 +165,10 @@ async function route(req, res) {
       currentAccess: actor.lastAccess,
     });
   }
-  if (path === '/oauth2/authorize' && req.method === 'GET') {
+  if (
+    (path === '/oauth2/authorize' || path === '/signup') &&
+    req.method === 'GET'
+  ) {
     if (
       params.get('client_id') !== client ||
       params.get('redirect_uri') !== web + '/auth/callback' ||
@@ -3413,7 +3416,13 @@ async function route(req, res) {
         id: org.id,
         name: org.name,
         status: 'trial',
-        features: ['ai_labels', 'billing', 'catalogue_stock'],
+        features: [
+          'ai_labels',
+          'billing',
+          'catalogue_stock',
+          'website_retail',
+          'erp',
+        ],
         trialEnd: new Date(Date.now() + 14 * 86400000).toISOString(),
         days: 14,
         version: 1,

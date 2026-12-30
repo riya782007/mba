@@ -1083,3 +1083,160 @@ summary:focus-visible {
   font-size: 0.85rem;
   opacity: 0.8;
 }
+/* Keep shop actions within reach at counter height. */
+.account-shell {
+  padding-block: clamp(1rem, 2.5vw, 2rem) 4rem;
+}
+.account-shell h1 {
+  font:
+    650 clamp(1.7rem, 3vw, 2.3rem)/1.2 'DM Sans Variable',
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.04em;
+  margin: 0 0 1rem;
+}
+.account-shell .setting-section {
+  padding-block: 1.1rem;
+}
+.account-shell .setting-section h2 {
+  font:
+    650 1.28rem/1.3 'DM Sans Variable',
+    system-ui,
+    sans-serif;
+}
+.account-settings,
+.account-grid,
+.manual {
+  min-width: 0;
+}
+.manual .manual-choice,
+.traderHeadActions,
+.trial-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+.manual .manual-choice,
+.trial-entry {
+  justify-content: space-between;
+}
+.manual :is(input, select) {
+  border: 1px solid var(--line);
+  background: var(--background);
+  color: var(--foreground);
+  min-height: 42px;
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  max-width: 100%;
+  font: inherit;
+}
+.manual input {
+  width: 100%;
+  margin-bottom: 0.55rem;
+}
+.manual .manual-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0.55rem 0;
+}
+.manual details {
+  border-top: 1px solid var(--line);
+  padding: 0.2rem 0;
+}
+.manual details[open] {
+  padding-bottom: 0.8rem;
+}
+.manual summary {
+  cursor: pointer;
+  min-height: 42px;
+  padding: 0.6rem 0.3rem;
+  font-weight: 700;
+}
+.manual h3 {
+  font-size: 1rem;
+  margin: 0.7rem 0 0.3rem;
+}
+.manual ol {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0 0 1rem;
+  padding-left: 1.4rem;
+  list-style: decimal;
+  line-height: 1.52;
+}
+.manual details details p {
+  line-height: 1.45;
+  margin: 0.5rem 0;
+}
+.manual-link,
+.trial-entry a {
+  font-size: 0.9rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 0.48rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+}
+.trial-entry {
+  background: color-mix(in srgb, var(--accent) 9%, var(--background));
+  padding: 0.4rem 0.8rem;
+  border-radius: 10px;
+  margin-bottom: 0.75rem;
+  line-height: 1.45;
+  font-size: 0.93rem;
+}
+.trial-entry b {
+  margin-right: 0.45rem;
+}
+.traderShopCard .traderModuleGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+}
+.traderShopCard .traderTile {
+  padding: 0.8rem;
+  align-content: start;
+}
+.traderShopCard .traderTileTop {
+  flex-wrap: wrap;
+}
+@media (min-width: 800px) {
+  .account-index {
+    position: sticky;
+    top: 1rem;
+  }
+}
+@media (max-width: 670px) {
+  .account-shell .account-index {
+    display: flex;
+    gap: 0.1rem 0.85rem;
+    flex-wrap: wrap;
+    padding: 0;
+    margin: 0;
+  }
+  .account-shell .account-grid {
+    gap: 0.45rem;
+  }
+  .traderShopCard {
+    padding: 0.85rem;
+  }
+  .traderShopCard .traderTile {
+    gap: 0.25rem;
+  }
+  .traderShopCard .traderTileGo {
+    display: none;
+  }
+  .traderShopHead .traderHeadActions {
+    gap: 0.5rem;
+  }
+  .account-nav {
+    flex-wrap: wrap;
+    justify-content: end;
+  }
+  .masthead:has(.account-nav) nav {
+    height: auto;
+    min-height: 68px;
+    gap: 0.65rem;
+  }
+}

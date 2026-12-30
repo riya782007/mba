@@ -1,6 +1,8 @@
 import { useState } from 'react';
 
-const lessons: Record<string, [string, string, string]> = {
+import { ManualLink } from './manual-link';
+
+export const lessons: Record<string, [string, string, string]> = {
   dashboard: [
     'sales margin cash bikri',
     'Select a period and entity. Compare sales with margin and money owed. Ask about one figure at a time.',
@@ -108,11 +110,13 @@ const lessons: Record<string, [string, string, string]> = {
   ],
 };
 export function Training({
+  org,
   tab,
   allowed,
   names,
   hi,
 }: {
+  org: string;
   tab: string;
   allowed: readonly string[];
   names: Record<string, string>;
@@ -155,6 +159,7 @@ export function Training({
           <b>{names[k]}</b> · {lessons[k]?.[h ? 2 : 1]}
         </p>
       ))}
+      <ManualLink shop={org} topic="erp" />
       {!hits.length && <p>{hi ? 'दूसरा शब्द आज़माएँ।' : 'Try another keyword.'}</p>}
     </details>
   );
