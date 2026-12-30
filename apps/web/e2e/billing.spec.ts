@@ -366,3 +366,31 @@ test('on-device speech fills the item search and never adds stock without select
     '1',
   );
 });
+
+test('an unknown supplier barcode needs an explicit rack and reuses the confirmed pack', async ({
+  page,
+}, info) => {
+  await fixture(page);
+  const input = page.locator('#scan');
+  const scan = async (code: string) => {
+    await input.fill(code);
+    await input.press('Enter');
+  };
+  await scan('RJLOC|A1');
+  await expect(page.locator('.link-sticker')).toHaveCount(0);
+  await scan('00998877');
+  const link = page.locator('.link-sticker');
+  const save = link.getByRole('button', { name: 'Save sticker & add' });
+  await expect(save).toBeDisabled();
+  await link.getByLabel('Find item').fill('Pearl');
+  await link.getByLabel('Item and rack').selectOption({ index: 1 });
+  await link.getByLabel('Pieces per sticker').fill('51');
+  await expect(save).toBeDisabled();
+  await link.getByLabel('Pieces per sticker').fill('6');
+  await expect(link.locator('output')).toContainText('600.00');
+  await page.screenshot({ path: info.outputPath('sticker.png') });
+  await save.click();
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('6');
+  await scan('00998877');
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('12');
+});

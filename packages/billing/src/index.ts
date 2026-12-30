@@ -198,3 +198,46 @@ export function scan(
 }
 export type * from './types';
 export { ratio } from './orderBill';
+
+// Only an owner-approved legacy sticker may fix a pack and a rate. A mapping
+// must never turn a current issued sticker or a location into a different SKU.
+export function legacySticker(
+  raw: string,
+  patterns: Parameters<typeof scan>[1] = [],
+) {
+  const key = raw.trim();
+  if (
+    !key ||
+    key.length > 100 ||
+    key in Object.prototype ||
+    /[\p{Cc}]/u.test(key) ||
+    /^(?:RJ[12]|RJLOC\||CARTON\||BOX:|https?:\/\/|\/p\/)/i.test(
+      key.replace(/^\*\s*/, ''),
+    )
+  )
+    return;
+  try {
+    const tag = scan(key, patterns);
+    if (!tag.code || tag.kind !== 'item') return;
+    return tag;
+  } catch {
+    return;
+  }
+}
+
+export function matchesSticker(
+  tag: ReturnType<typeof scan>,
+  pieces: number,
+  rate: number,
+) {
+  return (
+    Number.isSafeInteger(pieces) &&
+    pieces >= 1 &&
+    pieces <= 99999 &&
+    Number.isSafeInteger(rate) &&
+    rate > 0 &&
+    rate * pieces <= 99999999999 &&
+    (tag.rate === undefined || tag.rate === rate) &&
+    (tag.pieces === 1 || pieces === tag.pieces)
+  );
+}

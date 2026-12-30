@@ -304,7 +304,11 @@ export const labelCommand = z.discriminatedUnion('action', [
     version,
     payload: draftPayload,
   }),
-  z.strictObject({ ...action('claim'), ...job }),
+  z.strictObject({
+    ...action('claim'),
+    ...job,
+    printerVersion: version.optional(),
+  }),
   z.strictObject({ ...action('confirm'), ...job }),
   z.strictObject({ ...action('stop'), ...job }),
   z.strictObject({

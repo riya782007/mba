@@ -34,7 +34,8 @@ const errorCode = (e: unknown) =>
 const rupees = (p: number) =>
   '₹' + (p / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 });
 const pcs = (milli: number) => (milli / 1000).toLocaleString('en-IN');
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () =>
+  new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
 const monthStart = () => today().slice(0, 8) + '01';
 
 export function SalespeopleCard({ bi, call }: { bi: Bi; call: Call }) {
@@ -182,11 +183,14 @@ export function SalespersonSalesCard({
     [rows, setRows] = useState<Row[]>(),
     [msg, say] = useState(''),
     [busy, wait] = useState(false);
+  const [person, select] = useState('');
+  const selected = rows?.filter((r) => !person || (r.id ?? 'none') === person);
   const who = (r: Row) =>
     r.code ? `${r.code} · ${r.name}` : bi('No salesperson', 'बिना सेल्सपर्सन');
   const run = async () => {
     wait(true);
     say('');
+    select('');
     try {
       setRows(
         (
@@ -220,11 +224,11 @@ export function SalespersonSalesCard({
     bi('Sales before tax', 'टैक्स से पहले बिक्री'),
   ];
   const download = () => {
-    if (!rows) return;
+    if (!selected) return;
     csv(
       `salesperson-sales-${from}-to-${to}.csv`,
       head,
-      rows.map((r) => [
+      selected.map((r) => [
         who(r),
         r.bills,
         r.pieces / 1000,
@@ -242,7 +246,11 @@ export function SalespersonSalesCard({
           <input
             type="date"
             value={from}
-            onChange={(e) => setFrom(e.target.value)}
+            disabled={busy}
+            onChange={(e) => {
+              setRows(undefined);
+              setFrom(e.target.value);
+            }}
           />
         </label>
         <label>
@@ -250,13 +258,24 @@ export function SalespersonSalesCard({
           <input
             type="date"
             value={to}
-            onChange={(e) => setTo(e.target.value)}
+            disabled={busy}
+            onChange={(e) => {
+              setRows(undefined);
+              setTo(e.target.value);
+            }}
           />
         </label>
         {stores.length > 1 && (
           <label>
             {bi('Store', 'स्टोर')}
-            <select value={site} onChange={(e) => setSite(e.target.value)}>
+            <select
+              value={site}
+              disabled={busy}
+              onChange={(e) => {
+                setRows(undefined);
+                setSite(e.target.value);
+              }}
+            >
               <option value="">{bi('All stores', 'सभी स्टोर')}</option>
               {stores.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -275,11 +294,32 @@ export function SalespersonSalesCard({
           </button>
         )}
       </div>
+      {rows && selected && (
+        <div className="erpFilters">
+          <label>
+            {bi('Salesperson', 'सेल्सपर्सन')}
+            <select value={person} onChange={(e) => select(e.target.value)}>
+              <option value="">{bi('All staff', 'सभी कर्मचारी')}</option>
+              {rows.map((r) => (
+                <option key={r.id ?? 'none'} value={r.id ?? 'none'}>
+                  {who(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <strong>
+            {bi('Net units', 'शुद्ध मात्रा')}{' '}
+            {pcs(selected.reduce((sum, r) => sum + r.pieces - r.returned, 0))} ·{' '}
+            {bi('Before GST', 'GST से पहले')}{' '}
+            {rupees(selected.reduce((sum, r) => sum + r.taxable, 0))}
+          </strong>
+        </div>
+      )}
       {rows && (
         <Table
           label={bi('Sales by salesperson', 'सेल्सपर्सन के अनुसार बिक्री')}
           head={head}
-          rows={rows.map((r) => [
+          rows={(selected ?? []).map((r) => [
             who(r),
             r.bills,
             pcs(r.pieces),

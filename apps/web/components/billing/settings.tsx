@@ -1,4 +1,4 @@
-import type { BillingView } from '@mba/billing';
+import { type BillingView, legacySticker, matchesSticker } from '@mba/billing';
 import type { BillingSettings } from '@mba/contracts';
 import {
   cutterTestJob,
@@ -80,10 +80,14 @@ export function Settings({
     [patMap, setPatMap] = useState('style,rate,qty'),
     [patDiv, setPatDiv] = useState('1');
   const stock = [...new Map(v.stock.map((p) => [p.variant, p])).values()];
-  const [variant, choose] = useState(stock[0]?.variant ?? ''),
+  const [variant, choose] = useState(''),
     [alias, code] = useState(''),
     [rate, set] = useState(0),
     [pieces, count] = useState(1);
+  const tag = legacySticker(
+    alias,
+    scanPatterns as Parameters<typeof legacySticker>[1],
+  );
   const roles = ['manager', 'member', 'admin', 'viewer', 'accountant'] as const;
   const patch = (
     i: number,
@@ -436,6 +440,7 @@ export function Settings({
             <label data-draft>
               {t('item')}
               <select value={variant} onChange={(e) => choose(e.target.value)}>
+                <option value="">{t('item')}</option>
                 {stock.map((p) => (
                   <option key={p.variant} value={p.variant}>
                     {p.sku} · {p.name}
@@ -502,7 +507,10 @@ export function Settings({
               <button
                 type="button"
                 disabled={
-                  !variant || !alias.trim() || !(rate > 0) || !(pieces > 0)
+                  !variant ||
+                  !tag ||
+                  Object.hasOwn(aliases, alias.trim()) ||
+                  !matchesSticker(tag, pieces, rate)
                 }
                 onClick={() => {
                   mark(true);
@@ -518,7 +526,8 @@ export function Settings({
             </div>
             {Object.entries(aliases).map(([key, m]) => (
               <div key={key} className="pair">
-                {key} · {m.pieces} × {decimal(m.rate)}
+                {key} · {stock.find((p) => p.variant === m.variant)?.sku} ·{' '}
+                {m.pieces} × {decimal(m.rate)}
                 <button
                   type="button"
                   onClick={() => {

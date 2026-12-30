@@ -1,7 +1,7 @@
 import type { Pattern } from '@mba/scan';
 import { describe, expect, it } from 'vitest';
 
-import { scan } from '../src/index';
+import { legacySticker, matchesSticker, scan } from '../src/index';
 
 describe('Phase C — universal POS scan() parser', () => {
   it('parses BOX:<sku>:<N> multi-piece carton scans', () => {
@@ -73,4 +73,26 @@ describe('Phase C — universal POS scan() parser', () => {
       rate: 32000,
     });
   });
+});
+
+describe('Shop-specific sticker learning', () => {
+  it('preserves the pack and cost on old stock, and accepts a plain supplier barcode', () => {
+    const tag = legacySticker('202~24~12~183~~K5208/K-LT~W/LP/B');
+    const simple = legacySticker('000408');
+    if (!tag || !simple) throw new Error('Expected valid labels');
+    expect(matchesSticker(tag, 12, 2400)).toBe(true);
+    expect(matchesSticker(tag, 1, 2400)).toBe(false);
+    expect(matchesSticker(tag, 12, 2401)).toBe(false);
+    expect(matchesSticker(simple, 6, 12500)).toBe(true);
+    expect(matchesSticker(tag, 12.5, 2400)).toBe(false);
+  });
+  it.each([
+    'CARTON|10',
+    '*RJ2-TEST-2-400*',
+    'RJLOC|23',
+    'BOX:X:5',
+    'https://example.org/p/X',
+    '__proto__',
+    'constructor',
+  ])('rejects %s', (raw) => expect(legacySticker(raw)).toBeUndefined());
 });

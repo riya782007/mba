@@ -44,3 +44,4 @@ export const probes = {
 export * from './billing';
 export * from './catalogue';
 export * from './website';
+export * from './whatsapp-intent';
