@@ -1911,6 +1911,29 @@ describe('authenticated account API', () => {
         [second.id, 'SD2'],
       ]),
     );
+    // Suppliers carry short codes too, set on the purchase screen.
+    await call(
+      { action: 'supplierCode', supplier: 'studio', code: 'st1' },
+      headers,
+      'labels',
+    );
+    expect(
+      (await call({ action: 'view', counter: 'Main' }, headers, 'labels'))
+        .suppliers,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Studio', code: 'ST1' }),
+      ]),
+    );
+    expect(
+      (
+        await send(
+          { action: 'supplierCode', supplier: 'Nobody', code: 'NB1' },
+          headers,
+          'labels',
+        )
+      ).json(),
+    ).toMatchObject({ code: 'INVALID_INPUT' });
   }, 30000);
   it('gates purchase approval, rolls back late errors and races normalized bills', async () => {
     const platform = await postgres.seedOrganization(),

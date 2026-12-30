@@ -149,7 +149,11 @@ export type State = {
   device: { profile: Profile; version: number; verified: boolean };
   racks: { code: string }[];
   margin: number | null;
-  suppliers: { name: string; defaults: Record<string, number> }[];
+  suppliers: {
+    name: string;
+    defaults: Record<string, number>;
+    code?: string;
+  }[];
   stock: {
     sku: string;
     name: string;

@@ -307,7 +307,7 @@
       "idx": 43,
       "version": "7",
       "when": 1800600000000,
-      "tag": "0043_customer_code",
+      "tag": "0043_party_codes",
       "breakpoints": true
     }
   ]

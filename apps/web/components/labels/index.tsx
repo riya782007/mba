@@ -897,13 +897,27 @@ export function Workspace({
                       value={data[k]}
                       list={k === 'supplier' ? 'suppliers' : undefined}
                       type={k === 'date' ? 'date' : 'text'}
-                      onChange={(e) => edit({ ...data, [k]: e.target.value })}
+                      onChange={(e) => {
+                        // A supplier's short code becomes its full name.
+                        const typed = e.target.value;
+                        const coded =
+                          k === 'supplier' &&
+                          state.suppliers.find(
+                            (s) =>
+                              s.code && s.code === typed.trim().toUpperCase(),
+                          );
+                        edit({ ...data, [k]: coded ? coded.name : typed });
+                      }}
                     />
                   </label>
                 ))}
                 <datalist id="suppliers">
                   {state.suppliers.map((s) => (
-                    <option key={s.name}>{s.name}</option>
+                    <option
+                      key={s.name}
+                      value={s.name}
+                      label={s.code || undefined}
+                    />
                   ))}
                 </datalist>
                 <label>
@@ -1849,6 +1863,50 @@ export function Workspace({
                 </small>
               )}
             </form>
+            {state.suppliers.length > 0 && (
+              <form
+                className="flexLine"
+                onSubmit={form(async (f) => {
+                  await act({
+                    action: 'supplierCode',
+                    supplier: String(f.get('supplier')),
+                    code: String(f.get('code')).trim().toUpperCase(),
+                  });
+                  playSfx('success');
+                })}
+              >
+                <label>
+                  {bi('Supplier', 'विक्रेता')}
+                  <select name="supplier" required>
+                    {state.suppliers.map((s) => (
+                      <option key={s.name} value={s.name}>
+                        {s.code ? s.code + ' · ' : ''}
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {bi('Short code', 'शॉर्ट कोड')}
+                  <input
+                    name="code"
+                    maxLength={12}
+                    pattern="[A-Za-z0-9\-]{0,12}"
+                    autoCapitalize="characters"
+                    placeholder="KP1"
+                  />
+                </label>
+                <button className="strong">
+                  {bi('Save supplier code', 'विक्रेता कोड सेव करें')}
+                </button>
+                <small>
+                  {bi(
+                    'Type the code on a purchase bill and it fills in the supplier. Leave it empty to remove a code.',
+                    'खरीद बिल पर कोड लिखें, विक्रेता का नाम भर जाएगा। कोड हटाने के लिए खाली छोड़ें।',
+                  )}
+                </small>
+              </form>
+            )}
             <details style={{ marginBlock: '10px' }}>
               <summary>
                 {bi(

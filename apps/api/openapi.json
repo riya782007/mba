@@ -9339,6 +9339,31 @@
             "properties": {
               "action": {
                 "type": "string",
+                "const": "supplierCode"
+              },
+              "supplier": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9-]{0,12}$"
+              }
+            },
+            "required": [
+              "action",
+              "supplier",
+              "code"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
                 "const": "save"
               },
               "version": {
