@@ -647,3 +647,44 @@
     display: none;
   }
 }
+
+/* Header actions read as one family: same height, same pill shape, text centred. */
+.editorial-nav .nav-controls {
+  align-items: center;
+}
+.editorial-nav .sign-in-link,
+.editorial-nav .nav-book-pill,
+.editorial-nav .utility.nav-install {
+  height: 40px;
+  min-height: 40px;
+  border-radius: 999px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.editorial-nav .sign-in-link {
+  padding: 0 1rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.editorial-nav .nav-book-pill {
+  padding: 0 1.1rem;
+}
+@media (max-width: 740px) {
+  .editorial-nav .sign-in-link {
+    padding: 0 0.8rem;
+    height: 36px;
+    min-height: 36px;
+  }
+  /* Book demo lives in the phone menu; keep it out of the narrow header. */
+  .editorial-nav .nav-book-pill {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  /* The smallest phones sign in from the menu. */
+  .editorial-nav .sign-in-link {
+    display: none;
+  }
+}

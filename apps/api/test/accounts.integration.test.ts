@@ -1635,7 +1635,7 @@ describe('authenticated account API', () => {
     const race = await Promise.all([send(last), send(last)]);
     expect(race.map((r) => r.statusCode)).toEqual([200, 200]);
     expect(await qty('Stud')).toBe(-1);
-    await call({ action: 'void', ...race[1]!.json(), reason: 'Billed twice' });
+    await call({ action: 'void', ...race[1]?.json(), reason: 'Billed twice' });
     expect(await qty('Stud')).toBe(0);
     expect(
       (

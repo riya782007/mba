@@ -16,6 +16,22 @@ type Topic = ReturnType<typeof shopModules>[number]['key'];
 const chapters: Record<Topic, Chapter[]> = {
   ai_labels: [
     {
+      title: [
+        'Make sure every label scans at the counter',
+        'हर लेबल काउंटर पर स्कैन हो, यह पक्का करें',
+      ],
+      steps: [
+        [
+          'Print one test sticker of each size you use. Scan it at Billing: the right item, price and pieces must appear. A packet label adds the whole packet, not 1 piece.',
+          'हर साइज़ का एक टेस्ट स्टिकर छापें। बिलिंग में स्कैन करें: सही आइटम, भाव और पीस आने चाहिए। पैकेट लेबल पूरा पैकेट जोड़ता है, 1 पीस नहीं।',
+        ],
+        [
+          'If a scan fails or the code is cut at the edge, fix the margins under Align (next chapter) and scan again before printing a batch.',
+          'स्कैन न हो या कोड किनारे पर कटे, तो एलाइन (अगला अध्याय) में मार्जिन सुधारें और बैच से पहले फिर स्कैन करें।',
+        ],
+      ],
+    },
+    {
       title: ['Check a purchase bill', 'खरीद बिल जाँचें'],
       steps: [
         [
@@ -65,6 +81,39 @@ const chapters: Record<Topic, Chapter[]> = {
   ],
   billing: [
     {
+      title: ['Print a receipt that fits your roll', 'अपने रोल पर सही रसीद छापें'],
+      steps: [
+        [
+          'When you open a bill to print, choose Paper: A4, A5, 80 mm or 58 mm. Set your receipt printer width once in Billing → Settings. On rolls the shop name, address, phone and GSTIN print one under another, centred.',
+          'बिल छापते समय पेपर चुनें: A4, A5, 80 mm या 58 mm। रसीद प्रिंटर की चौड़ाई एक बार बिलिंग → सेटिंग में रखें। रोल पर दुकान का नाम, पता, फ़ोन और GSTIN एक के नीचे एक, बीच में छपते हैं।',
+        ],
+        [
+          'Print one test bill. In the print window keep scale at 100% and margins off. If text is cut, check the paper width in the printer driver.',
+          'एक टेस्ट बिल छापें। प्रिंट विंडो में स्केल 100% और मार्जिन बंद रखें। अक्षर कटें तो प्रिंटर ड्राइवर में पेपर चौड़ाई जाँचें।',
+        ],
+      ],
+    },
+    {
+      title: [
+        'Start billing before your stock is entered',
+        'स्टॉक दर्ज करने से पहले बिलिंग शुरू करें',
+      ],
+      steps: [
+        [
+          'You can bill from day one. If an item has no stock entered yet, the bill still saves. The item shows "No rack yet" and its count goes below zero, for example "0 · short 3".',
+          'आप पहले दिन से बिल बना सकते हैं। आइटम का स्टॉक दर्ज न हो तब भी बिल सेव होगा। आइटम पर "अभी रैक नहीं" दिखेगा और गिनती शून्य से नीचे जाएगी, जैसे "0 · 3 कम"।',
+        ],
+        [
+          'Holds on estimates, backorders and online orders still need real stock, so you never promise pieces you do not have.',
+          'एस्टिमेट होल्ड, बैकऑर्डर और ऑनलाइन ऑर्डर के लिए असली स्टॉक चाहिए, ताकि बिना माल का वादा न हो।',
+        ],
+        [
+          'When the stock arrives, enter it in Catalogue and the owner settles the shortfall (see Catalogue & stock). Until then the shortfall stays visible, so nothing is lost from your count.',
+          'माल आने पर कैटलॉग में दर्ज करें और मालिक कमी बराबर करें (कैटलॉग और स्टॉक देखें)। तब तक कमी दिखती रहेगी, गिनती से कुछ नहीं छूटेगा।',
+        ],
+      ],
+    },
+    {
       title: ['Use your old stickers', 'पुराने स्टिकर चलाएँ'],
       steps: [
         [
@@ -74,6 +123,10 @@ const chapters: Record<Topic, Chapter[]> = {
         [
           'Try another sticker from the same box. Stop on an unknown code or a rack label. Check quantities before saving.',
           'उसी बॉक्स का दूसरा स्टिकर जाँचें। अनजान कोड या रैक लेबल पर रुकें। सेव करने से पहले मात्रा देखें।',
+        ],
+        [
+          'To link an old sticker to an item for good, open the item in Catalogue and scan the sticker into "Existing barcode / QR codes". The counter then bills it from that sticker.',
+          'पुराने स्टिकर को आइटम से हमेशा के लिए जोड़ने को कैटलॉग में आइटम खोलें और स्टिकर "पुराने बारकोड / QR कोड" में स्कैन करें। फिर काउंटर उसी स्टिकर से बिल बनाएगा।',
         ],
       ],
     },
@@ -109,6 +162,42 @@ const chapters: Record<Topic, Chapter[]> = {
     },
   ],
   catalogue_stock: [
+    {
+      title: [
+        'List items by scanning their own sticker',
+        'आइटम के अपने स्टिकर से लिस्ट करें',
+      ],
+      steps: [
+        [
+          'In Catalogue add or open an item. Click "Existing barcode / QR codes" and scan each sticker the item already carries. Typed codes need Enter.',
+          'कैटलॉग में आइटम जोड़ें या खोलें। "पुराने बारकोड / QR कोड" पर क्लिक करके आइटम पर लगे हर स्टिकर को स्कैन करें। लिखे कोड के बाद Enter दबाएँ।',
+        ],
+        [
+          'Check the code appears as a chip, then save. Scan the same sticker at Billing to confirm it finds this item.',
+          'कोड चिप में दिखे तो सेव करें। बिलिंग में वही स्टिकर स्कैन कर पक्का करें कि यही आइटम आता है।',
+        ],
+      ],
+    },
+    {
+      title: [
+        'Settle pieces sold before stock was entered (owner)',
+        'स्टॉक से पहले बिके पीस का हिसाब (मालिक)',
+      ],
+      steps: [
+        [
+          'Enter the arrived stock on a rack as usual (Add or Import stock).',
+          'आया हुआ माल हमेशा की तरह किसी रैक में दर्ज करें (जोड़ें या स्टॉक इम्पोर्ट)।',
+        ],
+        [
+          'Open the item. The yellow box shows how many pieces are short. Choose the rack you just stocked and press "Settle shortfall".',
+          'आइटम खोलें। पीले बॉक्स में दिखेगा कितने पीस कम हैं। अभी भरा रैक चुनें और "कमी बराबर करें" दबाएँ।',
+        ],
+        [
+          'Only the owner can settle, so staff cannot hide missing pieces. Check Movements afterwards: the sale, the stock entry and the settlement are all recorded.',
+          'सिर्फ़ मालिक हिसाब बराबर कर सकते हैं, ताकि स्टाफ कमी न छिपा सके। बाद में मूवमेंट देखें: बिक्री, स्टॉक एंट्री और हिसाब सब दर्ज रहते हैं।',
+        ],
+      ],
+    },
     {
       title: ['Bring in stock and check movements', 'स्टॉक लाएँ और मूवमेंट जाँचें'],
       steps: [
