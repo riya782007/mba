@@ -16,6 +16,7 @@ test('copies the shop label from a photo and saves it for printing', async ({
   await page.getByLabel('Read bills from photos').check();
   await click('Save shop settings');
   const twin = page.locator('.label-twin');
+  await twin.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(
     twin.getByRole('heading', { name: 'Copy my label' }),
   ).toBeVisible();

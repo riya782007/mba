@@ -189,6 +189,8 @@ export function LabelTwin({
 }) {
   const t = (en: string, h: string) => (hi ? h : en);
   const [step, setStep] = useState<'photo' | 'check' | 'done'>('photo');
+  // Folded by default so the usual settings stay where shops expect them.
+  const [open, setOpen] = useState(false);
   const [photo, setPhoto] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -445,6 +447,32 @@ export function LabelTwin({
     }
   };
 
+  if (!open)
+    return (
+      <section
+        className="label-twin twin-closed"
+        id="label-twin"
+        aria-labelledby="twin-title"
+      >
+        <div className="twin-bar">
+          <span className="new-pill">{t('New', 'नया')}</span>
+          <b id="twin-title">{t('Copy my label', 'मेरा लेबल कॉपी करें')}</b>
+          <span className="twin-bar-text">
+            {t(
+              'Photograph a label you use. Billing scans it and new stock prints the same.',
+              'अपने लेबल की फ़ोटो लें। बिलिंग उसे स्कैन करेगी और नया माल वैसा ही छपेगा।',
+            )}
+          </span>
+          <button
+            type="button"
+            className="twin-secondary"
+            onClick={() => setOpen(true)}
+          >
+            {t('Start', 'शुरू करें')}
+          </button>
+        </div>
+      </section>
+    );
   return (
     <section
       className="label-twin"

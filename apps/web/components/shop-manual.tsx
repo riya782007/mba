@@ -22,8 +22,8 @@ const chapters: Record<Topic, Chapter[]> = {
       ],
       steps: [
         [
-          'Labels → Settings → Copy my label. Take a clear photo of one of your current labels. Newvora reads what is printed on it; nothing is saved until you press Save.',
-          'लेबल → सेटिंग → मेरा लेबल कॉपी करें। अपने अभी के एक लेबल की साफ़ फ़ोटो लें। Newvora उस पर छपी बातें पढ़ता है; सेव दबाने तक कुछ सेव नहीं होता।',
+          'Labels → Settings → Copy my label → Start. Take a clear photo of one of your current labels. Newvora reads what is printed on it; nothing is saved until you press Save.',
+          'लेबल → सेटिंग → मेरा लेबल कॉपी करें → शुरू करें। अपने अभी के एक लेबल की साफ़ फ़ोटो लें। Newvora उस पर छपी बातें पढ़ता है; सेव दबाने तक कुछ सेव नहीं होता।',
         ],
         [
           'Check each line it found, measure one label with a ruler for width and height, and type your cost-code word if your label carries one. Only you see the word.',

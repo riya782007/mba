@@ -1731,3 +1731,22 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.label-twin.twin-closed {
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 0.8rem;
+}
+.twin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+}
+.twin-bar-text {
+  flex: 1 1 14rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.label-twin.twin-closed .twin-secondary {
+  min-height: 40px;
+}
