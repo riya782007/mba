@@ -975,3 +975,9 @@
     max-width: 18rem;
   }
 }
+
+/* Menu badges stay on one line. */
+.mega-item .new-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

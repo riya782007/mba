@@ -26,6 +26,8 @@ type MenuLink = {
   outcomeEn: string;
   outcomeHi: string;
   href: string;
+  /** The live demo tab this item opens. */
+  demo?: string;
   badge?: string;
 };
 
@@ -37,6 +39,7 @@ const COL_CORE: readonly MenuLink[] = [
     outcomeEn: 'Review a bill and print labels',
     outcomeHi: 'बिल जाँचें और स्टिकर छापें',
     href: '#workflow',
+    demo: 'bill',
     badge: 'New',
   },
   {
@@ -46,6 +49,7 @@ const COL_CORE: readonly MenuLink[] = [
     outcomeEn: '1-scan GST bills & estimates',
     outcomeHi: '1-स्कैन GST बिल व एस्टीमेट',
     href: '#workflow',
+    demo: 'scan',
   },
   {
     icon: '⚑',
@@ -54,6 +58,17 @@ const COL_CORE: readonly MenuLink[] = [
     outcomeEn: 'Audit voids, returns & excess discounts',
     outcomeHi: 'रिटर्न व अधिक छूट पर मालिक अलर्ट',
     href: '#compare',
+    demo: 'guard',
+  },
+  {
+    icon: '◐',
+    titleEn: 'Bill Before Stock',
+    titleHi: 'स्टॉक से पहले बिल',
+    outcomeEn: 'Sell now, owner settles later',
+    outcomeHi: 'अभी बेचें, मालिक बाद में हिसाब करें',
+    href: '#workflow',
+    demo: 'settle',
+    badge: 'New',
   },
 ];
 
@@ -65,6 +80,7 @@ const COL_GROW: readonly MenuLink[] = [
     outcomeEn: 'Live purchase-in, sale-out & Vyapar import',
     outcomeHi: 'लाइव रैक स्टॉक व Vyapar इम्पोर्ट',
     href: '#segments',
+    demo: 'save',
   },
   {
     icon: '◎',
@@ -73,7 +89,18 @@ const COL_GROW: readonly MenuLink[] = [
     outcomeEn: 'Shareable lookbooks & dealer portal',
     outcomeHi: 'शेयर करने योग्य कैटलॉग व डीलर पोर्टल',
     href: '#pricing',
+    demo: 'sites',
     badge: 'New',
+  },
+  {
+    icon: '✆',
+    titleEn: 'WhatsApp Business',
+    titleHi: 'WhatsApp बिज़नेस',
+    outcomeEn: 'Bills on WhatsApp & one chat inbox',
+    outcomeHi: 'WhatsApp पर बिल व एक चैट इनबॉक्स',
+    href: '#addons',
+    demo: 'whatsapp',
+    badge: 'Add-on',
   },
   {
     icon: '✦',
@@ -96,6 +123,13 @@ export function SiteNav({
   signInLabel,
 }: NavProps) {
   const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
+  const home = locale === 'hi' ? '/hi' : '/en';
+  const [onHome, setOnHome] = useState(true);
+  useEffect(() => setOnHome(!window.location.pathname.includes('/demo')), []);
+  /** A home-page section, reachable from other pages too. */
+  const anchor = (hash: string) => (onHome ? hash : home + hash);
+  const target = (item: MenuLink) =>
+    item.demo ? home + '/demo#' + item.demo : anchor(item.href);
   const [open, setOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const intentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -170,13 +204,13 @@ export function SiteNav({
             </button>
           </div>
 
-          <a className="nav-anchor link-grow" href="#overview">
+          <a className="nav-anchor link-grow" href={anchor('#overview')}>
             {overviewLabel}
           </a>
-          <a className="nav-anchor link-grow" href="#workflow">
+          <a className="nav-anchor link-grow" href={anchor('#workflow')}>
             {bi('How it works', 'प्रक्रिया')}
           </a>
-          <a className="nav-anchor link-grow" href="#pricing">
+          <a className="nav-anchor link-grow" href={anchor('#pricing')}>
             {bi('Pricing', 'कीमतें')}
           </a>
         </div>
@@ -237,7 +271,7 @@ export function SiteNav({
             <div className="mega-col">
               <a
                 className="mega-col-pill lime-pill"
-                href="#workflow"
+                href={anchor('#workflow')}
                 onClick={() => setOpen(false)}
               >
                 <span>{bi('Make labels & bills', 'लेबल व बिलिंग')}</span>
@@ -247,7 +281,7 @@ export function SiteNav({
                 {COL_CORE.map((item) => (
                   <li key={item.titleEn}>
                     <a
-                      href={item.href}
+                      href={target(item)}
                       className="mega-item"
                       onClick={() => setOpen(false)}
                     >
@@ -275,7 +309,7 @@ export function SiteNav({
             <div className="mega-col">
               <a
                 className="mega-col-pill dark-pill"
-                href="#pricing"
+                href={anchor('#pricing')}
                 onClick={() => setOpen(false)}
               >
                 <span>{bi('Grow stock & online', 'स्टॉक व वेबसाइट')}</span>
@@ -285,7 +319,9 @@ export function SiteNav({
                 {COL_GROW.map((item) => (
                   <li key={item.titleEn}>
                     <a
-                      href={item.href}
+                      href={
+                        item.href.startsWith('http') ? item.href : target(item)
+                      }
                       className="mega-item"
                       target={
                         item.href.startsWith('http') ? '_blank' : undefined
@@ -328,16 +364,16 @@ export function SiteNav({
               <strong>{bi('From purchase to sale', 'खरीद से बिक्री तक')}</strong>
               <p>
                 {bi(
-                  'Try the tools for 14 days. No card needed.',
-                  '14 दिन मुफ़्त आज़माएँ। कार्ड नहीं चाहिए।',
+                  'Click through every tool on a sample shop.',
+                  'नमूना दुकान पर हर टूल चलाकर देखें।',
                 )}
               </p>
               <a
-                href="#pricing"
+                href={home + '/demo'}
                 className="mega-feature-cta roll-btn"
                 onClick={() => setOpen(false)}
               >
-                <RollLabel text={bi('See live pricing →', 'प्लान देखें →')} />
+                <RollLabel text={bi('Try the live demo →', 'लाइव डेमो देखें →')} />
               </a>
             </aside>
           </div>
@@ -346,16 +382,19 @@ export function SiteNav({
 
       {mobileOpen && (
         <div id="mobile-nav-drawer" className="mobile-drawer container-shell">
-          <a href="#overview" onClick={() => setMobileOpen(false)}>
+          <a href={anchor('#overview')} onClick={() => setMobileOpen(false)}>
             {overviewLabel}
           </a>
-          <a href="#workflow" onClick={() => setMobileOpen(false)}>
+          <a href={home + '/demo'} onClick={() => setMobileOpen(false)}>
+            {bi('Live demo', 'लाइव डेमो')}
+          </a>
+          <a href={anchor('#workflow')} onClick={() => setMobileOpen(false)}>
             {bi('How it works', 'काम का तरीका')}
           </a>
-          <a href="#segments" onClick={() => setMobileOpen(false)}>
+          <a href={anchor('#segments')} onClick={() => setMobileOpen(false)}>
             {bi('Choose your tools', 'सुविधाएँ चुनें')}
           </a>
-          <a href="#pricing" onClick={() => setMobileOpen(false)}>
+          <a href={anchor('#pricing')} onClick={() => setMobileOpen(false)}>
             {bi('Plans and prices', 'प्लान और कीमतें')}
           </a>
           <a href={`/auth/login?returnTo=${returnTo}`}>{signInLabel}</a>
