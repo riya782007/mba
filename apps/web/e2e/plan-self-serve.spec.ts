@@ -83,7 +83,8 @@ async function setup(page: Page, paused: boolean) {
           name: 'Newvora',
           address: '13-I Pocket 4, Mayur Vihar Phase 3, Delhi 110096',
           gstin: null,
-          pan: 'ABCDE1234F',
+          pan: null,
+          udyam: 'UDYAM-DL-00-0000000',
           email: 'riya@newvora.in',
           phone: '+91 83770 62790',
         },
@@ -189,7 +190,9 @@ test('owner sees reminders, pauses autopay and prints a receipt and the agreemen
   await expect(page.locator('.planDocPaper')).toContainText(
     'Extra sticker formats × 2',
   );
-  await expect(page.locator('.planDocPaper')).toContainText('PAN ABCDE1234F');
+  await expect(page.locator('.planDocPaper')).toContainText(
+    'Udyam UDYAM-DL-00-0000000',
+  );
   await expect(page.locator('.planDocPaper tfoot')).toContainText('17,500');
   await page.goBack();
   await page

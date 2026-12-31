@@ -9,6 +9,7 @@ import { type Context, inShop, member, prices, summary } from './shop';
 export function seller() {
   const gstin = (process.env.NEWVORA_GSTIN ?? '').trim().toUpperCase();
   const pan = (process.env.NEWVORA_PAN ?? '').trim().toUpperCase();
+  const udyam = (process.env.NEWVORA_UDYAM ?? '').trim().toUpperCase();
   return {
     name: process.env.NEWVORA_LEGAL_NAME?.trim() || 'Newvora',
     address:
@@ -16,7 +17,14 @@ export function seller() {
       '13-I Pocket 4, Mayur Vihar Phase 3, Delhi 110096',
     gstin: gstRegistered(gstin) ? gstin : null,
     // Shown on receipts until Newvora has a GSTIN; a PAN is 5 letters, 4 digits, 1 letter.
-    pan: /^[A-Z]{5}\d{4}[A-Z]$/.test(pan) ? pan : null,
+    // The MSME (Udyam) number identifies the business and is preferred: with it
+    // set, the owner's personal PAN is not printed (owner, 31 Dec).
+    udyam: /^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/.test(udyam) ? udyam : null,
+    pan:
+      /^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/.test(udyam) ||
+      !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)
+        ? null
+        : pan,
     email: 'riya@newvora.in',
     phone: '+91 83770 62790',
   };

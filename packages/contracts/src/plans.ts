@@ -251,6 +251,7 @@ export const billingView = z.object({
       address: z.string(),
       gstin: z.string().nullable(),
       pan: z.string().nullable().optional(),
+      udyam: z.string().nullable().optional(),
       email: z.string(),
       phone: z.string(),
     })

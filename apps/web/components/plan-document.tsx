@@ -115,7 +115,11 @@ export function PlanDocument({
           {seller.gstin
             ? 'GSTIN ' + seller.gstin
             : bi('Not registered for GST', 'GST में पंजीकृत नहीं') +
-              (seller.pan ? ' · PAN ' + seller.pan : '')}
+              (seller.udyam
+                ? ' · Udyam ' + seller.udyam
+                : seller.pan
+                  ? ' · PAN ' + seller.pan
+                  : '')}
           <br />
           {seller.phone} · {seller.email}
         </p>

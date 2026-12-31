@@ -12146,6 +12146,12 @@
                   "null"
                 ]
               },
+              "udyam": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "email": {
                 "type": "string"
               },
