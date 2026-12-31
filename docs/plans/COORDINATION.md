@@ -63,7 +63,9 @@ Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDR
 | 0040   | GST set-up and staff   | live verified |
 | 0041   | ERP items on website   | live verified |
 | 0042   | WhatsApp inbox         | waiting       |
-| 0043   | next free              |               |
+| 0043   | party codes            | live          |
+| 0044   | setup orders           | live          |
+| 0045   | bill before stock      | live          |
 
 ## WhatsApp for every shop
 
@@ -82,6 +84,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 Codex unified role-aware shop links across the workspace and console on `fix/shop-navigation`. No migration.
 
 ## In progress
+
+Codex is checking sticker round trips and thermal receipt readability on `fix/scan-receipt-review` after #134. No new migration on this branch.
 
 Codex added shortcuts for stock and reports, customer consent filtering and CSV checks on `fix/shop-report-review`. No migration.
 
