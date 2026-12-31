@@ -29,6 +29,8 @@ Codex is aligning subscription access, quote display and upgrade timing on `feat
 
 ## Supplier review
 
+Codex is testing linked supplier stickers at catalogue entry and checkout on `fix/catalogue-supplier-scan`. No migration.
+
 Codex connected shop and ERP records with a read-only reconciliation view on `feat/shop-reconciliation`. No migration.
 
 Codex implemented read-only GSTR-2B exception review on `feat/erp-gst-review`. No migration.
