@@ -83,6 +83,8 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
+Codex is implementing existing sticker listing, scan-based billing before opening stock and owner reconciliation on `feat/scan-first-stock`. Includes printer guidance and scan checks.
+
 Codex added shortcuts for stock and reports, customer consent filtering and CSV checks on `fix/shop-report-review`. No migration.
 
 Codex reviewed the five billing style steps on `fix/counter-billing-review`, based on #129 after #127 and #128. Scope is shop privacy, estimate safety, party import accuracy and compact bilingual controls. No new migration.
