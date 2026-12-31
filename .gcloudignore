@@ -1,0 +1,10 @@
+# Source sent to Cloud Build (gcloud builds submit, infra/gcp/cloudbuild.yaml).
+.git
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/test-results
+**/playwright-report
+infra/cdk.out
+infra/node_modules
