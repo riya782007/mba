@@ -6,6 +6,7 @@ import { listPrices } from '@mba/contracts';
 import Image from 'next/image';
 import { type ReactNode, useState } from 'react';
 
+import { SymbolIcon } from './billing/symbol';
 import { Icon } from './icon';
 import { PlanFit } from './plan-fit';
 import { CORE_PLANS, NEWVORA_CONTACT } from './trader-model';
@@ -73,6 +74,22 @@ export function LandingShowcase({
                 'कार्ड की ज़रूरत नहीं। दुकान को फ़ायदा हो तो ही भुगतान वाला प्लान लें।',
               )}
             </small>
+            <ul
+              className="nv-chips"
+              aria-label={t('What Newvora does', 'Newvora क्या करता है')}
+            >
+              {[
+                t('AI labels from a bill photo', 'बिल फ़ोटो से AI लेबल'),
+                t('One save lists your stock', 'एक सेव में स्टॉक लिस्ट'),
+                t('Fast scan-to-bill counter', 'तेज़ स्कैन-टू-बिल काउंटर'),
+                t('Retail + dealer websites', 'रिटेल + डीलर वेबसाइट'),
+                t('WhatsApp bills & chats', 'WhatsApp बिल और चैट'),
+              ].map((c) => (
+                <li key={c}>
+                  <a href="#highlights">{c}</a>
+                </li>
+              ))}
+            </ul>
           </div>
           <div className="nv-photo">
             {heroMedia}
@@ -83,6 +100,128 @@ export function LandingShowcase({
               <b>{t('10 left', '10 शेष')}</b>
             </div>
           </div>
+        </div>
+      </section>
+      <section
+        id="highlights"
+        className="nv-highlights"
+        aria-labelledby="highlights-title"
+      >
+        <div className="container-shell nv-section">
+          <p className="nv-kicker">{t('What you get', 'आपको क्या मिलता है')}</p>
+          <h2 id="highlights-title">
+            {t(
+              'One system from supplier bill to WhatsApp',
+              'सप्लायर बिल से WhatsApp तक, एक ही सिस्टम',
+            )}
+          </h2>
+          <div className="nv-feature-grid">
+            {[
+              {
+                icon: <SymbolIcon name="movein" size={26} />,
+                title: t(
+                  'AI labels from a purchase photo',
+                  'खरीद बिल की फ़ोटो से AI लेबल',
+                ),
+                body: t(
+                  'Photograph the supplier bill. Newvora reads the rows, you check each one, and QR or barcode labels print on your own printer.',
+                  'सप्लायर बिल की फ़ोटो लें। Newvora पंक्तियाँ पढ़ता है, आप हर पंक्ति जाँचते हैं, और QR या बारकोड लेबल आपके अपने प्रिंटर पर छपते हैं।',
+                ),
+                plan: t(
+                  'Label Studio · Sales Counter · Stock & Counter · Jewellery Suite',
+                  'लेबल स्टूडियो · बिक्री काउंटर · स्टॉक और काउंटर · ज्वेलरी सुइट',
+                ),
+                big: true,
+              },
+              {
+                icon: <SymbolIcon name="check" size={26} />,
+                title: t('List everything in one save', 'एक सेव में पूरी लिस्टिंग'),
+                body: t(
+                  'Saving the checked purchase creates the items and SKUs, puts the pieces on their rack and queues the labels. No second entry.',
+                  'जाँची हुई खरीद सेव करते ही आइटम और SKU बनते हैं, पीस रैक में जाते हैं और लेबल प्रिंट कतार में आते हैं। दोबारा एंट्री नहीं।',
+                ),
+                plan: t(
+                  'Label Studio · Sales Counter · Stock & Counter · Jewellery Suite',
+                  'लेबल स्टूडियो · बिक्री काउंटर · स्टॉक और काउंटर · ज्वेलरी सुइट',
+                ),
+                big: true,
+              },
+              {
+                icon: <SymbolIcon name="scanner" size={26} />,
+                title: t('High-speed billing counter', 'तेज़ बिलिंग काउंटर'),
+                body: t(
+                  'Scan a sticker and the line is on the bill, including your old supplier stickers. Bills keep going offline and before stock is entered.',
+                  'स्टिकर स्कैन करते ही लाइन बिल में, पुराने सप्लायर स्टिकर भी। ऑफ़लाइन और स्टॉक दर्ज होने से पहले भी बिल चलते रहते हैं।',
+                ),
+                plan: t(
+                  'Sales Counter · Stock & Counter · Jewellery Suite',
+                  'बिक्री काउंटर · स्टॉक और काउंटर · ज्वेलरी सुइट',
+                ),
+              },
+              {
+                icon: <SymbolIcon name="cart" size={26} />,
+                title: t(
+                  'Two websites: retail and dealer',
+                  'दो वेबसाइट: रिटेल और डीलर',
+                ),
+                body: t(
+                  'A shop for customers with online orders, and a trade catalogue where dealers apply, you approve them, and they ask you for quotes. Both show the stock you already keep.',
+                  'ग्राहकों के लिए ऑनलाइन ऑर्डर वाली दुकान, और डीलरों के लिए ट्रेड कैटलॉग: डीलर आवेदन करें, आप मंज़ूरी दें, फिर वे आपसे भाव माँगें। दोनों में आपका मौजूदा स्टॉक दिखता है।',
+                ),
+                plan: t(
+                  'Website · ₹3,000/month + ₹15,000 setup',
+                  'वेबसाइट · ₹3,000/माह + ₹15,000 सेटअप',
+                ),
+              },
+              {
+                icon: (
+                  <svg
+                    width="26"
+                    height="26"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4.1A8 8 0 1 1 20 11.5Z" />
+                    <path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.3-1.8-.9-.8.8a3.5 3.5 0 0 1-1.9-1.9l.8-.8-.9-1.8L9.6 9" />
+                  </svg>
+                ),
+                title: t('WhatsApp and social', 'WhatsApp और सोशल'),
+                body: t(
+                  'Send bills and GST invoices from your own WhatsApp number and answer chats in one inbox. Make Instagram and Facebook link pages and see which ones bring orders.',
+                  'अपने WhatsApp नंबर से बिल और GST इनवॉइस भेजें, सारी चैट एक इनबॉक्स में। Instagram और Facebook के लिंक पेज बनाएँ और देखें कौन-सा ऑर्डर लाता है।',
+                ),
+                plan: t(
+                  'WhatsApp: ERP plans · Social pages: Website',
+                  'WhatsApp: ERP प्लान · सोशल पेज: वेबसाइट',
+                ),
+              },
+            ].map((f) => (
+              <article
+                key={f.title}
+                className={f.big ? 'nv-feature big' : 'nv-feature'}
+              >
+                <span className="nv-feature-icon">{f.icon}</span>
+                <h3>{f.title}</h3>
+                <p>{f.body}</p>
+                <small>{f.plan}</small>
+              </article>
+            ))}
+          </div>
+          <p className="nv-feature-note">
+            {t(
+              'WhatsApp needs your own Meta business account; Meta may charge per message. Check every row the AI reads before saving.',
+              'WhatsApp के लिए आपका अपना Meta बिज़नेस अकाउंट चाहिए; Meta प्रति मैसेज शुल्क ले सकता है। सेव करने से पहले AI की पढ़ी हर पंक्ति जाँचें।',
+            )}
+          </p>
+          <a className="nv-primary" href={trial}>
+            {start}
+            <Icon name="arrow" size={18} />
+          </a>
         </div>
       </section>
       <section id="overview" className="container-shell nv-section">
