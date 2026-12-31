@@ -387,7 +387,7 @@ export async function compress(file: File) {
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement('canvas'),
-      scale = Math.min(1, 2200 / Math.max(bitmap.width, bitmap.height));
+      scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
     canvas.width = bitmap.width * scale;
     canvas.height = bitmap.height * scale;
     const ctx = canvas.getContext('2d');

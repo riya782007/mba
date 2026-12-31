@@ -358,7 +358,11 @@ export function candidates(
 }
 
 export class ProviderFailure extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    readonly status?: number,
+    readonly tokens = 0,
+  ) {
     super('AI_PROVIDER_FAILED');
   }
 }
@@ -406,6 +410,56 @@ const resultSchema = z.object({
 
 // One HTTP call per recorded attempt. The caller authorises the shop,
 // reserves its allowance and controls fallback. Do not log upstream bodies.
+function checkKeyFormat(key: string) {
+  // The API key list only shows a mask. Avoid forwarding a pasted
+  // placeholder, a truncated tracking ID or a quoted string.
+  if (/[•*…'"]|\.\.\./.test(key)) throw new ProviderFailure('key_format');
+}
+
+// Cron only. Model discovery uses no shop data and generates no tokens.
+// Never put it in the counter or bill-reading request path.
+export async function checkDeepseekModel(signal: AbortSignal) {
+  const cfg = externalConfig('deepseek');
+  const key = process.env.DEEPSEEK_API_KEY?.trim();
+  if (!cfg || !key) throw new ProviderFailure('unavailable');
+  checkKeyFormat(key);
+  const response = await fetch('https://api.deepseek.com/models', {
+    headers: { authorization: 'Bearer ' + key },
+    redirect: 'error',
+    signal,
+  });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    const reason = (
+      {
+        401: 'key_rejected',
+        402: 'credit_exhausted',
+        403: 'access_denied',
+        429: 'busy',
+      } as Record<number, string>
+    )[response.status];
+    throw new ProviderFailure(
+      reason ?? 'discovery_unavailable',
+      response.status,
+    );
+  }
+  const list = z
+    .object({
+      data: z.array(
+        z.object({
+          id: z.string(),
+          input_modalities: z.array(z.string()).optional(),
+        }),
+      ),
+    })
+    .safeParse(await response.json().catch(() => null));
+  if (!list.success) throw new ProviderFailure('discovery_unavailable');
+  const model = list.data.data.find((item) => item.id === cfg.model);
+  if (!model) throw new ProviderFailure('model_not_found');
+  if (model.input_modalities && !model.input_modalities.includes('image'))
+    throw new ProviderFailure('image_unsupported');
+}
+
 export async function invokeShopAi(
   p: External,
   input: {
@@ -424,6 +478,7 @@ export async function invokeShopAi(
     ? await vertexAccess(input.signal)
     : process.env[name]?.trim();
   if (!key) throw new ProviderFailure('unavailable');
+  if (p === 'deepseek') checkKeyFormat(key);
   const loc = vertexLocation() ?? 'global';
   const endpoint = vertex
     ? (loc === 'global'
@@ -533,19 +588,24 @@ export async function invokeShopAi(
     const reasons: Record<number, string> = {
       400: 'request_refused',
       401: 'key_rejected',
-      403: 'key_rejected',
-      402: 'out_of_credit_or_busy',
+      403: 'access_denied',
+      402: 'credit_exhausted',
       404: 'model_not_found',
       408: 'timed_out',
       422: 'request_refused',
-      429: 'out_of_credit_or_busy',
+      429: 'busy',
     };
-    throw new ProviderFailure(reasons[res.status] ?? 'provider_down');
+    throw new ProviderFailure(
+      reasons[res.status] ?? 'provider_down',
+      res.status,
+    );
   }
   retryAt.delete(p);
   const parsed = resultSchema.safeParse(await res.json().catch(() => null));
   if (!parsed.success) throw new ProviderFailure('unreadable_reply');
   const answer = parsed.data,
+    tokens =
+      answer.usageMetadata?.totalTokenCount ?? answer.usage?.total_tokens ?? 0,
     choice = answer.choices?.[0],
     candidate = answer.candidates?.[0];
   if (
@@ -555,7 +615,7 @@ export async function invokeShopAi(
     (candidate?.finishReason &&
       !['STOP', 'MAX_TOKENS'].includes(candidate.finishReason))
   )
-    throw new ProviderFailure('blocked');
+    throw new ProviderFailure('blocked', res.status, tokens);
   const text = gem
     ? candidate?.content?.parts
         .filter((x) => !x.thought)
@@ -567,10 +627,9 @@ export async function invokeShopAi(
     candidate?.finishReason === 'MAX_TOKENS' ||
     choice?.finish_reason === 'length'
   )
-    throw new ProviderFailure('unreadable_reply');
+    throw new ProviderFailure('unreadable_reply', res.status, tokens);
   return {
     text,
-    tokens:
-      answer.usageMetadata?.totalTokenCount ?? answer.usage?.total_tokens ?? 0,
+    tokens,
   };
 }

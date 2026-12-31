@@ -146,7 +146,10 @@ export function keepsToFacts(text: string, facts: BriefFact[]) {
   const known = new Set(
     facts.flatMap((f) => f.en.match(/[0-9][0-9,.]*/g) ?? []).map(clean),
   );
-  const used = (text.match(/[0-9][0-9,.]*/g) ?? []).map(clean);
+  const normalized = text.replace(/[०-९]/g, (digit) =>
+    String(digit.charCodeAt(0) - 0x966),
+  );
+  const used = (normalized.match(/[0-9][0-9,.]*/g) ?? []).map(clean);
   return used.every((n) => n === '' || known.has(n));
 }
 function clean(n: string) {

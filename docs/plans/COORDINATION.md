@@ -164,12 +164,12 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0041 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0040 on 25 December, 0041 on 26 December with a backup branch first, each with the owner's approval). On 31 December a read-only journal check confirmed all 46 entries through 0045 in order. Files 0000–0002 and 0004–0008 match with CRLF line endings and the remaining hashes match the checkout directly. Codex reserved 0046 separately for shortfall recovery.
+Verified through 0041 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0040 on 25 December, 0041 on 26 December with a backup branch first, each with the owner's approval). On 31 December a read-only journal check confirmed all 46 entries through 0045 in order. Files 0000–0002 and 0004–0008 match with CRLF line endings and the remaining hashes match the checkout directly. A subsequent read-only check confirmed 47 entries through 0046, including the exact 0046 file hash.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 
 Codex implemented simulated invoice registration recovery in `feat/erp-irp-recovery`. No provider calls or migration.
 
-## Waiting on the owner
+## AI reliability and usage
 
-Codex reserved `0046_partial_stock_recovery` on `fix/partial-stock-recovery`. The owner handles the live migration after backup, isolated rehearsal and review. Migration 0045 alone can reject a legitimate return, void or partial settlement when the rack remains below zero. This follow-up also checks owner approval on direct receipts and CSV counts. Do not count the fix as live until the database journal and behaviour are verified.
+Codex is checking malformed replies, retries and accounting on `fix/reader-reliability`, based on the Vertex, diagnostics and Cloud Run work through e168e47. Global and shop-wide daily caps are reserved separately as migration 0047. Owner approval, a backup and an isolated rehearsal are required before applying it. Leave production settings and credentials untouched.

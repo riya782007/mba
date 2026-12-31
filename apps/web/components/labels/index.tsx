@@ -229,6 +229,7 @@ export function Workspace({
         INVALID_PHOTO: 'badPhoto',
         AI_TIMEOUT: 'aiTimeout',
         AI_ALLOWANCE_EXHAUSTED: 'aiAllowance',
+        AI_DAILY_LIMIT: 'aiDay',
         AI_CONSENT_REQUIRED: 'aiConsent',
       };
       if (

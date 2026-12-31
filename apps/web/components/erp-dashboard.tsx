@@ -384,6 +384,10 @@ function Brief({
       "The AI note used figures that aren't in your data, so it isn't shown. The facts below are correct.",
       'AI के नोट में ऐसे आँकड़े थे जो आपके डेटा में नहीं हैं, इसलिए वह नहीं दिखाया गया। नीचे के तथ्य सही हैं।',
     ),
+    AI_ALLOWANCE_EXHAUSTED: bi(
+      'AI readings are used up for this period. Your figures are still available.',
+      'इस अवधि की AI सीमा पूरी हो गई। आपके आँकड़े नीचे हैं।',
+    ),
     AI_DAILY_LIMIT: bi(
       "Today's AI summaries are used up. The facts below are up to date.",
       'आज के AI सारांश पूरे हो गए। नीचे के तथ्य ताज़ा हैं।',

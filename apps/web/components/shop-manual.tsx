@@ -63,6 +63,10 @@ const chapters: Record<Topic, Chapter[]> = {
           'खरीद में नमूना खोलें या आइटम हाथ से भरें। अनुमति होने पर ही असली फ़ोटो दें।',
         ],
         [
+          'One photo can take several AI attempts. Each attempt counts, including retries. If the reader is unavailable, keep the bill open and type the details into Review items.',
+          'एक फ़ोटो पढ़ने में कई AI प्रयास लग सकते हैं। दोबारा कोशिश भी गिनी जाती है। रीडर न चले तो बिल खुला रखें और “सामान जाँचें” में विवरण हाथ से भरें।',
+        ],
+        [
           'Match supplier, bill number, date, rack and row count. Compare quantities, pack sizes and totals with the original.',
           'सप्लायर, बिल नंबर, तारीख, रैक और पंक्तियाँ मिलाएँ। मात्रा, पैक साइज़ और जोड़ मूल बिल से जाँचें।',
         ],
