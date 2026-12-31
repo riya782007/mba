@@ -1,9 +1,12 @@
-import { ownPayload } from '@mba/scan';
 import { memo } from 'react';
 
 import { mediaSize, validateRollMargins } from './alignment';
 import { type BagLabel, bagLabelCfg, bagPayload } from './bag-labels';
-import { labelArtworkGeometry, renderLabelSvg } from './label-artwork';
+import {
+  labelArtworkGeometry,
+  labelPayloadText,
+  renderLabelSvg,
+} from './label-artwork';
 import { fakeLetterPool } from './label-cost-code';
 import {
   DEFAULT_LABEL_DENSITY,
@@ -97,6 +100,7 @@ export type LabelCfg = {
   batch?: number; // stickers handed to the printer at a time (0 = all at once) — see lib/labelBatches
   testFirst?: boolean; // a long run starts with one test row (only until this computer's setup is confirmed)
   pauseBatches?: boolean; // wait for "Print next" after every batch (default: carry on by itself)
+  rollLimitMm?: number; // Smaller of usable roll width and printer head width.
   edgeR?: number; // sheet: page x (mm) where the printer stops printing; a sticker past it is laid out narrower
   cur?: string; // printed before the rate: "9" on the shop's old stickers, or ₹ / Rs. / nothing
   driverPaper?: boolean; // roll: the page size comes from the printer's own stock (one row of stickers), not the page
@@ -902,6 +906,7 @@ export const LabelView = memo(function LabelView({
   );
 });
 export function tscCommands(cfg: LabelCfg, list: Job[]) {
+  validateRollMargins(cfg);
   if (cfg.mode !== 'roll' || cfg.cols !== 1)
     throw new Error(
       `USB / serial TSC printing supports one sticker across. This setup is ${cfg.cols} across: choose "QZ Tray → Windows TSC printer" for direct roll printing or "Browser / Windows printer driver" in Printer settings.`,
@@ -925,9 +930,7 @@ export function tscCommands(cfg: LabelCfg, list: Job[]) {
         n,
         j.bag
           ? bagPayload(j.bag)
-          : j.tag ||
-              validateLegacyCopy(j) ||
-              ownPayload(product, cfg.format || 'shop'),
+          : j.tag || validateLegacyCopy(j) || labelPayloadText(cfg, product),
       );
     })
     .join('');
@@ -965,6 +968,9 @@ export const printerSig = (c: LabelCfg) =>
     JSON.stringify(c.order),
     c.driverPaper ? 1 : 0,
     c.edgeR ?? '',
+    ...(c.mode === 'roll' && c.rollLimitMm !== undefined
+      ? ['roll-limit', c.rollLimitMm]
+      : []),
     c.sheetW,
     c.sheetH,
     c.rows,

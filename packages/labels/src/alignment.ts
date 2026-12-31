@@ -51,6 +51,15 @@ export function alignmentCorrection(
 export function validateRollMargins(c: LabelCfg) {
   if (c.mode !== 'roll') return;
   const { width } = mediaSize(c);
+  if (
+    c.rollLimitMm !== undefined &&
+    (!Number.isFinite(c.rollLimitMm) || width > c.rollLimitMm + 0.001)
+  )
+    throw new Error(
+      'Row needs ' +
+        width +
+        ' mm. Choose fewer columns or a wider roll and print head.',
+    );
   const end = c.offX + c.w * c.cols + (c.cols - 1) * c.gapX;
   // A driver-sized row reserves 0.6 mm against a blank feed. With a
   // measured right stop the last column is re-laid out to its reduced width.

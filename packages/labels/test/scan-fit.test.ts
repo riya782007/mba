@@ -9,6 +9,7 @@ import {
   layout,
   mediaSize,
   stickerProof,
+  tscCommands,
   validateLabelBitmapJob,
   validateLabelPrint,
 } from '../src';
@@ -166,4 +167,17 @@ describe('SKU labels keep the packet size', () => {
       ),
     ).toBe('R1023');
   });
+});
+
+it('uses one packet payload on paper and TSPL and prevents an oversized row', () => {
+  const job = { ...sample, qtyOnLabel: 6 };
+  const roll = { ...cfg, symbology: 'qr' as const, rollLimitMm: 50 };
+  expect(tscCommands(roll, [job])).toContain(stickerProof(roll, job).payload);
+  const narrow = { ...roll, rollLimitMm: 49.5 };
+  expect(() => stickerProof(narrow, job)).toThrow(/Row needs 50/);
+  expect(() => validateLabelBitmapJob(narrow, [job])).toThrow(/Row needs 50/);
+  expect(() => tscCommands(narrow, [job])).toThrow(/Row needs 50/);
+  expect(() =>
+    stickerProof({ ...roll, cols: 2, gapX: 2, rollLimitMm: 100 }, job),
+  ).toThrow(/Row needs 102/);
 });

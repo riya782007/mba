@@ -9816,6 +9816,11 @@
                       "dumbbell"
                     ]
                   },
+                  "rollLimitMm": {
+                    "type": "number",
+                    "minimum": 10,
+                    "maximum": 300
+                  },
                   "customW": {
                     "type": "number",
                     "minimum": 10,

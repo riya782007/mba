@@ -253,7 +253,21 @@ test('choose a barcode sheet, compare a local photo, and scan back an exact test
     .click();
   await expect(select).toBeFocused();
   await studio.getByRole('button', { name: /Code 128/ }).click();
+  await select.selectOption('50x25');
+  await page.locator('.paper-guide summary').click();
+  const limit = page.getByLabel(/Usable width/);
+  await limit.fill('४८');
+  const saveProfile = studio.getByRole('button', {
+    name: 'Save printer & label profile',
+  });
+  await expect(saveProfile).toBeDisabled();
+  await expect(studio.locator('#roll-help + p')).toContainText(
+    'Row needs 50 mm',
+  );
+  await limit.fill('50');
+  await expect(saveProfile).toBeEnabled();
   await select.selectOption('die-65');
+  await expect(limit).toHaveCount(0);
   await expect(studio).toContainText('37.8 × 21.2 mm');
   await page.getByRole('button', { name: 'Align', exact: true }).click();
   await expect(page.locator('.paper-guide summary')).toBeFocused();

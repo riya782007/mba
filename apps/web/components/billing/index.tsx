@@ -449,7 +449,12 @@ export function Counter({ org }: { org: string }) {
         return (p.aliases ?? []).some((a) => a.toUpperCase() === tag.code);
       });
       const match = hit[0];
+      const supplierCode =
+        match && !alias && match.sku.toUpperCase() !== tag.code;
       if (
+        (supplierCode &&
+          tag.rate !== undefined &&
+          tag.rate !== priceOf(match)) ||
         tag.kind === 'location' ||
         tag.kind === 'carton' ||
         hit.some((p) => p.variant !== match?.variant)
@@ -503,7 +508,8 @@ export function Counter({ org }: { org: string }) {
       } else if (match) {
         chooseRack({
           sku: match.sku,
-          raw: alias || tag.rate || tag.kind === 'box' ? key : '',
+          raw:
+            alias || supplierCode || tag.rate || tag.kind === 'box' ? key : '',
           pieces: alias?.pieces ?? tag.pieces,
           rate: alias?.rate ?? tag.rate ?? priceOf(match),
         });

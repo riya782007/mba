@@ -1030,6 +1030,7 @@
 /* The printed tax invoice: a narrow slip like the counter printer's. */
 .invoicePaper {
   --paper: 80mm;
+  box-sizing: border-box;
   width: min(var(--paper), 100%);
   margin: 0.8em 0;
   padding: 0.8em;
@@ -1045,10 +1046,48 @@
   --paper: 58mm;
   font-size: 10px;
 }
-.invoicePaper header {
+/* Keep seller identity on separate lines, outside the ERP navigation layout. */
+.invoicePaper .invoiceSeller {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.16em;
+  padding-bottom: 0.55em;
+  border-bottom: 1px solid #222;
   text-align: center;
+  line-height: 1.3;
+  font-size: 1.04em;
+  word-break: normal;
 }
+.invoicePaper .invoiceSeller strong {
+  font-size: 1.27em;
+  font-weight: 750;
+  text-wrap: balance;
+  letter-spacing: -0.01em;
+}
+.invoicePaper .invoiceSeller span {
+  text-wrap: pretty;
+}
+.invoicePaper .invoiceLines th:not(:first-child),
+.invoicePaper .invoiceLines td:not(:first-child),
+.invoicePaper .invoiceTax :is(th, td) {
+  padding-left: 0.3em;
+}
+.invoicePaper .invoiceLines th:nth-child(2) {
+  width: 12%;
+}
+.invoicePaper .invoiceLines th:last-child {
+  width: 24%;
+}
+.invoicePaper .invoiceLines th:first-child {
+  width: 42%;
+}
+.invoicePaper[data-width='58mm'] .invoiceLines th:first-child {
+  width: 37%;
+}
+.invoicePaper[data-width='58mm'] .invoiceLines th:last-child {
+  width: 26%;
+}
+
 .invoicePaper h4 {
   text-align: center;
   margin: 0.6em 0;
@@ -1088,9 +1127,6 @@
 .invoicePaper th:first-child,
 .invoicePaper td:first-child {
   text-align: left;
-}
-.invoiceLines th:first-child {
-  width: 46%;
 }
 .invoicePaper small {
   display: block;
@@ -1138,6 +1174,9 @@
   }
   .invoicePaper.printArea {
     width: var(--paper);
+    padding: 2mm 3mm;
+    margin: 0;
+    border: none;
   }
   .printArea button,
   .printArea label {

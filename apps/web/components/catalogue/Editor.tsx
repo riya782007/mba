@@ -20,7 +20,18 @@ import {
 } from './common';
 
 // The code the counter will read from this sticker, so scanning it later finds this item.
-const stickerCode = (raw: string) => scan(raw).code.toUpperCase();
+const stickerCode = (raw: string) => {
+  const tag = scan(raw);
+  if (
+    tag.kind === 'location' ||
+    tag.kind === 'carton' ||
+    tag.code.startsWith('{') ||
+    tag.code.startsWith('[') ||
+    /^https?:\/\//i.test(tag.code)
+  )
+    return '';
+  return tag.code.trim().toUpperCase();
+};
 const tags = ['category', 'subcategory', 'style', 'tags'];
 const details = (data: FormData) =>
   Object.fromEntries(tags.map((k) => [k, field(data, k)]));

@@ -27,11 +27,11 @@ export function LinkSticker({
   const options = itemMatches(stock, q).slice(0, 60);
   const picked = options.find((p) => key(p) === id);
   const pieces = Number(qty);
-  const ok =
-    picked &&
-    tag &&
-    matchesSticker(tag, pieces, rate) &&
-    pieces <= picked.pieces;
+  const [confirmed, confirm] = useState('');
+  const short = picked && pieces > picked.pieces;
+  const approval = JSON.stringify([id, pieces, rate]);
+  const valid = picked && tag && matchesSticker(tag, pieces, rate);
+  const ok = valid && (!short || confirmed === approval);
   const bi = (a: string, b: string) => (hi ? b : a);
   if (!tag) return null;
   return (
@@ -89,12 +89,29 @@ export function LinkSticker({
           disabled={tag.rate !== undefined}
         />
       </div>
+      {short && valid && (
+        <label>
+          <input
+            type="checkbox"
+            checked={confirmed === approval}
+            onChange={(e) => confirm(e.target.checked ? approval : '')}
+          />
+          {bi(
+            'Confirm pack. After one sale this rack will show ' +
+              (picked.pieces - pieces) +
+              ' pcs. Only the owner can settle it.',
+            'पैक पक्का करें। एक बिक्री के बाद रैक में ' +
+              (picked.pieces - pieces) +
+              ' पीस दिखेंगे। केवल मालिक हिसाब मिला सकते हैं।',
+          )}
+        </label>
+      )}
       <div className="pair">
         <output>
           {ok
             ? pieces + ' × ' + rupees(rate) + ' = ' + rupees(pieces * rate)
             : picked && pieces > picked.pieces
-              ? bi('Not enough in this rack', 'रैक में इतने पीस नहीं हैं')
+              ? bi('Check the shortfall', 'कमी जाँचें')
               : bi('Check the pack and price', 'पैक और दाम जाँचें')}
         </output>
         <button

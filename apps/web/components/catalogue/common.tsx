@@ -167,11 +167,29 @@ export function StickerCodes({
   const t = useTranslations('catalogue');
   const [codes, setCodes] = useState(value);
   const [typed, setTyped] = useState('');
+  const [invalid, setInvalid] = useState(false);
   const take = () => {
     const raw = typed.trim();
     if (!raw) return;
-    const code = read(raw);
-    if (code && !codes.includes(code)) setCodes([...codes, code]);
+    let code = '';
+    try {
+      code = read(raw);
+    } catch {
+      /* Show the error next to the scanner field. */
+    }
+    const existing = codes.some((c) => c.toUpperCase() === code.toUpperCase());
+    if (
+      !code ||
+      code.length > 100 ||
+      raw.length > 512 ||
+      /[,\p{Cc}]/u.test(code) ||
+      (!existing && codes.length >= 12)
+    ) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    if (!existing) setCodes([...codes, code]);
     setTyped('');
   };
   return (
@@ -180,9 +198,16 @@ export function StickerCodes({
         {t('aliases')}
         <input
           value={typed}
+          aria-invalid={invalid}
+          ref={(input) => {
+            input?.setCustomValidity(invalid ? t('badSticker') : '');
+          }}
           placeholder={t('scanPlaceholder')}
           autoComplete="off"
-          onChange={(e) => setTyped(e.target.value)}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            setInvalid(false);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === 'Tab') {
               if (typed.trim()) e.preventDefault();
@@ -209,7 +234,11 @@ export function StickerCodes({
           ))}
         </ul>
       )}
-      <small>{t('scanHelp')}</small>
+      {invalid ? (
+        <small role="alert">{t('badSticker')}</small>
+      ) : (
+        <small>{t('scanHelp')}</small>
+      )}
     </div>
   );
 }

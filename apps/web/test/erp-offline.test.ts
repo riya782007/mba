@@ -51,7 +51,13 @@ describe('shop labels at the ERP counter', () => {
     expect(labelScan('kundan')).toBeNull();
     expect(labelScan('{"r":299}')).toBeNull();
     expect(labelScan('{broken')).toBeNull();
-    expect(labelScan('{"s":"A","q":-4}')).toEqual({ code: 'A', pieces: 1 });
+    expect(labelScan('{"s":"A","q":-4}')).toBeNull();
+    expect(labelScan('{"q":"6","r":36050,"s":"A"}')).toEqual({
+      code: 'A',
+      pieces: 6,
+    });
+    expect(labelScan('/p/%ZZ')).toBeNull();
+    expect(labelScan('BOX:A:10000')).toBeNull();
   });
 });
 

@@ -370,11 +370,18 @@ export class BillingBook {
             input.tier === 'wholesale'
               ? (config.prices[l.variant] ?? product.wholesale ?? product.rate)
               : product.rate;
+          // A supplier QR linked in Catalogue was never issued by Newvora.
+          // It may identify a pack, but cannot authorize its own selling price.
+          const supplierCode =
+            tag.code !== sku.toUpperCase() && productAliases.includes(tag.code);
           const isUnpricedScan =
             tag.rate === undefined &&
             (tag.kind === 'box' || productAliases.includes(tag.code));
           if (!codeMatches || tag.pieces !== l.pack) fail('LABEL_MISMATCH');
-          if (isUnpricedScan) {
+          if (supplierCode && tag.rate !== undefined) {
+            if (tag.rate !== expectedTierRate || l.rate !== expectedTierRate)
+              fail('LABEL_MISMATCH');
+          } else if (isUnpricedScan) {
             if (l.rate !== expectedTierRate) this.need('override');
           } else {
             if (tag.rate !== l.rate) fail('LABEL_MISMATCH');

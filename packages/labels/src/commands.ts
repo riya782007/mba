@@ -107,6 +107,7 @@ export const profile = z.strictObject({
   cur: z.string().max(4).optional(),
   startCell: z.int().min(0).max(200).optional(),
   shape: z.enum(['rect', 'rat-tail', 'dumbbell']).optional(),
+  rollLimitMm: z.number().min(10).max(300).optional(),
   customW: z.number().min(10).max(200).optional(),
   customH: z.number().min(8).max(300).optional(),
   customCols: z.int().min(1).max(20).optional(),
@@ -193,6 +194,9 @@ export function layout(shop: string, p: Profile): LabelCfg {
     ...DEFAULT_CFG,
     ...preset,
     preset: p.preset,
+    ...(baseMode === 'roll' && p.rollLimitMm !== undefined
+      ? { rollLimitMm: p.rollLimitMm }
+      : {}),
     offX: p.offX,
     offY: p.offY,
     batch: p.batch,

@@ -280,12 +280,54 @@ export function parseLabel(rawIn: string, patterns: Pattern[] = []): Parsed {
       qty: num(head[4] ?? ''),
     };
 
+  // Packet SKU is shared by Code 128, QR, listing and both counters.
+  const box = /^BOX:([^:\s]+):(\d{1,5})$/i.exec(raw);
+  if (box)
+    return { ...base, how: 'box', code: box[1]?.toUpperCase(), qty: box[2] };
+
   // 2. JSON
   if (/^[[{]/.test(raw)) {
     try {
       const j = JSON.parse(raw);
       const o = Array.isArray(j) ? j[0] : j;
       if (o && typeof o === 'object') {
+        // Newvora compact JSON is the one JSON format denominated in paise.
+        // Key order is irrelevant. Never reinterpret an invalid packet as one piece.
+        if (
+          !Array.isArray(j) &&
+          Object.hasOwn(o, 's') &&
+          Object.keys(o).every((k) => ['s', 'q', 'r'].includes(k))
+        ) {
+          const {
+            s,
+            q = 1,
+            r = 0,
+          } = o as { s: unknown; q?: unknown; r?: unknown };
+          const integer = (n: unknown) =>
+            typeof n === 'number' || (typeof n === 'string' && /^\d+$/.test(n))
+              ? Number(n)
+              : NaN;
+          const pack = integer(q),
+            paise = integer(r);
+          if (
+            typeof s !== 'string' ||
+            !s.trim() ||
+            !Number.isSafeInteger(pack) ||
+            pack < 1 ||
+            pack > 99999 ||
+            !Number.isSafeInteger(paise) ||
+            paise < 0 ||
+            paise > 99999999999
+          )
+            return { ...base, how: 'invalid compact' };
+          return {
+            ...base,
+            how: 'compact',
+            code: s.trim().toUpperCase(),
+            qty: String(pack),
+            ...(paise > 0 ? { rate: (paise / 100).toFixed(2) } : {}),
+          };
+        }
         const out: Parsed = {
           raw,
           how: 'json',

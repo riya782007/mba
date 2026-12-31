@@ -2,80 +2,102 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 import AxeBuilder from '@axe-core/playwright';
+import { scan as readSticker } from '@mba/billing';
+import {
+  defaultProfile,
+  type Job,
+  LabelView,
+  layout,
+  stickerProof,
+} from '@mba/labels';
 import { expect, type Page, test } from '@playwright/test';
+import jsQR from 'jsqr';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import { signIn } from './sign-in';
 
-async function fixture(page: Page) {
+async function fixture(page: Page, packet = false) {
   test.setTimeout(150000);
   await signIn(page);
   const org = randomUUID();
-  await page.evaluate(async (org) => {
-    const post = async (path: string, cmd: unknown) => {
-      const csrf =
-        document.cookie
-          .split('; ')
-          .find((c) => c.startsWith('__Host-mba-csrf='))
-          ?.split('=')[1] ?? '';
-      const response = await fetch('/api/me/' + path + '/' + org, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-csrf-token': csrf,
-          'idempotency-key': crypto.randomUUID(),
+  const issued = await page.evaluate(
+    async ({ org, packet }) => {
+      const post = async (path: string, cmd: unknown) => {
+        const csrf =
+          document.cookie
+            .split('; ')
+            .find((c) => c.startsWith('__Host-mba-csrf='))
+            ?.split('=')[1] ?? '';
+        const response = await fetch('/api/me/' + path + '/' + org, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-csrf-token': csrf,
+            'idempotency-key': crypto.randomUUID(),
+          },
+          body: JSON.stringify(cmd),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        return response.json();
+      };
+      await post('labels', { action: 'rack', code: 'A1' });
+      await post('labels', {
+        action: 'save',
+        version: 0,
+        counter: 'Main',
+        input: {
+          supplier: 'Sample',
+          bill: '11',
+          date: '2026-12-10',
+          rack: 'A1',
+          tax: 0,
+          freight: 0,
+          lines: ['Pearl drops', 'Gold hoops'].map((name, i) => ({
+            sr: String(i + 1),
+            name,
+            article: 'D0' + i,
+            colour: 'Ivory',
+            ...(packet
+              ? { unit: 'packet', quantity: 3, pack: 6 }
+              : { unit: 'piece', quantity: 50 }),
+            cost: 5000,
+            rate: packet ? 36000 : 10000,
+          })),
         },
-        body: JSON.stringify(cmd),
       });
-      if (!response.ok) throw new Error(await response.text());
-      return response.json();
-    };
-    await post('labels', { action: 'rack', code: 'A1' });
-    await post('labels', {
-      action: 'save',
-      version: 0,
-      counter: 'Main',
-      input: {
-        supplier: 'Sample',
-        bill: '11',
-        date: '2026-12-10',
-        rack: 'A1',
-        tax: 0,
-        freight: 0,
-        lines: ['Pearl drops', 'Gold hoops'].map((name, i) => ({
-          sr: String(i + 1),
-          name,
-          article: 'D0' + i,
-          colour: 'Ivory',
-          unit: 'piece',
-          quantity: 50,
-          cost: 5000,
-          rate: 10000,
-        })),
-      },
-    });
-    const { config } = await post('billing', { action: 'view' });
-    await post('billing', {
-      action: 'settings',
-      version: 0,
-      config: {
-        ...config,
-        seller: {
-          ...config.seller,
-          name: 'Demo Jewels',
-          address: 'Delhi',
-          state: '07',
-          gstin: '07AAAAA0000A1Z0',
+      const { config } = await post('billing', { action: 'view' });
+      await post('billing', {
+        action: 'settings',
+        version: 0,
+        config: {
+          ...config,
+          seller: {
+            ...config.seller,
+            name: 'Demo Jewels',
+            address: 'Delhi',
+            state: '07',
+            gstin: '07AAAAA0000A1Z0',
+          },
+          tax: { bps: 300, hsn: '7117' },
         },
-        tax: { bps: 300, hsn: '7117' },
-      },
-    });
-    await post('billing', {
-      action: 'customer',
-      name: 'Demo Customer',
-      address: 'Jaipur',
-      state: '08',
-    });
-  }, org);
+      });
+      await post('billing', {
+        action: 'customer',
+        name: 'Demo Customer',
+        address: 'Jaipur',
+        state: '08',
+      });
+      if (packet) {
+        const { jobs } = await post('labels', {
+          action: 'view',
+          counter: 'Main',
+        });
+        return jobs[0].snapshot[0] as Job;
+      }
+    },
+    { org, packet },
+  );
   await page.goto('/en/billing?shop=' + org);
   await page
     .getByRole('heading', { name: 'New bill' })
@@ -84,6 +106,7 @@ async function fixture(page: Page) {
   await page
     .getByLabel('Customer', { exact: true })
     .selectOption({ label: 'Demo Customer' });
+  return issued;
 }
 test('hold 50, sell 20, return 3 and reconcile khata', async ({ page }) => {
   await fixture(page);
@@ -407,6 +430,11 @@ test('an unknown supplier barcode needs an explicit rack and reuses the confirme
   await link.getByLabel('Item and rack').selectOption({ index: 1 });
   await link.getByLabel('Pieces per sticker').fill('51');
   await expect(save).toBeDisabled();
+  const approval = link.getByRole('checkbox', { name: /Confirm pack/ });
+  await approval.check();
+  await expect(save).toBeEnabled();
+  await link.getByLabel('Pieces per sticker').fill('52');
+  await expect(save).toBeDisabled();
   await link.getByLabel('Pieces per sticker').fill('6');
   await expect(link.locator('output')).toContainText('600.00');
   await page.screenshot({ path: info.outputPath('sticker.png') });
@@ -643,4 +671,141 @@ test('billing style preview, private drafts and reviewed party imports', async (
     path: info.outputPath('hindi.png'),
     fullPage: !desktop,
   });
+});
+
+// Render the same artwork as browser printing and read the pixels at native
+// printer resolution. A string constructed in the test would miss encoder bugs.
+for (const payloadMode of ['rj2', 'sku'] as const) {
+  test(
+    'printed ' +
+      payloadMode +
+      ' QR bills two packets and deducts twelve pieces',
+    async ({ page }, info) => {
+      const job = await fixture(page, true);
+      if (!job) throw new Error('Missing purchase sticker');
+      const cfg = layout('Demo Jewels', {
+        ...defaultProfile,
+        preset: 'custom',
+        offX: 0,
+        payloadMode,
+        symbology: 'qr',
+      });
+      const html = renderToStaticMarkup(
+        createElement(LabelView, { cfg, p: job.p, qtyOnLabel: job.qtyOnLabel }),
+      );
+      const pixels = await page.evaluate(async (markup) => {
+        const el = new DOMParser()
+          .parseFromString(markup, 'text/html')
+          .querySelector('svg');
+        if (!el) throw new Error('No sticker artwork');
+        const { width, height } = el.viewBox.baseVal;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('No canvas context');
+        const image = new Image();
+        image.src =
+          'data:image/svg+xml;charset=utf-8,' +
+          encodeURIComponent(el.outerHTML);
+        await image.decode();
+        ctx.drawImage(image, 0, 0, width, height);
+        return {
+          width,
+          height,
+          data: Array.from(ctx.getImageData(0, 0, width, height).data),
+          png: canvas.toDataURL(),
+        };
+      }, html);
+      await info.attach('Printed ' + payloadMode, {
+        body: Buffer.from(pixels.png.split(',')[1] ?? '', 'base64'),
+        contentType: 'image/png',
+      });
+      const code = jsQR(
+        new Uint8ClampedArray(pixels.data),
+        pixels.width,
+        pixels.height,
+      )?.data;
+      expect(code).toBe(stickerProof(cfg, job).payload);
+      if (!code) throw new Error('Cannot scan sticker');
+      expect(readSticker(code)).toMatchObject({
+        code: job.p.code,
+        pieces: 6,
+        rate: payloadMode === 'sku' ? undefined : 36000,
+      });
+      const click = (name: string) =>
+        page.getByRole('button', { name, exact: true }).first().click();
+      await click('Tax invoice');
+      const input = page.locator('#scan');
+      for (const qty of [6, 12]) {
+        await input.fill(code);
+        await input.press('Enter');
+        await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue(
+          String(qty),
+        );
+      }
+      await click('Pay in full');
+      await click('Save bill');
+      await expect(page.locator('.paper')).toContainText('₹4,320.00');
+      await page
+        .locator('.paper')
+        .screenshot({ path: info.outputPath('bill-' + payloadMode + '.png') });
+      await click('Back to list');
+      await expect(page.locator('.record')).toHaveCount(1);
+      await click('Counter');
+      await expect(
+        page.getByRole('button', { name: /Pearl drops/ }).first(),
+      ).toContainText('6');
+    },
+  );
+}
+
+test('link an existing supplier QR in Catalogue and sell before stock at the verified shop price', async ({
+  page,
+}) => {
+  await fixture(page);
+  const org = new URL(page.url()).searchParams.get('shop');
+  await page.goto('/en/catalogue?shop=' + org);
+  await page.getByRole('button', { name: /New design/ }).click();
+  const form = page.locator('form').filter({ hasText: 'Design name' });
+  for (const [label, value] of Object.entries({
+    'Design name': 'Ruby drops',
+    Supplier: 'Demo',
+    Article: 'RD',
+    SKU: 'RUBY01',
+    'Base wholesale (₹)': '150',
+  })) {
+    await form.getByLabel(label, { exact: true }).fill(value);
+  }
+  const reader = form.locator('.sticker-codes input').first();
+  const valid = '{"s":"VENDOR42","r":33900,"q":2}';
+  for (const raw of ['RJLOC|A1', '/p/%ZZ', '{"s":"A","q":0}']) {
+    await reader.fill(raw);
+    await reader.press('Enter');
+    await expect(form.getByRole('alert')).toContainText(
+      'Check the item sticker',
+    );
+  }
+  await reader.fill(valid);
+  await reader.press('Enter');
+  await expect(form.locator('.sticker-codes code')).toHaveText('VENDOR42');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    page.locator('.tile').filter({ hasText: 'Ruby drops' }),
+  ).toContainText('₹339');
+  await page.goto('/en/billing?shop=' + org);
+  await page.getByLabel('Salesperson', { exact: true }).fill('Operator');
+  await page
+    .getByLabel('Customer', { exact: true })
+    .selectOption({ label: 'Demo Customer' });
+  const input = page.locator('#scan');
+  await input.fill(valid.replace('33900', '1'));
+  await input.press('Enter');
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveCount(0);
+  await input.fill(valid);
+  await input.press('Enter');
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('2');
+  await page.getByRole('button', { name: 'Pay in full' }).click();
+  await page.getByRole('button', { name: 'Save bill', exact: true }).click();
+  await expect(page.locator('.paper')).toContainText('₹678.00');
 });
