@@ -124,8 +124,12 @@ export function SiteNav({
 }: NavProps) {
   const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
   const home = locale === 'hi' ? '/hi' : '/en';
-  const [onHome, setOnHome] = useState(true);
-  useEffect(() => setOnHome(!window.location.pathname.includes('/demo')), []);
+  const [path, setPath] = useState('');
+  useEffect(() => setPath(window.location.pathname), []);
+  const onHome = path === '' || /^\/(en|hi)?\/?$/.test(path);
+  /** Marks the top-bar link of the page being shown. */
+  const here = (page: string) =>
+    path.endsWith(page) ? { 'aria-current': 'page' as const } : {};
   /** A home-page section, reachable from other pages too. */
   const anchor = (hash: string) => (onHome ? hash : home + hash);
   const target = (item: MenuLink) =>
@@ -204,13 +208,25 @@ export function SiteNav({
             </button>
           </div>
 
-          <a className="nav-anchor link-grow" href={anchor('#overview')}>
+          <a
+            className="nav-anchor link-grow"
+            href={home + '/overview'}
+            {...here('/overview')}
+          >
             {overviewLabel}
           </a>
-          <a className="nav-anchor link-grow" href={anchor('#workflow')}>
+          <a
+            className="nav-anchor link-grow"
+            href={home + '/how-it-works'}
+            {...here('/how-it-works')}
+          >
             {bi('How it works', 'प्रक्रिया')}
           </a>
-          <a className="nav-anchor link-grow" href={anchor('#pricing')}>
+          <a
+            className="nav-anchor link-grow"
+            href={home + '/pricing'}
+            {...here('/pricing')}
+          >
             {bi('Pricing', 'कीमतें')}
           </a>
         </div>
@@ -382,19 +398,19 @@ export function SiteNav({
 
       {mobileOpen && (
         <div id="mobile-nav-drawer" className="mobile-drawer container-shell">
-          <a href={anchor('#overview')} onClick={() => setMobileOpen(false)}>
+          <a href={home + '/overview'} onClick={() => setMobileOpen(false)}>
             {overviewLabel}
           </a>
           <a href={home + '/demo'} onClick={() => setMobileOpen(false)}>
             {bi('Live demo', 'लाइव डेमो')}
           </a>
-          <a href={anchor('#workflow')} onClick={() => setMobileOpen(false)}>
+          <a href={home + '/how-it-works'} onClick={() => setMobileOpen(false)}>
             {bi('How it works', 'काम का तरीका')}
           </a>
           <a href={anchor('#segments')} onClick={() => setMobileOpen(false)}>
             {bi('Choose your tools', 'सुविधाएँ चुनें')}
           </a>
-          <a href={anchor('#pricing')} onClick={() => setMobileOpen(false)}>
+          <a href={home + '/pricing'} onClick={() => setMobileOpen(false)}>
             {bi('Plans and prices', 'प्लान और कीमतें')}
           </a>
           <a href={`/auth/login?returnTo=${returnTo}`}>{signInLabel}</a>

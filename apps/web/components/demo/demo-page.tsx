@@ -17,12 +17,13 @@ import { computeTraderRoi, NEWVORA_CONTACT } from '../trader-model';
    every claim matches what the product does today. No customer logos,
    stories or reviews until real ones exist. */
 
-type T = (en: string, hi: string) => string;
+export type T = (en: string, hi: string) => string;
 
-const rupees = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN');
+export const rupees = (n: number) =>
+  '₹' + Math.round(n).toLocaleString('en-IN');
 
 /** Reveal a block once it scrolls into view; instant with reduced motion. */
-function useReveal<E extends HTMLElement>() {
+export function useReveal<E extends HTMLElement>() {
   const ref = useRef<E>(null);
   const [shown, show] = useState(false);
   useEffect(() => {
@@ -51,17 +52,20 @@ function useReveal<E extends HTMLElement>() {
 }
 
 /** Count a number up when it changes or first shows. */
-function CountUp({
+export function CountUp({
   value,
   format = (n: number) => Math.round(n).toLocaleString('en-IN'),
   run = true,
+  start = 0,
 }: {
   value: number;
   format?: (n: number) => string;
   run?: boolean;
+  /** Where the first count begins; pass the value itself to show it at once. */
+  start?: number;
 }) {
-  const [now, set] = useState(0);
-  const from = useRef(0);
+  const [now, set] = useState(start);
+  const from = useRef(start);
   useEffect(() => {
     if (!run) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -87,7 +91,7 @@ function CountUp({
 }
 
 /** A row that drifts sideways and speeds up while the page is scrolled. */
-function Drift({
+export function Drift({
   children,
   reverse = false,
   className,
@@ -139,7 +143,7 @@ function Drift({
   );
 }
 
-function Reveal({
+export function Reveal({
   children,
   className = '',
   as: Tag = 'section',
@@ -175,10 +179,10 @@ const SAMPLE_BILL = [
 ];
 
 /** Newvora's own compact label QR: SKU, price in paise, pieces. */
-const labelCode = (sku: string, rate: number, pieces = 1) =>
+export const labelCode = (sku: string, rate: number, pieces = 1) =>
   JSON.stringify({ s: sku, r: rate * 100, q: pieces });
 
-function Qr({ text, size = 72 }: { text: string; size?: number }) {
+export function Qr({ text, size = 72 }: { text: string; size?: number }) {
   const svg = useMemo(() => qrSvg(text).svg, [text]);
   return (
     <span
@@ -191,7 +195,7 @@ function Qr({ text, size = 72 }: { text: string; size?: number }) {
 
 /* ---------------- Demos ---------------- */
 
-function BillToLabels({ t }: { t: T }) {
+export function BillToLabels({ t }: { t: T }) {
   const [rows, setRows] = useState(0);
   const [printed, setPrinted] = useState(false);
   const timer = useRef<number[]>([]);
@@ -280,7 +284,7 @@ function BillToLabels({ t }: { t: T }) {
   );
 }
 
-function OneSave({ t }: { t: T }) {
+export function OneSave({ t }: { t: T }) {
   const [saved, setSaved] = useState(false);
   const pieces = SAMPLE_BILL.reduce((n, r) => n + r.pieces, 0);
   const stats = [
@@ -345,7 +349,7 @@ type Line = {
   pieces: number;
 };
 
-function ScanCounter({ t }: { t: T }) {
+export function ScanCounter({ t }: { t: T }) {
   const queue: Line[] = [
     {
       sku: 'KN-2041',
@@ -445,7 +449,7 @@ function ScanCounter({ t }: { t: T }) {
   );
 }
 
-function OwnerSettles({ t }: { t: T }) {
+export function OwnerSettles({ t }: { t: T }) {
   const [role, setRole] = useState<'staff' | 'owner'>('staff');
   const [short, setShort] = useState(3);
   const [rack, setRack] = useState(10);
@@ -537,7 +541,7 @@ function OwnerSettles({ t }: { t: T }) {
   );
 }
 
-function ScanToList({ t }: { t: T }) {
+export function ScanToList({ t }: { t: T }) {
   const [typed, setTyped] = useState('8901234567890');
   const [codes, setCodes] = useState<string[]>([]);
   const [found, setFound] = useState(false);
@@ -607,7 +611,7 @@ function ScanToList({ t }: { t: T }) {
   );
 }
 
-function ReceiptPaper({ t }: { t: T }) {
+export function ReceiptPaper({ t }: { t: T }) {
   const sizes = ['58 mm', '80 mm', 'A4'] as const;
   const [size, setSize] = useState<(typeof sizes)[number]>('58 mm');
   return (
@@ -649,7 +653,7 @@ function ReceiptPaper({ t }: { t: T }) {
   );
 }
 
-function WhatsAppSend({ t }: { t: T }) {
+export function WhatsAppSend({ t }: { t: T }) {
   const [step, setStep] = useState(0);
   const timer = useRef<number[]>([]);
   useEffect(() => () => timer.current.forEach(clearTimeout), []);
@@ -727,7 +731,7 @@ function WhatsAppSend({ t }: { t: T }) {
   );
 }
 
-function TwoWebsites({ t }: { t: T }) {
+export function TwoWebsites({ t }: { t: T }) {
   const [site, setSite] = useState<'retail' | 'trade'>('retail');
   const [dealer, setDealer] = useState(0);
   return (
@@ -811,7 +815,7 @@ function TwoWebsites({ t }: { t: T }) {
   );
 }
 
-function DiscountGuard({ t }: { t: T }) {
+export function DiscountGuard({ t }: { t: T }) {
   const [flagged, setFlagged] = useState(false);
   const rows = [
     { who: 'Aman', bills: 42, off: 2.1, high: 0, voids: 0, returns: 1 },
