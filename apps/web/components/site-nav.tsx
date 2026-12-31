@@ -2,6 +2,7 @@
 
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
+import { Icon } from './icon';
 import { InstallApp } from './install-app';
 import { ArrowSwap, RollLabel } from './motion';
 import { ThemeToggle } from './theme-toggle';
@@ -199,8 +200,8 @@ export function SiteNav({
             className="sign-in-link link-grow"
             href={`/auth/login?returnTo=${returnTo}`}
           >
-            {signInLabel}
-            <ArrowSwap />
+            {bi(signInLabel, 'साइन इन')}
+            <Icon name="arrow" size={16} />
           </a>
           <a
             className="nav-book-pill roll-btn"
@@ -357,7 +358,7 @@ export function SiteNav({
           <a href="#pricing" onClick={() => setMobileOpen(false)}>
             {bi('Plans and prices', 'प्लान और कीमतें')}
           </a>
-          <a href={`/auth/login?returnTo=${returnTo}`}>{signInLabel} ↗</a>
+          <a href={`/auth/login?returnTo=${returnTo}`}>{signInLabel}</a>
           <a
             href={NEWVORA_CONTACT.bookingHref}
             target="_blank"

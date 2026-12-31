@@ -6,6 +6,7 @@ import { listPrices } from '@mba/contracts';
 import Image from 'next/image';
 import { type ReactNode, useState } from 'react';
 
+import { Icon } from './icon';
 import { PlanFit } from './plan-fit';
 import { CORE_PLANS, NEWVORA_CONTACT } from './trader-model';
 
@@ -60,7 +61,7 @@ export function LandingShowcase({
             <div className="nv-actions">
               <a className="nv-primary" href={trial}>
                 {start}
-                <span aria-hidden="true">→</span>
+                <Icon name="arrow" size={18} />
               </a>
               <a className="nv-more" href="#overview">
                 {exploreLabel}
@@ -151,7 +152,7 @@ export function LandingShowcase({
               )}
               <a className="nv-primary" href={trial}>
                 {start}
-                <span aria-hidden="true">→</span>
+                <Icon name="arrow" size={18} />
               </a>
             </div>
           </div>

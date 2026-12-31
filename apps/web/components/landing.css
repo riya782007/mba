@@ -611,9 +611,6 @@
     font-size: 1.32rem;
     gap: 0.4rem;
   }
-  .editorial-nav .sign-in-link svg {
-    display: none;
-  }
   .editorial-nav .nav-controls {
     gap: 0.24rem;
   }
@@ -622,7 +619,10 @@
     width: 36px;
   }
 }
-@media (max-width: 410px) {
+@media (max-width: 420px) {
+  .editorial-nav .nav-shell {
+    width: calc(100% - 24px);
+  }
   .editorial-nav .mark {
     display: none;
   }

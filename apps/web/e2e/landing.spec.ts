@@ -55,3 +55,44 @@ test('web health endpoint reports liveness', async ({ request }) => {
   expect(response.status()).toBe(200);
   expect(await response.json()).toEqual({ status: 'ok' });
 });
+
+test('trial navigation stays tappable on narrow phones in both languages', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'mobile', 'Small touch screens only');
+  for (const path of ['/', '/hi']) {
+    await page.goto(path);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    for (const width of [320, 360, 375, 412]) {
+      await page.setViewportSize({ width, height: 760 });
+      const fits = await page.evaluate(() => {
+        const controls = document.querySelectorAll<HTMLElement>(
+          '.nav-controls > a,.nav-controls > button',
+        );
+        return (
+          document.documentElement.scrollWidth <= innerWidth &&
+          [...controls].every((el) => {
+            if (!el.offsetWidth) return true;
+            const rect = el.getBoundingClientRect();
+            return (
+              rect.left >= 0 &&
+              rect.right <= innerWidth &&
+              el.contains(
+                document.elementFromPoint(
+                  rect.left + rect.width / 2,
+                  rect.top + rect.height / 2,
+                ),
+              )
+            );
+          })
+        );
+      });
+      expect(fits, path + ' header at ' + width).toBe(true);
+      await expect(page.locator('.nv-intro .nv-primary')).toBeInViewport();
+    }
+    await page.getByRole('button', { name: /Menu|मेनू/ }).click();
+    await expect(
+      page.locator('#mobile-nav-drawer a[href^="/auth/login"]'),
+    ).toBeVisible();
+  }
+});
