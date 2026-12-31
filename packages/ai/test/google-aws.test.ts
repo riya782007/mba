@@ -13,9 +13,6 @@ vi.mock('@vercel/oidc-aws-credentials-provider', () => ({
   awsCredentialsProvider: vercel,
 }));
 
-const { createVercelAwsCredentials, GOOGLE_AWS_AUDIENCE } =
-  await import('../src/bedrock');
-
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -24,6 +21,8 @@ afterEach(() => {
 
 describe('AWS credentials without stored keys', () => {
   it('uses the Cloud Run identity token on Google and caches the credentials', async () => {
+    const { createVercelAwsCredentials, GOOGLE_AWS_AUDIENCE } =
+      await import('../src/bedrock');
     vi.stubEnv('K_SERVICE', 'mba-api');
     vi.stubEnv('AWS_REGION', 'ap-south-1');
     const meta = vi.fn(async () => new Response('google.id.token'));
@@ -51,7 +50,10 @@ describe('AWS credentials without stored keys', () => {
     expect(vercel).not.toHaveBeenCalled();
   });
 
-  it('keeps using Vercel OIDC on Vercel, and nothing without a role', () => {
+  it('keeps using Vercel OIDC on Vercel, and nothing without a role', async () => {
+    const { createVercelAwsCredentials } = await import('../src/bedrock');
+    vi.stubEnv('K_SERVICE', undefined);
+    vi.stubEnv('AWS_ROLE_ARN', undefined);
     expect(createVercelAwsCredentials(undefined)).toBeUndefined();
     createVercelAwsCredentials('arn:aws:iam::123456789012:role/mba-dev-vercel');
     expect(vercel).toHaveBeenCalledOnce();
