@@ -63,7 +63,7 @@ Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDR
 | 0040   | GST set-up and staff   | live verified |
 | 0041   | ERP items on website   | live verified |
 | 0042   | WhatsApp inbox         | waiting       |
-| 0046   | partial stock recovery | Codex         |
+| 0043   | next free              |               |
 
 ## WhatsApp for every shop
 
@@ -82,8 +82,6 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 Codex unified role-aware shop links across the workspace and console on `fix/shop-navigation`. No migration.
 
 ## In progress
-
-Codex is testing partial returns, cancellations and owner stock corrections on `fix/partial-stock-recovery`. Reserved 0046, owner applies after review.
 
 Codex added shortcuts for stock and reports, customer consent filtering and CSV checks on `fix/shop-report-review`. No migration.
 
@@ -163,3 +161,7 @@ Verified through 0041 on Neon main (0028–0033 run 23 December 2026, 0034 on 24
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 
 Codex implemented simulated invoice registration recovery in `feat/erp-irp-recovery`. No provider calls or migration.
+
+## Waiting on the owner
+
+Codex reserved `0046_partial_stock_recovery` on `fix/partial-stock-recovery`. The owner handles the live migration after backup, isolated rehearsal and review. Migration 0045 alone can reject a legitimate return, void or partial settlement when the rack remains below zero. This follow-up also checks owner approval on direct receipts and CSV counts. Do not count the fix as live until the database journal and behaviour are verified.

@@ -321,6 +321,7 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
         : err instanceof Error
           ? err.message
           : '';
+    if (message === 'OWNER_SETTLES') return fail(message, 403);
     if (['DUPLICATE_BILL', 'VERSION_CONFLICT'].includes(message))
       return fail(message, 409);
     if (

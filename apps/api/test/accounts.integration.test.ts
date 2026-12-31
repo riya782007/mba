@@ -1259,6 +1259,23 @@ describe('authenticated account API', () => {
     // A second sale takes it lower still.
     await call({ action: 'save', kind: 'cash', input: input(1) });
     expect((await stockOf())[0].pieces).toBe(-4);
+    const more = await call({ action: 'save', kind: 'cash', input: input(2) });
+    expect((await stockOf())[0].pieces).toBe(-6);
+    await call({
+      action: 'return',
+      ...more,
+      index: 0,
+      pieces: 1,
+      reason: 'Size',
+    });
+    expect((await stockOf())[0].pieces).toBe(-5);
+    await call({
+      action: 'void',
+      ...more,
+      version: 2,
+      reason: 'Changed order',
+    });
+    expect((await stockOf())[0].pieces).toBe(-4);
     // Holding stock for an estimate still needs real stock.
     const estimate = await call({
       action: 'save',
@@ -1295,6 +1312,20 @@ describe('authenticated account API', () => {
       'catalogue',
     );
     expect(removeTooMany.statusCode).not.toBe(200);
+    // Give the manager real move/import permissions so the denial tests the
+    // shortfall rule, not a missing module grant.
+    const policy = {
+      ...(await call({ action: 'view' }, 'catalogue')).config,
+      grants: { admin: ['read', 'count', 'import', 'move', 'add'] },
+    };
+    const preview = await call(
+      { action: 'preview', config: policy },
+      'catalogue',
+    );
+    await call(
+      { action: 'settings', token: preview.token, config: policy, version: 0 },
+      'catalogue',
+    );
     // A manager may not settle the shortfall; the owner may.
     const manager = {
       sub: randomUUID(),
@@ -1318,7 +1349,13 @@ describe('authenticated account API', () => {
     const byManager = await send(settle, 'catalogue', bearer(manager.sub));
     identity = owner;
     expect(byManager.statusCode).toBe(403);
-    await call(settle, 'catalogue');
+    expect(byManager.json().code).toBe('OWNER_SETTLES');
+    await call({ ...settle, pieces: 1 }, 'catalogue');
+    expect(
+      (await stockOf()).find((r: { rack: string }) => r.rack === unassigned)
+        .pieces,
+    ).toBe(-3);
+    await call({ ...settle, pieces: 3 }, 'catalogue');
     rows = await stockOf();
     expect(
       Object.fromEntries(
@@ -1334,6 +1371,38 @@ describe('authenticated account API', () => {
       (await stockOf()).find((r: { rack: string }) => r.rack === unassigned)
         .pieces,
     ).toBe(3);
+    // A stock count can also clear a shortfall. Enforce ownership even if a
+    // delegated CSV import was previewed and has a valid confirmation token.
+    const counterSale = await call({
+      action: 'save',
+      kind: 'cash',
+      input: {
+        ...input(7),
+        lines: [{ variant, rack, rate: 36000, pieces: 7 }],
+      },
+    });
+    const file = {
+      action: 'import',
+      mode: 'count',
+      reason: 'Evening count',
+      format: 'csv',
+      data: 'sku,rack,pieces\nCH360,A,1',
+    };
+    identity = manager;
+    const grant = bearer(manager.sub);
+    const proposed = await call(file, 'catalogue', grant);
+    const denied = await send(
+      { ...file, token: proposed.token },
+      'catalogue',
+      grant,
+    );
+    identity = owner;
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().code).toBe('OWNER_SETTLES');
+    expect(
+      (await stockOf()).find((r: { rack: string }) => r.rack === rack).pieces,
+    ).toBe(-1);
+    await call({ action: 'void', ...counterSale, reason: 'Cancelled sale' });
     // Books and movements still agree.
     expect(
       (
