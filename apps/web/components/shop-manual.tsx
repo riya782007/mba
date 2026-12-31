@@ -17,6 +17,30 @@ const chapters: Record<Topic, Chapter[]> = {
   ai_labels: [
     {
       title: [
+        'Start with the label you already use',
+        'जो लेबल आप पहले से लगाते हैं, उसी से शुरू करें',
+      ],
+      steps: [
+        [
+          'Labels → Settings → Copy my label. Take a clear photo of one of your current labels. Newvora reads what is printed on it; nothing is saved until you press Save.',
+          'लेबल → सेटिंग → मेरा लेबल कॉपी करें। अपने अभी के एक लेबल की साफ़ फ़ोटो लें। Newvora उस पर छपी बातें पढ़ता है; सेव दबाने तक कुछ सेव नहीं होता।',
+        ],
+        [
+          'Check each line it found, measure one label with a ruler for width and height, and type your cost-code word if your label carries one. Only you see the word.',
+          'मिली हर लाइन जाँचें, चौड़ाई-ऊँचाई के लिए एक लेबल रूलर से नापें, और लेबल पर कॉस्ट कोड हो तो अपना कोड शब्द भरें। यह शब्द सिर्फ़ आप देखते हैं।',
+        ],
+        [
+          'Scan two or three old labels with your scanner on that screen. Billing then reads your existing stock as it is, so you do not have to re-label it.',
+          'उसी स्क्रीन पर स्कैनर से दो-तीन पुराने लेबल स्कैन करें। फिर बिलिंग आपका पुराना स्टॉक वैसे ही पढ़ लेती है, दोबारा लेबल लगाने की ज़रूरत नहीं।',
+        ],
+        [
+          'New stock from a purchase bill prints in the same design. Print one test sticker and scan it at Billing before printing a batch. Photo reading needs the owner to allow it in Shop rules; without it you fill the lines in yourself.',
+          'खरीद बिल का नया स्टॉक इसी डिज़ाइन में छपता है। बैच से पहले एक टेस्ट स्टिकर छापकर बिलिंग में स्कैन करें। फ़ोटो पढ़ने के लिए मालिक दुकान नियम में अनुमति दें; बिना अनुमति लाइनें आप खुद भरें।',
+        ],
+      ],
+    },
+    {
+      title: [
         'Make sure every label scans at the counter',
         'हर लेबल काउंटर पर स्कैन हो, यह पक्का करें',
       ],

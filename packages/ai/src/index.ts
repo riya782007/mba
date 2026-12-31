@@ -28,4 +28,5 @@ export function createAiProvider(
     ? new BedrockProvider(config)
     : new FakeProvider();
 }
+export * from './label-look';
 export * from './purchase';

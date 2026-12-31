@@ -42,6 +42,7 @@ import { ThemeToggle } from '../theme-toggle';
 import { BatchProof, QueueAlignment, Reprint } from './batch-tools';
 import { type LabelDestination, labelHref } from './destination';
 import { LabelStudio } from './label-studio';
+import { LabelTwin } from './label-twin';
 import {
   type Batch,
   checkRow,
@@ -1827,6 +1828,23 @@ export function Workspace({
               </div>
               <ExpertHelp topic="labels" compact />
             </div>
+            <LabelTwin
+              hi={locale === 'hi'}
+              org={org}
+              shop={shop}
+              counter={counter}
+              profile={d}
+              version={device.version}
+              readerReady={state.reader === 'configured' && !!config?.consent}
+              canSave={can.design}
+              owner={can.owner}
+              act={act}
+              read={api}
+              sample={state.stock[0]}
+              openPurchase={() => go('purchase')}
+              openRules={() => jumpTo('shop-rules')}
+              rules={config ? { config, version } : undefined}
+            />
             <LabelStudio
               shop={shop}
               counter={counter}

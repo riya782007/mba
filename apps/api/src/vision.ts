@@ -10,6 +10,8 @@ import {
   billDraft,
   createVercelAwsCredentials,
   invokeBedrockVision,
+  LABEL_LOOK_PROMPT,
+  labelLook,
   loadAiConfig,
   probe,
   readBill,
@@ -450,4 +452,71 @@ export async function photos(
     );
   }
   return undefined;
+}
+
+/**
+ * "Copy my label": what is printed on the shop's own label, and how. One
+ * reader at a time, the next only if the first fails; same consent,
+ * allowance and metering as reading a bill.
+ */
+export async function lookLabel(
+  x: Extract<LabelCommand, { action: 'look' }>,
+  run: Run,
+) {
+  const readers = await run(async (s) => {
+    consent(s);
+    const r = shopReaders(s);
+    if (!r.length) return fail('AI_UNAVAILABLE');
+    return r.slice(0, 2);
+  });
+  const image = await cleanPhoto(x.data).catch(() =>
+    fail('INVALID_PHOTO', 422),
+  );
+  const data = image.toString('base64');
+  const signal = AbortSignal.timeout(
+    boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000) * 2,
+  );
+  for (const provider of readers) {
+    const cfg = configuration(provider, readers);
+    if (!cfg) continue;
+    const id = await run((s) => reserve(s, provider, cfg.model));
+    const start = Date.now();
+    let tokens = 0,
+      look: ReturnType<typeof labelLook.parse> | null = null;
+    try {
+      const result =
+        provider === 'bedrock'
+          ? await invokeBedrockVision({
+              imageBase64: data,
+              prompt: LABEL_LOOK_PROMPT,
+              signal,
+            })
+          : await invokeShopAi(provider, {
+              prompt: LABEL_LOOK_PROMPT,
+              images: [data],
+              signal,
+              maxTokens: 2000,
+            });
+      tokens = result.tokens;
+      const parsed = labelLook.safeParse(parseAiJson(result.text));
+      look = parsed.success ? parsed.data : null;
+    } catch {
+      look = null;
+    }
+    const cost =
+      cfg.price === null || !tokens
+        ? null
+        : Number((BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n);
+    await run(async ({ tx }) => {
+      await tx.execute(
+        sql`update ai_call set status=${look ? 'ok' : 'failed'},tokens=${tokens},ms=${Date.now() - start},cost_paise=${cost} where id=${id}`,
+      );
+      await tx.execute(
+        sql`update usage_event set cost_paise=${cost} where id=${id}`,
+      );
+    });
+    if (look) return { look, codes: x.codes };
+    if (signal.aborted) break;
+  }
+  return fail('AI_READER_UNREADABLE', 422);
 }

@@ -289,6 +289,13 @@ export const labelCommand = z.discriminatedUnion('action', [
       .optional(),
   }),
   z.strictObject({ ...action('printer'), counter, version, profile }),
+  // "Copy my label": a photo of the shop's own label, with any codes the
+  // device already decoded from it. The AI reads the printed text and layout.
+  z.strictObject({
+    ...action('look'),
+    data: z.base64().max(950000),
+    codes: z.array(z.string().max(512)).max(6).default([]),
+  }),
   z.strictObject({ ...action('rack'), code: name.regex(/^[^~|]+$/) }),
   // A supplier's short code, typed on a purchase bill in place of the name.
   z.strictObject({

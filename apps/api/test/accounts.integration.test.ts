@@ -2625,6 +2625,104 @@ describe('authenticated account API', () => {
     }
   });
 
+  it('reads a photo of the shop label, needs consent, and records the attempt', async () => {
+    const shop = (await postgres.seedOrganization()).orgId;
+    const headers = bearer(identity.sub);
+    const actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const request = (payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const data = (
+      await sharp({
+        create: { width: 320, height: 120, channels: 3, background: 'white' },
+      })
+        .jpeg()
+        .toBuffer()
+    ).toString('base64');
+    const look = {
+      shape: 'rat-tail',
+      aspect: 6.5,
+      code: 'code128',
+      codeSide: 'left',
+      fields: [
+        { role: 'article', text: 'KN-2041' },
+        { role: 'rate', text: '₹36,000' },
+        { role: 'cost_code', text: 'ABX' },
+        { role: 'made-up', text: 'Sale' },
+      ],
+      currency: '₹',
+      shopName: null,
+    };
+    const outbound = vi.fn<typeof fetch>().mockImplementation(async () =>
+      Response.json({
+        choices: [
+          { message: { content: JSON.stringify(look) }, finish_reason: 'stop' },
+        ],
+        usage: { total_tokens: 210 },
+      }),
+    );
+    try {
+      for (const [k, v] of Object.entries({
+        AI_PROVIDER: 'bedrock',
+        NEWVORA_ORG_ID: (await postgres.seedOrganization()).orgId,
+        AWS_REGION: 'ap-south-1',
+        LABEL_EXTERNAL_AI: 'true',
+        LABEL_PROCESSING_APPROVED: 'true',
+        AI_ALLOW_CROSS_REGION: 'true',
+        GEMINI_API_KEY: 'synthetic-reader-key',
+        DEEPSEEK_API_KEY: 'synthetic-reader-key',
+        OPENAI_API_KEY: 'synthetic-reader-key',
+        GROQ_API_KEY: 'synthetic-reader-key',
+      }))
+        vi.stubEnv(k, v);
+      vi.stubGlobal('fetch', outbound);
+      const ask = { action: 'look', data, codes: ['KN-2041|36000'] };
+      expect((await request(ask)).statusCode).toBe(403);
+      expect(outbound).not.toHaveBeenCalled();
+      await request({
+        action: 'settings',
+        version: 0,
+        config: {
+          consent: true,
+          margin: null,
+          grants: {},
+          paidLimit: 0,
+          externalProcessing: true,
+        },
+      });
+      const result = await request(ask);
+      expect(result.statusCode).toBe(200);
+      expect(result.json()).toMatchObject({
+        look: {
+          shape: 'rat-tail',
+          code: 'code128',
+          fields: [
+            { role: 'article', text: 'KN-2041' },
+            { role: 'rate', text: '₹36,000' },
+            { role: 'cost_code', text: 'ABX' },
+            { role: 'other', text: 'Sale' },
+          ],
+        },
+        codes: ['KN-2041|36000'],
+      });
+      expect(outbound).toHaveBeenCalledOnce();
+      const calls = await db.withTenant(
+        { orgId: shop, userId: actor.id },
+        async (tx) =>
+          (await tx.execute(sql`select status,tokens from ai_call`)).rows,
+      );
+      expect(calls).toMatchObject([{ status: 'ok', tokens: '210' }]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('reserves the final trial attempt once under concurrent provider checks and records its cost', async () => {
     const shop = (await postgres.seedOrganization()).orgId;
     const headers = bearer(identity.sub),

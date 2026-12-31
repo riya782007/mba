@@ -1418,3 +1418,316 @@
     min-height: 42px;
   }
 }
+
+/* "Copy my label": photo, check, ready. */
+.label-twin {
+  display: grid;
+  gap: 1.1rem;
+  margin-bottom: 1.4rem;
+  padding: clamp(1rem, 2.5vw, 1.6rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      rgb(216 255 133 / 0.18),
+      transparent 40%
+    ),
+    var(--card, var(--background));
+}
+.twin-head {
+  display: grid;
+  gap: 0.4rem;
+}
+.twin-head .new-pill {
+  justify-self: start;
+}
+.twin-head h2 {
+  margin: 0;
+}
+.twin-head p {
+  margin: 0;
+  max-width: 48rem;
+  color: var(--muted);
+}
+.twin-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.twin-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.75rem 0.25rem 0.3rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+.twin-steps li span {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+.twin-steps li.on {
+  color: var(--foreground);
+}
+.twin-steps li.on span {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.twin-drop {
+  position: relative;
+  display: grid;
+  gap: 0.4rem;
+  place-items: center;
+  min-height: 11rem;
+  padding: 1.5rem;
+  border: 2px dashed var(--line);
+  border-radius: 1rem;
+  text-align: center;
+  cursor: pointer;
+}
+.twin-drop:hover,
+.twin-drop:focus-within {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.twin-drop input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.twin-drop b {
+  font-size: 1.15rem;
+}
+.twin-drop small,
+.twin-help {
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin: 0;
+}
+.twin-help.ok {
+  color: var(--ok);
+}
+.twin-note,
+.twin-warn {
+  margin: 0;
+  color: var(--warn);
+  font-weight: 600;
+}
+.twin-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.twin-check {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr);
+  gap: 1.2rem;
+  align-items: start;
+}
+.twin-figure {
+  position: sticky;
+  top: 5rem;
+  margin: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.twin-figure img {
+  width: 100%;
+  border-radius: 0.8rem;
+  border: 1px solid var(--line);
+}
+.twin-figure figcaption {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.twin-form {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.twin-form fieldset {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  min-width: 0;
+}
+.twin-form legend {
+  padding: 0 0.3rem;
+  font-weight: 750;
+}
+.twin-row {
+  display: grid;
+  grid-template-columns: auto minmax(8rem, 0.9fr) minmax(0, 1.4fr);
+  gap: 0.5rem;
+  align-items: center;
+}
+.twin-row input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+}
+.twin-form :is(input:not([type='checkbox']), select) {
+  min-height: 40px;
+  min-width: 0;
+  width: 100%;
+}
+.twin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.6rem;
+}
+.twin-grid label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.twin-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.twin-picks button {
+  min-height: 34px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--background);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.twin-word {
+  max-width: 16rem;
+  font-family: ui-monospace, Menlo, monospace;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+}
+.twin-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.twin-codes code,
+.twin-cols code {
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.4rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.twin-scan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+.twin-cols {
+  display: grid;
+  gap: 0.5rem;
+}
+.twin-cols label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 0.8fr);
+  gap: 0.5rem;
+  align-items: center;
+}
+.twin-preview {
+  padding: 1rem;
+  border-radius: 0.8rem;
+  background: var(--surface);
+}
+.twin-preview b {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+.twin-svg {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.twin-svg svg {
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 6px 16px -10px rgb(0 0 0 / 0.5);
+}
+.twin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: flex-end;
+}
+.label-twin .twin-primary,
+.label-twin .twin-secondary {
+  min-height: 46px;
+  padding: 0 1.2rem;
+  border-radius: 0.7rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.label-twin .twin-primary {
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.label-twin .twin-primary:disabled {
+  background: var(--accent);
+  color: var(--accent-ink);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.label-twin .twin-secondary {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--foreground);
+}
+.twin-done ul {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  font-weight: 650;
+}
+.twin-done .twin-actions {
+  justify-content: flex-start;
+}
+@media (max-width: 820px) {
+  .twin-check {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .twin-figure {
+    position: static;
+    max-width: 22rem;
+  }
+  .twin-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .twin-row input:not([type='checkbox']) {
+    grid-column: 2;
+  }
+  .twin-cols label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -49,7 +49,12 @@ import { databaseToken } from './console';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { assertFeature } from './plans';
 import { audit, type Context, platformId, trial } from './shop';
-import { availableReaders, photos, resolveVisionOrder } from './vision';
+import {
+  availableReaders,
+  lookLabel,
+  photos,
+  resolveVisionOrder,
+} from './vision';
 const fail = (code: string, status = 422): never => {
   throw new AccountProblem(status, code);
 };
@@ -148,6 +153,8 @@ function allowed(s: Shop, x: LabelCommand) {
     case 'upload':
     case 'photo':
       return can.read;
+    case 'look':
+      return can.read && can.design;
     case 'printer':
     case 'rack':
     case 'supplierCode':
@@ -586,6 +593,7 @@ export class Purchases {
         if (!allowed(shop, x)) return fail('FORBIDDEN', 403);
         return work(shop);
       });
+    if (x.action === 'look') return lookLabel(x, run);
     const external = await photos(x, run, key.data, digest(JSON.stringify(x)));
     if (external) return external;
     return run(async (s) => {

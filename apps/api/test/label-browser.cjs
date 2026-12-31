@@ -39,7 +39,27 @@ async function start() {
     return { Body: { transformToByteArray: () => objects.get(Key) } };
   };
   require('@aws-sdk/client-bedrock-runtime').BedrockRuntimeClient.prototype.send =
-    async function () {
+    async function (cmd) {
+      if (JSON.stringify(cmd?.input ?? {}).includes("shop's own price label")) {
+        const look = {
+          shape: 'rect',
+          aspect: 2,
+          code: 'qr',
+          codeSide: 'left',
+          fields: [
+            { role: 'shop', text: 'Silver Studio' },
+            { role: 'article', text: 'PD-24' },
+            { role: 'rate', text: '₹115' },
+            { role: 'cost_code', text: 'MKT' },
+          ],
+          currency: '₹',
+          shopName: 'Silver Studio',
+        };
+        return {
+          output: { message: { content: [{ text: JSON.stringify(look) }] } },
+          usage: { inputTokens: 90, outputTokens: 30 },
+        };
+      }
       const draft = {
         supplier: 'Silver Studio',
         bill: 'INV-018',
