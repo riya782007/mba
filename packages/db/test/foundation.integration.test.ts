@@ -357,6 +357,71 @@ describe('database foundation with provisioned PostgreSQL roles', () => {
     ]);
   });
 
+  it('limits independent shops and serializes the last shared AI slot without exposing the meter', async () => {
+    const one = await postgres.seedOrganization(),
+      two = await postgres.seedOrganization();
+    const day = "(statement_timestamp() at time zone 'Asia/Kolkata')::date";
+    const baseline =
+      (
+        await admin.query<{ attempts: number }>(
+          "select attempts from ai_meter.daily where bucket='all' and day=" +
+            day,
+        )
+      ).rows[0]?.attempts ?? 0;
+    const insert = (actor: Actor, count = 1) =>
+      db.withTenant(actor, (tx) =>
+        tx.execute(sql`
+      insert into ai_call(id,org_id,created_by,provider,model,status)
+      select gen_random_uuid(),${actor.orgId},${actor.userId},'test','fixture','pending'
+      from generate_series(1,${count})`),
+      );
+    await expect(
+      app.query('select * from ai_meter.daily'),
+    ).rejects.toMatchObject({ code: '42501' });
+    await insert(one, 39);
+    const final = await Promise.allSettled([insert(one), insert(one)]);
+    expect(final.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    await expect(insert(one)).rejects.toMatchObject({
+      cause: { message: 'AI_DAILY_LIMIT' },
+    });
+    await insert(two);
+
+    expect(
+      (
+        await admin.query(
+          "select attempts from ai_meter.daily where bucket='all' and day=" +
+            day,
+        )
+      ).rows,
+    ).toEqual([{ attempts: baseline + 41 }]);
+    await admin.query(
+      "update ai_meter.daily set attempts=399 where bucket='all' and day=" +
+        day,
+    );
+    const c = await postgres.seedOrganization();
+    const global = await Promise.allSettled([insert(two), insert(c)]);
+    expect(global.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(global.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { cause: { message: 'AI_DAILY_LIMIT' } },
+    });
+    // The failed reservation must not strand a shop slot.
+    expect(
+      (
+        await admin.query(
+          "select sum(attempts)::int n from ai_meter.daily where bucket<>'all' and day=" +
+            day,
+        )
+      ).rows,
+    ).toEqual([{ n: baseline + 42 }]);
+    expect(
+      (
+        await db.withTenant(one, (tx) =>
+          tx.execute(sql`select count(*)::int n from ai_call`),
+        )
+      ).rows,
+    ).toEqual([{ n: 40 }]);
+  });
+
   it('releases expired estimates once, without consuming the other shop’s reservation', async () => {
     const doc = v7();
     await db.withTenant(a, async (tx) => {
