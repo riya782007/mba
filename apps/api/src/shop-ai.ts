@@ -1,3 +1,5 @@
+import { createSign } from 'node:crypto';
+
 import { type Vision } from '@mba/ai';
 import { z } from 'zod';
 
@@ -33,7 +35,104 @@ const platforms = {
     'Llama-4-Maverick-17B-128E-Instruct-FP8',
     'https://api.llama.com/compat/v1/chat/completions',
   ],
+  // Gemini through Google Cloud, paid from the project's Cloud credit.
+  // Signs in with a service account, never an API key.
+  vertex: [
+    'VERTEX_CREDENTIALS',
+    'VERTEX_MODEL',
+    'gemini-3.5-flash',
+    'https://aiplatform.googleapis.com/v1/',
+  ],
 } as const;
+
+// A Google service account key, as JSON or base64 JSON. Only the server reads it.
+const serviceAccount = z.object({
+  type: z.literal('service_account'),
+  project_id: z.string().regex(/^[a-z][a-z0-9-]{4,29}$/),
+  client_email: z.email(),
+  private_key: z.string().includes('PRIVATE KEY'),
+  token_uri: z.literal('https://oauth2.googleapis.com/token').optional(),
+});
+function vertexAccount() {
+  const raw = process.env.VERTEX_CREDENTIALS?.trim();
+  if (!raw || /^(DISABLED_|REPLACE_|YOUR_)/i.test(raw)) return;
+  let text = raw;
+  if (!raw.startsWith('{'))
+    try {
+      text = Buffer.from(raw, 'base64').toString('utf8');
+    } catch {
+      return;
+    }
+  try {
+    const parsed = serviceAccount.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return;
+  }
+}
+function vertexLocation() {
+  const loc = process.env.VERTEX_LOCATION?.trim() || 'global';
+  return /^(global|[a-z]+-[a-z]+\d)$/.test(loc) ? loc : undefined;
+}
+// One short-lived access token per warm instance, renewed a minute early.
+let vertexToken: { value: string; until: number; who: string } | undefined;
+async function vertexAccess(signal: AbortSignal) {
+  const sa = vertexAccount();
+  if (!sa) throw new ProviderFailure('unavailable');
+  if (
+    vertexToken &&
+    vertexToken.who === sa.client_email &&
+    vertexToken.until > Date.now() + 60000
+  )
+    return vertexToken.value;
+  const now = Math.floor(Date.now() / 1000);
+  const part = (x: object) =>
+    Buffer.from(JSON.stringify(x)).toString('base64url');
+  const unsigned =
+    part({ alg: 'RS256', typ: 'JWT' }) +
+    '.' +
+    part({
+      iss: sa.client_email,
+      scope: 'https://www.googleapis.com/auth/cloud-platform',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: now,
+      exp: now + 3600,
+    });
+  let assertion: string;
+  try {
+    assertion =
+      unsigned +
+      '.' +
+      createSign('RSA-SHA256')
+        .update(unsigned)
+        .sign(sa.private_key.replace(/\\n/g, '\n'), 'base64url');
+  } catch {
+    throw new ProviderFailure('key_rejected');
+  }
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    redirect: 'error',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+    signal,
+  });
+  const body = z
+    .object({ access_token: z.string().min(10), expires_in: z.number() })
+    .safeParse(await res.json().catch(() => null));
+  if (!res.ok || !body.success) {
+    retryAt.set('vertex', Date.now() + 300000);
+    throw new ProviderFailure('key_rejected');
+  }
+  vertexToken = {
+    value: body.data.access_token,
+    until: Date.now() + body.data.expires_in * 1000,
+    who: sa.client_email,
+  };
+  return vertexToken.value;
+}
 export const externalOrder = Object.keys(platforms) as External[];
 // Only the server selects a provider. Do not accept user-supplied keys, URLs,
 // model IDs or redirects. Return public configuration without credentials.
@@ -47,7 +146,12 @@ export function externalConfig(p: External) {
   )
     return;
   const [name, modelName, fallback] = platforms[p];
-  const key = env[name]?.trim();
+  const key =
+    p === 'vertex'
+      ? vertexAccount() && vertexLocation()
+        ? 'service-account'
+        : undefined
+      : env[name]?.trim();
   if (
     !key ||
     key.length < 12 ||
@@ -61,7 +165,7 @@ export function externalConfig(p: External) {
     model === 'off' ||
     model === key ||
     /^(?:sk-|gsk_|AIza|LLM_)/.test(model) ||
-    (p === 'gemini' && model.includes('/'))
+    ((p === 'gemini' || p === 'vertex') && model.includes('/'))
   )
     return;
   const price = Number(env['LABEL_' + p.toUpperCase() + '_PAISE_PER_MILLION']);
@@ -99,7 +203,9 @@ export function candidates(
     : [];
   const ordered = [
     ...new Set<External>([...priority[task], ...backups, ...externalOrder]),
-  ].filter((p) => (retryAt.get(p) ?? 0) <= now && externalConfig(p));
+  ].filter(
+    (p) => p !== 'vertex' && (retryAt.get(p) ?? 0) <= now && externalConfig(p),
+  );
   // Prefer lower operator-supplied blended rates between like-for-like
   // options. Unknown price never means free. Keep specialist escalation last.
   const [first, second] = ordered;
@@ -113,6 +219,10 @@ export function candidates(
     if (a != null && b != null && b < a)
       [ordered[0], ordered[1]] = [second, first];
   }
+  // Prepaid Google Cloud credit goes first while it lasts. When it runs out
+  // or is turned off, Vertex fails, waits five minutes and the rest carry on.
+  if ((retryAt.get('vertex') ?? 0) <= now && externalConfig('vertex'))
+    ordered.unshift('vertex');
   return ordered;
 }
 
@@ -177,16 +287,30 @@ export async function invokeShopAi(
 ) {
   const cfg = externalConfig(p);
   if (!cfg) throw new ProviderFailure('unavailable');
-  const [name, , , endpoint] = platforms[p];
-  const key = process.env[name]?.trim();
+  const [name, , , base] = platforms[p];
+  const vertex = p === 'vertex';
+  const key = vertex
+    ? await vertexAccess(input.signal)
+    : process.env[name]?.trim();
   if (!key) throw new ProviderFailure('unavailable');
-  const gem = p === 'gemini',
+  const loc = vertexLocation() ?? 'global';
+  const endpoint = vertex
+    ? (loc === 'global'
+        ? base
+        : base.replace('https://', 'https://' + loc + '-')) +
+      'projects/' +
+      vertexAccount()?.project_id +
+      '/locations/' +
+      loc +
+      '/publishers/google/models/'
+    : base;
+  const gem = p === 'gemini' || vertex,
     images = input.images ?? [],
     json = images.length > 0;
   const headers: Record<string, string> = {
     'content-type': 'application/json',
   };
-  if (gem) headers['x-goog-api-key'] = key;
+  if (p === 'gemini') headers['x-goog-api-key'] = key;
   else headers.authorization = 'Bearer ' + key;
   const body = gem
     ? {

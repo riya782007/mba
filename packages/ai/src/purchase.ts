@@ -7,6 +7,7 @@ export const allVisionProviders = [
   'gemini',
   'meta',
   'groq',
+  'vertex',
 ] as const;
 export type Vision = (typeof allVisionProviders)[number];
 export type Attempt = {

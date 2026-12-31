@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from 'node:crypto';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -153,6 +155,68 @@ describe('Automatic AI adapters (offline)', () => {
       expect(fetch).toHaveBeenCalledOnce();
     },
   );
+  it('spends Google Cloud credit first through Vertex AI, signs in once, and falls back when the credit stops', async () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const account = {
+      type: 'service_account',
+      project_id: 'newvora-ai-test',
+      client_email: 'reader@newvora-ai-test.iam.gserviceaccount.com',
+      private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    };
+    expect(candidates('bill')[0]).toBe('deepseek');
+    vi.stubEnv(
+      'VERTEX_CREDENTIALS',
+      Buffer.from(JSON.stringify(account)).toString('base64'),
+    );
+    vi.stubEnv('VERTEX_LOCATION', 'asia-south1');
+    expect(candidates('bill').slice(0, 2)).toEqual(['vertex', 'deepseek']);
+    expect(candidates('summary')[0]).toBe('vertex');
+    expect(JSON.stringify(externalConfig('vertex'))).not.toContain(
+      'PRIVATE KEY',
+    );
+    const reply = () =>
+      Response.json({
+        candidates: [
+          { finishReason: 'STOP', content: { parts: [{ text: '{"a":1}' }] } },
+        ],
+        usageMetadata: { totalTokenCount: 42 },
+      });
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        Response.json({
+          access_token: 'ya29.synthetic-token',
+          expires_in: 3599,
+        }),
+      )
+      .mockResolvedValueOnce(reply())
+      .mockResolvedValueOnce(reply());
+    expect(await invokeShopAi('vertex', input)).toEqual({
+      text: '{"a":1}',
+      tokens: 42,
+    });
+    await invokeShopAi('vertex', input);
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(calls).toHaveLength(3);
+    expect(String(calls[0]?.[0])).toBe('https://oauth2.googleapis.com/token');
+    expect(String(calls[1]?.[0])).toBe(
+      'https://asia-south1-aiplatform.googleapis.com/v1/projects/newvora-ai-test/locations/asia-south1/publishers/google/models/gemini-3.5-flash:generateContent',
+    );
+    const sent = calls[1]?.[1] as RequestInit;
+    expect((sent.headers as Record<string, string>).authorization).toBe(
+      'Bearer ya29.synthetic-token',
+    );
+    expect(JSON.parse(String(sent.body)).contents[0].parts[1]).toEqual({
+      inlineData: { mimeType: 'image/jpeg', data: 'c2FtcGxl' },
+    });
+    // Credit used up or billing closed: Google refuses, the shop moves on.
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(invokeShopAi('vertex', input)).rejects.toMatchObject({
+      reason: 'key_rejected',
+    });
+    expect(candidates('bill')[0]).toBe('deepseek');
+    vi.stubEnv('VERTEX_CREDENTIALS', '{"type":"service_account"}');
+    expect(externalConfig('vertex')).toBeUndefined();
+  });
   it('rejects truncated drafts, filtered responses and malformed answers', async () => {
     for (const [answer, reason] of [
       [
