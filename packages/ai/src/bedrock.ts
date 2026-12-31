@@ -4,6 +4,7 @@ import {
   type ConverseCommandOutput,
   InvokeModelCommand,
 } from '@aws-sdk/client-bedrock-runtime';
+import { fromWebToken } from '@aws-sdk/credential-provider-web-identity';
 import { awsCredentialsProvider } from '@vercel/oidc-aws-credentials-provider';
 
 import type { AiConfig } from './config';
@@ -28,15 +29,56 @@ export interface BedrockSender {
   ): Promise<unknown>;
 }
 
-export function createVercelAwsCredentials(roleArn = process.env.AWS_ROLE_ARN):
-  | (() => Promise<{
-      accessKeyId: string;
-      secretAccessKey: string;
-      sessionToken?: string;
-      expiration?: Date;
-    }>)
-  | undefined {
-  return roleArn ? awsCredentialsProvider({ roleArn }) : undefined;
+type AwsCredentials = {
+  accessKeyId: string;
+  secretAccessKey: string;
+  sessionToken?: string;
+  expiration?: Date;
+};
+
+/** The audience of the Google identity token that the AWS role trusts. */
+export const GOOGLE_AWS_AUDIENCE = 'newvora-aws';
+
+/**
+ * On Google Cloud Run, AWS trusts the service's own Google identity token
+ * (AssumeRoleWithWebIdentity). Nothing secret is stored; tokens come from the
+ * metadata server and credentials last an hour.
+ */
+function googleAwsCredentials(roleArn: string): () => Promise<AwsCredentials> {
+  let cached: AwsCredentials | undefined;
+  return async () => {
+    if (cached?.expiration && cached.expiration.getTime() > Date.now() + 300000)
+      return cached;
+    const res = await fetch(
+      'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?format=full&audience=' +
+        GOOGLE_AWS_AUDIENCE,
+      {
+        headers: { 'Metadata-Flavor': 'Google' },
+        signal: AbortSignal.timeout(3000),
+      },
+    );
+    const token = res.ok ? (await res.text()).trim() : '';
+    if (!token) throw new Error('Google identity token unavailable');
+    cached = await fromWebToken({
+      roleArn,
+      webIdentityToken: token,
+      roleSessionName: 'newvora-' + (process.env.K_SERVICE ?? 'cloud-run'),
+      clientConfig: { region: process.env.AWS_REGION ?? 'ap-south-1' },
+    })();
+    return cached;
+  };
+}
+
+/**
+ * AWS credentials without stored keys: Google's identity token on Cloud Run,
+ * Vercel's OIDC token on Vercel. Elsewhere the SDK's default chain applies.
+ */
+export function createVercelAwsCredentials(
+  roleArn = process.env.AWS_ROLE_ARN,
+): (() => Promise<AwsCredentials>) | undefined {
+  if (!roleArn) return undefined;
+  if (process.env.K_SERVICE) return googleAwsCredentials(roleArn);
+  return awsCredentialsProvider({ roleArn });
 }
 
 export function createBedrockClient(config: AiConfig): BedrockRuntimeClient {

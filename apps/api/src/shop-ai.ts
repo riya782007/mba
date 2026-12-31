@@ -91,8 +91,45 @@ function vertexFederation() {
     return;
   return { audience, account, project };
 }
+// On Google Cloud Run the service's own account signs in; no exchange needed.
+function vertexNative() {
+  const project = process.env.VERTEX_PROJECT?.trim();
+  return process.env.K_SERVICE &&
+    project &&
+    /^[a-z][a-z0-9-]{4,29}$/.test(project)
+    ? { project }
+    : undefined;
+}
 function vertexProject() {
-  return vertexAccount()?.project_id ?? vertexFederation()?.project;
+  return (
+    vertexAccount()?.project_id ??
+    vertexFederation()?.project ??
+    vertexNative()?.project
+  );
+}
+async function vertexNativeAccess(signal: AbortSignal) {
+  if (
+    vertexToken?.who === 'cloud-run' &&
+    vertexToken.until > Date.now() + 60000
+  )
+    return vertexToken.value;
+  const res = await fetch(
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+    { headers: { 'Metadata-Flavor': 'Google' }, signal },
+  );
+  const body = z
+    .object({ access_token: z.string().min(10), expires_in: z.number() })
+    .safeParse(await res.json().catch(() => null));
+  if (!res.ok || !body.success) {
+    retryAt.set('vertex', Date.now() + 300000);
+    throw new ProviderFailure('key_rejected');
+  }
+  vertexToken = {
+    value: body.data.access_token,
+    until: Date.now() + body.data.expires_in * 1000,
+    who: 'cloud-run',
+  };
+  return vertexToken.value;
 }
 function vertexLocation() {
   const loc = process.env.VERTEX_LOCATION?.trim() || 'global';
@@ -169,6 +206,7 @@ async function vertexAccess(signal: AbortSignal) {
   if (!sa) {
     const wif = vertexFederation();
     if (wif) return vertexFederatedAccess(wif, signal);
+    if (vertexNative()) return vertexNativeAccess(signal);
     throw new ProviderFailure('unavailable');
   }
   if (
@@ -240,7 +278,8 @@ export function externalConfig(p: External) {
   const [name, modelName, fallback] = platforms[p];
   const key =
     p === 'vertex'
-      ? (vertexAccount() || vertexFederation()) && vertexLocation()
+      ? (vertexAccount() || vertexFederation() || vertexNative()) &&
+        vertexLocation()
         ? 'service-account'
         : undefined
       : env[name]?.trim();

@@ -277,6 +277,38 @@ describe('Automatic AI adapters (offline)', () => {
     vi.stubEnv('VERTEX_SERVICE_ACCOUNT', 'not-an-account');
     expect(externalConfig('vertex')).toBeUndefined();
   });
+  it('signs in to Vertex AI with the Cloud Run service account', async () => {
+    vi.stubEnv('K_SERVICE', 'mba-api');
+    vi.stubEnv('VERTEX_PROJECT', 'newvora-ai-test');
+    vi.stubEnv('VERTEX_LOCATION', 'asia-south1');
+    expect(candidates('bill', Date.now() + 301000)[0]).toBe('vertex');
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        Response.json({ access_token: 'ya29.cloud-run', expires_in: 3599 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          candidates: [
+            { finishReason: 'STOP', content: { parts: [{ text: '{}' }] } },
+          ],
+        }),
+      );
+    await invokeShopAi('vertex', input);
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(String(calls[0]?.[0])).toBe(
+      'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+    );
+    expect(
+      ((calls[0]?.[1] as RequestInit).headers as Record<string, string>)[
+        'Metadata-Flavor'
+      ],
+    ).toBe('Google');
+    expect(String(calls[1]?.[0])).toContain(
+      'https://asia-south1-aiplatform.googleapis.com/v1/projects/newvora-ai-test/locations/asia-south1/',
+    );
+    vi.stubEnv('K_SERVICE', '');
+    expect(externalConfig('vertex')).toBeUndefined();
+  });
   it('rejects truncated drafts, filtered responses and malformed answers', async () => {
     for (const [answer, reason] of [
       [
