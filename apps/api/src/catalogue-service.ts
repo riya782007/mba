@@ -40,6 +40,25 @@ type Position = {
   held: number;
   version: number;
 };
+/** Stock added to a rack below zero settles a sale made before stock entry: owner only. */
+async function ownerSettles(
+  s: CatalogueSession,
+  variant: string,
+  rack: string,
+) {
+  const short = await s.rows(
+    sql`select 1 from stock where variant_id=${variant} and rack_id=${rack} and pieces<0`,
+  );
+  if (
+    short.length &&
+    !(
+      await s.rows(
+        sql`select 1 from org_member where user_id=${s.user} and role='owner'`,
+      )
+    ).length
+  )
+    fail('OWNER_SETTLES', 403);
+}
 async function counts(
   s: CatalogueSession,
   x: Extract<CatalogueCommand, { action: 'adjust' | 'import' }>,
@@ -64,6 +83,7 @@ async function counts(
           : x.pieces;
     if (!delta && x.mode !== 'count') return fail('INVALID_QUANTITY');
     if (delta) s.need(delta < 0 ? 'remove' : 'add');
+    if (delta > 0) await ownerSettles(s, x.variant, x.rack);
     return s.record({
       steps: [
         {
@@ -131,14 +151,18 @@ export async function runCatalogue(s: CatalogueSession, x: CatalogueCommand) {
     case 'adjust':
     case 'import':
       return counts(s, x);
-    case 'move':
+    case 'move': {
       s.need('move');
+      // Settling a shortfall left by billing before stock entry is the owner's call
+      // (owner, 31 Dec): only the owner moves stock into a rack that is below zero.
+      await ownerSettles(s, x.toVariant, x.toRack);
       return s.record({
         steps: [
           step(x.variant, x.rack, -x.pieces),
           step(x.toVariant, x.toRack, x.pieces),
         ],
       });
+    }
     case 'rack':
       s.need('edit');
       if (

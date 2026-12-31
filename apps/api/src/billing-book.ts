@@ -48,8 +48,13 @@ type Session = {
   shop: string;
 };
 type Tender = { method: string; amount: number };
+// Items listed but never stocked can still be billed (owner, 31 Dec): they appear
+// once, on the shop's "no rack yet" place, and the sale takes that place below zero.
 const stockSql = sql`select v.id variant,r.id rack,r.code location,p.name,v.sku,p.article,v.colour,s.pieces::float8 pieces,coalesce((v.pricing->>'rate')::int,v.rate_paise::int) rate,(v.pricing->>'wholesale')::int wholesale,coalesce(v.aliases,'[]'::jsonb) aliases
-from stock s join rack r on r.id=s.rack_id join variant v on v.id=s.variant_id join product p on p.id=v.product_id`;
+from stock s join rack r on r.id=s.rack_id join variant v on v.id=s.variant_id join product p on p.id=v.product_id
+union all
+select v.id variant,unassigned_rack(v.org_id) rack,'~UNASSIGNED' location,p.name,v.sku,p.article,v.colour,0::float8 pieces,coalesce((v.pricing->>'rate')::int,v.rate_paise::int) rate,(v.pricing->>'wholesale')::int wholesale,coalesce(v.aliases,'[]'::jsonb) aliases
+from variant v join product p on p.id=v.product_id where not exists(select 1 from stock s where s.variant_id=v.id)`;
 const docsSql = sql`select b.id,b.version,b.number,b.kind,b.state,b.snapshot,b.total::float8 total,b.created_at::text date,b.source_id as source,b.returned,b.reason,b.website_order_id as "websiteOrder",b.dispatch,
 coalesce((select sum(amount) from billing_entry where bill_id=b.id),0)::float8 due from bill b`;
 const problem = () => fail('VERSION_CONFLICT', 409);
@@ -84,8 +89,11 @@ export class BillingBook {
       (actions.includes('sell') ||
         actions.includes('estimate') ||
         actions.includes('openReturn'))
-        ? (await tx.execute<RackStock>(sql`${stockSql} order by v.sku,r.code`))
-            .rows
+        ? (
+            await tx.execute<RackStock>(
+              sql`select * from (${stockSql}) s order by s.sku,s.location`,
+            )
+          ).rows
         : [];
     const customers =
       history ||

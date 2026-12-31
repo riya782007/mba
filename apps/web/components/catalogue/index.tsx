@@ -11,7 +11,14 @@ import { SymbolIcon } from '../billing/symbol';
 import { labelHref } from '../labels/destination';
 import { ManualLink } from '../manual-link';
 import { ThemeToggle } from '../theme-toggle';
-import { Field, field, type Result, type Run, type View } from './common';
+import {
+  Field,
+  field,
+  rackLabel,
+  type Result,
+  type Run,
+  type View,
+} from './common';
 import { Create, Detail, Edit } from './Editor';
 import { PriceSettings } from './PriceSettings';
 import { Purchases } from './Purchase';
@@ -49,6 +56,7 @@ export function Catalogue({ org }: { org: string }) {
             DUPLICATE: 'duplicate',
             UNKNOWN_CODE: 'unknown',
             STOCK_SHORT: 'short',
+            OWNER_SETTLES: 'ownerSettles',
             INVALID_FILE: 'badFile',
             INVALID_PRICE: 'invalidPrice',
             UNTRACEABLE: 'trace',
@@ -297,7 +305,7 @@ export function Catalogue({ org }: { org: string }) {
               {v.racks.length > 0 && (
                 <div className="rack-chips">
                   {v.racks.slice(0, 12).map((r) => (
-                    <span key={r.id}>{r.code}</span>
+                    <span key={r.id}>{rackLabel(r.code, locale === 'hi')}</span>
                   ))}
                 </div>
               )}

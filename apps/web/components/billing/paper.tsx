@@ -76,20 +76,25 @@ export function Paper({
           (thermal ? '0' : '10mm') +
           ' } }'}
       </style>
-      <div className="bar">
-        <h1>{plain?.initials ? initials(s.name) : s.name}</h1>
-        <b>
+      {/* Shop block: each detail on its own line so narrow rolls never squeeze it into columns. */}
+      <header className="paper-head">
+        <div className="shop">
+          <h1>{plain?.initials ? initials(s.name) : s.name}</h1>
+          {!plain?.initials && (
+            <>
+              {s.address && <p className="addr">{s.address}</p>}
+              {s.phone && <p>{s.phone}</p>}
+              {taxed && s.gstin && <p>GSTIN {s.gstin}</p>}
+            </>
+          )}
+        </div>
+        <b className="doc-title">
           {t(packing ? 'pack' : d.kind)}{' '}
           {duplicate && !packing && t('duplicate')}
         </b>
-      </div>
+      </header>
       {d.kind === 'estimate' && (
         <p className="quote-notice">{t('quoteOnly')}</p>
-      )}
-      {!plain?.initials && (
-        <p>
-          {s.address} {s.phone} {taxed && 'GSTIN ' + s.gstin}
-        </p>
       )}
       <div className="pair">
         <b>

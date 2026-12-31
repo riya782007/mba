@@ -4,9 +4,11 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client } from 'pg';
 
+import { secureUrl } from './secure-url';
+
 export async function migrateDatabase(connectionString: string): Promise<void> {
   const client = new Client({
-    connectionString,
+    connectionString: secureUrl(connectionString),
     connectionTimeoutMillis: 5000,
   });
   await client.connect();
