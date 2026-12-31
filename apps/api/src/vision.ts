@@ -252,7 +252,7 @@ async function vision(
           : Number((BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n);
     await run(async ({ tx }) => {
       await tx.execute(
-        sql`update ai_call set status=${ok ? 'ok' : 'failed'},tokens=${tokens},ms=${ms},cost_paise=${cost} where id=${id}`,
+        sql`update ai_call set status=${ok ? 'ok' : 'failed:' + (reasons[a.provider] ?? 'unknown')},tokens=${tokens},ms=${ms},cost_paise=${cost} where id=${id}`,
       );
       await tx.execute(
         sql`update usage_event set cost_paise=${cost} where id=${id}`,
@@ -482,6 +482,7 @@ export async function lookLabel(
     const id = await run((s) => reserve(s, provider, cfg.model));
     const start = Date.now();
     let tokens = 0,
+      why = 'unknown',
       look: ReturnType<typeof labelLook.parse> | null = null;
     try {
       const result =
@@ -500,8 +501,10 @@ export async function lookLabel(
       tokens = result.tokens;
       const parsed = labelLook.safeParse(parseAiJson(result.text));
       look = parsed.success ? parsed.data : null;
-    } catch {
+      if (!look) why = 'unreadable_reply';
+    } catch (error) {
       look = null;
+      why = signal.aborted ? 'timed_out' : failureReason(error);
     }
     const cost =
       cfg.price === null || !tokens
@@ -509,7 +512,7 @@ export async function lookLabel(
         : Number((BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n);
     await run(async ({ tx }) => {
       await tx.execute(
-        sql`update ai_call set status=${look ? 'ok' : 'failed'},tokens=${tokens},ms=${Date.now() - start},cost_paise=${cost} where id=${id}`,
+        sql`update ai_call set status=${look ? 'ok' : 'failed:' + why},tokens=${tokens},ms=${Date.now() - start},cost_paise=${cost} where id=${id}`,
       );
       await tx.execute(
         sql`update usage_event set cost_paise=${cost} where id=${id}`,

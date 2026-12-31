@@ -63,6 +63,12 @@ import {
   summary,
   trial,
 } from './shop';
+import {
+  candidates,
+  externalConfig,
+  invokeShopAi,
+  ProviderFailure,
+} from './shop-ai';
 import { billingPage } from './shop-billing';
 import { equal } from './website-core';
 export const databaseToken = Symbol('databaseProbe');
@@ -357,5 +363,49 @@ export class PlanJobs {
       }
     }
     return { due: due.length, resumed };
+  }
+  // Once a day: asks each of the first two AI readers one tiny question with
+  // no shop data, and records the answer under the platform account, so the
+  // owner sees early when a reader (or the Google Cloud credit) stops working.
+  @Get('ai-health')
+  @HttpCode(200)
+  async aiHealth(@Req() req: FastifyRequest) {
+    const secret = process.env.CRON_SECRET;
+    if (
+      !secret ||
+      secret.length < 16 ||
+      !equal(req.headers.authorization ?? '', 'Bearer ' + secret)
+    )
+      throw new AccountProblem(403, 'FORBIDDEN');
+    const platform = platformId();
+    const scope = { orgId: platform, userId: platform };
+    const checked: { provider: string; status: string; ms: number }[] = [];
+    for (const provider of candidates('bill').slice(0, 2)) {
+      const model = externalConfig(provider)?.model ?? 'unknown';
+      const start = Date.now();
+      let status = 'ok',
+        tokens = 0;
+      try {
+        const r = await invokeShopAi(provider, {
+          prompt: 'Reply with exactly this JSON and nothing else: {"ok":true}',
+          maxTokens: 50,
+          signal: AbortSignal.timeout(20000),
+        });
+        tokens = r.tokens;
+        if (!/"ok"\s*:\s*true/.test(r.text)) status = 'failed:wrong_answer';
+      } catch (error) {
+        status =
+          'failed:' +
+          (error instanceof ProviderFailure ? error.reason : 'timed_out');
+      }
+      const ms = Date.now() - start;
+      await this.db.withTenant(scope, (tx) =>
+        tx.execute(
+          sql`insert into ai_call(id,org_id,provider,model,status,tokens,ms)values(${v7()},${platform},${provider},${model},${'health:' + status},${tokens},${ms})`,
+        ),
+      );
+      checked.push({ provider, status, ms });
+    }
+    return { checked };
   }
 }

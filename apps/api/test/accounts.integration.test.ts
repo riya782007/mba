@@ -2663,7 +2663,10 @@ describe('authenticated account API', () => {
           ).rows,
       );
       expect(calls).toMatchObject([
-        { status: 'failed', provider: 'gemini' },
+        {
+          status: expect.stringMatching(/^failed:[a-z_]+$/),
+          provider: 'gemini',
+        },
         { status: 'ok', provider: 'deepseek', tokens: '432', cost_paise: null },
         { status: 'ok', provider: 'deepseek' },
       ]);
@@ -10826,6 +10829,71 @@ describe('authenticated account API', () => {
       vi.unstubAllEnvs();
     }
   }, 30000);
+  it('checks the first two AI readers once a day and records why one failed', async () => {
+    const platform = await postgres.seedOrganization();
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    vi.stubEnv('CRON_SECRET', 'synthetic-cron-secret-0123456789');
+    for (const k of [
+      'AI_ALLOW_CROSS_REGION',
+      'LABEL_EXTERNAL_AI',
+      'LABEL_PROCESSING_APPROVED',
+    ])
+      vi.stubEnv(k, 'true');
+    vi.stubEnv('AI_PROVIDER', 'bedrock');
+    vi.stubEnv('DEEPSEEK_API_KEY', 'synthetic-reader-key-1');
+    vi.stubEnv('GEMINI_API_KEY', 'synthetic-reader-key-2');
+    const outbound = vi.fn(async (url: string | URL | Request) =>
+      String(url).includes('deepseek')
+        ? Response.json({
+            choices: [{ message: { content: '{"ok":true}' } }],
+            usage: { total_tokens: 12 },
+          })
+        : new Response(null, { status: 404 }),
+    );
+    vi.stubGlobal('fetch', outbound);
+    try {
+      expect(
+        (await app.inject({ method: 'GET', url: '/v1/jobs/ai-health' }))
+          .statusCode,
+      ).toBe(403);
+      const res = await app.inject({
+        method: 'GET',
+        url: '/v1/jobs/ai-health',
+        headers: { authorization: 'Bearer synthetic-cron-secret-0123456789' },
+      });
+      expect(res.statusCode).toBe(200);
+      // An earlier test may have left Gemini resting; then only DeepSeek is asked.
+      const checked = res.json().checked as {
+        provider: string;
+        status: string;
+      }[];
+      expect(checked[0]).toMatchObject({ provider: 'deepseek', status: 'ok' });
+      for (const c of checked.slice(1))
+        expect(c).toMatchObject({
+          provider: 'gemini',
+          status: 'failed:model_not_found',
+        });
+      const rows = await db.withTenant(
+        { orgId: platform.orgId, userId: platform.orgId },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select provider,status,tokens from ai_call order by created_at`,
+            )
+          ).rows,
+      );
+      expect(rows).toMatchObject(
+        checked.map((c) => ({
+          provider: c.provider,
+          status: 'health:' + c.status,
+        })),
+      );
+      expect(rows[0]).toMatchObject({ tokens: '12' });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
   it('enforces roles and returns a plan hint on locked feature requests', async () => {
     const platform = await postgres.seedOrganization();
     vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);

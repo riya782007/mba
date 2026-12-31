@@ -24,6 +24,10 @@
     {
       "path": "/v1/jobs/plan-resume",
       "schedule": "45 0 * * *"
+    },
+    {
+      "path": "/v1/jobs/ai-health",
+      "schedule": "20 1 * * *"
     }
   ]
 }
