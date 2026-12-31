@@ -423,6 +423,16 @@ export async function invokeShopAi(
         generationConfig: {
           maxOutputTokens: input.maxTokens,
           ...(json ? { responseMimeType: 'application/json' } : {}),
+          // Gemini 3 thinks at MEDIUM by default, and thinking counts towards
+          // maxOutputTokens. Reading a bill needs little reasoning: LOW is
+          // faster and cheaper; a short check needs almost none.
+          ...(/^gemini-3/.test(cfg.model)
+            ? {
+                thinkingConfig: {
+                  thinkingLevel: input.maxTokens < 500 ? 'MINIMAL' : 'LOW',
+                },
+              }
+            : {}),
         },
       }
     : {

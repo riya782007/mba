@@ -388,7 +388,7 @@ export class PlanJobs {
       try {
         const r = await invokeShopAi(provider, {
           prompt: 'Reply with exactly this JSON and nothing else: {"ok":true}',
-          maxTokens: 50,
+          maxTokens: 256,
           signal: AbortSignal.timeout(20000),
         });
         tokens = r.tokens;

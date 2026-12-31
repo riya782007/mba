@@ -212,6 +212,10 @@ describe('Automatic AI adapters (offline)', () => {
     expect(JSON.parse(String(sent.body)).contents[0].parts[1]).toEqual({
       inlineData: { mimeType: 'image/jpeg', data: 'c2FtcGxl' },
     });
+    expect(JSON.parse(String(sent.body)).generationConfig).toMatchObject({
+      maxOutputTokens: 1000,
+      thinkingConfig: { thinkingLevel: 'LOW' },
+    });
     // Credit used up or billing closed: Google refuses, the shop moves on.
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 403 }));
     await expect(invokeShopAi('vertex', input)).rejects.toMatchObject({
