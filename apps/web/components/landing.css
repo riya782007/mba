@@ -815,3 +815,163 @@
     transform: none;
   }
 }
+
+/* Add-ons: WhatsApp leads with a drawn chat, three small cards beside it. */
+.nv-addons {
+  background: var(--band-light);
+  border-top: 1px solid var(--line);
+}
+.nv-addon-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: stretch;
+}
+.nv-wa {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+  align-items: center;
+  gap: 2rem;
+  padding: clamp(1.4rem, 3vw, 2.4rem);
+  border-radius: 1.1rem;
+  background:
+    radial-gradient(circle at 90% 10%, rgb(37 211 102 / 0.22), transparent 55%),
+    var(--band-dark);
+  color: var(--band-dark-ink);
+}
+.nv-wa-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: #25d366;
+  color: #062b16;
+  font-weight: 750;
+  font-size: 0.9rem;
+}
+.nv-wa ul {
+  display: grid;
+  gap: 0.8rem;
+  margin: 1.3rem 0;
+  padding: 0;
+  list-style: none;
+  font-size: 1.12rem;
+  font-weight: 600;
+}
+.nv-wa li {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+}
+.nv-wa li svg {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+  color: #25d366;
+}
+.nv-addon-price {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+}
+.nv-addon-price b {
+  font-size: 1.5rem;
+  color: var(--lime);
+}
+.nv-addon-price small {
+  color: var(--band-dark-muted);
+  font-size: 0.8rem;
+}
+.nv-phone {
+  align-self: center;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.8rem;
+  border-radius: 1.4rem;
+  background: #ece5dd;
+  color: #111b21;
+  box-shadow: 0 18px 40px -22px rgb(0 0 0 / 0.7);
+  font-size: 0.82rem;
+}
+.nv-phone-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.8rem -0.8rem 0.2rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 1.4rem 1.4rem 0 0;
+  background: #075e54;
+  color: #fff;
+}
+.nv-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #f1d39b;
+  color: #3b2a0c;
+  font-weight: 800;
+}
+.nv-bubble {
+  max-width: 85%;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.7rem;
+  line-height: 1.35;
+}
+.nv-bubble.in {
+  justify-self: start;
+  background: #fff;
+}
+.nv-bubble.out {
+  justify-self: end;
+  background: #d9fdd3;
+}
+.nv-bill {
+  justify-self: end;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.1rem 0.8rem;
+  width: 85%;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.7rem;
+  background: #d9fdd3;
+  border-left: 3px solid #25d366;
+}
+.nv-addon {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1.3rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--background);
+}
+.nv-addon h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  line-height: 1.3;
+}
+.nv-addon p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.nv-addon small {
+  margin-top: auto;
+  font-weight: 650;
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+@media (max-width: 720px) {
+  .nv-addon-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nv-wa {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nv-phone {
+    max-width: 18rem;
+  }
+}
