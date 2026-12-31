@@ -80,6 +80,14 @@ const chapters: Record<Topic, Chapter[]> = {
           'लेबल → सेटिंग → आकार और प्रिंटर में काउंटर, कोड, DPI, चौड़ाई, ऊँचाई, गैप और कॉलम चुनें।',
         ],
         [
+          'For rolls, enter the smaller of roll width and printer print width in Align. If a row needs more space, reduce columns or change rolls. Never shrink a barcode to fit.',
+          'रोल के लिए एलाइन में रोल और प्रिंटर की प्रिंट चौड़ाई में से छोटी चौड़ाई भरें। जगह कम हो तो कॉलम घटाएँ या रोल बदलें। बारकोड छोटा न करें।',
+        ],
+        [
+          'For packets, set pieces per test sticker. Scan twice in a draft and check the count and rate. Two scans of a six-piece pack should show 12 pieces. Clear the draft without saving.',
+          'टेस्ट स्टिकर में पैक के पीस भरें। कच्चे बिल में दो बार स्कैन करके गिनती और दाम देखें। छह पीस का पैक दो बार स्कैन करने पर 12 पीस दिखें। बिना सेव किए ड्राफ्ट हटाएँ।',
+        ],
+        [
           'Under Align, check the grid at 100% scale with browser margins and headers off. If the ruler is wrong, correct the driver paper size first.',
           'एलाइन में 100% पर ग्रिड देखें। ब्राउज़र मार्जिन और हेडर बंद रखें। स्केल गलत हो तो पहले ड्राइवर में पेपर आकार सुधारें।',
         ],

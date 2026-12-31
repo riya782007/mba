@@ -348,31 +348,90 @@
 }
 .nv-tag {
   position: absolute;
-  left: 1.15rem;
-  bottom: 1.1rem;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 0.9rem;
+  left: clamp(0.7rem, 2vw, 1.4rem);
+  bottom: clamp(0.7rem, 2vw, 1.4rem);
+  display: flex;
+  gap: clamp(0.6rem, 1.4vw, 1.25rem);
+  flex-wrap: wrap;
+  align-items: center;
   padding: 0.85rem 1rem;
   background: #fffdf8;
   color: var(--nv-ink);
-  border-radius: 10px;
-  box-shadow: 0 5px 20px #0002;
+  border-radius: 13px;
+  box-shadow: 0 6px 22px #0003;
+  max-width: calc(100% - 2.8rem);
+  font-variant-numeric: tabular-nums;
 }
-.nv-tag span {
-  font-size: 0.76rem;
-  grid-column: 1/-1;
-  color: #52665e;
-  font-weight: 600;
+.nv-tag div {
+  display: grid;
+  gap: 0.07rem;
+}
+.nv-tag span,
+.nv-tag small {
+  font-size: 0.78rem;
+  color: #405850;
 }
 .nv-tag b {
-  grid-column: 2;
-  grid-row: 2/4;
-  align-self: center;
-  padding: 0.35rem 0.55rem;
+  font-size: 1.08em;
   color: #125d49;
-  background: #def3e6;
-  border-radius: 6px;
+}
+.nv-tag button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  border: 0;
+  border-radius: 8px;
+  background: var(--nv-ink);
+  color: white;
+  min-height: 44px;
+  padding: 0.5em 0.82em;
+  cursor: pointer;
+  font-weight: 700;
+}
+.nv-tag button:hover {
+  background: #19564f;
+}
+.nv-tag button:active {
+  background: #246856;
+}
+.nv-home .nv-taster,
+.nv-home .nv-tool,
+.nv-home .nv-compare {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-weight: 650;
+  font-size: 0.94rem;
+}
+.nv-home .nv-taster {
+  color: var(--nv-gold);
+  margin-top: 0.55rem;
+}
+.nv-home :is(.nv-tool, .nv-taster, .nv-compare):hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.nv-home .nv-tool {
+  color: inherit;
+  align-self: flex-start;
+}
+.nv-feature {
+  position: relative;
+}
+.nv-tool::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 1rem;
+}
+.nv-tool:focus-visible::after {
+  outline: 3px solid currentColor;
+  outline-offset: -5px;
+}
+.nv-home .nv-compare {
+  margin-bottom: 1rem;
 }
 .nv-actions,
 .nv-home footer {
@@ -551,13 +610,17 @@
     aspect-ratio: 1.62;
   }
   .nv-tag {
+    right: 0.75rem;
+    max-width: none;
+    justify-content: space-between;
     left: 0.75rem;
     bottom: 0.75rem;
     padding: 0.5rem 0.7rem;
     font-size: 0.88rem;
   }
   .nv-stage {
-    padding: 1.8rem 0;
+    padding: 1.35rem 0;
+    gap: 0.6rem;
   }
   .nv-actions {
     gap: 0.55rem;
@@ -594,11 +657,38 @@
   }
 }
 @media (max-width: 520px) {
+  .nv-tag {
+    gap: 0.28rem;
+    left: 0.4rem;
+    right: 0.4rem;
+    bottom: 0.4rem;
+    padding: 0.5rem 0.55rem;
+  }
+  .nv-tag small,
+  .nv-tag span {
+    font-size: 0.72rem;
+  }
+  .nv-tag button {
+    font-size: 0.88rem;
+    padding-inline: 0.65em;
+  }
+  .nv-home .nv-taster {
+    margin: 0;
+    display: flex;
+    justify-content: center;
+  }
+  .nv-pitch small {
+    text-align: center;
+    margin-top: 0.35rem;
+  }
+  .nv-actions {
+    gap: 0.25rem;
+  }
   .nv-actions a {
     width: 100%;
   }
   .nv-home .nv-more {
-    min-height: 36px;
+    min-height: 44px;
     border: 0;
     padding: 0.1rem;
   }
@@ -689,33 +779,6 @@
   }
 }
 
-/* Hero highlights: five things a jeweller gets, as quiet pills on the dark band. */
-.nv-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  margin: 1.4rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-.nv-chips a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 34px;
-  padding: 0 0.85rem;
-  border: 1px solid color-mix(in srgb, var(--lime) 35%, transparent);
-  border-radius: 999px;
-  color: var(--band-dark-ink);
-  background: color-mix(in srgb, var(--lime) 8%, transparent);
-  font-size: 0.84rem;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background var(--dur-micro) var(--ease-out-soft);
-}
-.nv-chips a:hover {
-  background: color-mix(in srgb, var(--lime) 18%, transparent);
-}
-
 /* What you get: two hero cards for the purchase-to-label flow, three below. */
 .nv-highlights {
   background: var(--band-light);
@@ -803,9 +866,6 @@
   .nv-feature,
   .nv-feature.big {
     grid-column: auto;
-  }
-  .nv-chips a {
-    white-space: normal;
   }
 }
 @media (prefers-reduced-motion: reduce) {

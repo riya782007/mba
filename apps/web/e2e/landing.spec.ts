@@ -96,3 +96,33 @@ test('trial navigation stays tappable on narrow phones in both languages', async
     ).toBeVisible();
   }
 });
+
+test('sample stock reacts locally and every feature opens its own demo', async ({
+  page,
+}, info) => {
+  for (const lang of ['en', 'hi']) {
+    await page.goto('/' + lang);
+    if (info.project.name === 'mobile')
+      await page.setViewportSize({ width: 360, height: 760 });
+    const card = page.locator('.nv-tag');
+    await expect(card).toBeInViewport();
+    await expect(card.getByRole('status')).toContainText('10');
+    await card.getByRole('button').click();
+    await expect(card.getByRole('status')).toContainText('9');
+    await page.screenshot({ path: info.outputPath('hero-' + lang + '.png') });
+    const links = page.locator('.nv-tool');
+    expect(
+      await links.evaluateAll((els) =>
+        els.map((el) => el.getAttribute('href')),
+      ),
+    ).toEqual(
+      ['bill', 'save', 'scan', 'sites', 'whatsapp'].map(
+        (tool) => '/' + lang + '/demo#' + tool,
+      ),
+    );
+    await links.nth(2).click();
+    await expect(page.locator('.dm-tabs [aria-pressed="true"]')).toContainText(
+      lang === 'hi' ? 'स्कैन से बिल' : 'Scan to bill',
+    );
+  }
+});

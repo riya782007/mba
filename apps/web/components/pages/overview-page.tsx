@@ -172,8 +172,8 @@ export function OverviewPage({ locale }: { locale: string }) {
           'हर ग्राहक चैट एक इनबॉक्स में।',
         ),
         t(
-          'Meta charges your account per message.',
-          'Meta प्रति संदेश आपके खाते से शुल्क लेता है।',
+          'Ask Newvora to connect your number and confirm messaging fees.',
+          'नंबर जोड़ने और संदेश शुल्क जानने के लिए Newvora से बात करें।',
         ),
       ],
       plans: t(

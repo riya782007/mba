@@ -692,8 +692,8 @@ export function WhatsAppSend({ t }: { t: T }) {
         </p>
         <small className="dm-fine">
           {t(
-            'Add-on with ERP or Jewellery Suite. Meta charges your WhatsApp account per message.',
-            'ERP या ज्वेलरी सुइट के साथ ऐड-ऑन। Meta आपके WhatsApp खाते से प्रति संदेश शुल्क लेता है।',
+            'Add-on with ERP or Jewellery Suite. Newvora helps connect your number. Messaging fees may apply.',
+            'ERP या ज्वेलरी सुइट के साथ ऐड-ऑन। चालू करने से पहले Newvora से संदेश शुल्क पूछें।',
           )}
         </small>
       </div>
@@ -1524,8 +1524,8 @@ export function DemoPage({ locale }: { locale: string }) {
           [
             t('What does WhatsApp cost?', 'WhatsApp का खर्च क्या है?'),
             t(
-              `₹${waPrice} one-time setup from Newvora. Meta charges your own WhatsApp account per message.`,
-              `Newvora से ₹${waPrice} एक बार सेटअप। Meta आपके WhatsApp खाते से प्रति संदेश शुल्क लेता है।`,
+              `₹${waPrice} one-time setup from Newvora. Confirm messaging fees before activation.`,
+              `Newvora से ₹${waPrice} एक बार सेटअप। चालू करने से पहले Newvora से संदेश शुल्क पूछें।`,
             ),
           ],
           [
