@@ -31,6 +31,9 @@ export function AlignmentGuide({
   const sheet = cfg.mode === 'sheet',
     browser = cfg.transport === 'browser',
     size = mediaSize(cfg);
+  const [widthText, setWidthText] = useState(String(draft.rollLimitMm ?? ''));
+  const tooNarrow =
+    cfg.rollLimitMm !== undefined && size.width > cfg.rollLimitMm + 0.001;
   const preset = PRESETS.find((p) => p.key === draft.preset)?.cfg;
   const [values, set] = useState(['', '', '', '']);
   const [applied, mark] = useState(false);
@@ -83,6 +86,61 @@ export function AlignmentGuide({
         <summary id="label-align">
           {bi('Check margins & correct drift', 'मार्जिन जाँचें और खिसकाव सुधारें')}
         </summary>
+        {!sheet && (
+          <div className="roll-check">
+            <label>
+              {bi('Usable width (mm, optional)', 'उपयोगी चौड़ाई (मिमी, वैकल्पिक)')}
+              <input
+                inputMode="decimal"
+                value={widthText}
+                placeholder={String(size.width)}
+                maxLength={6}
+                aria-invalid={
+                  tooNarrow ||
+                  (widthText !== '' && !profile.safeParse(draft).success)
+                }
+                aria-describedby="roll-help"
+                onChange={(e) => {
+                  const next = numericDigits(e.target.value)
+                    .trim()
+                    .replace(',', '.');
+                  if (!/^\d{0,3}(?:\.\d{0,2})?$/.test(next)) return;
+                  setWidthText(next);
+                  patch({
+                    rollLimitMm: next === '' ? undefined : Number(next) || 0,
+                  });
+                }}
+              />
+            </label>
+            <small id="roll-help">
+              {bi(
+                'Use the smaller of roll width and printer print width.',
+                'रोल और प्रिंटर की प्रिंट चौड़ाई में जो कम हो, वह लिखें।',
+              )}
+            </small>
+            {widthText !== '' && (
+              <p role="status" data-tone={tooNarrow ? 'warn' : 'ok'}>
+                {!draft.rollLimitMm ||
+                draft.rollLimitMm < 10 ||
+                draft.rollLimitMm > 300
+                  ? bi('Enter 10 to 300 mm.', '10 से 300 मिमी भरें।')
+                  : tooNarrow
+                    ? bi(
+                        'Row needs ' +
+                          size.width +
+                          ' mm. Reduce columns or change paper. Do not shrink the print.',
+                        'पंक्ति को ' +
+                          size.width +
+                          ' मिमी चाहिए। कॉलम घटाएँ या रोल बदलें। प्रिंट छोटा न करें।',
+                      )
+                    : bi(
+                        'Row fits the width. Check both edges on a test print.',
+                        'चौड़ाई सही है। टेस्ट प्रिंट में दोनों किनारे जाँचें।',
+                      )}
+              </p>
+            )}
+          </div>
+        )}
         <ol>
           <li>
             {browser

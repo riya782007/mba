@@ -383,6 +383,34 @@ test('offline counter: bills with no internet and sends them later', async ({
   await expect(offPaper.getByText('TAX INVOICE')).toBeVisible();
   await expect(offPaper.getByText('GSTIN 27AAPFU0939F1ZV')).toBeVisible();
   await expect(offPaper.getByText('12 Link Road, Andheri West')).toBeVisible();
+  const printer = page.locator('.invoicePrinter summary');
+  await printer.click();
+  for (const width of ['58mm', '80mm']) {
+    await page.getByLabel('Printer paper').selectOption(width);
+    await expect(offPaper).toHaveAttribute('data-width', width);
+    const layout = await offPaper.locator('.invoiceSeller').evaluate((el) => {
+      const children = Array.from(el.children);
+      return (
+        children.every((node, i) => {
+          const bounds = node.getBoundingClientRect();
+          const previous = children[i - 1];
+          return (
+            bounds.width >= el.clientWidth - 1 &&
+            (!previous ||
+              previous.getBoundingClientRect().bottom <= bounds.top) &&
+            (!node.textContent?.startsWith('GSTIN') ||
+              bounds.height <=
+                Number.parseFloat(getComputedStyle(node).lineHeight) + 1)
+          );
+        }) && el.scrollWidth <= el.clientWidth
+      );
+    });
+    expect(layout).toBe(true);
+    await offPaper.screenshot({
+      path: info.outputPath('invoice-' + width + '.png'),
+    });
+  }
+  await printer.click();
   await expect(offPaper.getByText(/^HSN 6109/)).toBeVisible();
   await expect(
     offPaper.getByText('Billed with no internet on this counter.'),

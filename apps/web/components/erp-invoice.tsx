@@ -257,14 +257,14 @@ export function InvoicePaper({
         credit ? 'Credit note' : supply ? 'Bill of supply' : 'Tax invoice'
       }
     >
-      <header>
+      <div className="invoiceSeller">
         <strong>{s.legalName}</strong>
         {s.store !== s.legalName && <span>{s.store}</span>}
         {s.address && <span>{s.address}</span>}
         {s.city && <span>{s.city}</span>}
         {s.gstin && <span>GSTIN {s.gstin}</span>}
         {s.stateCode && <span>State code {s.stateCode}</span>}
-      </header>
+      </div>
       <h4>
         {credit ? 'CREDIT NOTE' : supply ? 'BILL OF SUPPLY' : 'TAX INVOICE'}
         {v.duplicate && <em> · DUPLICATE</em>}

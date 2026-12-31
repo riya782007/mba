@@ -115,3 +115,25 @@ describe('Newvora label payloads reach the bill unchanged', () => {
     expect(scan('BOX:R1023:6')).toMatchObject({ code: 'R1023', pieces: 6 });
   });
 });
+
+describe('Packet integrity across readers', () => {
+  it('accepts reordered compact values without scaling paise twice', () => {
+    expect(scan('{"q":"6","s":"ring","r":36050}')).toEqual({
+      code: 'RING',
+      pieces: 6,
+      rate: 36050,
+      kind: 'item',
+    });
+    expect(scan('{"s":"A","r":1,"q":1}').rate).toBe(1);
+    expect(legacySticker('{"s":"ring","r":36050,"q":6}')).toBeUndefined();
+  });
+  it.each([
+    '{"s":"A","r":true}',
+    '{"s":"A","q":0}',
+    '{"s":"A","r":10.5}',
+    '{"s":"A","q":null}',
+    '{"s":"A","q":1.1}',
+  ])('rejects invalid compact fields %s', (raw) =>
+    expect(() => scan(raw)).toThrow(),
+  );
+});

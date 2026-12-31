@@ -179,6 +179,7 @@ export function LabelStudio({
     const presetCfg = PRESETS.find((x) => x.key === key)?.cfg;
     patch({
       preset: key,
+      rollLimitMm: undefined,
       customRows: undefined,
       startCell: 0,
       ...(presetCfg?.mode === 'sheet' ? { transport: 'browser' as const } : {}),
@@ -213,12 +214,7 @@ export function LabelStudio({
               ? 'ABC123DEF456'
               : SAMPLE_PREVIEW_PRODUCT.code),
       },
-      qtyOnLabel:
-        liveCfg.symbology === 'qr'
-          ? 2
-          : liveCfg.symbology === 'code128'
-            ? Number(samplePack)
-            : 1,
+      qtyOnLabel: liveCfg.symbology === 'ean13' ? 1 : Number(samplePack),
       copies: 1,
       line: '1',
       labelIndex: 0,
@@ -227,7 +223,7 @@ export function LabelStudio({
   );
   const result = useMemo(() => {
     try {
-      if (liveCfg.symbology === 'code128' && !/^[1-9]\d{0,3}$/.test(samplePack))
+      if (liveCfg.symbology !== 'ean13' && !/^[1-9]\d{0,3}$/.test(samplePack))
         return {
           message: bi(
             'Choose 1 to 9999 pieces per test sticker.',
@@ -507,7 +503,7 @@ export function LabelStudio({
               onChange={(e) => setTrial(e.target.value)}
             />
           </label>
-          {liveCfg.symbology === 'code128' && (
+          {liveCfg.symbology !== 'ean13' && (
             <label>
               {bi('Pieces per test sticker', 'टेस्ट स्टिकर में पीस')}
               <input
@@ -522,6 +518,11 @@ export function LabelStudio({
             <>
               <p>
                 {bi('Expected', 'अपेक्षित')} · <code>{result.payload}</code>
+                <br />
+                {sampleJob.qtyOnLabel} {bi('pcs per scan', 'पीस प्रति स्कैन')} ·{' '}
+                {liveCfg.payloadMode === 'sku' || liveCfg.symbology === 'ean13'
+                  ? bi('Price from item', 'आइटम का भाव')
+                  : bi('Sticker price', 'स्टिकर का भाव')}
               </p>
               <label>
                 {bi('Scan test sticker', 'टेस्ट स्टिकर स्कैन करें')}
@@ -733,14 +734,20 @@ export function LabelStudio({
                 patch({ payloadMode: e.target.value as Profile['payloadMode'] })
               }
             >
-              <option value="shop">Shop Compact Tag (Rate + SKU)</option>
-              <option value="rungnna">Extended Pipe Tag</option>
+              <option value="shop">
+                {bi('Price + SKU + pieces', 'भाव + SKU + पीस')}
+              </option>
+              <option value="rungnna">
+                {bi('Detailed tag (RJ1)', 'विस्तृत टैग (RJ1)')}
+              </option>
               <option value="sku">
-                {draft.symbology === 'code128'
+                {draft.symbology !== 'ean13'
                   ? bi('SKU + packet count where needed', 'SKU और पैकेट मात्रा')
                   : bi('SKU only', 'केवल SKU')}
               </option>
-              <option value="rj2">JSON Tag ({'{s,r,q}'})</option>
+              <option value="rj2">
+                {bi('Compact JSON · price in paise', 'छोटा JSON · भाव पैसे में')}
+              </option>
             </select>
           </label>
 

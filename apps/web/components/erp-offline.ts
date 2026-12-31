@@ -332,23 +332,21 @@ export function labelScan(
   raw: string,
 ): { code: string; pieces: number } | null {
   const t = raw.trim();
-  const pieces = (n: unknown) =>
-    Number.isInteger(n) && (n as number) > 0 ? Math.min(n as number, 9999) : 1;
-  if (t.startsWith('{')) {
-    try {
-      const j = JSON.parse(t) as { s?: unknown; q?: unknown };
-      return typeof j.s === 'string' && j.s.trim()
-        ? { code: j.s.trim().toUpperCase(), pieces: pieces(j.q) }
-        : null;
-    } catch {
+  if (!/^(BOX:|RJ1\||RJ2-|https?:\/\/|\/p\/|\{)|~/i.test(t)) return null;
+  try {
+    const result = scan(t);
+    if (
+      !result.code ||
+      result.pieces > 9999 ||
+      result.code.startsWith('{') ||
+      (result.kind !== 'item' && result.kind !== 'box')
+    )
       return null;
-    }
+    return { code: result.code, pieces: result.pieces };
+  } catch {
+    // Malformed URLs, amounts and quantities must not crash the offline till.
+    return null;
   }
-  if (!/^(BOX:|RJ1\||RJ2-|https?:\/\/|\/p\/)|~/i.test(t)) return null;
-  const r = scan(t);
-  return (r.kind === 'item' || r.kind === 'box') && r.code
-    ? { code: r.code, pieces: pieces(r.pieces) }
-    : null;
 }
 
 // Item search on the saved copy: SKU from the start, barcode exactly, or name.

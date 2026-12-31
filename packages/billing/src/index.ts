@@ -138,43 +138,6 @@ export function scan(
       ? trimmed.slice(1, -1).trim()
       : trimmed;
 
-  const boxMatch = /^BOX:([^:\s]+):(\d{1,5})$/i.exec(unstarred);
-  if (boxMatch) {
-    return {
-      code: (boxMatch[1] ?? '').trim().toUpperCase(),
-      pieces: bounded(Number(boxMatch[2] ?? 1), 1, 99999),
-      rate: undefined,
-      kind: 'box',
-    };
-  }
-
-  // Newvora's compact label QR ("rj2" payload): {"s":SKU,"r":rate in paise,"q":pieces}.
-  // Read it exactly; the generic JSON reader would treat the whole text as a code.
-  if (/^\{\s*"s"\s*:/.test(unstarred)) {
-    try {
-      const j = JSON.parse(unstarred) as Record<string, unknown>;
-      const keys = Object.keys(j);
-      if (
-        typeof j.s === 'string' &&
-        j.s.trim() &&
-        keys.every((k) => k === 's' || k === 'r' || k === 'q')
-      ) {
-        const paise = Number(j.r ?? 0);
-        return {
-          code: j.s.trim().toUpperCase(),
-          pieces: bounded(Number(j.q ?? 1), 1, 99999),
-          rate:
-            Number.isSafeInteger(paise) && paise > 0
-              ? bounded(paise, 1)
-              : undefined,
-          kind: 'item',
-        };
-      }
-    } catch {
-      /* not our compact label; fall through */
-    }
-  }
-
   const rackMatch = /^(RJLOC|CARTON)\|(.+)$/i.exec(unstarred);
   if (rackMatch) {
     return {
@@ -207,6 +170,7 @@ export function scan(
   }
 
   const parsed = parseLabel(unstarred, [...patterns]);
+  if (parsed.how === 'invalid compact') throw new RangeError('INVALID_PACK');
   const pieces = bounded(Number(parsed.qty ?? 1), 1, 99999);
   const rate = parsed.rate
     ? bounded(Number(parse(parsed.rate, 'INR').amountMinor), 1)
@@ -220,7 +184,7 @@ export function scan(
     ).toUpperCase(),
     pieces,
     rate,
-    kind: 'item',
+    kind: parsed.how === 'box' ? 'box' : 'item',
   };
 }
 export type * from './types';
@@ -244,6 +208,7 @@ export function legacySticker(
   )
     return;
   try {
+    if (parseLabel(key.replace(/^\*|\*$/g, '')).how === 'compact') return;
     const tag = scan(key, patterns);
     if (!tag.code || tag.kind !== 'item') return;
     return tag;

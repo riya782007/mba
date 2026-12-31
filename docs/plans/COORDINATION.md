@@ -62,14 +62,14 @@ Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDR
 | 0039   | Shared workspace       | live verified |
 | 0040   | GST set-up and staff   | live verified |
 | 0041   | ERP items on website   | live verified |
-| 0042   | WhatsApp inbox         | waiting       |
+| 0042   | WhatsApp inbox         | live          |
 | 0043   | party codes            | live          |
 | 0044   | setup orders           | live          |
 | 0045   | bill before stock      | live          |
 
 ## WhatsApp for every shop
 
-Claude added [Connect with Facebook](../erp/whatsapp-connect.md) for WhatsApp on `feat/whatsapp-connect`. No migration. Claude added the Meta webhook and WhatsApp chats inbox on `feat/whatsapp-inbox`, migration `0042_erp_whatsapp_inbox` (waiting on the owner to run on production before merging).
+Claude added [Connect with Facebook](../erp/whatsapp-connect.md) for WhatsApp on `feat/whatsapp-connect`. No migration. Claude added the Meta webhook and WhatsApp chats inbox on `feat/whatsapp-inbox`, migration `0042_erp_whatsapp_inbox` (live).
 
 ## Shop trial and manual
 
@@ -85,7 +85,7 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
-Codex is checking sticker round trips and thermal receipt readability on `fix/scan-receipt-review` after #134. No new migration on this branch.
+Codex verified QR packets against printed artwork and checkout, added a usable width guard for printer rolls and stacked the thermal invoice header on `fix/scan-receipt-review`. No migration. Physical printer and scanner tests remain separate.
 
 Codex added shortcuts for stock and reports, customer consent filtering and CSV checks on `fix/shop-report-review`. No migration.
 
@@ -160,7 +160,7 @@ orders (seller API access), WhatsApp messages (a WhatsApp Business account).
 
 ## Production status
 
-Verified through 0041 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0040 on 25 December, 0041 on 26 December with a backup branch first, each with the owner's approval). The next free number is 0042.
+Verified through 0041 on Neon main (0028–0033 run 23 December 2026, 0034 on 24 December, 0035 to 0040 on 25 December, 0041 on 26 December with a backup branch first, each with the owner's approval). On 31 December a read-only journal check confirmed all 46 entries through 0045 in order. Files 0000–0002 and 0004–0008 match with CRLF line endings and the remaining hashes match the checkout directly. Codex reserved 0046 separately for shortfall recovery.
 
 Codex stabilized bank statement fixture identity and verified the charge expense account on `test/erp-bank-fixture`. No migration.
 
