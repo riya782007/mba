@@ -915,6 +915,7 @@
     "settleNoRack": "Add a rack and enter the arrived stock there first, then settle it here.",
     "ownerSettles": "Only the shop owner can settle pieces that were sold before stock was entered. Ask the owner to do it from their login.",
     "scanPlaceholder": "Scan the item's own sticker, or type its code and press Enter",
+    "badSticker": "Check the item sticker or clear this field. Use up to 12 item codes, without commas.",
     "scanHelp": "Scan each sticker this item already carries. The counter will then bill it from that same sticker.",
     "removeCode": "Remove {code}"
   }

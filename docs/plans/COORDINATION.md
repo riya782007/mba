@@ -29,7 +29,7 @@ Codex is aligning subscription access, quote display and upgrade timing on `feat
 
 ## Supplier review
 
-Codex is testing linked supplier stickers at catalogue entry and checkout on `fix/catalogue-supplier-scan`. No migration.
+Codex included linked supplier sticker validation at catalogue entry and checkout in the scan round-trip change (#135). No migration.
 
 Codex connected shop and ERP records with a read-only reconciliation view on `feat/shop-reconciliation`. No migration.
 

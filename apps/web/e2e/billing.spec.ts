@@ -759,3 +759,53 @@ for (const payloadMode of ['rj2', 'sku'] as const) {
     },
   );
 }
+
+test('link an existing supplier QR in Catalogue and sell before stock at the verified shop price', async ({
+  page,
+}) => {
+  await fixture(page);
+  const org = new URL(page.url()).searchParams.get('shop');
+  await page.goto('/en/catalogue?shop=' + org);
+  await page.getByRole('button', { name: /New design/ }).click();
+  const form = page.locator('form').filter({ hasText: 'Design name' });
+  for (const [label, value] of Object.entries({
+    'Design name': 'Ruby drops',
+    Supplier: 'Demo',
+    Article: 'RD',
+    SKU: 'RUBY01',
+    'Base wholesale (₹)': '150',
+  })) {
+    await form.getByLabel(label, { exact: true }).fill(value);
+  }
+  const reader = form.locator('.sticker-codes input').first();
+  const valid = '{"s":"VENDOR42","r":33900,"q":2}';
+  for (const raw of ['RJLOC|A1', '/p/%ZZ', '{"s":"A","q":0}']) {
+    await reader.fill(raw);
+    await reader.press('Enter');
+    await expect(form.getByRole('alert')).toContainText(
+      'Check the item sticker',
+    );
+  }
+  await reader.fill(valid);
+  await reader.press('Enter');
+  await expect(form.locator('.sticker-codes code')).toHaveText('VENDOR42');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    page.locator('.tile').filter({ hasText: 'Ruby drops' }),
+  ).toContainText('₹339');
+  await page.goto('/en/billing?shop=' + org);
+  await page.getByLabel('Salesperson', { exact: true }).fill('Operator');
+  await page
+    .getByLabel('Customer', { exact: true })
+    .selectOption({ label: 'Demo Customer' });
+  const input = page.locator('#scan');
+  await input.fill(valid.replace('33900', '1'));
+  await input.press('Enter');
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveCount(0);
+  await input.fill(valid);
+  await input.press('Enter');
+  await expect(page.getByLabel('Pieces', { exact: true })).toHaveValue('2');
+  await page.getByRole('button', { name: 'Pay in full' }).click();
+  await page.getByRole('button', { name: 'Save bill', exact: true }).click();
+  await expect(page.locator('.paper')).toContainText('₹678.00');
+});
