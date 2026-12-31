@@ -83,6 +83,8 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
+Codex is refining mobile landing navigation and interactive trial paths on `fix/trader-landing`. No migration.
+
 Codex added shortcuts for stock and reports, customer consent filtering and CSV checks on `fix/shop-report-review`. No migration.
 
 Codex reviewed the five billing style steps on `fix/counter-billing-review`, based on #129 after #127 and #128. Scope is shop privacy, estimate safety, party import accuracy and compact bilingual controls. No new migration.
