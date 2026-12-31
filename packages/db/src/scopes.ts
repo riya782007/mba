@@ -4,6 +4,8 @@ import { type SQL } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolClient } from 'pg';
 
+import { secureUrl } from './secure-url';
+
 export type ScopedTransaction = Pick<
   NodePgDatabase,
   'select' | 'insert' | 'update' | 'delete' | 'execute'
@@ -52,7 +54,7 @@ export function createScopeRunner(
   expectedRole: 'mba_app' | 'mba_system',
 ) {
   const pool = new Pool({
-    connectionString,
+    connectionString: secureUrl(connectionString),
     connectionTimeoutMillis: 2500,
     query_timeout: 4000,
   });

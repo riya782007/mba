@@ -1175,6 +1175,174 @@ describe('authenticated account API', () => {
       ).toEqual([]);
     });
   }, 120000);
+  it('bills before stock entry: a counter sale goes below zero and only the owner settles it', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = identity,
+      headers = bearer(owner.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const send = (
+      payload: Record<string, unknown>,
+      path: string,
+      who = headers,
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/' + path + '/' + shop,
+        headers: { ...who, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const call = async (
+      payload: Record<string, unknown>,
+      path = 'billing',
+      who = headers,
+    ) => {
+      const r = await send(payload, path, who);
+      expect(r.statusCode, String(payload.action) + r.body.slice(0, 160)).toBe(
+        200,
+      );
+      return r.json();
+    };
+    const rack = (await call({ action: 'rack', code: 'A' }, 'catalogue')).id;
+    const variant = (
+      await call(
+        {
+          action: 'create',
+          sku: 'CH360',
+          name: 'Chain',
+          article: '360',
+          supplier: 'Studio',
+          pack: 1,
+          colour: 'Gold',
+          polish: 'Gold',
+          size: 'M',
+          details: {
+            style: 'Plain',
+            category: 'Chain',
+            subcategory: 'Chain',
+            tags: '',
+          },
+          rate: 36000,
+          aliases: [],
+        },
+        'catalogue',
+      )
+    ).id;
+    const stockOf = async () =>
+      (await call({ action: 'view' })).stock.filter(
+        (x: { variant: string }) => x.variant === variant,
+      );
+    // Listed, never stocked: offered once, on the "no rack yet" place.
+    let rows = await stockOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      location: '~UNASSIGNED',
+      pieces: 0,
+      rate: 36000,
+    });
+    const unassigned = rows[0].rack;
+    const customer = (await call({ action: 'customer', name: 'Walk-in' })).id;
+    const input = (pieces: number) => ({
+      customer,
+      counter: 'Main',
+      salesperson: 'Owner',
+      lines: [{ variant, rack: unassigned, rate: 36000, pieces }],
+    });
+    // The counter never stops: 3 sold before any stock was entered.
+    const sale = await call({ action: 'save', kind: 'cash', input: input(3) });
+    rows = await stockOf();
+    expect(rows).toEqual([
+      expect.objectContaining({ rack: unassigned, pieces: -3 }),
+    ]);
+    // A second sale takes it lower still.
+    await call({ action: 'save', kind: 'cash', input: input(1) });
+    expect((await stockOf())[0].pieces).toBe(-4);
+    // Holding stock for an estimate still needs real stock.
+    const estimate = await call({
+      action: 'save',
+      kind: 'estimate',
+      input: input(1),
+    });
+    expect(
+      (await send({ action: 'hold', ...estimate }, 'billing')).statusCode,
+    ).toBe(409);
+    // Goods arrive on rack A; the books net them against the shortfall.
+    await call(
+      {
+        action: 'adjust',
+        variant,
+        rack,
+        mode: 'opening',
+        pieces: 10,
+        version: 0,
+        reason: 'Arrived',
+      },
+      'catalogue',
+    );
+    // Nothing else may push a rack below zero.
+    const removeTooMany = await send(
+      {
+        action: 'adjust',
+        variant,
+        rack,
+        mode: 'remove',
+        pieces: 11,
+        version: 1,
+        reason: 'Test',
+      },
+      'catalogue',
+    );
+    expect(removeTooMany.statusCode).not.toBe(200);
+    // A manager may not settle the shortfall; the owner may.
+    const manager = {
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+      verified: true,
+    };
+    identity = manager;
+    const staff = accountViewSchema.parse(
+      (await bootstrap(bearer(manager.sub))).json(),
+    );
+    await postgres.addShopMember(shop, staff.id, 'admin');
+    const settle = {
+      action: 'move',
+      variant,
+      rack,
+      toVariant: variant,
+      toRack: unassigned,
+      pieces: 4,
+      reason: 'Settle sold before stock',
+    };
+    const byManager = await send(settle, 'catalogue', bearer(manager.sub));
+    identity = owner;
+    expect(byManager.statusCode).toBe(403);
+    await call(settle, 'catalogue');
+    rows = await stockOf();
+    expect(
+      Object.fromEntries(
+        rows.map((r: { rack: string; pieces: number }) => [r.rack, r.pieces]),
+      ),
+    ).toEqual({
+      [rack]: 6,
+      [unassigned]: 0,
+    });
+    // Voiding the first sale puts its 3 pieces back.
+    await call({ action: 'void', ...sale, reason: 'Wrong item' });
+    expect(
+      (await stockOf()).find((r: { rack: string }) => r.rack === unassigned)
+        .pieces,
+    ).toBe(3);
+    // Books and movements still agree.
+    expect(
+      (
+        await db.withTenant({ orgId: shop, userId: actor.id }, (tx) =>
+          tx.execute(sql`select * from stock_integrity`),
+        )
+      ).rows,
+    ).toEqual([]);
+  }, 30000);
   it('bills only pieces taken, credits returns, cancels net, resyncs COD and races the last piece', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;
@@ -1461,8 +1629,13 @@ describe('authenticated account API', () => {
       kind: 'cash',
       input: { ...input, lines: [stud] },
     };
+    // Two counters bill the last piece at once: billing never stops at the
+    // counter, so both go through and the count shows one piece short until
+    // the owner settles it. Voiding the extra bill restores the count.
     const race = await Promise.all([send(last), send(last)]);
-    expect(race.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(race.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect(await qty('Stud')).toBe(-1);
+    await call({ action: 'void', ...race[1]?.json(), reason: 'Billed twice' });
     expect(await qty('Stud')).toBe(0);
     expect(
       (
@@ -1533,8 +1706,8 @@ describe('authenticated account API', () => {
       (await send({ action: 'confirm', ...back, kind: 'cash' })).statusCode,
     ).toBe(409);
     const sold = (await call(view)).documents.find(
-      (d: { kind: string; total: number }) =>
-        d.kind === 'cash' && d.total === 10000,
+      (d: { kind: string; total: number; state: string }) =>
+        d.kind === 'cash' && d.total === 10000 && d.state === 'final',
     );
     const replacement = await call({
       action: 'replace',

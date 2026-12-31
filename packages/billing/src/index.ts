@@ -148,6 +148,33 @@ export function scan(
     };
   }
 
+  // Newvora's compact label QR ("rj2" payload): {"s":SKU,"r":rate in paise,"q":pieces}.
+  // Read it exactly; the generic JSON reader would treat the whole text as a code.
+  if (/^\{\s*"s"\s*:/.test(unstarred)) {
+    try {
+      const j = JSON.parse(unstarred) as Record<string, unknown>;
+      const keys = Object.keys(j);
+      if (
+        typeof j.s === 'string' &&
+        j.s.trim() &&
+        keys.every((k) => k === 's' || k === 'r' || k === 'q')
+      ) {
+        const paise = Number(j.r ?? 0);
+        return {
+          code: j.s.trim().toUpperCase(),
+          pieces: bounded(Number(j.q ?? 1), 1, 99999),
+          rate:
+            Number.isSafeInteger(paise) && paise > 0
+              ? bounded(paise, 1)
+              : undefined,
+          kind: 'item',
+        };
+      }
+    } catch {
+      /* not our compact label; fall through */
+    }
+  }
+
   const rackMatch = /^(RJLOC|CARTON)\|(.+)$/i.exec(unstarred);
   if (rackMatch) {
     return {

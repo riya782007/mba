@@ -1,6 +1,7 @@
+import { scan } from '@mba/billing';
 import { qrSvg } from '@mba/labels';
 import { formatPaise as money } from '@mba/pricing';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 
 import { decimal } from '../billing/common';
@@ -12,10 +13,14 @@ import {
   number,
   type Props,
   Rack,
+  rackLabel,
   readFile,
   type Result,
+  StickerCodes,
 } from './common';
 
+// The code the counter will read from this sticker, so scanning it later finds this item.
+const stickerCode = (raw: string) => scan(raw).code.toUpperCase();
 const tags = ['category', 'subcategory', 'style', 'tags'];
 const details = (data: FormData) =>
   Object.fromEntries(tags.map((k) => [k, field(data, k)]));
@@ -100,7 +105,7 @@ export function Create({
         <Field name="polish" optional />
       </div>
       <div className="fields">
-        <Field name="aliases" optional />
+        <StickerCodes read={stickerCode} />
         <Field name="pack" type="number" value={1} />
         <label>
           <input
@@ -158,11 +163,7 @@ export function Edit({
             {single && (
               <div className="fields">
                 <Field name="name" value={item.name} />
-                <Field
-                  name="aliases"
-                  value={item.aliases.join(', ')}
-                  optional
-                />
+                <StickerCodes value={item.aliases} read={stickerCode} />
               </div>
             )}
             <p>{t('replace')}</p>
@@ -247,6 +248,12 @@ export function Detail({
     item.positions[0]?.rack ?? v.racks[0]?.id ?? '',
   );
   const pos = item.positions.find((p) => p.rack === rack);
+  const hi = useLocale() === 'hi';
+  // Pieces billed before any stock was entered sit as a shortfall on "No rack yet".
+  const owed = item.positions.find((p) => p.physical < 0);
+  const shelves = v.racks.filter(
+    (r) => r.code !== '~UNASSIGNED' && r.id !== owed?.rack,
+  );
   return (
     <>
       <section className="box">
@@ -382,6 +389,48 @@ export function Detail({
       )}
       <section className="box">
         <h2>{t('stock')}</h2>
+        {owed && (
+          <form
+            className="settle"
+            role="status"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void run(
+                {
+                  action: 'move',
+                  variant,
+                  rack: field(f, 'from'),
+                  toVariant: variant,
+                  toRack: owed.rack,
+                  pieces: number(f, 'pieces'),
+                  reason: t('settleReason'),
+                },
+                done,
+              );
+            }}
+          >
+            <p>{t('soldBefore', { n: -owed.physical })}</p>
+            {shelves.length > 0 ? (
+              <div className="fields">
+                <label>
+                  {t('settleFrom')}
+                  <select name="from" required>
+                    {shelves.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.code}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Field name="pieces" type="number" value={-owed.physical} />
+                <button className="primary">{t('settle')}</button>
+              </div>
+            ) : (
+              <p>{t('settleNoRack')}</p>
+            )}
+          </form>
+        )}
         {item.backorders > 0 && (
           <p role="status">
             {t('backorders')} · {item.backorders}
@@ -392,7 +441,7 @@ export function Detail({
           <select value={rack} onChange={(e) => choose(e.target.value)}>
             {v.racks.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.code}
+                {rackLabel(r.code, hi)}
               </option>
             ))}
           </select>

@@ -2,7 +2,14 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 
 import { accountRequest } from '../account/client';
-import { Field, field, type Props, readFile, type Result } from './common';
+import {
+  Field,
+  field,
+  type Props,
+  rackLabel,
+  readFile,
+  type Result,
+} from './common';
 import {
   buildDesignOnboardingBatch,
   buildNormalizedCountCsv,
@@ -29,6 +36,7 @@ const MAPPING_FIELDS: Array<[MigrationField, string, string]> = [
 
 export function Import({ v, run }: Props) {
   const t = useTranslations('catalogue');
+  const hi = useLocale() === 'hi';
   const locale = useLocale();
   const bi = (en: string, hi: string) => (locale === 'hi' ? hi : en);
   const [preview, show] = useState<Result>();
@@ -176,7 +184,7 @@ export function Import({ v, run }: Props) {
                 {preview.rows.map((r, i) => (
                   <tr key={i}>
                     <td>{r.sku}</td>
-                    <td>{r.code}</td>
+                    <td>{rackLabel(r.code, hi)}</td>
                     <td>{r.pieces}</td>
                     <td>{r.held}</td>
                     <td>{r.delta}</td>
@@ -495,6 +503,7 @@ export function Ledger({
   product?: string;
 }) {
   const t = useTranslations('catalogue');
+  const hi = useLocale() === 'hi';
   const [filter, apply] = useState<Record<string, unknown>>({}),
     [rows, show] = useState<Movement[]>(),
     [error, setError] = useState(false);
@@ -555,7 +564,7 @@ export function Ledger({
             <option value="">{t('all')}</option>
             {v.racks.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.code}
+                {rackLabel(r.code, hi)}
               </option>
             ))}
           </select>
@@ -575,7 +584,7 @@ export function Ledger({
           {rows.map((r) => (
             <div className="movement" key={r.seq}>
               <div>
-                <b>{t(r.kind)}</b> · {r.sku} · {r.code}
+                <b>{t(r.kind)}</b> · {r.sku} · {rackLabel(r.code, hi)}
                 <p>
                   {new Date(r.date).toLocaleString('en-IN', {
                     timeZone: 'Asia/Kolkata',

@@ -1,7 +1,11 @@
 import type { CatalogueSettings } from '@mba/contracts';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { useState } from 'react';
 
 import { paise } from '../billing/common';
+/** The shop's place for items sold before they were stocked, in plain words. */
+export const rackLabel = (code: string, hi = false) =>
+  code === '~UNASSIGNED' ? (hi ? 'अभी रैक नहीं' : 'No rack yet') : code;
 export type Overrides = { retail?: number; wholesale?: number; mrp?: number };
 export type Item = {
   id: string;
@@ -125,13 +129,14 @@ export function Rack({
   value?: string;
 }) {
   const t = useTranslations('catalogue');
+  const hi = useLocale() === 'hi';
   return (
     <label>
       {t(name)}
       <select name={name} required defaultValue={value}>
         {v.racks.map((r) => (
           <option value={r.id} key={r.id}>
-            {r.code}
+            {rackLabel(r.code, hi)}
           </option>
         ))}
       </select>
@@ -145,4 +150,66 @@ export async function readFile(file: File) {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Existing sticker codes for an item. A barcode or QR scanner types the code and
+ * presses Enter; here Enter adds the code instead of saving the form. Each code is
+ * stored the way the counter reads it, so the same sticker bills this item later.
+ */
+export function StickerCodes({
+  value = [],
+  read,
+}: {
+  value?: string[];
+  read: (raw: string) => string;
+}) {
+  const t = useTranslations('catalogue');
+  const [codes, setCodes] = useState(value);
+  const [typed, setTyped] = useState('');
+  const take = () => {
+    const raw = typed.trim();
+    if (!raw) return;
+    const code = read(raw);
+    if (code && !codes.includes(code)) setCodes([...codes, code]);
+    setTyped('');
+  };
+  return (
+    <div className="sticker-codes">
+      <label>
+        {t('aliases')}
+        <input
+          value={typed}
+          placeholder={t('scanPlaceholder')}
+          autoComplete="off"
+          onChange={(e) => setTyped(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === 'Tab') {
+              if (typed.trim()) e.preventDefault();
+              take();
+            }
+          }}
+          onBlur={take}
+        />
+      </label>
+      <input type="hidden" name="aliases" value={codes.join(',')} />
+      {codes.length > 0 && (
+        <ul aria-label={t('aliases')}>
+          {codes.map((c) => (
+            <li key={c}>
+              <code>{c}</code>
+              <button
+                type="button"
+                aria-label={t('removeCode', { code: c })}
+                onClick={() => setCodes(codes.filter((x) => x !== c))}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <small>{t('scanHelp')}</small>
+    </div>
+  );
 }

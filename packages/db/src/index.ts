@@ -11,3 +11,4 @@ export type {
   SecurityEventType,
   SecurityMetadata,
 } from './accounts';
+export { secureUrl } from './secure-url';

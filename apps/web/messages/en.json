@@ -725,7 +725,9 @@
     "fileInvalid": "Check the column count and save as UTF-8 CSV or TSV.",
     "customerNet": "Net opening balance",
     "seriesConfirm": "Set {kind} at {counter} to at least {n}? You cannot lower it later.",
-    "seriesResult": "Next {kind} number · {n}"
+    "seriesResult": "Next {kind} number · {n}",
+    "noRack": "No rack yet",
+    "shortBy": "0 · short {n}"
   },
   "catalogue": {
     "catalogue": "Catalogue",
@@ -794,7 +796,7 @@
     "name": "Design name",
     "article": "Article",
     "sku": "SKU",
-    "aliases": "Aliases, separated by commas",
+    "aliases": "Existing barcode / QR codes",
     "category": "Category",
     "subcategory": "Subcategory",
     "tags": "Tags",
@@ -905,6 +907,15 @@
     "invalidTotal": "Check the invoice total and recorded payments.",
     "invalidImage": "Choose a valid JPEG, PNG or WebP image.",
     "error": "Could not complete the request. Check your entries and try again.",
-    "backorders": "Backordered pieces, excluded from reservations"
+    "backorders": "Backordered pieces, excluded from reservations",
+    "soldBefore": "Sold before stock was entered: {n} pieces short. When the stock arrives, add it to a rack, then settle it here.",
+    "settleFrom": "Take from rack",
+    "settle": "Settle shortfall",
+    "settleReason": "Settle pieces sold before stock entry",
+    "settleNoRack": "Add a rack and enter the arrived stock there first, then settle it here.",
+    "ownerSettles": "Only the shop owner can settle pieces that were sold before stock was entered. Ask the owner to do it from their login.",
+    "scanPlaceholder": "Scan the item's own sticker, or type its code and press Enter",
+    "scanHelp": "Scan each sticker this item already carries. The counter will then bill it from that same sticker.",
+    "removeCode": "Remove {code}"
   }
 }

@@ -136,7 +136,9 @@ export function labelPayloadText(
   const mode = cfg.payloadMode ?? cfg.format ?? 'shop';
   if (mode === 'sku') {
     const sku = (pp.code || pp.style || pp.id || '').trim().toUpperCase();
-    if (cfg.symbology === 'code128' && (pp.pack ?? 1) > 1) {
+    // A packet label must carry its pieces, or the counter bills one piece per scan.
+    // QR and Code 128 can; EAN-13 holds digits only, so it stays the plain code.
+    if (cfg.symbology !== 'ean13' && (pp.pack ?? 1) > 1) {
       if ((pp.pack ?? 1) > 9999)
         throw new Error(
           'Use packets of at most 9999 pieces for the ERP counter.',

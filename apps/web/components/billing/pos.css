@@ -1884,3 +1884,52 @@
   color: var(--gem, inherit);
   font-weight: 600;
 }
+
+/* Receipt header. Wide paper: shop on the left, document name on the right.
+   Thermal rolls (58/80 mm): everything centred and stacked, one detail per line. */
+.pos .paper-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.25em 1em;
+  margin-bottom: 0.5em;
+}
+.pos .paper-head .shop {
+  flex: 1 1 18em;
+  min-width: 0;
+}
+.pos .paper-head h1 {
+  margin: 0;
+  font-size: 1.35em;
+  overflow-wrap: anywhere;
+}
+.pos .paper-head p {
+  margin: 0.1em 0;
+  overflow-wrap: anywhere;
+}
+.pos .paper-head .addr {
+  white-space: pre-line;
+}
+.pos .paper-head .doc-title {
+  flex: 0 0 auto;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pos .thermal .paper-head {
+  display: block;
+  text-align: center;
+  border-bottom: 1px dashed currentColor;
+  padding-bottom: 0.4em;
+}
+.pos .thermal .paper-head h1 {
+  font-size: 1.25em;
+}
+.pos .thermal .paper-head .doc-title {
+  display: block;
+  margin-top: 0.3em;
+}
+.pos .thermal .pair {
+  flex-wrap: wrap;
+  gap: 0 0.5em;
+}

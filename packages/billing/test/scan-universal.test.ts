@@ -96,3 +96,22 @@ describe('Shop-specific sticker learning', () => {
     'constructor',
   ])('rejects %s', (raw) => expect(legacySticker(raw)).toBeUndefined());
 });
+
+describe('Newvora label payloads reach the bill unchanged', () => {
+  it('reads the compact rj2 QR rate in paise and its packet', () => {
+    expect(scan('{"s":"R1023","r":149900,"q":6}')).toEqual({
+      code: 'R1023',
+      pieces: 6,
+      rate: 149900,
+      kind: 'item',
+    });
+    // ₹360 sticker bills ₹360 a piece, not ₹36,000.
+    expect(scan('{"s":"chain7","r":36000,"q":1}').rate).toBe(36000);
+  });
+  it('leaves other JSON stickers to the general reader', () => {
+    expect(scan('{"s":"R1","extra":1}').code).not.toBe('R1');
+  });
+  it('bills a packet SKU sticker as its pieces', () => {
+    expect(scan('BOX:R1023:6')).toMatchObject({ code: 'R1023', pieces: 6 });
+  });
+});

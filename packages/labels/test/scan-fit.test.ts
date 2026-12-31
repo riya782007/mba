@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   alignmentCorrection,
@@ -12,6 +12,7 @@ import {
   validateLabelBitmapJob,
   validateLabelPrint,
 } from '../src';
+import { labelPayloadText } from '../src/label-artwork';
 import { renderLabelSvg } from '../src/label-artwork';
 const sample = {
   p: { ...blankProduct(), item: 'Ring', code: 'ABC123DEF456', rate: 14900 },
@@ -130,4 +131,39 @@ it('guards the physical edges before a browser or direct roll run', () => {
   expect(() =>
     validateLabelPrint({ ...cfg, offX: 0.5, offY: -0.5 }, [sample]),
   ).not.toThrow();
+});
+
+describe('SKU labels keep the packet size', () => {
+  const pp = { id: 'x', code: 'R1023', pack: 6, rate: 36000 } as never;
+  it('puts BOX:sku:pack in a QR and Code 128 packet label', () => {
+    expect(
+      labelPayloadText(
+        { format: 'shop', payloadMode: 'sku', symbology: 'qr' },
+        pp,
+      ),
+    ).toBe('BOX:R1023:6');
+    expect(
+      labelPayloadText(
+        { format: 'shop', payloadMode: 'sku', symbology: 'code128' },
+        pp,
+      ),
+    ).toBe('BOX:R1023:6');
+  });
+  it('keeps EAN-13 as the plain code and loose pieces as the SKU', () => {
+    expect(
+      labelPayloadText(
+        { format: 'shop', payloadMode: 'sku', symbology: 'ean13' },
+        pp,
+      ),
+    ).toBe('R1023');
+    expect(
+      labelPayloadText(
+        { format: 'shop', payloadMode: 'sku', symbology: 'qr' },
+        {
+          ...(pp as object),
+          pack: 1,
+        } as never,
+      ),
+    ).toBe('R1023');
+  });
 });

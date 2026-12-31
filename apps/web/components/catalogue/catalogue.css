@@ -455,3 +455,53 @@
     }
   }
 }
+
+/* Existing sticker codes, added by scanning. */
+.sticker-codes {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.sticker-codes ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sticker-codes li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--line, #d0d4dc);
+  border-radius: 999px;
+}
+.sticker-codes code {
+  overflow-wrap: anywhere;
+}
+.sticker-codes li button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+.sticker-codes small {
+  opacity: 0.75;
+}
+
+/* Pieces sold before stock was entered, waiting for the owner to settle them. */
+.settle {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e0a33a;
+  border-radius: 8px;
+  background: #fff7e8;
+  color: #4a3410;
+}
+.settle p {
+  margin: 0;
+}

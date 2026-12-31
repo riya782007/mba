@@ -529,6 +529,11 @@ export function Counter({ org }: { org: string }) {
       add(p, bundle.raw || undefined, bundle.pieces, bundle.rate);
     else add(p);
   }
+  // Items never stocked sell from "no rack yet"; a count below zero shows as the shortfall.
+  const where = (location: string) =>
+    location === '~UNASSIGNED' ? t('noRack') : location;
+  const onHand = (pieces: number) =>
+    pieces < 0 ? t('shortBy', { n: -pieces }) : String(pieces);
   const client = v.customers.find((c) => c.id === input.customer);
   const taxed = kind === 'gst' || kind === 'order';
   const totals = (() => {
@@ -993,7 +998,7 @@ export function Counter({ org }: { org: string }) {
                           <b>{p.name}</b> · {p.article} {p.colour}
                         </span>
                         <small>
-                          {p.location} · {p.pieces}
+                          {where(p.location)} · {onHand(p.pieces)}
                         </small>
                         <b>{rupees(priceOf(p))}</b>
                       </button>
@@ -1154,7 +1159,7 @@ export function Counter({ org }: { org: string }) {
                           : (cfg.prices[p.variant] ?? p.wholesale ?? 0),
                       )}{' '}
                       <small>
-                        {p.location} · {p.pieces}
+                        {where(p.location)} · {onHand(p.pieces)}
                       </small>
                     </span>
                   </button>
