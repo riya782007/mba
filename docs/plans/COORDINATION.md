@@ -63,7 +63,7 @@ Codex scaffolded [optional Vercel API access to Bedrock](../../infra/VERCEL-BEDR
 | 0040   | GST set-up and staff   | live verified |
 | 0041   | ERP items on website   | live verified |
 | 0042   | WhatsApp inbox         | waiting       |
-| 0043   | next free              |               |
+| 0046   | partial stock recovery | Codex         |
 
 ## WhatsApp for every shop
 
@@ -82,6 +82,8 @@ Codex implemented opt-in daily POS exports on `feat/erp-daily-exports`. No migra
 Codex unified role-aware shop links across the workspace and console on `fix/shop-navigation`. No migration.
 
 ## In progress
+
+Codex is testing partial returns, cancellations and owner stock corrections on `fix/partial-stock-recovery`. Reserved 0046, owner applies after review.
 
 Codex added shortcuts for stock and reports, customer consent filtering and CSV checks on `fix/shop-report-review`. No migration.
 
