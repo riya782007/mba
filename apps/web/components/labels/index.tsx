@@ -240,6 +240,15 @@ export function Workspace({
         askConsent(true);
         return;
       }
+      if (code === 'OWNER_SETTLES') {
+        say(
+          bi(
+            'This rack has a shortfall. Ask the owner to save this purchase or receive it on a different rack.',
+            'इस रैक में कमी है। मालिक से खरीद सेव करवाएँ या दूसरे रैक पर माल लें।',
+          ),
+        );
+        return;
+      }
       if (specific[code]) {
         say(t(specific[code]));
         return;

@@ -200,6 +200,8 @@ export class Catalogue {
       if (e instanceof RangeError) return fail('INVALID_TOTAL');
       const cause = e instanceof Error ? e.cause : null;
       if (cause instanceof Error && 'code' in cause) {
+        if (cause.message === 'OWNER_SETTLES')
+          return fail('OWNER_SETTLES', 403);
         if (cause.code === '42501') return fail('FORBIDDEN', 403);
         if (cause.code === '23505') return conflict('DUPLICATE');
         if (['23503', '23514', 'P0002', '22003'].includes(String(cause.code)))

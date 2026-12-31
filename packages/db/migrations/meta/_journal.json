@@ -323,6 +323,13 @@
       "when": 1800800000000,
       "tag": "0045_bill_before_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1800900000000,
+      "tag": "0046_partial_stock_recovery",
+      "breakpoints": true
     }
   ]
 }
