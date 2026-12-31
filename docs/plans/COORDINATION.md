@@ -71,7 +71,7 @@ Claude added [Connect with Facebook](../erp/whatsapp-connect.md) for WhatsApp on
 
 ## Shop trial and manual
 
-Codex is checking the Hindi mobile header and trial button on `fix/compact-trial-nav`.
+Codex corrected narrow Hindi navigation and added English and Hindi phone checks for the trial button on `fix/compact-trial-nav`.
 
 Codex added the 14-day sign-up path, [shop-specific Settings manual](../erp/shop-manual.md), isolated sample bill and comparison by task on `feat/trader-trial-guide`. No migration or new charges.
 
