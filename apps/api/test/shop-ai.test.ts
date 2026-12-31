@@ -2,6 +2,10 @@ import { generateKeyPairSync } from 'node:crypto';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@vercel/oidc', () => ({
+  getVercelOidcToken: vi.fn(async () => 'vercel.synthetic.jwt'),
+}));
+
 import {
   candidates,
   externalConfig,
@@ -215,6 +219,58 @@ describe('Automatic AI adapters (offline)', () => {
     });
     expect(candidates('bill')[0]).toBe('deepseek');
     vi.stubEnv('VERTEX_CREDENTIALS', '{"type":"service_account"}');
+    expect(externalConfig('vertex')).toBeUndefined();
+  });
+  it('signs in to Vertex AI without a key, using the Vercel token exchanged with Google', async () => {
+    vi.stubEnv(
+      'VERTEX_WIF_AUDIENCE',
+      '//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/vercel/providers/vercel',
+    );
+    vi.stubEnv(
+      'VERTEX_SERVICE_ACCOUNT',
+      'newvora-vertex@newvora-ai-test.iam.gserviceaccount.com',
+    );
+    vi.stubEnv('VERTEX_PROJECT', 'newvora-ai-test');
+    // The test before left Vertex resting after Google refused it.
+    expect(candidates('bill', Date.now() + 301000)[0]).toBe('vertex');
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        Response.json({ access_token: 'federated-token-1' }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          accessToken: 'ya29.impersonated',
+          expireTime: new Date(Date.now() + 3600000).toISOString(),
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          candidates: [
+            { finishReason: 'STOP', content: { parts: [{ text: '{}' }] } },
+          ],
+        }),
+      );
+    await invokeShopAi('vertex', input);
+    const calls = vi.mocked(fetch).mock.calls;
+    expect(String(calls[0]?.[0])).toBe('https://sts.googleapis.com/v1/token');
+    expect(
+      JSON.parse(String((calls[0]?.[1] as RequestInit).body)),
+    ).toMatchObject({
+      subjectToken: 'vercel.synthetic.jwt',
+      audience:
+        '//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/vercel/providers/vercel',
+    });
+    expect(String(calls[1]?.[0])).toBe(
+      'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/newvora-vertex%40newvora-ai-test.iam.gserviceaccount.com:generateAccessToken',
+    );
+    expect(String(calls[2]?.[0])).toBe(
+      'https://aiplatform.googleapis.com/v1/projects/newvora-ai-test/locations/global/publishers/google/models/gemini-3.5-flash:generateContent',
+    );
+    expect(
+      ((calls[2]?.[1] as RequestInit).headers as Record<string, string>)
+        .authorization,
+    ).toBe('Bearer ya29.impersonated');
+    vi.stubEnv('VERTEX_SERVICE_ACCOUNT', 'not-an-account');
     expect(externalConfig('vertex')).toBeUndefined();
   });
   it('rejects truncated drafts, filtered responses and malformed answers', async () => {

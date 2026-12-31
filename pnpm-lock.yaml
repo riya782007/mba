@@ -96,6 +96,9 @@ importers:
       '@nestjs/platform-fastify':
         specifier: ^11.1.0
         version: 11.2.12(@nestjs/common@11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.12(@nestjs/common@11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2))
+      '@vercel/oidc':
+        specifier: ^6.0.10
+        version: 6.0.10
       aws-jwt-verify:
         specifier: ^5.1.1
         version: 5.2.1
@@ -2301,9 +2304,16 @@ packages:
   '@vercel/cli-config@0.4.0':
     resolution: {integrity: sha512-7+DnWjfcHA/u2FjiPMknhlqZFmJZZq1qS5ziIxNH+3zNBo2U4NQjkJABKDGMZlLBlBLK94RXuA2dceC4SCFumA==}
 
+  '@vercel/cli-config@0.6.6':
+    resolution: {integrity: sha512-0EThHc5czDZUj0b4Bs4x3kKFjYwFVhn+F8Una27b34AZAkRnUiS46+d6/gfqjXQuUUoiLqXKitVEVtbHeNtubg==}
+
   '@vercel/cli-exec@1.1.0':
     resolution: {integrity: sha512-g7i9LUiBddzrXTi26DzMMbqcFGsKT++2f4ju+JjCVdpMFzVQz/K2eoossmvq0Ca7KryE4hpHcSAE2vY8fWct5Q==}
     engines: {node: '>= 18'}
+
+  '@vercel/cli-exec@2.0.4':
+    resolution: {integrity: sha512-Fxduw9HQo3egHqXGwLKhHLFJDFpAyAqaCRVMo8X5iCqgeMvX6YUYVhXz9pelvGlnFi/izO0x8Bh8NyvBt3/qDw==}
+    engines: {node: '>= 22'}
 
   '@vercel/oidc-aws-credentials-provider@3.3.23':
     resolution: {integrity: sha512-hVSHEu8HKqH3Kd1Rb8OmOQi2bfAhcGEZdx+sJC2YxbACVgKg/lopsFSnvG0wrauoW5hU9c3tch/t8r85RMiuHA==}
@@ -2312,6 +2322,10 @@ packages:
   '@vercel/oidc@5.0.1':
     resolution: {integrity: sha512-AaJchX1vXUOJy8WsBFRqJ0nANcCzyPebYE5tu4Ld6WC0O4/bMQM9C5EmZrI0lrFXdcGcy2QyVmTma8GcncmTTw==}
     engines: {node: '>= 20'}
+
+  '@vercel/oidc@6.0.10':
+    resolution: {integrity: sha512-WaxtP1mzQ02U7ltq3U/8HGZw7Aj4rfw/ecgLK5OD8oUv0qzqCYEs8aLWjSR75TO6vlFSQ92zGp4IB8KF3DsIBA==}
+    engines: {node: '>= 22'}
 
   '@vitest/coverage-v8@3.2.7':
     resolution: {integrity: sha512-NEGWJS2XNu2PfRLQwOO3CTKj1tTETxNBdk454vDxVBhxJYhPaA/eS0nAI0c+1El1P7a60z8+i+ZrQoGESweGKg==}
@@ -6000,7 +6014,16 @@ snapshots:
       xdg-app-paths: 5.1.0
       zod: 4.6.7
 
+  '@vercel/cli-config@0.6.6':
+    dependencies:
+      xdg-app-paths: 5.1.0
+      zod: 4.6.7
+
   '@vercel/cli-exec@1.1.0':
+    dependencies:
+      execa: 5.1.1
+
+  '@vercel/cli-exec@2.0.4':
     dependencies:
       execa: 5.1.1
 
@@ -6013,6 +6036,11 @@ snapshots:
     dependencies:
       '@vercel/cli-config': 0.4.0
       '@vercel/cli-exec': 1.1.0
+
+  '@vercel/oidc@6.0.10':
+    dependencies:
+      '@vercel/cli-config': 0.6.6
+      '@vercel/cli-exec': 2.0.4
 
   '@vitest/coverage-v8@3.2.7(vitest@3.2.7(@types/node@22.20.7)(jiti@1.21.7)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:

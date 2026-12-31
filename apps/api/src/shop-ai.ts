@@ -1,6 +1,7 @@
 import { createSign } from 'node:crypto';
 
 import { type Vision } from '@mba/ai';
+import { getVercelOidcToken } from '@vercel/oidc';
 import { z } from 'zod';
 
 type External = Exclude<Vision, 'bedrock'>;
@@ -70,15 +71,106 @@ function vertexAccount() {
     return;
   }
 }
+// Keyless sign-in: Vercel's own token, exchanged with Google for a short
+// access token of the service account. Nothing secret is stored.
+function vertexFederation() {
+  const env = process.env;
+  const audience = env.VERTEX_WIF_AUDIENCE?.trim(),
+    account = env.VERTEX_SERVICE_ACCOUNT?.trim(),
+    project = env.VERTEX_PROJECT?.trim();
+  if (
+    !audience ||
+    !/^\/\/iam\.googleapis\.com\/projects\/\d+\/locations\/global\/workloadIdentityPools\/[\w-]+\/providers\/[\w-]+$/.test(
+      audience,
+    ) ||
+    !account ||
+    !/^[\w-]+@[\w-]+\.iam\.gserviceaccount\.com$/.test(account) ||
+    !project ||
+    !/^[a-z][a-z0-9-]{4,29}$/.test(project)
+  )
+    return;
+  return { audience, account, project };
+}
+function vertexProject() {
+  return vertexAccount()?.project_id ?? vertexFederation()?.project;
+}
 function vertexLocation() {
   const loc = process.env.VERTEX_LOCATION?.trim() || 'global';
   return /^(global|[a-z]+-[a-z]+\d)$/.test(loc) ? loc : undefined;
 }
 // One short-lived access token per warm instance, renewed a minute early.
 let vertexToken: { value: string; until: number; who: string } | undefined;
+async function vertexFederatedAccess(
+  wif: NonNullable<ReturnType<typeof vertexFederation>>,
+  signal: AbortSignal,
+) {
+  if (
+    vertexToken &&
+    vertexToken.who === wif.account &&
+    vertexToken.until > Date.now() + 60000
+  )
+    return vertexToken.value;
+  const refuse = (): never => {
+    retryAt.set('vertex', Date.now() + 300000);
+    throw new ProviderFailure('key_rejected');
+  };
+  let subjectToken: string;
+  try {
+    subjectToken = await getVercelOidcToken();
+  } catch {
+    // Not running on Vercel, or OIDC is off for this project.
+    throw new ProviderFailure('unavailable');
+  }
+  const sts = await fetch('https://sts.googleapis.com/v1/token', {
+    method: 'POST',
+    redirect: 'error',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      grantType: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      audience: wif.audience,
+      scope: 'https://www.googleapis.com/auth/cloud-platform',
+      requestedTokenType: 'urn:ietf:params:oauth:token-type:access_token',
+      subjectToken,
+      subjectTokenType: 'urn:ietf:params:oauth:token-type:jwt',
+    }),
+    signal,
+  });
+  const federated = z
+    .object({ access_token: z.string().min(10) })
+    .safeParse(await sts.json().catch(() => null));
+  if (!sts.ok || !federated.success) return refuse();
+  const res = await fetch(
+    'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/' +
+      encodeURIComponent(wif.account) +
+      ':generateAccessToken',
+    {
+      method: 'POST',
+      redirect: 'error',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + federated.data.access_token,
+      },
+      body: JSON.stringify({
+        scope: ['https://www.googleapis.com/auth/cloud-platform'],
+      }),
+      signal,
+    },
+  );
+  const issued = z
+    .object({ accessToken: z.string().min(10), expireTime: z.string() })
+    .safeParse(await res.json().catch(() => null));
+  const until = issued.success ? Date.parse(issued.data.expireTime) : NaN;
+  if (!res.ok || !issued.success || !Number.isFinite(until)) return refuse();
+  vertexToken = { value: issued.data.accessToken, until, who: wif.account };
+  return vertexToken.value;
+}
 async function vertexAccess(signal: AbortSignal) {
   const sa = vertexAccount();
-  if (!sa) throw new ProviderFailure('unavailable');
+  if (!sa) {
+    const wif = vertexFederation();
+    if (wif) return vertexFederatedAccess(wif, signal);
+    throw new ProviderFailure('unavailable');
+  }
   if (
     vertexToken &&
     vertexToken.who === sa.client_email &&
@@ -148,7 +240,7 @@ export function externalConfig(p: External) {
   const [name, modelName, fallback] = platforms[p];
   const key =
     p === 'vertex'
-      ? vertexAccount() && vertexLocation()
+      ? (vertexAccount() || vertexFederation()) && vertexLocation()
         ? 'service-account'
         : undefined
       : env[name]?.trim();
@@ -299,7 +391,7 @@ export async function invokeShopAi(
         ? base
         : base.replace('https://', 'https://' + loc + '-')) +
       'projects/' +
-      vertexAccount()?.project_id +
+      vertexProject() +
       '/locations/' +
       loc +
       '/publishers/google/models/'

@@ -31,6 +31,7 @@
     "@nestjs/common": "^11.1.0",
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-fastify": "^11.1.0",
+    "@vercel/oidc": "^6.0.10",
     "aws-jwt-verify": "^5.1.1",
     "csv-parse": "^7.0.3",
     "drizzle-orm": "^0.45.1",
