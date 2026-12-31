@@ -127,7 +127,10 @@ export function LandingShowcase({
                   'Photograph the supplier bill. Newvora reads the rows, you check each one, and QR or barcode labels print on your own printer.',
                   'सप्लायर बिल की फ़ोटो लें। Newvora पंक्तियाँ पढ़ता है, आप हर पंक्ति जाँचते हैं, और QR या बारकोड लेबल आपके अपने प्रिंटर पर छपते हैं।',
                 ),
-                plan: t('Label Studio and up', 'लेबल स्टूडियो और ऊपर'),
+                plan: t(
+                  'Label Studio · Sales Counter · Stock & Counter · Jewellery Suite',
+                  'लेबल स्टूडियो · बिक्री काउंटर · स्टॉक और काउंटर · ज्वेलरी सुइट',
+                ),
                 big: true,
               },
               {
@@ -137,7 +140,10 @@ export function LandingShowcase({
                   'Saving the checked purchase creates the items and SKUs, puts the pieces on their rack and queues the labels. No second entry.',
                   'जाँची हुई खरीद सेव करते ही आइटम और SKU बनते हैं, पीस रैक में जाते हैं और लेबल प्रिंट कतार में आते हैं। दोबारा एंट्री नहीं।',
                 ),
-                plan: t('Label Studio and up', 'लेबल स्टूडियो और ऊपर'),
+                plan: t(
+                  'Label Studio · Sales Counter · Stock & Counter · Jewellery Suite',
+                  'लेबल स्टूडियो · बिक्री काउंटर · स्टॉक और काउंटर · ज्वेलरी सुइट',
+                ),
                 big: true,
               },
               {
@@ -147,7 +153,10 @@ export function LandingShowcase({
                   'Scan a sticker and the line is on the bill, including your old supplier stickers. Bills keep going offline and before stock is entered.',
                   'स्टिकर स्कैन करते ही लाइन बिल में, पुराने सप्लायर स्टिकर भी। ऑफ़लाइन और स्टॉक दर्ज होने से पहले भी बिल चलते रहते हैं।',
                 ),
-                plan: t('Sales Counter and up', 'सेल्स काउंटर और ऊपर'),
+                plan: t(
+                  'Sales Counter · Stock & Counter · Jewellery Suite',
+                  'बिक्री काउंटर · स्टॉक और काउंटर · ज्वेलरी सुइट',
+                ),
               },
               {
                 icon: <SymbolIcon name="cart" size={26} />,
