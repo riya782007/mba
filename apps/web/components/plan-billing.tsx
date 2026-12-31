@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 
 import { accountRequest } from './account/client';
 import { ExpertHelp } from './expert-help';
+import { ManualLink } from './manual-link';
 import { PAID, receiptNumber } from './plan-document';
 import { PlanPause, PlanReminders } from './plan-self-serve';
 
@@ -160,6 +161,7 @@ export function PlanBilling({ shop: wanted }: { shop: string }) {
       <a className="planBack" href="/orgs">
         ← {bi('My shops', 'मेरी दुकानें')}
       </a>
+      <ManualLink shop={shop} />
       <header className="planHead">
         <div>
           <h1>{bi('Plan and billing', 'प्लान और बिलिंग')}</h1>

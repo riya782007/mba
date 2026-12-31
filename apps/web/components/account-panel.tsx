@@ -1,13 +1,14 @@
 'use client';
 
 import { type AccountView, accountViewSchema } from '@mba/contracts';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 
 import { accountRequest } from './account/client';
 import { Profile } from './account/profile';
 import { Security } from './account/security';
 import { Icon } from './icon';
+import { ShopManual } from './shop-manual';
 import { StartShop } from './start-shop';
 import { MyInvites, ShopTeam } from './team-panel';
 import { TraderWorkspace } from './trader-workspace';
@@ -20,6 +21,7 @@ export function AccountPanel({
   activeSlug?: string;
 }) {
   const t = useTranslations('account');
+  const locale = useLocale();
   const site = useTranslations('site');
   const [account, setAccount] = useState<AccountView>();
   const [error, setError] = useState(false);
@@ -47,7 +49,13 @@ export function AccountPanel({
     ? account?.memberships.find((org) => org.slug === activeSlug)
     : undefined;
   const heading =
-    page === 'account' ? t('account') : activeOrg ? activeOrg.name : t('orgs');
+    page === 'account'
+      ? locale === 'hi'
+        ? 'खाता सेटिंग'
+        : 'Account settings'
+      : activeOrg
+        ? activeOrg.name
+        : t('orgs');
 
   return (
     <>
@@ -59,7 +67,7 @@ export function AccountPanel({
           className="container-shell flex items-center justify-between"
           aria-label={site('navLabel')}
         >
-          <a className="brand" href="/orgs">
+          <a className="brand" href={'/' + locale + '/orgs'}>
             <span className="mark" aria-hidden="true">
               <i />
               <i />
@@ -68,11 +76,14 @@ export function AccountPanel({
             {site('brand')}
           </a>
           <div className="account-nav">
-            <a href="/orgs" aria-current={page === 'orgs' ? 'page' : undefined}>
+            <a
+              href={'/' + locale + '/orgs'}
+              aria-current={page === 'orgs' ? 'page' : undefined}
+            >
               {t('orgs')}
             </a>
             <a
-              href="/account"
+              href={'/' + locale + '/account'}
               aria-current={page === 'account' ? 'page' : undefined}
             >
               {t('account')}
@@ -83,7 +94,7 @@ export function AccountPanel({
       </header>
       <main id="main" className="account-shell container-shell">
         {page === 'orgs' && activeSlug && (
-          <a className="org-back text-action" href="/orgs">
+          <a className="org-back text-action" href={'/' + locale + '/orgs'}>
             ← {t('allOrgs')}
           </a>
         )}
@@ -108,12 +119,16 @@ export function AccountPanel({
         ) : page === 'account' ? (
           <div className="account-grid">
             <nav className="account-index" aria-label={t('sections')}>
+              <a href="#manual">
+                {locale === 'hi' ? 'दुकान गाइड' : 'Shop manual'}
+              </a>
               <a href="#profile">{t('profile')}</a>
               <a href="#security">{t('security')}</a>
               <a href="#activity">{t('activity')}</a>
               <a href="#account-actions">{t('actions')}</a>
             </nav>
             <div className="account-settings">
+              <ShopManual />
               <Profile account={account} onSave={setAccount} />
               <section
                 className="setting-section"
@@ -189,7 +204,7 @@ export function AccountPanel({
                 <h2>{t('orgNotFound')}</h2>
                 <p>{t('orgNotFoundDetail')}</p>
                 <div className="org-actions">
-                  <a href="/orgs" className="action-primary">
+                  <a href={'/' + locale + '/orgs'} className="action-primary">
                     {t('allOrgs')}
                   </a>
                 </div>
@@ -203,7 +218,10 @@ export function AccountPanel({
               <>
                 <StartShop onReady={() => window.location.reload()} />
                 <p className="startShopAccount">
-                  <a href="/account" className="action-secondary">
+                  <a
+                    href={'/' + locale + '/account'}
+                    className="action-secondary"
+                  >
                     {t('manageAccount')}
                   </a>
                 </p>

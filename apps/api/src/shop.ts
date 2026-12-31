@@ -373,15 +373,30 @@ export async function local(
     });
   return { ok: true };
 }
-export async function available(c: Context, shop: string, code: Code) {
+export async function lockShopOrders(c: Context, shop: string) {
   await c.tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${shop},0))`,
   );
+}
+export async function available(c: Context, shop: string, code: Code) {
+  await lockShopOrders(c, shop);
+  // Both paths pay for the same website setup. A paid setup only
+  // unlocks the subscription checkout, never the monthly entitlement.
+  if (
+    code === 'build' &&
+    (
+      await c.tx.execute(
+        sql`select 1 from setup_order where shop_id=${shop} and items @> '{"website":1}'::jsonb and status in ('creating','created','paid') limit 1`,
+      )
+    ).rowCount
+  )
+    conflict();
   if (
     code === 'website' &&
     !(
       await c.tx.execute(
-        sql`select 1 from subscription where shop_id=${shop} and code='build' and status='paid'`,
+        sql`select 1 from subscription where shop_id=${shop} and code='build' and status='paid'
+        union all select 1 from setup_order where shop_id=${shop} and status='paid' and items @> '{"website":1}'::jsonb`,
       )
     ).rowCount
   )

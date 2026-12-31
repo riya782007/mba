@@ -64,13 +64,13 @@ export function StartShop({ onReady }: { onReady: () => void }) {
   return (
     <section className="startShop" aria-labelledby="start-shop-title">
       <p className="traderEyebrow">
-        {bi('Step 1 of 1 · 30 seconds', 'बस एक कदम · 30 सेकंड')}
+        {bi('14 days free · No card needed', '14 दिन मुफ़्त · कार्ड की ज़रूरत नहीं')}
       </p>
       <h2 id="start-shop-title">{bi('Set up your shop', 'अपनी दुकान सेट करें')}</h2>
       <p className="startShopLead">
         {bi(
-          '14 days free: AI labels, billing and stock all unlocked. No card needed.',
-          '14 दिन फ्री: AI लेबल, बिलिंग और स्टॉक सब चालू। कोई कार्ड नहीं चाहिए।',
+          'Try labels, billing, stock, ERP and a retail website. Your trial starts when you create the shop. No automatic payment.',
+          'दुकान बनाते ही लेबल, बिलिंग, स्टॉक, ERP और रिटेल वेबसाइट का ट्रायल शुरू होगा। भुगतान अपने आप नहीं होगा।',
         )}
       </p>
       <form onSubmit={(e) => void submit(e)} noValidate>
@@ -86,7 +86,11 @@ export function StartShop({ onReady }: { onReady: () => void }) {
         </label>
         <fieldset>
           <legend>{bi('You are a', 'आप हैं')}</legend>
-          <div className="startShopKinds" role="radiogroup">
+          <div
+            className="startShopKinds"
+            role="radiogroup"
+            aria-label={bi('Business type', 'व्यापार का प्रकार')}
+          >
             {KINDS.map((k) => (
               <button
                 key={k.id}

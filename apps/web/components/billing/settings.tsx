@@ -10,6 +10,7 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 
+import { ManualLink } from '../manual-link';
 import { NEWVORA_CONTACT } from '../trader-model';
 import {
   Amount,
@@ -50,6 +51,7 @@ const sections = [
 export type Section = (typeof sections)[number];
 
 export function Settings({
+  org,
   v,
   run,
   active,
@@ -57,6 +59,7 @@ export function Settings({
   dirty,
   mark,
 }: {
+  org: string;
   v: BillingView;
   run: Run;
   active: Section;
@@ -213,6 +216,7 @@ export function Settings({
     >
       <div className="prefs-actions">
         <h1>{t('billingSettings')}</h1>
+        <ManualLink shop={org} topic="billing" />
         {dirty && <small role="status">{t('unsaved')}</small>}
         {(active !== 'movein' || dirty) && (
           <button type="submit" className="primary">

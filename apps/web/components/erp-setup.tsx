@@ -613,6 +613,7 @@ export function ErpSetup({ org }: { org: string }) {
           </p>
         )}
         <Training
+          org={org}
           key={'help-' + tab}
           tab={tab}
           allowed={tabs}

@@ -2,18 +2,14 @@
 
 import './shop-plans.css';
 
-import {
-  type Checkout,
-  type membership,
-  planAccess,
-  TERMS_VERSION,
-} from '@mba/contracts';
+import { type Checkout, type membership, TERMS_VERSION } from '@mba/contracts';
 import { format } from '@mba/money';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../lib/sfx';
+import { PlanFit } from './plan-fit';
 import { SetupEstimator } from './setup-estimator';
 import { CORE_PLANS, NEWVORA_CONTACT } from './trader-model';
 
@@ -45,7 +41,8 @@ export function PlansShowcase({
   const [sfx, setSfx] = useState(true);
   const [shopId, setShopId] = useState(wanted || data.shops[0]?.id || '');
   const [selected, choose] =
-    useState<(typeof CORE_PLANS)[number]['code']>('combo');
+    useState<(typeof CORE_PLANS)[number]['code']>('labels');
+  const [setupBusy, setSetupBusy] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [needsAgree, setNeedsAgree] = useState(false);
   const agreeBox = useRef<HTMLInputElement>(null);
@@ -62,7 +59,6 @@ export function PlansShowcase({
   );
   const site = livePrice('website'),
     build = livePrice('build'),
-    suite = livePrice('erp_suite'),
     price = livePrice(current.code);
   const quote = (code: string) => {
     const p = livePrice(code);
@@ -75,7 +71,7 @@ export function PlansShowcase({
   const websiteOrder = shop?.orders?.includes('website');
   const building = shop?.orders?.includes('build');
   const siteStep = shop?.built ? 'website' : 'build';
-  const disabled = !shop?.owner || shop.suspended || busy;
+  const disabled = !shop?.owner || shop.suspended || busy || setupBusy;
   const perMonth = bi('/month', '/माह');
   const account = '/' + locale + '/account/plan?shop=' + shopId;
   function toggleSfx() {
@@ -138,13 +134,13 @@ export function PlansShowcase({
             <label className="plansShopPick">
               <span className="srOnly">{bi('Shop', 'दुकान')}</span>
               <select
-                disabled={busy}
+                disabled={busy || setupBusy}
                 value={shop?.id ?? ''}
                 onChange={(e) => {
                   playSfx('tap');
                   setAgreed(false);
                   setNeedsAgree(false);
-                  choose('combo');
+                  choose('labels');
                   setShopId(e.target.value);
                   const url = new URL(window.location.href);
                   url.searchParams.set('shop', e.target.value);
@@ -182,7 +178,13 @@ export function PlansShowcase({
         <div>
           <span>
             {shop?.name}{' '}
-            {shop?.status === 'trial' ? ' · ' + bi('Trial', 'ट्रायल') : ''}
+            {shop?.status === 'trial'
+              ? ' · ' +
+                bi(
+                  `Trial · ${shop.days} days left`,
+                  `ट्रायल · ${shop.days} दिन बाकी`,
+                )
+              : ''}
           </span>
           <h1>{bi('Choose a shop plan', 'दुकान का प्लान चुनें')}</h1>
         </div>
@@ -202,7 +204,30 @@ export function PlansShowcase({
         </a>
       ) : (
         <>
-          <fieldset disabled={busy} className="fit-grid">
+          <details className="choice-helper">
+            <summary>
+              {bi(
+                'Find a plan by task and check the payback',
+                'काम के हिसाब से प्लान और फ़ायदा देखें',
+              )}
+            </summary>
+            <PlanFit
+              key={shop.id}
+              hi={locale === 'hi'}
+              rates={Object.fromEntries(
+                data.prices.map((p) => [p.code, p.amount]),
+              )}
+              built={shop.built ?? false}
+              disabled={busy || setupBusy}
+              choose={(code) => {
+                choose(code);
+                setNeedsAgree(false);
+                setAgreed(false);
+                document.getElementById('chosen-tier')?.focus();
+              }}
+            />
+          </details>
+          <fieldset disabled={busy || setupBusy} className="fit-grid">
             <div
               className="fit-list"
               role="group"
@@ -239,7 +264,9 @@ export function PlansShowcase({
             </div>
             <section className="fit-detail" aria-live="polite">
               <div className="fit-heading">
-                <h2>{bi(current.title[0], current.title[1])}</h2>
+                <h2 id="chosen-tier" tabIndex={-1}>
+                  {bi(current.title[0], current.title[1])}
+                </h2>
                 <strong>
                   {quote(current.code)}
                   <small>{perMonth}</small>
@@ -250,36 +277,27 @@ export function PlansShowcase({
                   {rate(current.code)} + {paise(price.amount - price.net)} GST
                 </small>
               )}
-              <p className="fit-who">
-                <b>{bi('Who it is for: ', 'किसके लिए: ')}</b>
-                {bi(current.who[0], current.who[1])}
-              </p>
-              <p className="fit-payback">
-                <b>{bi('What you get back: ', 'आपको क्या मिलता है: ')}</b>
-                {bi(current.payback[0], current.payback[1])}
-              </p>
+              <p className="fit-who">{bi(current.who[0], current.who[1])}</p>
+              {price && (
+                <p className="fit-payback">
+                  {bi(
+                    'To cover the monthly fee over 26 workdays, aim to save ',
+                    '26 कार्यदिवस में मासिक शुल्क निकालने के लिए रोज़ ',
+                  )}
+                  <b>{paise(Math.ceil(price.amount / 26))}</b>
+                  {bi(' per day.', ' बचाने का लक्ष्य रखें।')}
+                </p>
+              )}
               <ul>
                 {current.features.map((f) => (
                   <li key={f[0]}>{bi(f[0], f[1])}</li>
                 ))}
               </ul>
-              <div className="nejChips">
-                {planAccess[current.code].map((f) => (
-                  <span key={f}>{t(f)}</span>
-                ))}
-              </div>
-              {current.code === 'erp' || current.code === 'erp_suite' ? (
+              {current.code === 'erp' && (
                 <p>
                   {bi(
-                    'WhatsApp requires a connected Meta account for this shop. Messaging charges may apply separately.',
-                    'WhatsApp के लिए इस दुकान का Meta खाता जोड़ें। मैसेज का अलग शुल्क लग सकता है।',
-                  )}
-                </p>
-              ) : (
-                <p>
-                  {bi(
-                    'Need store transfers, staff reports or a WhatsApp inbox? Compare the ERP plans.',
-                    'स्टोर ट्रांसफ़र, स्टाफ रिपोर्ट या WhatsApp इनबॉक्स के लिए ERP प्लान देखें।',
+                    'The ERP counter is included. Choose Jewellery Suite for the separate shop POS and labels.',
+                    'ERP काउंटर शामिल है। दुकान POS और लेबल के लिए ज्वेलरी सुइट चुनें।',
                   )}
                 </p>
               )}
@@ -387,20 +405,30 @@ export function PlansShowcase({
                   )}
                 </p>
                 <p>
-                  {bi('One-time setup', 'एक बार सेटअप')} <b>{quote('build')}</b>{' '}
-                  · {bi('Then', 'फिर')}{' '}
+                  {shop.built ? (
+                    bi('Setup paid', 'सेटअप का भुगतान हुआ')
+                  ) : building ? (
+                    bi('Setup pending', 'सेटअप लंबित')
+                  ) : (
+                    <>
+                      {bi('One-time setup', 'एक बार सेटअप')}{' '}
+                      <b>{quote('build')}</b>
+                    </>
+                  )}
+                  {' · '}
+                  {bi('Then', 'फिर')}{' '}
                   <b>
                     {quote('website')}
                     {perMonth}
                   </b>
                 </p>
-                {suite && (
+                {price && (
                   <small>
                     {bi(
-                      'Suite + website, two subscriptions',
-                      'सुइट और वेबसाइट, दो सदस्यताएँ',
+                      current.title[0] + ' + website, two subscriptions',
+                      current.title[1] + ' और वेबसाइट, दो सदस्यताएँ',
                     )}{' '}
-                    · {paise(suite.amount + site.amount)}
+                    · {paise(price.amount + site.amount)}
                     {perMonth} {bi('after setup', 'सेटअप के बाद')}
                   </small>
                 )}
@@ -430,8 +458,13 @@ export function PlansShowcase({
             </section>
           )}
           <SetupEstimator
+            key={JSON.stringify([shop.id, shop.built, building, build?.amount])}
             shopId={shop.id}
-            owner={!!shop.owner}
+            owner={shop.owner && !shop.suspended}
+            blocked={busy}
+            chargeGst={data.prices.some((p) => p.amount > p.net)}
+            onBusy={setSetupBusy}
+            websiteOrdered={!!(building || shop.built)}
             shopName={shop.name}
             websiteInr={build ? Math.round(build.net / 100) : undefined}
           />

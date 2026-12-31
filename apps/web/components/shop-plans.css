@@ -320,6 +320,62 @@
   padding: 0.3em 0.5em;
   margin: 0;
 }
+.choice-helper {
+  border-radius: 10px;
+  background: var(--tint);
+  padding: 0.1rem 0.85rem;
+}
+.choice-helper > summary {
+  font-weight: 650;
+  cursor: pointer;
+  color: var(--gem);
+  padding: 0.7rem 0.2rem;
+}
+.choice-helper .nv-fit {
+  margin-block-end: 0.75rem;
+}
+.plansHub .fit-list button {
+  min-height: 54px;
+  padding: 0.46rem 0.72rem;
+}
+.plansHub .fit-detail {
+  padding: 1rem;
+}
+.plansHub .fit-detail ul {
+  gap: 0.37rem;
+  margin: 0.7rem 0;
+}
+.plansHub .fit-detail p {
+  margin: 0.5rem 0;
+}
+.plansHub .fit-detail h2:focus {
+  outline-offset: 3px;
+}
+@media (max-width: 740px) {
+  .plansHub .fit-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+  .plansHub .fit-list button {
+    display: grid;
+    gap: 0.25rem;
+    align-content: center;
+    padding: 0.55rem;
+  }
+  .fit-list button span:last-child {
+    text-align: left;
+  }
+  .fit-list button small {
+    display: none;
+  }
+  .fit-list > small {
+    grid-column: 1/-1;
+  }
+  .plansHub .fit-list button:last-of-type {
+    grid-column: 1/-1;
+    display: flex;
+  }
+}
 .setupPay {
   display: grid;
   gap: 0.5rem;

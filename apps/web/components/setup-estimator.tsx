@@ -28,7 +28,15 @@ export function SetupEstimator({
   owner = false,
   shopName,
   websiteInr,
+  blocked = false,
+  chargeGst = false,
+  onBusy,
+  websiteOrdered = false,
 }: {
+  blocked?: boolean;
+  chargeGst?: boolean;
+  onBusy?: (busy: boolean) => void;
+  websiteOrdered?: boolean;
   /** With the owner's shop, the fee can be paid here by Razorpay. */
   shopId?: string;
   owner?: boolean;
@@ -43,7 +51,17 @@ export function SetupEstimator({
   const [pay, setPay] = useState<'' | 'busy' | 'stale' | 'error'>('');
   const lock = useRef(false);
   async function checkout() {
-    if (!shopId || lock.current) return;
+    if (
+      !shopId ||
+      !owner ||
+      !agreed ||
+      blocked ||
+      lock.current ||
+      pay === 'busy' ||
+      q.needsExpert
+    )
+      return;
+    onBusy?.(true);
     lock.current = true;
     setPay('busy');
     try {
@@ -65,13 +83,18 @@ export function SetupEstimator({
           ? 'stale'
           : 'error',
       );
-    } finally {
-      lock.current = false;
     }
+    lock.current = false;
+    onBusy?.(false);
   }
   const prices = websiteInr ? { website: websiteInr } : {};
   const q = setupQuote(picked, prices);
-  const set = (id: string, n: number) =>
+  // setupQuote is in whole rupees. Use the tax treatment of the live shop quote.
+  const payable = chargeGst ? (q.totalInr * 118) / 100 : q.totalInr;
+  const set = (id: string, n: number) => {
+    if (blocked || pay === 'busy') return;
+    setAgreed(false);
+    setPay('');
     setPicked((p) => {
       const next = { ...p, [id]: n };
       // Only one stock import size can be chosen.
@@ -79,6 +102,7 @@ export function SetupEstimator({
       if (id === 'stock_large' && n) next.stock_small = 0;
       return next;
     });
+  };
   const message =
     `Hi Newvora, setup quote${shopName ? ' for ' + shopName : ''}:\n` +
     q.lines
@@ -97,8 +121,8 @@ export function SetupEstimator({
         </h2>
         <p>
           {bi(
-            `Every shop starts with ${inr(SETUP_BASE.inr)} onboarding. Tick only what you want us to do; each item has a fixed price, so the fee comes to between ${inr(SETUP_MIN_INR)} and ${inr(SETUP_MAX_INR)}. The 14-day free trial and basic setup help are free either way.`,
-            `हर दुकान ${inr(SETUP_BASE.inr)} ऑनबोर्डिंग से शुरू होती है। सिर्फ़ वही चुनें जो आप हमसे करवाना चाहते हैं; हर आइटम की तय कीमत है, इसलिए फ़ीस ${inr(SETUP_MIN_INR)} से ${inr(SETUP_MAX_INR)} के बीच आती है। 14 दिन का फ्री ट्रायल और बुनियादी सेटअप मदद हर हाल में मुफ़्त है।`,
+            `Basic help and the trial are free. Optional expert setup starts at ${inr(SETUP_MIN_INR)}. Above ${inr(SETUP_MAX_INR)}, ask for a quote.`,
+            `ट्रायल और बुनियादी सहायता मुफ़्त हैं। वैकल्पिक विशेषज्ञ सेटअप ${inr(SETUP_MIN_INR)} से शुरू होता है। ${inr(SETUP_MAX_INR)} से ज़्यादा के लिए कोटेशन लें।`,
           )}
         </p>
       </div>
@@ -110,9 +134,18 @@ export function SetupEstimator({
             <small>{bi(SETUP_BASE.detailEn, SETUP_BASE.detailHi)}</small>
           </p>
           {GROUPS.map(([g, en, h]) => (
-            <fieldset key={g}>
+            <fieldset key={g} disabled={blocked || pay === 'busy'}>
               <legend>{bi(en, h)}</legend>
               {SETUP_ITEMS.filter((i) => i.group === g).map((i) => {
+                if (websiteOrdered && i.id === 'website')
+                  return (
+                    <p key={i.id}>
+                      {bi(
+                        'Website setup already ordered. Check Billing for status.',
+                        'वेबसाइट सेटअप का ऑर्डर पहले ही दिया गया है। स्थिति बिलिंग में देखें।',
+                      )}
+                    </p>
+                  );
                 const n = picked[i.id] ?? 0;
                 const unit =
                   (prices as Record<string, number>)[i.id] ?? i.unitInr;
@@ -177,12 +210,14 @@ export function SetupEstimator({
               )
             ) : (
               <>
-                {bi('Total', 'कुल')} <b>{inr(q.totalInr)}</b>
+                {bi('Total', 'कुल')} <b>{inr(payable)}</b>
                 <small>
-                  {bi(
-                    ' one-time · no GST added (Newvora is not GST-registered)',
-                    ' एक बार · कोई GST नहीं (Newvora GST में पंजीकृत नहीं)',
-                  )}
+                  {chargeGst
+                    ? bi(
+                        ' one-time · includes 18% GST',
+                        ' एक बार · 18% GST सहित',
+                      )
+                    : bi(' one-time · no GST added', ' एक बार · कोई GST नहीं')}
                 </small>
               </>
             )}
@@ -200,6 +235,7 @@ export function SetupEstimator({
               <label>
                 <input
                   type="checkbox"
+                  disabled={blocked || pay === 'busy'}
                   checked={agreed}
                   onChange={(e) => setAgreed(e.target.checked)}
                 />
@@ -218,12 +254,12 @@ export function SetupEstimator({
               <button
                 type="button"
                 className="button primary"
-                disabled={!agreed || pay === 'busy'}
+                disabled={blocked || !agreed || pay === 'busy'}
                 onClick={() => void checkout()}
               >
                 {bi(
-                  `Pay ${inr(q.totalInr)} securely with Razorpay`,
-                  `Razorpay से ${inr(q.totalInr)} सुरक्षित भुगतान करें`,
+                  `Pay ${inr(payable)} securely with Razorpay`,
+                  `Razorpay से ${inr(payable)} सुरक्षित भुगतान करें`,
                 )}
               </button>
               {pay === 'stale' && (

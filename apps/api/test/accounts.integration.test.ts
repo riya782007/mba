@@ -9985,7 +9985,12 @@ describe('authenticated account API', () => {
       'sticker_format',
       'whatsapp',
     ]);
-    const hook = (id: string, eventId: string, paid: number) => {
+    const hook = (
+      id: string,
+      eventId: string,
+      paid: number,
+      amount = 1_750_000,
+    ) => {
       const payload = JSON.stringify({
         event: 'payment_link.paid',
         created_at: now() - 5,
@@ -9993,7 +9998,7 @@ describe('authenticated account API', () => {
           payment_link: {
             entity: {
               id,
-              amount: 1_750_000,
+              amount,
               amount_paid: paid,
               currency: 'INR',
               status: 'paid',
@@ -10031,6 +10036,58 @@ describe('authenticated account API', () => {
       status: 'paid',
       amount: 1_750_000,
     });
+    // The website setup is the same service through either checkout.
+    const access = async () =>
+      membership
+        .parse(
+          (
+            await app.inject({ method: 'GET', url: '/v1/me/access', headers })
+          ).json(),
+        )
+        .shops.find((s) => s.id === shop);
+    const buy = (code: 'website' | 'build') =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/checkout',
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload: { shop, code, version: 1, terms: TERMS_VERSION },
+      });
+    const bundled = { picked: { website: 1 }, total: 25_000 };
+    const links = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          id: 'plink_bundle',
+          short_url: 'https://rzp.io/setup',
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: 'plan_website' }))
+      .mockResolvedValueOnce(
+        Response.json({
+          id: 'sub_website',
+          short_url: 'https://rzp.io/website',
+        }),
+      );
+    vi.stubGlobal('fetch', links);
+    try {
+      expect((await pay(bundled)).statusCode).toBe(200);
+      expect(await access()).toMatchObject({ built: false, orders: ['build'] });
+      expect((await buy('build')).statusCode).toBe(409);
+      expect((await buy('website')).statusCode).toBe(409);
+      expect((await pay(bundled)).statusCode).toBe(409);
+      expect(links).toHaveBeenCalledTimes(1);
+      expect(
+        (await hook('plink_bundle', 'setup_site', 2_500_000, 2_500_000))
+          .statusCode,
+      ).toBe(200);
+      expect(await access()).toMatchObject({ built: true, orders: ['build'] });
+      expect((await buy('build')).statusCode).toBe(409);
+      expect((await pay(bundled)).statusCode).toBe(409);
+      expect((await buy('website')).statusCode).toBe(200);
+      expect(links).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     // Another person, even a member, never sees the shop's setup orders.
     const other = {
       sub: randomUUID(),

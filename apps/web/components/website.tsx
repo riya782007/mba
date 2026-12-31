@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { accountRequest, AccountRequestError } from './account/client';
 import { ExpertHelp } from './expert-help';
+import { ManualLink } from './manual-link';
 import { ThemeToggle } from './theme-toggle';
 
 type Person = { name: string; address: string; phone: string; state: string };
@@ -516,7 +517,12 @@ export function Website({ org, api }: { org: string; api: string }) {
         )}
       </div>
       {!support && (
-        <ExpertHelp topic="website" compact={!!data?.active.length} />
+        <>
+          {settings === 'settings' && (
+            <ManualLink shop={org} topic="website_retail" />
+          )}
+          <ExpertHelp topic="website" compact={!!data?.active.length} />
+        </>
       )}
       {support &&
         (!tickets.length ? (

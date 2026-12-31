@@ -37,6 +37,7 @@ import { z } from 'zod';
 import { isSfxEnabled, playSfx, setSfxEnabled } from '../../lib/sfx';
 import { accountRequest, AccountRequestError } from '../account/client';
 import { ExpertHelp } from '../expert-help';
+import { ManualLink } from '../manual-link';
 import { ThemeToggle } from '../theme-toggle';
 import { BatchProof, QueueAlignment, Reprint } from './batch-tools';
 import { type LabelDestination, labelHref } from './destination';
@@ -69,7 +70,9 @@ const frame = () =>
 export function Workspace({
   org,
   start,
+  practice = false,
 }: {
+  practice?: boolean;
   org: string;
   start: LabelDestination;
 }) {
@@ -82,10 +85,13 @@ export function Workspace({
     [notice, say] = useState(''),
     [shopFeedback, setShopFeedback] = useState(false),
     [counter, choose] = useState(start.counter);
-  const [data, edit] = useState(fresh),
+  const [demo, setDemo] = useState(practice);
+  const [data, edit] = useState(() =>
+      practice ? sampleDemoBill('DEMO') : fresh(),
+    ),
     [photo, show] = useState(''),
     [kept, retain] = useState(false),
-    [expected, count] = useState(''),
+    [expected, count] = useState(practice ? '4' : ''),
     [bulk, paste] = useState(''),
     [draft, resume] = useState<{ id: string; version: number }>();
   const [printers, found] = useState<string[]>([]),
@@ -140,7 +146,8 @@ export function Workspace({
     articleKey = normalize(data.lines[active]?.article ?? ''),
     colourKey = normalize(data.lines[active]?.colour ?? ''),
     lookupKey = JSON.stringify([org, supplierName, articleKey, colourKey]),
-    canSearch = tab === 'purchase' && !!(state?.can.read || state?.can.save);
+    canSearch =
+      !demo && tab === 'purchase' && !!(state?.can.read || state?.can.save);
   useEffect(() => {
     if (!canSearch || !supplierName || !articleKey) return;
     let current = true;
@@ -392,6 +399,12 @@ export function Workspace({
     }
   }
   const reset = () => {
+    setDemo(false);
+    if (practice) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('practice');
+      window.history.replaceState(window.history.state, '', url);
+    }
     selectRow(0);
     showError(false);
     edit(fresh());
@@ -503,8 +516,35 @@ export function Workspace({
                   {t('lines')} ↓
                 </button>
               </div>
-              <p>{t('guide')}</p>
-              {can.read && (
+              {demo ? (
+                <div className="practice-bill">
+                  <h3>{bi('Practice bill', 'अभ्यास बिल')}</h3>
+                  <p>
+                    {bi(
+                      'Try changing a quantity. Match the total to the four lines below. Nothing is saved or printed.',
+                      'मात्रा बदलकर देखें। नीचे की चार लाइनों का जोड़ मिलाएँ। न सेव होगा न प्रिंट।',
+                    )}
+                  </p>
+                  <ol>
+                    {sampleDemoBill().lines.map((l) => (
+                      <li key={l.article}>
+                        <span>{l.article}</span>
+                        <span>
+                          {l.quantity} × ₹{l.cost}
+                        </span>
+                        <b>₹{l.amount}</b>
+                      </li>
+                    ))}
+                  </ol>
+                  <strong>{bi('Bill total', 'बिल कुल')} · ₹3,400</strong>
+                  <button type="button" onClick={reset}>
+                    {bi('Exit practice', 'अभ्यास बंद करें')}
+                  </button>
+                </div>
+              ) : (
+                <p>{t('guide')}</p>
+              )}
+              {can.read && !demo && (
                 <>
                   <div className="flexLine read-action">
                     <label>
@@ -760,7 +800,7 @@ export function Workspace({
                   )}
                 </>
               )}
-              {state.draft && !draft && (
+              {!demo && state.draft && !draft && (
                 <button
                   onClick={() => {
                     const d = state.draft;
@@ -823,53 +863,10 @@ export function Workspace({
                       !window.confirm(t('confirmNew'))
                     )
                       return;
-                    selectRow(0);
-                    resume(undefined);
-                    const existingRack = state.racks[0]?.code;
-                    if (existingRack) {
-                      edit(sampleDemoBill(existingRack));
-                      show('');
-                      paste('');
-                      book(undefined);
-                      count('4');
-                      say(
-                        bi(
-                          `Sample jewellery bill loaded into rack ${existingRack} — ready to Save purchase & print.`,
-                          `सैंपल ज्वेलरी बिल रैक ${existingRack} में लोड हुआ — अब सेव व प्रिंट करें।`,
-                        ),
-                      );
-                      return;
-                    }
-                    if (!can.design) {
-                      edit(sampleDemoBill(''));
-                      show('');
-                      paste('');
-                      book(undefined);
-                      count('4');
-                      say(
-                        bi(
-                          'Sample bill loaded — ask the shop owner to create a rack in Settings before saving.',
-                          'सैंपल बिल लोड हुआ — सेव करने से पहले मालिक से सेटिंग्स में एक रैक जोड़ने के लिए कहें।',
-                        ),
-                      );
-                      return;
-                    }
-                    void work(async () => {
-                      await api({ action: 'rack', code: 'MAIN' });
-                      const next = await refresh();
-                      const rack = next.racks[0]?.code ?? 'MAIN';
-                      edit(sampleDemoBill(rack));
-                      show('');
-                      paste('');
-                      book(undefined);
-                      count('4');
-                      say(
-                        bi(
-                          `Created rack ${rack} and loaded sample bill — ready to Save purchase & print.`,
-                          `रैक ${rack} बन गया और सैंपल बिल लोड हो गया — अब सेव व प्रिंट करें।`,
-                        ),
-                      );
-                    });
+                    reset();
+                    setDemo(true);
+                    edit(sampleDemoBill('DEMO'));
+                    count('4');
                   }}
                 >
                   {bi('Load sample bill (60s demo)', 'सैंपल बिल लोड करें (डेमो)')}
@@ -935,17 +932,22 @@ export function Workspace({
                 <label>
                   {t('rack')}
                   <select
+                    disabled={demo}
                     value={data.rack}
                     onChange={(e) => edit({ ...data, rack: e.target.value })}
                   >
                     <option value="">{t('select')}</option>
-                    {state.racks.map((r) => (
-                      <option key={r.code}>{r.code}</option>
-                    ))}
+                    {demo ? (
+                      <option value="DEMO">DEMO</option>
+                    ) : (
+                      state.racks.map((r) => (
+                        <option key={r.code}>{r.code}</option>
+                      ))
+                    )}
                   </select>
                 </label>
               </div>
-              {!state.racks.length && can.design && (
+              {!demo && !state.racks.length && can.design && (
                 <button
                   onClick={() => {
                     go('settings');
@@ -1362,7 +1364,7 @@ export function Workspace({
                       'Select or create a storage Rack above before saving.',
                       'सेव करने से पहले ऊपर एक रैक (Rack) चुनें या बनाएं।',
                     )}{' '}
-                    {!state.racks.length && can.design && (
+                    {!demo && !state.racks.length && can.design && (
                       <button
                         type="button"
                         onClick={() =>
@@ -1438,7 +1440,7 @@ export function Workspace({
                       : bi('Review before saving', 'सहेजने से पहले जाँचें')}
                   </small>
                 </div>
-                {can.read && (
+                {can.read && !demo && (
                   <button
                     onClick={() =>
                       void work(async () => {
@@ -1459,40 +1461,63 @@ export function Workspace({
                     {t('draft')}
                   </button>
                 )}
-                {can.save && (
+                {demo ? (
                   <button
                     className="strong"
+                    type="button"
                     disabled={
                       !review?.input ||
                       review.mismatch ||
-                      review.stickers > 5000 ||
-                      (Number(expected) > 0 &&
-                        Number(expected) !== data.lines.length)
+                      data.lines.length !== 4 ||
+                      review.payable !== 340000
                     }
                     onClick={() =>
-                      void work(async () => {
-                        if (!review?.input) return;
-                        const saved = confirmed.parse(
-                          await api({
-                            action: 'save',
-                            counter,
-                            version,
-                            input: review.input,
-                            draft: draft?.id,
-                            draftVersion: draft?.version,
-                          }),
-                        );
-                        book(saved);
-                        playSfx('success');
-                        resume(undefined);
-                        await refresh();
-                        if (can.print && saved.stickers) go('queue');
-                        else say(t('result', saved));
-                      })
+                      say(
+                        bi(
+                          'Practice complete. No stock added. Start a new bill for a real purchase.',
+                          'अभ्यास पूरा। स्टॉक नहीं बदला। असली खरीद के लिए नया बिल शुरू करें।',
+                        ),
+                      )
                     }
                   >
-                    {t(can.print ? 'save' : 'only')}
+                    {bi('Check practice bill', 'अभ्यास बिल जाँचें')}
                   </button>
+                ) : (
+                  can.save && (
+                    <button
+                      className="strong"
+                      disabled={
+                        !review?.input ||
+                        review.mismatch ||
+                        review.stickers > 5000 ||
+                        (Number(expected) > 0 &&
+                          Number(expected) !== data.lines.length)
+                      }
+                      onClick={() =>
+                        void work(async () => {
+                          if (!review?.input) return;
+                          const saved = confirmed.parse(
+                            await api({
+                              action: 'save',
+                              counter,
+                              version,
+                              input: review.input,
+                              draft: draft?.id,
+                              draftVersion: draft?.version,
+                            }),
+                          );
+                          book(saved);
+                          playSfx('success');
+                          resume(undefined);
+                          await refresh();
+                          if (can.print && saved.stickers) go('queue');
+                          else say(t('result', saved));
+                        })
+                      }
+                    >
+                      {t(can.print ? 'save' : 'only')}
+                    </button>
+                  )
                 )}
               </div>
             </div>
@@ -1784,6 +1809,7 @@ export function Workspace({
             <div className="settings-head">
               <h1>{t('settings')}</h1>
               <div className="preference-links">
+                <ManualLink shop={org} topic="ai_labels" />
                 <button type="button" onClick={() => jumpTo('label-roll')}>
                   {bi('Size & printer', 'आकार और प्रिंटर')}
                 </button>

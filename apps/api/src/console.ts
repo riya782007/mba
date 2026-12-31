@@ -148,6 +148,10 @@ export class ConsoleController {
       // Filter by verified owner memberships before returning any order
       // state. Never expose invoices, amounts or provider IDs here.
       const owners = shops.filter((s) => s.owner).map((s) => s.id);
+      const ownerIds = sql.join(
+        owners.map((id) => sql`${id}`),
+        sql`,`,
+      );
       const orders = owners.length
         ? (
             await tx.execute<{
@@ -156,11 +160,12 @@ export class ConsoleController {
               built: boolean;
             }>(sql`
         select distinct shop_id shop,code,code='build' and status='paid' built from subscription
-        where shop_id in (${sql.join(
-          owners.map((id) => sql`${id}`),
-          sql`,`,
-        )})
-        and (status not in ('cancelled','completed','failed','expired') or period_end>now())`)
+        where shop_id in (${ownerIds})
+        and (status not in ('cancelled','completed','failed','expired') or period_end>now())
+        union
+        select shop_id shop,'build',status='paid' from setup_order
+        where shop_id in (${ownerIds}) and items @> '{"website":1}'::jsonb
+        and status in ('creating','created','paid')`)
           ).rows
         : [];
       return membership.parse({

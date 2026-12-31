@@ -182,8 +182,18 @@ test('keyboard review keeps exact suggestions optional and points to unresolved 
   await page.goto('/en/labels?shop=' + randomUUID());
   if (info.project.name === 'desktop')
     await page.setViewportSize({ width: 1366, height: 768 });
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/api/me/labels/') && req.method() === 'POST') {
+      const action = (req.postDataJSON() as { action: string }).action;
+      if (action !== 'view') writes.push(action);
+    }
+  });
   await page.getByRole('button', { name: /Load sample bill/ }).click();
-  const save = page.getByRole('button', { name: 'Save purchase & print' });
+  await expect(
+    page.getByRole('button', { name: 'Save purchase & print' }),
+  ).toHaveCount(0);
+  const save = page.getByRole('button', { name: 'Check practice bill' });
   await expect(save).toBeEnabled();
   if (info.project.name === 'desktop') await expect(save).toBeInViewport();
   const q = page.getByLabel('Quantity', { exact: true });
@@ -204,6 +214,13 @@ test('keyboard review keeps exact suggestions optional and points to unresolved 
   );
   await q.fill('10');
   await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByText(/Practice complete/)).toBeVisible();
+  expect(writes).toEqual([]);
+  await page.getByRole('button', { name: 'Exit practice' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Save purchase & print' }),
+  ).toBeDisabled();
   await page.getByRole('button', { name: 'Sound effects' }).click();
   await expect(
     page.getByRole('button', { name: 'Sound effects' }),
