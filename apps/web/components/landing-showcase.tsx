@@ -42,6 +42,7 @@ export function LandingShowcase({
   const hi = locale === 'hi',
     i = hi ? 1 : 0;
   const t = (en: string, h: string) => (hi ? h : en);
+  const [sold, setSold] = useState(2);
   const [selected, select] = useState(0);
   const trial =
     '/auth/login?' +
@@ -70,34 +71,36 @@ export function LandingShowcase({
             </div>
             <small>
               {t(
-                'No card required. Choose a paid plan only if it works for your shop.',
-                'कार्ड की ज़रूरत नहीं। दुकान को फ़ायदा हो तो ही भुगतान वाला प्लान लें।',
+                'No card required. No automatic charge.',
+                'कार्ड की ज़रूरत नहीं। पैसे अपने आप नहीं कटेंगे।',
               )}
             </small>
-            <ul
-              className="nv-chips"
-              aria-label={t('What Newvora does', 'Newvora क्या करता है')}
-            >
-              {[
-                t('AI labels from a bill photo', 'बिल फ़ोटो से AI लेबल'),
-                t('One save lists your stock', 'एक सेव में स्टॉक लिस्ट'),
-                t('Fast scan-to-bill counter', 'तेज़ स्कैन-टू-बिल काउंटर'),
-                t('Retail + dealer websites', 'रिटेल + डीलर वेबसाइट'),
-                t('WhatsApp bills & chats', 'WhatsApp बिल और चैट'),
-              ].map((c) => (
-                <li key={c}>
-                  <a href="#highlights">{c}</a>
-                </li>
-              ))}
-            </ul>
+            <a className="nv-taster" href={prefix + '/demo#bill'}>
+              <SymbolIcon name="movein" size={18} />
+              {t('Try a sample purchase bill', 'नमूना खरीद बिल आज़माएँ')}
+              <Icon name="arrow" size={16} />
+            </a>
           </div>
           <div className="nv-photo">
             {heroMedia}
             <div className="nv-tag">
-              <span>{t('Sample stock', 'नमूना स्टॉक')} · A12</span>
-              <strong>{t('Kundan set', 'कुंदन सेट')}</strong>
-              <small>{t('12 received · 2 sold', '12 आए · 2 बिके')}</small>
-              <b>{t('10 left', '10 शेष')}</b>
+              <div>
+                <span>{t('Sample stock', 'नमूना स्टॉक')} · A12</span>
+                <strong>{t('Kundan set', 'कुंदन सेट')}</strong>
+                <small>
+                  {t('12 received', '12 आए')} · {sold} {t('sold', 'बिके')}
+                </small>
+              </div>
+              <b role="status" aria-atomic="true">
+                {12 - sold} {t('left', 'शेष')}
+              </b>
+              <button
+                type="button"
+                onClick={() => setSold((n) => (n >= 12 ? 2 : n + 1))}
+              >
+                <SymbolIcon name="scanner" size={19} />
+                {sold === 12 ? t('Reset', 'फिर से') : t('Scan 1', '1 स्कैन करें')}
+              </button>
             </div>
           </div>
         </div>
@@ -118,14 +121,16 @@ export function LandingShowcase({
           <div className="nv-feature-grid">
             {[
               {
+                demo: 'bill',
+                action: t('Read a sample bill', 'नमूना बिल पढ़ें'),
                 icon: <SymbolIcon name="movein" size={26} />,
                 title: t(
                   'AI labels from a purchase photo',
                   'खरीद बिल की फ़ोटो से AI लेबल',
                 ),
                 body: t(
-                  'Snap the supplier bill. Check the rows. Labels print.',
-                  'बिल की फ़ोटो लें। पंक्तियाँ जाँचें। लेबल छपें।',
+                  'Check the quantities and prices, then print a test label.',
+                  'मात्रा और भाव जाँचकर एक टेस्ट लेबल छापें।',
                 ),
                 plan: t(
                   'Label Studio · Sales Counter · Stock & Counter · Jewellery Suite',
@@ -134,6 +139,8 @@ export function LandingShowcase({
                 big: true,
               },
               {
+                demo: 'save',
+                action: t('See a rack update', 'रैक स्टॉक देखें'),
                 icon: <SymbolIcon name="check" size={26} />,
                 title: t('List everything in one save', 'एक सेव में पूरी लिस्टिंग'),
                 body: t(
@@ -147,11 +154,13 @@ export function LandingShowcase({
                 big: true,
               },
               {
+                demo: 'scan',
+                action: t('Try the counter', 'काउंटर आज़माएँ'),
                 icon: <SymbolIcon name="scanner" size={26} />,
                 title: t('High-speed billing counter', 'तेज़ बिलिंग काउंटर'),
                 body: t(
-                  'Scan our labels or your linked old stickers. Works offline.',
-                  'हमारे लेबल या जोड़े गए पुराने स्टिकर स्कैन करें। ऑफ़लाइन भी चले।',
+                  'Scan a new label or link an old sticker. Check the pack and price before payment.',
+                  'नया लेबल स्कैन करें या पुराना स्टिकर जोड़ें। पैसे लेने से पहले पैक और भाव जाँचें।',
                 ),
                 plan: t(
                   'Sales Counter · Stock & Counter · Jewellery Suite',
@@ -159,6 +168,8 @@ export function LandingShowcase({
                 ),
               },
               {
+                demo: 'sites',
+                action: t('View both stores', 'दोनों स्टोर देखें'),
                 icon: <SymbolIcon name="cart" size={26} />,
                 title: t(
                   'Two websites: retail and dealer',
@@ -174,6 +185,8 @@ export function LandingShowcase({
                 ),
               },
               {
+                demo: 'whatsapp',
+                action: t('Preview the inbox', 'इनबॉक्स देखें'),
                 icon: (
                   <svg
                     width="26"
@@ -209,13 +222,17 @@ export function LandingShowcase({
                 <h3>{f.title}</h3>
                 <p>{f.body}</p>
                 <small>{f.plan}</small>
+                <a className="nv-tool" href={prefix + '/demo#' + f.demo}>
+                  {f.action}
+                  <Icon name="arrow" size={16} />
+                </a>
               </article>
             ))}
           </div>
           <p className="nv-feature-note">
             {t(
-              'WhatsApp needs your own Meta business account; Meta may charge per message. Check every row the AI reads before saving.',
-              'WhatsApp के लिए आपका अपना Meta बिज़नेस अकाउंट चाहिए; Meta प्रति मैसेज शुल्क ले सकता है। सेव करने से पहले AI की पढ़ी हर पंक्ति जाँचें।',
+              'Newvora helps connect your WhatsApp number. Confirm setup and messaging costs before activation.',
+              'Newvora आपका WhatsApp नंबर जोड़ने में मदद करता है। चालू करने से पहले सेटअप और संदेश का शुल्क जाँचें।',
             )}
           </p>
           <a className="nv-primary" href={trial}>
@@ -302,6 +319,10 @@ export function LandingShowcase({
             )}
           </p>
           <div id="segments">
+            <a className="nv-compare" href={prefix + '/pricing'}>
+              {t('Compare plans and setup fees', 'प्लान और सेटअप शुल्क मिलाएँ')}{' '}
+              <Icon name="arrow" size={17} />
+            </a>
             <PlanFit hi={hi} rates={listPrices} />
           </div>
         </div>
@@ -341,8 +362,8 @@ export function LandingShowcase({
                   {t('one-time setup', 'एक बार सेटअप')}
                   <small>
                     {t(
-                      'With ERP or Jewellery Suite · Meta bills messages to you',
-                      'ERP या ज्वेलरी सुइट के साथ · संदेश शुल्क Meta आपसे लेता है',
+                      'ERP or Jewellery Suite · Assisted setup. Messaging fees may apply.',
+                      'ERP या ज्वेलरी सुइट · सेटअप में मदद। संदेश शुल्क लागू हो सकता है।',
                     )}
                   </small>
                 </p>
@@ -456,8 +477,8 @@ export function LandingShowcase({
           [
             t('What needs a separate connection?', 'क्या अलग से जोड़ना होगा?'),
             t(
-              'Online payments and WhatsApp need approved accounts and may have usage fees. Photo reading requires permission. Check all rows before posting purchases.',
-              'ऑनलाइन भुगतान और WhatsApp के लिए मंज़ूर खाते चाहिए। उपयोग शुल्क लग सकता है। फ़ोटो पढ़ने से पहले अनुमति दें। खरीद सेव करने से पहले सभी पंक्तियाँ जाँचें।',
+              'Online payments need an approved account. Ask Newvora to connect your shop’s WhatsApp number. Photo reading needs permission. Check the extracted rows before saving.',
+              'ऑनलाइन भुगतान के लिए स्वीकृत खाता चाहिए। WhatsApp नंबर जुड़वाने के लिए Newvora से बात करें। फ़ोटो पढ़ने की अनुमति दें और सेव करने से पहले हर पंक्ति जाँचें।',
             ),
           ],
         ].map(([q, a]) => (

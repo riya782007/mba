@@ -95,8 +95,8 @@ export function PricingPage({ locale }: { locale: string }) {
       title: t('WhatsApp Business', 'WhatsApp बिज़नेस'),
       price: inr(setupPrice('whatsapp')) + ' ' + t('one-time', 'एक बार'),
       note: t(
-        'With ERP or Jewellery Suite · Meta bills messages to you',
-        'ERP या ज्वेलरी सुइट के साथ · संदेश शुल्क Meta आपसे लेता है',
+        'ERP or Jewellery Suite · Assisted setup. Messaging fees may apply.',
+        'ERP या ज्वेलरी सुइट · सेटअप में मदद। संदेश शुल्क लागू हो सकता है।',
       ),
       hot: true,
     },
