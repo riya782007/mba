@@ -1,0 +1,36 @@
+name: Release to Google Cloud Run
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  release:
+    # Skipped, not failed, until the Google project is set up (infra/gcp/README.md).
+    if: github.ref == 'refs/heads/main' && vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: mba-release-gcp
+      cancel-in-progress: false
+    env:
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+    steps:
+      - uses: actions/checkout@v5
+      # Keyless: GitHub's OIDC token for main of this repository only.
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build both images in Cloud Build (Singapore)
+        run: |
+          gcloud builds submit . --project "$GCP_PROJECT" --region asia-southeast1 \
+            --config infra/gcp/cloudbuild.yaml \
+            --substitutions "_TAG=${GITHUB_SHA}" \
+            --service-account "projects/$GCP_PROJECT/serviceAccounts/${{ vars.GCP_DEPLOY_ACCOUNT }}" \
+            --gcs-source-staging-dir "gs://$GCP_PROJECT-build-src/source"
+      - name: Deploy to Cloud Run
+        run: infra/gcp/deploy.sh "$GITHUB_SHA"
