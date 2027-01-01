@@ -16,6 +16,7 @@ import {
   permissions,
   printerSig,
   profile,
+  purchasePrintRows,
   runBatches,
   settings,
   standard,
@@ -432,7 +433,12 @@ async function local(s: Shop, x: LabelCommand) {
         if (!old) return conflict();
         const offset = reprintOffset(old, x.recovered);
         if (offset === null) return fail('INVALID_LABEL');
-        jobs = remainingJobs(old.snapshot, offset);
+        if (x.rowStart !== undefined) {
+          if (old.state !== 'done') return fail('INVALID_LABEL');
+          jobs =
+            purchasePrintRows(old.snapshot).find((g) => g.first === x.rowStart)
+              ?.runs ?? [];
+        } else jobs = remainingJobs(old.snapshot, offset);
         if (!jobs.length) return conflict();
       } else {
         const p = {

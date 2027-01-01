@@ -1,0 +1,178 @@
+import { expect, it } from 'vitest';
+
+import {
+  checkRow,
+  empty,
+  sampleDemoBill,
+  summary,
+} from '../components/labels/model';
+import {
+  goods,
+  missingSerials,
+  packetPlan,
+  pastedRows,
+  positions,
+  proposal,
+  quickPurchaseLine,
+  splitLine,
+} from '../components/labels/worksheet';
+const coded = {
+  ...empty,
+  sr: '2',
+  article: '1069',
+  unit: 'piece',
+  quantity: '30',
+  cost: '9.45',
+  amount: '283.50',
+};
+
+it('previews a code-only supplier bill without turning the purchase rate into a selling price', () => {
+  const original = { ...coded, name: 'Earlier', rate: '35.00', stickers: '0' };
+  const lines = [coded, original];
+  expect(goods(coded)).toBe(28350);
+  expect(checkRow(coded, null).bad).toEqual(new Set(['name', 'rate']));
+  expect(proposal(lines, [], '', '', '', true).next[0]?.rate).toBe('');
+  const apply = proposal(lines, [], '', '', '५०', true);
+  expect(apply).toMatchObject({ names: 1, prices: 1 });
+  expect(apply.next[0]).toEqual({ ...coded, name: '1069', rate: '14.20' });
+  expect(apply.next[1]).toBe(original);
+  expect(coded.name).toBe('');
+  expect(
+    proposal(lines, [], '', 'Stud', '50', false, new Set([1])).next,
+  ).toEqual(lines);
+  for (const pct of ['-1', '1001', '5e3', '23.5'])
+    expect(proposal(lines, [], '', 'Stud', pct, false).invalid).toBe(true);
+});
+it('keeps codes distinct and never borrows a name from another supplier or ambiguous stock', () => {
+  const a = {
+    sku: 'A',
+    supplier: 'Example',
+    name: 'Hoops',
+    article: '1069',
+    pack: 1,
+    rack: 'R1',
+    pieces: 8,
+  };
+  const b = { ...a, sku: 'B', name: 'Charm' };
+  expect(proposal([coded], [a], 'example', '', '', true).next[0]?.name).toBe(
+    'Hoops',
+  );
+  expect(proposal([coded], [a], 'other', '', '', true).next[0]?.name).toBe(
+    '1069',
+  );
+  expect(proposal([coded], [a, b], 'example', '', '', true).next[0]?.name).toBe(
+    '',
+  );
+});
+it('never fills a price on a mismatched amount or an unknown conversion', () => {
+  for (const l of [
+    { ...coded, amount: '283.00' },
+    { ...coded, unit: 'box' },
+    { ...coded, unit: '' },
+    { ...coded, cost: '?' },
+  ]) {
+    expect(proposal([l], [], '', 'Stud', '50', false).next[0]?.rate).toBe('');
+  }
+  const row = { ...coded, unit: 'box', pack: '3' };
+  expect(proposal([row], [], '', 'Stud', '50', false).next[0]?.rate).toBe(
+    '4.80',
+  );
+});
+it('appends Excel data in rupees, including Hindi numerals and an optional printed check', () => {
+  const result = pastedRows(
+    'Stud\t0012\t३०\t९.४५\t283.50\r\n\t1069\t1\t2.50\t3\n',
+    'piece',
+    2,
+  );
+  expect(result?.[0]?.article).toBe('0012');
+  expect(goods(result?.[0] ?? empty)).toBe(28350);
+  expect(checkRow(result?.[1] ?? empty, null).bad.has('amount')).toBe(true);
+  for (const text of [
+    'A\t2\t3',
+    'A\tB\tb\t34',
+    '\t\t3\t2',
+    'A\tB\t3\t4\nextra',
+  ])
+    expect(pastedRows(text, 'piece', 2)).toBeUndefined();
+  expect(pastedRows('A\tB\t3\t4', 'piece', 0)).toBeUndefined();
+});
+it('selects only valid visible positions and offers missing paper numbers', () => {
+  expect(positions('१–३, 5', 6)).toEqual(new Set([0, 1, 2, 4]));
+  for (const v of ['', '0', '3-2', '1–7', 'x'])
+    expect(positions(v, 6)).toBeUndefined();
+  expect(
+    missingSerials(['1', '2', '4', '5'].map((sr) => ({ ...coded, sr }))),
+  ).toEqual([3]);
+});
+it('keeps printed pieces, paise and odd packets intact when one paper row holds several designs', () => {
+  const row = {
+    ...coded,
+    name: 'Stud',
+    quantity: '47',
+    stickers: '8',
+    rate: '14.20',
+    pack: '6',
+    amount: '444.15',
+  };
+  const data = { ...sampleDemoBill('A1'), lines: [row], total: '444.15' };
+  const next = splitLine([row], 0, 3) ?? [];
+  expect(next.map((l) => [l.article, l.quantity, l.stickers])).toEqual([
+    ['1069-1', '18', '3'],
+    ['1069-2', '18', '3'],
+    ['1069-3', '11', '2'],
+  ]);
+  expect(packetPlan(next[2] ?? empty)).toMatchObject({ full: 1, last: 5 });
+  const review = summary({ ...data, lines: next }, null);
+  expect(review).toMatchObject({
+    goods: 44415,
+    payable: 44415,
+    stickers: 8,
+    mismatch: false,
+  });
+  expect(review?.lines.reduce((v, l) => v + l.pieces, 0)).toBe(47);
+  for (const bad of [
+    { ...row, stickers: '12' },
+    { ...row, amount: '445' },
+  ])
+    expect(splitLine([bad], 0, 3)).toBeUndefined();
+  expect(splitLine([row], 0, 9)).toBeUndefined();
+  expect(
+    splitLine(
+      [{ ...row, quantity: '360', pack: '12', amount: '3402', stickers: '' }],
+      0,
+      30,
+    ),
+  ).toHaveLength(30);
+});
+
+it('parses paper shorthand as per-piece cost and previews carried names, including Hindi digits', () => {
+  const first = quickPurchaseLine('TIKA 019430 4 X 12 53');
+  expect(first).toMatchObject({
+    line: {
+      article: '019430',
+      name: 'TIKA',
+      quantity: '48',
+      pack: '12',
+      cost: '53',
+    },
+    total: 254400,
+    stickers: 4,
+  });
+  expect(quickPurchaseLine('०१९४३१ १२ ५१', first?.line)).toMatchObject({
+    line: { name: 'TIKA', article: '०१९४३१', quantity: '12' },
+    carried: true,
+    total: 61200,
+  });
+  expect(quickPurchaseLine('NATH-470 12 ₹47')?.line).toMatchObject({
+    article: '470',
+    name: 'NATH',
+  });
+  expect(quickPurchaseLine('स्टड १०६९ ३० ₹9.45')?.total).toBe(28350);
+  for (const value of [
+    'TIKA 0x12 123',
+    'TIKA 123',
+    'TIKA 4x0 1',
+    'TIKA 2 1.111',
+  ])
+    expect(quickPurchaseLine(value)).toBeUndefined();
+});

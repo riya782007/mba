@@ -82,6 +82,8 @@ describe('dashboard brief', () => {
       ),
     ).toBe(true);
     expect(keepsToFacts('Sales rose 25% this month.', facts)).toBe(false);
+    expect(keepsToFacts('बिक्री २५% बढ़ी।', facts)).toBe(false);
+    expect(keepsToFacts('बिक्री २०% बढ़ी।', facts)).toBe(true);
     expect(rupees(-12345)).toBe('-₹123');
   });
 });

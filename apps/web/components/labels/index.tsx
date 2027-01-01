@@ -40,6 +40,7 @@ import { ExpertHelp } from '../expert-help';
 import { ManualLink } from '../manual-link';
 import { ThemeToggle } from '../theme-toggle';
 import { BatchProof, QueueAlignment, Reprint } from './batch-tools';
+import { BillCrop } from './bill-crop';
 import { type LabelDestination, labelHref } from './destination';
 import { LabelStudio } from './label-studio';
 import { LabelTwin } from './label-twin';
@@ -63,6 +64,9 @@ import {
   summary,
   supplierItems,
 } from './model';
+import { PurchaseProof } from './purchase-proof';
+import { PurchaseSheet } from './purchase-sheet';
+import { goods } from './worksheet';
 
 const tabs = ['purchase', 'queue', 'quick', 'settings'] as const;
 type Tab = (typeof tabs)[number];
@@ -104,6 +108,12 @@ export function Workspace({
     [quickKind, pickKind] = useState('quick'),
     [savedRack, selectRack] = useState(''),
     [consentAsked, askConsent] = useState(false);
+  const [proof, showProof] = useState(false);
+  const [pendingPrices, flagPrices] = useState(false);
+  const [source, stage] = useState<{ file: File; original: string }>();
+  const [sheet, showSheet] = useState(false),
+    [wide, expand] = useState(false),
+    [revision, renew] = useState(0);
   const [selected, selectRow] = useState(0),
     [sound, sounds] = useState(false),
     [reading, readStatus] = useState(false),
@@ -124,6 +134,8 @@ export function Workspace({
   const active = Math.min(selected, data.lines.length - 1);
   const hasData = data.lines.some((l) => Object.values(l).some(Boolean));
   const goTo = (i: number, key: keyof Row = 'name') => {
+    if (sheet && !wide && ['sr', 'colour', 'unit'].includes(key))
+      showSheet(false);
     selectRow(i);
     requestAnimationFrame(() => {
       const cell = document.getElementById('purchase-' + i + '-' + key);
@@ -148,7 +160,10 @@ export function Workspace({
     colourKey = normalize(data.lines[active]?.colour ?? ''),
     lookupKey = JSON.stringify([org, supplierName, articleKey, colourKey]),
     canSearch =
-      !demo && tab === 'purchase' && !!(state?.can.read || state?.can.save);
+      !demo &&
+      !sheet &&
+      tab === 'purchase' &&
+      !!(state?.can.read || state?.can.save);
   useEffect(() => {
     if (!canSearch || !supplierName || !articleKey) return;
     let current = true;
@@ -229,6 +244,7 @@ export function Workspace({
         INVALID_PHOTO: 'badPhoto',
         AI_TIMEOUT: 'aiTimeout',
         AI_ALLOWANCE_EXHAUSTED: 'aiAllowance',
+        AI_DAILY_LIMIT: 'aiDay',
         AI_CONSENT_REQUIRED: 'aiConsent',
       };
       if (
@@ -409,6 +425,10 @@ export function Workspace({
     }
   }
   const reset = () => {
+    stage(undefined);
+    showProof(false);
+    showSheet(false);
+    expand(false);
     setDemo(false);
     if (practice) {
       const url = new URL(window.location.href);
@@ -512,7 +532,7 @@ export function Workspace({
       )}
       <fieldset disabled={busy}>
         {tab === 'purchase' && enabled.purchase && (
-          <div className="billSplit">
+          <div className="billSplit" data-expanded={wide && sheet}>
             <aside>
               <div className="desk-title">
                 <h1 tabIndex={-1} id="bill-photo">
@@ -606,7 +626,7 @@ export function Workspace({
                                   return undefined;
                                 throw e;
                               });
-                          if (ref) edit({ ...data, photo: ref });
+                          if (ref) edit((prev) => ({ ...prev, photo: ref }));
                           const response = await api(
                             ref
                               ? {
@@ -621,7 +641,27 @@ export function Workspace({
                                 },
                           );
                           const bill = fromRead(response, ref, data.rack);
+                          // Keep headers typed before the first reading if the
+                          // photo omits them. A fresh reading of a different
+                          // document must never inherit a previous bill number.
+                          if (!hasData) {
+                            for (const field of [
+                              'supplier',
+                              'date',
+                              'bill',
+                              'tax',
+                              'freight',
+                              'total',
+                            ] as const)
+                              if (!bill[field]) bill[field] = data[field];
+                          }
                           edit(bill);
+                          showSheet(
+                            bill.lines.length > 1 ||
+                              bill.lines.some((l) => !l.name && l.article),
+                          );
+                          expand(false);
+                          renew((r) => r + 1);
                           const first = bill.lines.findIndex(
                             (l) => checkRow(l, state.margin).bad.size > 0,
                           );
@@ -692,10 +732,11 @@ export function Workspace({
                         if (f)
                           void work(async () => {
                             const src = await compress(f);
+                            stage({ file: f, original: src });
                             show(src);
                             playSfx('tap');
                             retain(false);
-                            edit({ ...data, photo: undefined });
+                            edit((prev) => ({ ...prev, photo: undefined }));
                             book(undefined);
                           });
                       }}
@@ -704,16 +745,34 @@ export function Workspace({
 
                   {photo && (
                     <>
-                      <button
-                        className="zoom-photo"
-                        type="button"
-                        onClick={() => {
-                          resize(1);
-                          viewer.current?.showModal();
-                        }}
-                      >
-                        {bi('Enlarge photo', 'फ़ोटो बड़ी करें')}
-                      </button>
+                      <div className="photo-tools">
+                        <button
+                          className="zoom-photo"
+                          type="button"
+                          onClick={() => {
+                            resize(1);
+                            viewer.current?.showModal();
+                          }}
+                        >
+                          {bi('Enlarge photo', 'फ़ोटो बड़ी करें')}
+                        </button>
+                        {source && (
+                          <BillCrop
+                            {...source}
+                            apply={(src) => {
+                              show(src);
+                              retain(false);
+                              edit((prev) => ({ ...prev, photo: undefined }));
+                              say(
+                                bi(
+                                  'Photo ready. Check the frame before reading.',
+                                  'फ़ोटो तैयार है। पढ़ने से पहले जाँचें।',
+                                ),
+                              );
+                            }}
+                          />
+                        )}
+                      </div>
                       <dialog
                         ref={viewer}
                         className="photo-viewer"
@@ -818,7 +877,11 @@ export function Workspace({
                       resume(d);
                       const { expected: rows, ...saved } = d.payload;
                       edit(saved);
+                      showSheet(saved.lines.length > 1);
+                      expand(false);
+                      renew((r) => r + 1);
                       selectRow(0);
+                      stage(undefined);
                       show('');
                       retain(false);
                       count(rows ? String(rows) : '');
@@ -1010,264 +1073,381 @@ export function Workspace({
                   · {duplicates.join(', ')}
                 </p>
               )}
-              <p>{t('protect')}</p>
-              <div className="review-list">
-                {data.lines.map((line, i) => {
-                  const check = checks[i];
-                  const result = review?.lines[i] ?? check?.result;
-                  const problem = !!check?.bad.size && hasData;
-                  const update = (k: string, v: string) =>
-                    edit({
-                      ...data,
-                      lines: data.lines.map((l, j) =>
-                        j === i ? { ...l, [k]: v } : l,
-                      ),
-                    });
-                  const supplier = state.suppliers.find(
-                    (s) => normalize(s.name) === normalize(data.supplier),
-                  );
-                  const matches =
-                    active === i
-                      ? supplierItems(
-                          catalogue?.key === lookupKey && catalogue.stock.length
-                            ? catalogue.stock
-                            : state.stock,
-                          data.supplier,
-                          line,
-                        )
-                      : [];
-                  const prior =
-                    matches.length === 1
-                      ? matches[0]?.pack
-                      : matches.length === 0
-                        ? supplier?.defaults[normalize(line.name)]
-                        : undefined;
-                  return (
-                    <section
-                      key={i}
-                      className="reviewRow"
-                      data-active={active === i}
-                      data-problem={problem}
-                    >
-                      <button
-                        className="row-summary"
-                        type="button"
-                        aria-expanded={active === i}
-                        onClick={() => goTo(i)}
+              <div className="sheet-switch">
+                <button
+                  type="button"
+                  aria-pressed={!sheet}
+                  onClick={() => {
+                    showSheet(false);
+                    expand(false);
+                  }}
+                >
+                  {bi('Details', 'विवरण')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sheet}
+                  onClick={() => showSheet(true)}
+                >
+                  {bi('Worksheet', 'तालिका')}
+                </button>
+                {(can.print || can.design) && (
+                  <button
+                    type="button"
+                    aria-expanded={proof}
+                    onClick={() => showProof(!proof)}
+                  >
+                    {bi('Sticker preview', 'स्टिकर नमूना')} · {cfg.w}×{cfg.h}
+                  </button>
+                )}
+                {sheet ? (
+                  <small>
+                    {bi(
+                      'Check the highlighted cells against the bill.',
+                      'चिह्नित खाने बिल से मिलाएँ।',
+                    )}
+                  </small>
+                ) : (
+                  <small>{t('protect')}</small>
+                )}
+              </div>
+              {proof && (can.print || can.design) && (
+                <PurchaseProof
+                  key={counter + ':' + device.version}
+                  lines={data.lines}
+                  checks={checks}
+                  counter={counter}
+                  shop={shop}
+                  saved={device.profile}
+                  settings={
+                    enabled.settings && !demo
+                      ? () => {
+                          showProof(false);
+                          go('settings');
+                          jumpTo('label-roll');
+                        }
+                      : undefined
+                  }
+                  save={
+                    can.design && !demo
+                      ? (next) =>
+                          void work(() =>
+                            act({
+                              action: 'printer',
+                              counter,
+                              version: device.version,
+                              profile: next,
+                            }),
+                          )
+                      : undefined
+                  }
+                />
+              )}
+              {sheet ? (
+                <PurchaseSheet
+                  key={revision}
+                  lines={data.lines}
+                  supplier={data.supplier}
+                  stock={demo ? [] : state.stock}
+                  checks={checks}
+                  update={(lines) => edit((prev) => ({ ...prev, lines }))}
+                  pending={flagPrices}
+                  adjustExpected={(before, after) =>
+                    count((current) =>
+                      Number(current) === before ? String(after) : current,
+                    )
+                  }
+                  wide={wide}
+                  expand={expand}
+                  details={(i, k) => {
+                    showSheet(false);
+                    expand(false);
+                    goTo(i, k);
+                  }}
+                />
+              ) : (
+                <div className="review-list">
+                  {data.lines.map((line, i) => {
+                    const check = checks[i];
+                    const result = review?.lines[i] ?? check?.result;
+                    const problem = !!check?.bad.size && hasData;
+                    const update = (k: string, v: string) =>
+                      edit({
+                        ...data,
+                        lines: data.lines.map((l, j) =>
+                          j === i ? { ...l, [k]: v } : l,
+                        ),
+                      });
+                    const supplier = state.suppliers.find(
+                      (s) => normalize(s.name) === normalize(data.supplier),
+                    );
+                    const matches =
+                      active === i
+                        ? supplierItems(
+                            catalogue?.key === lookupKey &&
+                              catalogue.stock.length
+                              ? catalogue.stock
+                              : state.stock,
+                            data.supplier,
+                            line,
+                          )
+                        : [];
+                    const prior =
+                      matches.length === 1
+                        ? matches[0]?.pack
+                        : matches.length === 0
+                          ? supplier?.defaults[normalize(line.name)]
+                          : undefined;
+                    return (
+                      <section
+                        key={i}
+                        className="reviewRow"
+                        data-active={active === i}
+                        data-problem={problem}
                       >
-                        <b>{line.sr || String(i + 1).padStart(2, '0')}</b>
-                        <strong>
-                          {line.name || bi('Item details', 'सामान का विवरण')}
-                        </strong>
-                        <span>
-                          {line.quantity && line.cost
-                            ? line.quantity + ' × ₹' + line.cost
-                            : line.article}
-                        </span>
-                        <span>{result ? '₹' + rupees(result.goods) : ''}</span>
-                        <span>
-                          {problem
-                            ? bi('Check', 'जाँचें')
-                            : result
-                              ? bi('Checked', 'जाँचा')
-                              : bi('Edit', 'भरें')}
-                        </span>
-                      </button>
-                      {active === i && (
-                        <div className="row-editor">
-                          <div
-                            className="billGrid"
-                            onKeyDown={(e) => {
-                              if (
-                                e.key !== 'Enter' ||
-                                e.nativeEvent.isComposing ||
-                                !(e.target instanceof HTMLInputElement)
-                              )
-                                return;
-                              e.preventDefault();
-                              const next = i + (e.shiftKey ? -1 : 1);
-                              if (next < 0 || next >= 250) return;
-                              if (next === data.lines.length) {
-                                if (!Object.values(line).some(Boolean)) return;
-                                edit({
-                                  ...data,
-                                  lines: [...data.lines, empty],
-                                });
-                              }
-                              goTo(next, e.target.dataset.key as keyof Row);
-                            }}
-                          >
-                            {fields.map((k) => (
-                              <label key={k}>
-                                {t(k)}
-                                {k === 'unit' ? (
-                                  <select
-                                    id={'purchase-' + i + '-' + k}
-                                    aria-invalid={problem && check?.bad.has(k)}
-                                    value={line[k]}
-                                    onChange={(e) => update(k, e.target.value)}
-                                  >
-                                    <option value="">{t('select')}</option>
-                                    {(
-                                      [
-                                        'piece',
-                                        'packet',
-                                        'dozen',
-                                        'box',
-                                      ] as const
-                                    ).map((u) => (
-                                      <option value={u} key={u}>
-                                        {t(u)}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  <input
-                                    id={'purchase-' + i + '-' + k}
-                                    data-key={k}
-                                    aria-invalid={problem && check?.bad.has(k)}
-                                    value={line[k]}
-                                    inputMode={
-                                      [
-                                        'sr',
-                                        'name',
-                                        'article',
-                                        'colour',
-                                      ].includes(k)
-                                        ? 'text'
-                                        : 'decimal'
-                                    }
-                                    placeholder={
-                                      k === 'stickers'
-                                        ? String(result?.stickers ?? '')
-                                        : k === 'rate'
-                                          ? rupees(result?.rate)
-                                          : k === 'pack' &&
-                                              line.unit === 'dozen'
-                                            ? '12'
-                                            : ''
-                                    }
-                                    onChange={(e) => update(k, e.target.value)}
-                                  />
-                                )}
-                              </label>
-                            ))}
-                            <button
-                              aria-label={t('remove')}
-                              disabled={data.lines.length === 1}
-                              onClick={() => {
-                                edit({
-                                  ...data,
-                                  lines: data.lines.filter((_, j) => i !== j),
-                                });
-                                selectRow(Math.min(i, data.lines.length - 2));
+                        <button
+                          className="row-summary"
+                          type="button"
+                          aria-expanded={active === i}
+                          onClick={() => goTo(i)}
+                        >
+                          <b>{line.sr || String(i + 1).padStart(2, '0')}</b>
+                          <strong>
+                            {line.name ||
+                              (line.article
+                                ? t('article') + ' ' + line.article
+                                : bi('Item details', 'सामान का विवरण'))}
+                          </strong>
+                          <span>
+                            {line.quantity && line.cost
+                              ? line.quantity + ' × ₹' + line.cost
+                              : line.article}
+                          </span>
+                          <span>
+                            {result
+                              ? '₹' + rupees(result.goods)
+                              : goods(line) !== undefined
+                                ? '₹' + rupees(goods(line))
+                                : ''}
+                          </span>
+                          <span>
+                            {problem
+                              ? bi('Check', 'जाँचें')
+                              : result
+                                ? bi('Checked', 'जाँचा')
+                                : bi('Edit', 'भरें')}
+                          </span>
+                        </button>
+                        {active === i && (
+                          <div className="row-editor">
+                            <div
+                              className="billGrid"
+                              onKeyDown={(e) => {
+                                if (
+                                  e.key !== 'Enter' ||
+                                  e.nativeEvent.isComposing ||
+                                  !(e.target instanceof HTMLInputElement)
+                                )
+                                  return;
+                                e.preventDefault();
+                                const next = i + (e.shiftKey ? -1 : 1);
+                                if (next < 0 || next >= 250) return;
+                                if (next === data.lines.length) {
+                                  if (!Object.values(line).some(Boolean))
+                                    return;
+                                  edit({
+                                    ...data,
+                                    lines: [...data.lines, empty],
+                                  });
+                                }
+                                goTo(next, e.target.dataset.key as keyof Row);
                               }}
                             >
-                              ×
-                            </button>
-                          </div>
-                          {problem && check && (
-                            <p className="row-warning">
-                              {bi('Check', 'जाँचें')} ·{' '}
-                              {[...check.bad].map((k) => t(k)).join(' · ')}
-                            </p>
-                          )}
-                          {matches.length > 0 && (
-                            <div className="match-strip">
-                              <small>
-                                {bi(
-                                  'Previous purchases · verify before reusing',
-                                  'पिछली खरीद · मिलाकर चुनें',
-                                )}
-                              </small>
-                              {matches.map((item) => (
-                                <button
-                                  key={item.sku}
-                                  type="button"
-                                  onClick={() =>
-                                    edit({
-                                      ...data,
-                                      lines: data.lines.map((l, j) =>
-                                        i !== j
-                                          ? l
-                                          : {
-                                              ...l,
-                                              name: item.name,
-                                              article:
-                                                item.article ?? l.article,
-                                              colour: item.colour ?? l.colour,
-                                            },
-                                      ),
-                                    })
-                                  }
-                                >
-                                  {item.sku} · {item.name} · {item.article}{' '}
-                                  {item.colour} · {item.rack}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          <div className="match-strip">
-                            {check &&
-                              (['cost', 'quantity'] as const).map(
-                                (k) =>
-                                  check.hints[k] && (
-                                    <button
-                                      key={k}
-                                      onClick={() =>
-                                        update(k, check.hints[k] ?? '')
+                              {fields.map((k) => (
+                                <label key={k}>
+                                  {t(k)}
+                                  {k === 'unit' ? (
+                                    <select
+                                      id={'purchase-' + i + '-' + k}
+                                      aria-invalid={
+                                        problem && check?.bad.has(k)
+                                      }
+                                      value={line[k]}
+                                      onChange={(e) =>
+                                        update(k, e.target.value)
                                       }
                                     >
-                                      {bi('From line total', 'राशि से')} · {t(k)}{' '}
-                                      {check.hints[k]}
-                                    </button>
-                                  ),
-                              )}
-                            {nameMatches(
-                              state.stock.map((p) => p.name),
-                              line.name,
-                            )
-                              .filter((n) => n !== line.name)
-                              .map((n) => (
-                                <button
-                                  key={n}
-                                  onClick={() => update('name', n)}
-                                >
-                                  {n}
-                                </button>
+                                      <option value="">{t('select')}</option>
+                                      {(
+                                        [
+                                          'piece',
+                                          'packet',
+                                          'dozen',
+                                          'box',
+                                        ] as const
+                                      ).map((u) => (
+                                        <option value={u} key={u}>
+                                          {t(u)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <input
+                                      id={'purchase-' + i + '-' + k}
+                                      data-key={k}
+                                      aria-invalid={
+                                        problem && check?.bad.has(k)
+                                      }
+                                      value={line[k]}
+                                      inputMode={
+                                        [
+                                          'sr',
+                                          'name',
+                                          'article',
+                                          'colour',
+                                        ].includes(k)
+                                          ? 'text'
+                                          : 'decimal'
+                                      }
+                                      placeholder={
+                                        k === 'stickers'
+                                          ? String(result?.stickers ?? '')
+                                          : k === 'rate'
+                                            ? rupees(result?.rate)
+                                            : k === 'pack' &&
+                                                line.unit === 'dozen'
+                                              ? '12'
+                                              : ''
+                                      }
+                                      onChange={(e) =>
+                                        update(k, e.target.value)
+                                      }
+                                    />
+                                  )}
+                                </label>
                               ))}
-                            {i > 0 && !line.name && data.lines[i - 1]?.name && (
                               <button
-                                onClick={() =>
-                                  update('name', data.lines[i - 1]?.name ?? '')
-                                }
+                                aria-label={t('remove')}
+                                disabled={data.lines.length === 1}
+                                onClick={() => {
+                                  edit({
+                                    ...data,
+                                    lines: data.lines.filter((_, j) => i !== j),
+                                  });
+                                  selectRow(Math.min(i, data.lines.length - 2));
+                                }}
                               >
-                                {bi('Same item as above', 'ऊपर वाला सामान')}
+                                ×
+                              </button>
+                            </div>
+                            {problem && check && (
+                              <p className="row-warning">
+                                {bi('Check', 'जाँचें')} ·{' '}
+                                {[...check.bad].map((k) => t(k)).join(' · ')}
+                              </p>
+                            )}
+                            {matches.length > 0 && (
+                              <div className="match-strip">
+                                <small>
+                                  {bi(
+                                    'Previous purchases · verify before reusing',
+                                    'पिछली खरीद · मिलाकर चुनें',
+                                  )}
+                                </small>
+                                {matches.map((item) => (
+                                  <button
+                                    key={item.sku}
+                                    type="button"
+                                    onClick={() =>
+                                      edit({
+                                        ...data,
+                                        lines: data.lines.map((l, j) =>
+                                          i !== j
+                                            ? l
+                                            : {
+                                                ...l,
+                                                name: item.name,
+                                                article:
+                                                  item.article ?? l.article,
+                                                colour: item.colour ?? l.colour,
+                                              },
+                                        ),
+                                      })
+                                    }
+                                  >
+                                    {item.sku} · {item.name} · {item.article}{' '}
+                                    {item.colour} · {item.rack}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <div className="match-strip">
+                              {check &&
+                                (['cost', 'quantity'] as const).map(
+                                  (k) =>
+                                    check.hints[k] && (
+                                      <button
+                                        key={k}
+                                        onClick={() =>
+                                          update(k, check.hints[k] ?? '')
+                                        }
+                                      >
+                                        {bi('From line total', 'राशि से')} ·{' '}
+                                        {t(k)} {check.hints[k]}
+                                      </button>
+                                    ),
+                                )}
+                              {nameMatches(
+                                state.stock.map((p) => p.name),
+                                line.name,
+                              )
+                                .filter((n) => n !== line.name)
+                                .map((n) => (
+                                  <button
+                                    key={n}
+                                    onClick={() => update('name', n)}
+                                  >
+                                    {n}
+                                  </button>
+                                ))}
+                              {i > 0 &&
+                                !line.name &&
+                                data.lines[i - 1]?.name && (
+                                  <button
+                                    onClick={() =>
+                                      update(
+                                        'name',
+                                        data.lines[i - 1]?.name ?? '',
+                                      )
+                                    }
+                                  >
+                                    {bi('Same item as above', 'ऊपर वाला सामान')}
+                                  </button>
+                                )}
+                            </div>
+                            {typeof prior === 'number' && !line.pack && (
+                              <button
+                                onClick={() => update('pack', String(prior))}
+                              >
+                                {t('pack')} · {prior}
                               </button>
                             )}
+                            {result && (
+                              <p>
+                                {result.pieces} {t('pieces')} · ₹
+                                {rupees(result.unitCost)} / {t('piece')} ·{' '}
+                                {t(result.calculated ? 'auto' : 'explicit')} ₹
+                                {rupees(result.rate)} · {result.stickers}{' '}
+                                {t('stickers')} {result.mismatch && '⚠'}
+                              </p>
+                            )}
                           </div>
-                          {typeof prior === 'number' && !line.pack && (
-                            <button
-                              onClick={() => update('pack', String(prior))}
-                            >
-                              {t('pack')} · {prior}
-                            </button>
-                          )}
-                          {result && (
-                            <p>
-                              {result.pieces} {t('pieces')} · ₹
-                              {rupees(result.unitCost)} / {t('piece')} ·{' '}
-                              {t(result.calculated ? 'auto' : 'explicit')} ₹
-                              {rupees(result.rate)} · {result.stickers}{' '}
-                              {t('stickers')} {result.mismatch && '⚠'}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </section>
-                  );
-                })}
-              </div>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
               <div className="flexLine">
                 <button
                   disabled={data.lines.length >= 250}
@@ -1419,6 +1599,14 @@ export function Workspace({
                   )}
                 </small>
               )}
+              {sheet && pendingPrices && (
+                <small role="status">
+                  {bi(
+                    'Apply or clear the preview prices before saving.',
+                    'सेव करने से पहले दाम लागू करें या पूर्वावलोकन हटाएँ।',
+                  )}
+                </small>
+              )}
               <div className="flexLine purchase-actions">
                 <div className="purchase-check">
                   {hasData && issues.length ? (
@@ -1476,6 +1664,7 @@ export function Workspace({
                     className="strong"
                     type="button"
                     disabled={
+                      (sheet && pendingPrices) ||
                       !review?.input ||
                       review.mismatch ||
                       data.lines.length !== 4 ||
@@ -1497,6 +1686,7 @@ export function Workspace({
                     <button
                       className="strong"
                       disabled={
+                        (sheet && pendingPrices) ||
                         !review?.input ||
                         review.mismatch ||
                         review.stickers > 5000 ||
@@ -1668,13 +1858,14 @@ export function Workspace({
                     ) : (
                       <Reprint
                         job={job}
-                        onQueue={(recovered) =>
+                        onQueue={(recovered, rowStart) =>
                           void work(() =>
                             act({
                               action: 'reprint',
                               id: job.id,
                               counter,
                               recovered,
+                              rowStart,
                             }),
                           )
                         }

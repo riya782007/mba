@@ -10461,6 +10461,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 5000
+              },
+              "rowStart": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4999
               }
             },
             "required": [

@@ -22,6 +22,8 @@ import { sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { v7 } from 'uuid';
 
+import { finishAttempt, reserveAttempt } from './ai-meter';
+export { paidAllowance } from './ai-meter';
 import { AccountProblem } from './errors';
 import type { Shop } from './purchases';
 import { audit } from './shop';
@@ -122,14 +124,6 @@ export function parseAiJson(text: string | null | undefined): unknown {
     return null;
   }
 }
-export function paidAllowance(configLimit: number) {
-  const serverCap = Math.max(
-    1,
-    Math.min(10000, Number(process.env.AI_PAID_MONTHLY_LIMIT ?? 300) || 300),
-  );
-  return configLimit > 0 ? Math.min(configLimit, serverCap) : serverCap;
-}
-
 export function failureReason(error: unknown) {
   if (error instanceof ProviderFailure) return error.reason;
   if (!(error instanceof AiError)) return 'network_error';
@@ -152,26 +146,9 @@ async function reserve(s: Shop, p: Vision, model: string) {
   consent(s);
   if (p !== 'bedrock' && !s.config.externalProcessing)
     return fail('AI_CONSENT_REQUIRED', 403);
-  const { org, user, tx } = s;
-  const period = (
-    await tx.execute<{ trial: boolean; used: number }>(sql`
- with entitlement as (select source,starts_at from shop_entitlement where feature='ai_labels' and revoked_at is null and starts_at<=now() and ends_at>now() order by (source='trial'),starts_at limit 1)
- select source='trial' as trial,(select count(*)::int from ai_call where created_at>=case when source='trial' then starts_at else date_trunc('month',now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' end) as used from entitlement`)
-  ).rows[0];
-  if (
-    !period ||
-    period.used >= (period.trial ? 30 : paidAllowance(s.config.paidLimit))
-  )
-    return fail('AI_ALLOWANCE_EXHAUSTED', 429);
-  const id = v7();
-  await tx.execute(
-    sql`insert into ai_call(id,org_id,created_by,provider,model,status)values(${id},${org},${user},${p},${model},'pending')`,
-  );
-  await tx.execute(
-    sql`insert into usage_event(id,org_id,created_by,metric,units,provider)values(${id},${org},${user},'ai',1,${p})`,
-  );
-  return id;
+  return reserveAttempt(s, p, model, 'ai_labels', s.config.paidLimit);
 }
+
 async function vision(
   run: Run,
   image: Buffer,
@@ -198,7 +175,7 @@ async function vision(
   let accepted: Vision | undefined;
   let stop = false;
   let attempts = 0;
-  const send = async (a: Attempt) => {
+  const sendOnce = async (a: Attempt) => {
     // Route to a backup only if the first pass failed. Never distribute
     // the draft or detail strips to more services after one reader worked.
     if (stop || (accepted && a.provider !== accepted) || attempts >= 7)
@@ -240,28 +217,46 @@ async function vision(
       if (ok) accepted = a.provider;
       reasons[a.provider] = ok ? undefined : 'unreadable_reply';
     } catch (error) {
+      if (error instanceof ProviderFailure) tokens = error.tokens;
       reasons[a.provider] = attemptSignal.aborted
         ? 'timed_out'
         : failureReason(error);
       if (reasons[a.provider] === 'blocked') stop = true;
     }
-    const ms = Date.now() - start,
-      cost =
-        cfg.price === null || !tokens
-          ? null
-          : Number((BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n);
-    await run(async ({ tx }) => {
-      await tx.execute(
-        sql`update ai_call set status=${ok ? 'ok' : 'failed:' + (reasons[a.provider] ?? 'unknown')},tokens=${tokens},ms=${ms},cost_paise=${cost} where id=${id}`,
-      );
-      await tx.execute(
-        sql`update usage_event set cost_paise=${cost} where id=${id}`,
-      );
-    });
+    await run(({ tx }) =>
+      finishAttempt(
+        tx,
+        id,
+        ok ? 'ok' : 'failed:' + (reasons[a.provider] ?? 'unknown'),
+        tokens,
+        start,
+        cfg.price,
+      ),
+    );
     if (signal.aborted) return fail('AI_TIMEOUT', 504);
     return ok ? body : null;
   };
-  if (!enabled.length) return fail('AI_UNAVAILABLE');
+  const send = async (a: Attempt) => {
+    const prior = attempts;
+    const reply = await sendOnce(a);
+    if (
+      !test &&
+      !reply &&
+      attempts > prior &&
+      reasons[a.provider] === 'unreadable_reply' &&
+      !signal.aborted &&
+      attempts < 7
+    ) {
+      reasons[a.provider] = undefined;
+      return sendOnce({
+        ...a,
+        prompt:
+          a.prompt +
+          '\nInvalid bill JSON. Return the specified object with nonempty lines, integer paise and null for unreadable values.',
+      });
+    }
+    return reply;
+  };
   const data = image.toString('base64');
   if (test) {
     const result = await probe(enabled, send, data);
@@ -473,53 +468,60 @@ export async function lookLabel(
     fail('INVALID_PHOTO', 422),
   );
   const data = image.toString('base64');
-  const signal = AbortSignal.timeout(
-    boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000) * 2,
-  );
+  const timeout = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000);
+  const deadline = AbortSignal.timeout(Math.min(75000, timeout * 2));
   for (const provider of readers) {
     const cfg = configuration(provider, readers);
-    if (!cfg) continue;
-    const id = await run((s) => reserve(s, provider, cfg.model));
-    const start = Date.now();
-    let tokens = 0,
-      why = 'unknown',
-      look: ReturnType<typeof labelLook.parse> | null = null;
-    try {
-      const result =
-        provider === 'bedrock'
-          ? await invokeBedrockVision({
-              imageBase64: data,
-              prompt: LABEL_LOOK_PROMPT,
-              signal,
-            })
-          : await invokeShopAi(provider, {
-              prompt: LABEL_LOOK_PROMPT,
-              images: [data],
-              signal,
-              maxTokens: 2000,
-            });
-      tokens = result.tokens;
-      const parsed = labelLook.safeParse(parseAiJson(result.text));
-      look = parsed.success ? parsed.data : null;
-      if (!look) why = 'unreadable_reply';
-    } catch (error) {
-      look = null;
-      why = signal.aborted ? 'timed_out' : failureReason(error);
+    if (!cfg || deadline.aborted) continue;
+    for (let retry = 0; retry < 2 && !deadline.aborted; retry++) {
+      const signal = AbortSignal.any([deadline, AbortSignal.timeout(timeout)]);
+      const prompt =
+        LABEL_LOOK_PROMPT +
+        (retry
+          ? '\nInvalid JSON or blank tag. Return the specified object with readable fields or an identifiable code. Never guess.'
+          : '');
+      const id = await run((s) => reserve(s, provider, cfg.model));
+      const start = Date.now();
+      let tokens = 0,
+        why = 'unknown',
+        look: ReturnType<typeof labelLook.parse> | null = null;
+      try {
+        const result =
+          provider === 'bedrock'
+            ? await invokeBedrockVision({
+                imageBase64: data,
+                prompt,
+                signal,
+              })
+            : await invokeShopAi(provider, {
+                prompt,
+                images: [data],
+                signal,
+                maxTokens: 2000,
+              });
+        tokens = result.tokens;
+        const parsed = labelLook.safeParse(parseAiJson(result.text));
+        look = parsed.success ? parsed.data : null;
+        if (!look) why = 'unreadable_reply';
+      } catch (error) {
+        if (error instanceof ProviderFailure) tokens = error.tokens;
+        look = null;
+        why = signal.aborted ? 'timed_out' : failureReason(error);
+      }
+      await run(({ tx }) =>
+        finishAttempt(
+          tx,
+          id,
+          look ? 'ok' : 'failed:' + why,
+          tokens,
+          start,
+          cfg.price,
+        ),
+      );
+      if (look) return { look, codes: x.codes };
+      if (why === 'blocked') return fail('AI_READER_UNREADABLE', 422);
+      if (why !== 'unreadable_reply') break;
     }
-    const cost =
-      cfg.price === null || !tokens
-        ? null
-        : Number((BigInt(tokens) * BigInt(cfg.price) + 999999n) / 1000000n);
-    await run(async ({ tx }) => {
-      await tx.execute(
-        sql`update ai_call set status=${look ? 'ok' : 'failed:' + why},tokens=${tokens},ms=${Date.now() - start},cost_paise=${cost} where id=${id}`,
-      );
-      await tx.execute(
-        sql`update usage_event set cost_paise=${cost} where id=${id}`,
-      );
-    });
-    if (look) return { look, codes: x.codes };
-    if (signal.aborted) break;
   }
   return fail('AI_READER_UNREADABLE', 422);
 }

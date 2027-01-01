@@ -13,6 +13,10 @@ Open **Manage account → Shop manual**. Choose the shop if your account has mor
 
 A new 14-day trial starts on shop creation after sign-up. It covers all five sections for an owner. Staff permissions may be narrower. The practice bill never adds a rack, draft or purchase and never prints. Exit practice before loading a real document.
 
+## Enter a supplier bill
+
+See the [worksheet guide](purchase-worksheet.md) for photo review, fast entry without a reader, pack sizes, design splits and individual reprints.
+
 ## First physical test
 
 Measure one label, the gap and the whole row. In Labels → Settings select the counter, printer resolution, code, size and columns. Print a calibration row at actual size, with browser margins and headers off. Fix paper size in the driver first if the ruler is wrong. Correct a uniform shift using the alignment controls. Check sensor and pitch if the error grows each row. Scan the first and last columns and row ten. Pause on any incorrect item, pack or price.

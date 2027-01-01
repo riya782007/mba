@@ -2605,6 +2605,12 @@ describe('authenticated account API', () => {
     const outbound = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [{ message: { content: '{"lines":[]}' } }],
+          usage: { total_tokens: 37 },
+        }),
+      )
       .mockImplementation(async () => answer());
     try {
       for (const [k, v] of Object.entries({
@@ -2652,6 +2658,7 @@ describe('authenticated account API', () => {
         'generativelanguage.googleapis.com',
         'api.deepseek.com',
         'api.deepseek.com',
+        'api.deepseek.com',
       ]);
       const calls = await db.withTenant(
         { orgId: shop, userId: actor.id },
@@ -2666,6 +2673,11 @@ describe('authenticated account API', () => {
         {
           status: expect.stringMatching(/^failed:[a-z_]+$/),
           provider: 'gemini',
+        },
+        {
+          status: 'failed:unreadable_reply',
+          provider: 'deepseek',
+          tokens: '37',
         },
         { status: 'ok', provider: 'deepseek', tokens: '432', cost_paise: null },
         { status: 'ok', provider: 'deepseek' },
@@ -2753,6 +2765,12 @@ describe('authenticated account API', () => {
       }))
         vi.stubEnv(k, v);
       vi.stubGlobal('fetch', outbound);
+      outbound.mockResolvedValueOnce(
+        Response.json({
+          choices: [{ message: { content: '{}' } }],
+          usage: { total_tokens: 33 },
+        }),
+      );
       const ask = { action: 'look', data, codes: ['KN-2041|36000'] };
       expect((await request(ask)).statusCode).toBe(403);
       expect(outbound).not.toHaveBeenCalled();
@@ -2782,13 +2800,21 @@ describe('authenticated account API', () => {
         },
         codes: ['KN-2041|36000'],
       });
-      expect(outbound).toHaveBeenCalledOnce();
+      expect(outbound).toHaveBeenCalledTimes(2);
+      expect(outbound.mock.calls[0]?.[0]).toEqual(outbound.mock.calls[1]?.[0]);
       const calls = await db.withTenant(
         { orgId: shop, userId: actor.id },
         async (tx) =>
-          (await tx.execute(sql`select status,tokens from ai_call`)).rows,
+          (
+            await tx.execute(
+              sql`select a.status,a.tokens from ai_call a join usage_event u on u.id=a.id order by a.tokens`,
+            )
+          ).rows,
       );
-      expect(calls).toMatchObject([{ status: 'ok', tokens: '210' }]);
+      expect(calls).toMatchObject([
+        { status: 'failed:unreadable_reply', tokens: '33' },
+        { status: 'ok', tokens: '210' },
+      ]);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
@@ -6303,15 +6329,32 @@ describe('authenticated account API', () => {
           );
         });
       }
+      model
+        .mockResolvedValueOnce(reply('wrong schema'))
+        .mockResolvedValueOnce(reply('["margin"]'));
+      expect(await ok(ask)).toMatchObject({
+        by: 'bedrock',
+        answer: [facts.find((f) => f.key === 'margin')],
+      });
+      const attempts = await db.withTenant(
+        { orgId: shop, userId: me.id },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select count(*)::int n,count(*) filter(where a.status like 'failed:%')::int failures from ai_call a join usage_event u on u.id=a.id where u.metric='ai_brief' and a.provider=u.provider and a.tokens is not null and length(a.model)>0`,
+            )
+          ).rows,
+      );
+      expect(attempts).toEqual([{ n: 7, failures: 3 }]);
       // An unanswered request consumes the last slot for the shop.
       await db.withTenant({ orgId: shop, userId: me.id }, async (tx) => {
         await tx.execute(sql`insert into usage_event(id,org_id,created_by,metric,units,provider)
-         select gen_random_uuid(),${shop},${me.id},'ai_brief',1,'bedrock' from generate_series(1,34)`);
+         select gen_random_uuid(),${shop},${me.id},'ai_brief',1,'bedrock' from generate_series(1,32)`);
       });
       model.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'));
       expect(await ok(ask)).toMatchObject({ problem: 'AI_UNAVAILABLE' });
       expect(await ok(ask)).toMatchObject({ problem: 'AI_DAILY_LIMIT' });
-      expect(model).toHaveBeenCalledTimes(5);
+      expect(model).toHaveBeenCalledTimes(7);
     } finally {
       model.mockRestore();
       vi.stubEnv('AI_PROVIDER', 'fake');
@@ -10843,12 +10886,18 @@ describe('authenticated account API', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'synthetic-reader-key-1');
     vi.stubEnv('GEMINI_API_KEY', 'synthetic-reader-key-2');
     const outbound = vi.fn(async (url: string | URL | Request) =>
-      String(url).includes('deepseek')
+      String(url) === 'https://api.deepseek.com/models'
         ? Response.json({
-            choices: [{ message: { content: '{"ok":true}' } }],
-            usage: { total_tokens: 12 },
+            data: [
+              { id: 'deepseek-flash', input_modalities: ['text', 'image'] },
+            ],
           })
-        : new Response(null, { status: 404 }),
+        : String(url).includes('deepseek')
+          ? Response.json({
+              choices: [{ message: { content: '{"ok":true}' } }],
+              usage: { total_tokens: 12 },
+            })
+          : new Response(null, { status: 404 }),
     );
     vi.stubGlobal('fetch', outbound);
     try {
@@ -10889,6 +10938,13 @@ describe('authenticated account API', () => {
         })),
       );
       expect(rows[0]).toMatchObject({ tokens: '12' });
+      const again = await app.inject({
+        method: 'GET',
+        url: '/v1/jobs/ai-health',
+        headers: { authorization: 'Bearer synthetic-cron-secret-0123456789' },
+      });
+      expect(again.json()).toEqual({ checked: [] });
+      expect(outbound).toHaveBeenCalledTimes(checked.length + 1);
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

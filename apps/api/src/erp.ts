@@ -796,7 +796,7 @@ export class Erp {
     if (platformId().toLowerCase() === org.toLowerCase())
       return fail('FORBIDDEN', 403);
     try {
-      return await this.db.withTenant(
+      const response = await this.db.withTenant(
         { userId: user, orgId: org },
         async (tx) => {
           const role = (
@@ -845,6 +845,11 @@ export class Erp {
           return result;
         },
       );
+      if (response instanceof briefRules.PendingBrief)
+        return await response.finish((fn) =>
+          this.db.withTenant({ userId: user, orgId: org }, fn),
+        );
+      return response;
     } catch (e) {
       if (e instanceof AccountProblem) throw e;
       const cause = e instanceof Error ? e.cause : null;

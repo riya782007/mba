@@ -75,3 +75,21 @@ it('keeps expected row count in incomplete drafts and bounds it to the bill limi
   for (const expected of [-1, 251, 1.5])
     expect(draftPayload.safeParse({ ...data, expected }).success).toBe(false);
 });
+
+it('groups saved full and last packet stickers for a single line reprint', async () => {
+  const { purchasePrintRows } = await import('../src/purchase-labels');
+  const { blankProduct } = await import('../src/products');
+  const a = {
+    p: { ...blankProduct(), id: 'a' },
+    line: '02',
+    qtyOnLabel: 6,
+    copies: 7,
+  };
+  const odd = { ...a, qtyOnLabel: 5, copies: 1 };
+  const b = { ...a, p: { ...a.p, id: 'b' } };
+  expect(purchasePrintRows([a, odd, b])).toEqual([
+    { first: 0, copies: 8, runs: [a, odd] },
+    { first: 2, copies: 7, runs: [b] },
+  ]);
+  expect(purchasePrintRows([{ ...a, tag: 'CARTON|1' }])).toEqual([]);
+});

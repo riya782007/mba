@@ -8,6 +8,7 @@ vi.mock('@vercel/oidc', () => ({
 
 import {
   candidates,
+  checkDeepseekModel,
   externalConfig,
   externalOrder,
   invokeShopAi,
@@ -40,6 +41,64 @@ describe('Automatic AI adapters (offline)', () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
+  it('counts a truncated Gemini reply and never returns hidden thinking', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            finishReason: 'MAX_TOKENS',
+            content: { parts: [{ thought: true, text: 'hidden' }] },
+          },
+        ],
+        usageMetadata: { totalTokenCount: 256 },
+      }),
+    );
+    await expect(
+      invokeShopAi('gemini', { ...input, maxTokens: 256 }),
+    ).rejects.toMatchObject({ reason: 'unreadable_reply', tokens: 256 });
+    expect(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body)).toContain(
+      '"thinkingLevel":"MINIMAL"',
+    );
+  });
+  it.each([
+    [401, 'key_rejected'],
+    [402, 'credit_exhausted'],
+    [403, 'access_denied'],
+    [429, 'busy'],
+  ] as const)(
+    'separates DeepSeek discovery errors (%d) without sending a photo',
+    async (status, reason) => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status }));
+      await expect(checkDeepseekModel(input.signal)).rejects.toMatchObject({
+        reason,
+        status,
+      });
+      const request = vi.mocked(fetch).mock.calls[0];
+      expect(request?.[0]).toBe('https://api.deepseek.com/models');
+      expect(request?.[1]?.body).toBeUndefined();
+      expect(request?.[1]?.redirect).toBe('error');
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+  it('does not mistake a text-only model for photo support', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({
+        data: [{ id: 'deepseek-flash', input_modalities: ['text'] }],
+      }),
+    );
+    await expect(checkDeepseekModel(input.signal)).rejects.toMatchObject({
+      reason: 'image_unsupported',
+    });
+  });
+  it('does not transmit a pasted mask or a tracking ID', async () => {
+    for (const value of ['masked********example', 'tracking...example']) {
+      vi.stubEnv('DEEPSEEK_API_KEY', value);
+      await expect(invokeShopAi('deepseek', input)).rejects.toMatchObject({
+        reason: 'key_format',
+      });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it('treats the empty Vercel slot as disabled, keeps existing shops on AWS, and never sends credentials to the UI', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'DISABLED_UNTIL_OWNER_ADDS_KEY');
     expect(availableReaders()).toEqual([
@@ -71,7 +130,7 @@ describe('Automatic AI adapters (offline)', () => {
     expect(candidates('bill')[0]).toBe('gemini');
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 429 }));
     await expect(invokeShopAi('gemini', input)).rejects.toMatchObject({
-      reason: 'out_of_credit_or_busy',
+      reason: 'busy',
     });
     expect(candidates('bill')).not.toContain('gemini');
     expect(candidates('bill', Date.now() + 61000)[0]).toBe('gemini');
@@ -142,9 +201,11 @@ describe('Automatic AI adapters (offline)', () => {
   });
   it.each([
     [401, 'key_rejected'],
-    [402, 'out_of_credit_or_busy'],
+    [402, 'credit_exhausted'],
+    [403, 'access_denied'],
+    [408, 'timed_out'],
     [404, 'model_not_found'],
-    [429, 'out_of_credit_or_busy'],
+    [429, 'busy'],
     [503, 'provider_down'],
   ] as const)(
     'cleans HTTP %d errors without a retry',
@@ -219,7 +280,7 @@ describe('Automatic AI adapters (offline)', () => {
     // Credit used up or billing closed: Google refuses, the shop moves on.
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 403 }));
     await expect(invokeShopAi('vertex', input)).rejects.toMatchObject({
-      reason: 'key_rejected',
+      reason: 'access_denied',
     });
     expect(candidates('bill')[0]).toBe('deepseek');
     vi.stubEnv('VERTEX_CREDENTIALS', '{"type":"service_account"}');

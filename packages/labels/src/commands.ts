@@ -337,6 +337,7 @@ export const labelCommand = z.discriminatedUnion('action', [
     id,
     counter,
     recovered: z.int().min(0).max(5000).optional(),
+    rowStart: z.int().min(0).max(4999).optional(),
   }),
   z.strictObject({
     ...action('quick'),

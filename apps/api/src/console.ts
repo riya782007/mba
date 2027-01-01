@@ -43,6 +43,7 @@ import {
   AccountGuard,
   type AccountRequest,
 } from './account-routes';
+import { finishAttempt, startAttempt } from './ai-meter';
 import * as whatsappInbox from './erp-whatsapp-inbox';
 import { AccountProblem, ZodValidationPipe } from './errors';
 import { duePauses, ownerPrepare } from './plan-owner';
@@ -65,6 +66,7 @@ import {
 } from './shop';
 import {
   candidates,
+  checkDeepseekModel,
   externalConfig,
   invokeShopAi,
   ProviderFailure,
@@ -381,28 +383,70 @@ export class PlanJobs {
     const scope = { orgId: platform, userId: platform };
     const checked: { provider: string; status: string; ms: number }[] = [];
     for (const provider of candidates('bill').slice(0, 2)) {
-      const model = externalConfig(provider)?.model ?? 'unknown';
+      const cfg = externalConfig(provider);
+      if (!cfg) continue;
+      // A repeated cron delivery should not spend twice. Record the reservation
+      // before the request, including when a provider never returns.
+      const id = await this.db
+        .withTenant(scope, async (tx) => {
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${platform}::uuid::text,421))`,
+          );
+          const result = await tx.execute(
+            sql`select 1 from usage_event where metric='ai_health' and provider=${provider} and created_at>=date_trunc('day',now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' limit 1`,
+          );
+          if (result.rows.length) return null;
+          return startAttempt(
+            tx,
+            platform,
+            null,
+            provider,
+            cfg.model,
+            'ai_health',
+          );
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof AccountProblem &&
+            error.problemCode === 'AI_DAILY_LIMIT'
+          )
+            return null;
+          throw error;
+        });
+      if (!id) continue;
       const start = Date.now();
       let status = 'ok',
         tokens = 0;
       try {
+        const signal = AbortSignal.timeout(20000);
+        if (provider === 'deepseek') await checkDeepseekModel(signal);
         const r = await invokeShopAi(provider, {
           prompt: 'Reply with exactly this JSON and nothing else: {"ok":true}',
           maxTokens: 256,
-          signal: AbortSignal.timeout(20000),
+          signal,
         });
         tokens = r.tokens;
-        if (!/"ok"\s*:\s*true/.test(r.text)) status = 'failed:wrong_answer';
+        let answer: unknown;
+        try {
+          answer = JSON.parse(r.text);
+        } catch {
+          answer = null;
+        }
+        if (!z.strictObject({ ok: z.literal(true) }).safeParse(answer).success)
+          status = 'failed:wrong_answer';
       } catch (error) {
+        if (error instanceof ProviderFailure) tokens = error.tokens;
         status =
           'failed:' +
-          (error instanceof ProviderFailure ? error.reason : 'timed_out');
+          (error instanceof ProviderFailure
+            ? error.reason
+            : error instanceof Error && error.name === 'TimeoutError'
+              ? 'timed_out'
+              : 'network_error');
       }
       const ms = Date.now() - start;
       await this.db.withTenant(scope, (tx) =>
-        tx.execute(
-          sql`insert into ai_call(id,org_id,provider,model,status,tokens,ms)values(${v7()},${platform},${provider},${model},${'health:' + status},${tokens},${ms})`,
-        ),
+        finishAttempt(tx, id, 'health:' + status, tokens, start, cfg.price),
       );
       checked.push({ provider, status, ms });
     }
