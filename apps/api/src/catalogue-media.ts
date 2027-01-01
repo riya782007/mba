@@ -32,6 +32,16 @@ export const catalogueStorage = {
   sign: (key: string) =>
     getSignedUrl(client, new GetObjectCommand(object(key)), { expiresIn: 120 }),
 };
+/** A catalogue photo's large copy, for the AI product writer. */
+export async function readCataloguePhoto(org: string, key: string) {
+  if (!key.startsWith('org/' + org.toLowerCase() + '/catalogue/'))
+    return fail('FORBIDDEN', 403);
+  const found = await client
+    .send(new GetObjectCommand(object(key + '.webp')))
+    .catch(() => fail('STORAGE_UNAVAILABLE', 503));
+  if (!found.Body) return fail('STORAGE_UNAVAILABLE', 503);
+  return Buffer.from(await found.Body.transformToByteArray());
+}
 export function thumbnail(org: string, key: string, large = false) {
   if (!key.startsWith('org/' + org.toLowerCase() + '/catalogue/'))
     return fail('FORBIDDEN', 403);

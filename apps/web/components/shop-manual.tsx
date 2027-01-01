@@ -231,6 +231,19 @@ const chapters: Record<Topic, Chapter[]> = {
   ],
   catalogue_stock: [
     {
+      title: ['Write a product page with AI', 'AI से प्रोडक्ट पेज लिखें'],
+      steps: [
+        [
+          'Open an item with a photo in Catalogue, open Edit designs and choose ✨ Write with AI. It writes a title, a one-line description and search words from the photo and your details. It needs photo reading turned on in Labels → Settings and counts toward your AI allowance.',
+          'कैटलॉग में फ़ोटो वाला आइटम खोलें, डिज़ाइन बदलें खोलें और ✨ AI से लिखें चुनें। यह फ़ोटो और आपकी जानकारी से नाम, एक लाइन का विवरण और खोज शब्द लिखता है। इसके लिए लेबल → सेटिंग में फ़ोटो पढ़ना चालू हो, और यह आपकी AI सीमा में गिना जाता है।',
+        ],
+        [
+          'Check every word: it never claims real gold, silver or purity unless your details say so, but you know the piece best. Change anything, then Save. Nothing changes until you save.',
+          'हर शब्द जाँचें: जब तक आपकी जानकारी में न हो यह असली सोना, चाँदी या शुद्धता नहीं लिखता, पर पीस आप सबसे अच्छा जानते हैं। जो चाहें बदलें, फिर सेव करें। सेव करने तक कुछ नहीं बदलता।',
+        ],
+      ],
+    },
+    {
       title: [
         'List items by scanning their own sticker',
         'आइटम के अपने स्टिकर से लिस्ट करें',

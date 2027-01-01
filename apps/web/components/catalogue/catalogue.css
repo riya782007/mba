@@ -505,3 +505,22 @@
 .settle p {
   margin: 0;
 }
+/* AI product page: a draft the trader checks before saving. */
+.cat .ai-write {
+  display: grid;
+  gap: 0.35em;
+  margin-block: 0.7em;
+  padding: 0.7em;
+  border: 1px dashed var(--line);
+  border-radius: 0.5em;
+}
+.cat .ai-write button {
+  justify-self: start;
+}
+.cat .ai-write small {
+  color: var(--muted);
+}
+.cat .ai-write p {
+  margin: 0;
+  color: var(--accent);
+}

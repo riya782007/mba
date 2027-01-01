@@ -149,3 +149,73 @@ test('new designs inherit shop pricing, preview a physical count and show a runn
     'Desk 2 & West',
   );
 });
+
+test('AI writes a product page draft that the trader checks and saves', async ({
+  page,
+}) => {
+  await fixture(page);
+  const org = new URL(page.url()).searchParams.get('shop') ?? '';
+  const asked: { action: string; variant?: string; lang?: string }[] = [];
+  await page.route('**/api/me/labels/' + org, async (route) => {
+    const body = route.request().postDataJSON() as { action: string };
+    if (body.action !== 'write') return route.continue();
+    asked.push(body);
+    return route.fulfill({
+      json: {
+        copy: {
+          name: 'Ivory Pearl Drop Earrings',
+          description: 'Soft ivory pearl drops for weddings and everyday wear.',
+          category: 'Earrings',
+          subcategory: 'Drops',
+          tags: 'pearl, ivory, drops',
+        },
+      },
+    });
+  });
+  await page.locator('.tile').filter({ hasText: 'Pearl drops' }).click();
+  const detail = page.locator('#detail');
+  await detail.getByText(/^Edit/).first().click();
+  const write = detail.getByRole('button', { name: '✨ Write with AI' });
+  // A photo comes first: the writer looks at the piece.
+  await expect(write).toBeDisabled();
+  const jpeg = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 300;
+    c.height = 300;
+    const g = c.getContext('2d');
+    if (!g) throw new Error();
+    g.fillStyle = '#f3ead8';
+    g.fillRect(0, 0, 300, 300);
+    return c.toDataURL('image/jpeg').split(',')[1] ?? '';
+  });
+  await detail.locator('input[type=file]').setInputFiles({
+    name: 'drops.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(jpeg, 'base64'),
+  });
+  await expect(detail.getByRole('button', { name: 'View photo' })).toBeVisible({
+    timeout: 20000,
+  });
+  const open = detail
+    .locator('details.box')
+    .filter({ hasText: 'Edit designs' });
+  if ((await open.getAttribute('open')) === null)
+    await open.locator('summary').click();
+  await expect(write).toBeEnabled();
+  await write.click();
+  await expect(detail.getByText(/AI draft below/)).toBeVisible();
+  expect(asked[0]).toMatchObject({ action: 'write', lang: 'en' });
+  const form = open.locator('form');
+  await expect(form.locator('input[name=name]')).toHaveValue(
+    'Ivory Pearl Drop Earrings',
+  );
+  await expect(form.locator('input[name=style]')).toHaveValue(
+    'Soft ivory pearl drops for weddings and everyday wear.',
+  );
+  // The trader changes a word before saving; nothing was saved before this.
+  await form.locator('input[name=category]').fill('Earrings & Drops');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    page.locator('.tile').filter({ hasText: 'Ivory Pearl Drop Earrings' }),
+  ).toBeVisible({ timeout: 20000 });
+});

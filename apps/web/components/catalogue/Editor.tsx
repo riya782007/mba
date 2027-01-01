@@ -136,13 +136,29 @@ export function Create({
     </form>
   );
 }
+/** The AI product writer's draft: a title, one line and search words. */
+export type ProductDraft = {
+  name: string;
+  description: string;
+  category: string;
+  subcategory: string;
+  tags: string;
+};
+export type Write = (variant: string) => Promise<ProductDraft | string>;
 export function Edit({
   v,
   run,
   items,
   done,
-}: Props & { items: Item[]; done: () => void }) {
-  const t = useTranslations('catalogue');
+  write,
+}: Props & { items: Item[]; done: () => void; write?: Write }) {
+  const t = useTranslations('catalogue'),
+    hi = useLocale() === 'hi';
+  const bi = (en: string, h: string) => (hi ? h : en);
+  const [draft, setDraft] = useState<ProductDraft>();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
   const item = items[0];
   if (!item) return null;
   const targets = items.map(({ id, version }) => ({ id, version }));
@@ -150,11 +166,53 @@ export function Edit({
   return (
     <>
       {v.actions.includes('edit') && (
-        <details className="box">
+        <details
+          className="box"
+          open={open}
+          onToggle={(e) => setOpen(e.currentTarget.open)}
+        >
           <summary>
             {t('edit')} · {items.length}
           </summary>
+          {items.length === 1 && write && (
+            <div className="ai-write">
+              <button
+                type="button"
+                disabled={busy || !item.photo}
+                onClick={async () => {
+                  setBusy(true);
+                  setNote('');
+                  const r = await write(item.id);
+                  setBusy(false);
+                  if (typeof r === 'string') setNote(r);
+                  else {
+                    setDraft(r);
+                    setNote(
+                      bi(
+                        'AI draft below. Check every word and change anything, then Save. Nothing changes until you save.',
+                        'नीचे AI का ड्राफ़्ट है। हर शब्द जाँचें, जो चाहें बदलें, फिर सेव करें। सेव करने तक कुछ नहीं बदलता।',
+                      ),
+                    );
+                  }
+                }}
+              >
+                {busy
+                  ? bi('Writing…', 'लिख रहे हैं…')
+                  : bi('✨ Write with AI', '✨ AI से लिखें')}
+              </button>
+              <small>
+                {item.photo
+                  ? bi(
+                      'Writes a title, a one-line description and search words from the photo and these details.',
+                      'फ़ोटो और इन जानकारियों से नाम, एक लाइन का विवरण और खोज शब्द लिखता है।',
+                    )
+                  : bi('Add a photo first.', 'पहले फ़ोटो जोड़ें।')}
+              </small>
+              {note && <p role="status">{note}</p>}
+            </div>
+          )}
           <form
+            key={draft ? JSON.stringify(draft) : 'saved'}
             onSubmit={(e) => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
@@ -173,7 +231,7 @@ export function Edit({
           >
             {single && (
               <div className="fields">
-                <Field name="name" value={item.name} />
+                <Field name="name" value={draft?.name || item.name} />
                 <StickerCodes value={item.aliases} read={stickerCode} />
               </div>
             )}
@@ -182,7 +240,14 @@ export function Edit({
               {tags.map((k) => (
                 <Field
                   name={k}
-                  value={item.details[k] ?? ''}
+                  value={
+                    (draft &&
+                      (k === 'style'
+                        ? draft.description
+                        : draft[k as 'category' | 'subcategory' | 'tags'])) ||
+                    item.details[k] ||
+                    ''
+                  }
                   key={k}
                   optional
                 />
@@ -238,7 +303,8 @@ export function Detail({
   v,
   run,
   done,
-}: Props & { item: Item; done: () => void }) {
+  write,
+}: Props & { item: Item; done: () => void; write?: Write }) {
   const t = useTranslations('catalogue'),
     [label, print] = useState<Result['job']>(),
     [image, show] = useState<string>();
@@ -321,7 +387,7 @@ export function Detail({
           </label>
         )}
       </section>
-      <Edit items={[item]} v={v} run={run} done={done} />
+      <Edit items={[item]} v={v} run={run} done={done} write={write} />
       {can('edit') && can('price') && (
         <>
           <button aria-pressed={add} onClick={() => newVariant(!add)}>

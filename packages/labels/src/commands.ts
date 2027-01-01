@@ -330,6 +330,13 @@ export const labelCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...action('printer'), counter, version, profile }),
   // "Copy my label": a photo of the shop's own label, with any codes the
   // device already decoded from it. The AI reads the printed text and layout.
+  // AI product page: a draft title, description and search words for one
+  // catalogue item, from its photo and details. Nothing is saved here.
+  z.strictObject({
+    ...action('write'),
+    variant: id,
+    lang: z.enum(['en', 'hi']).default('en'),
+  }),
   z.strictObject({
     ...action('look'),
     data: z.base64().max(950000),

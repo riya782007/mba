@@ -10014,6 +10014,34 @@
             "properties": {
               "action": {
                 "type": "string",
+                "const": "write"
+              },
+              "variant": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "lang": {
+                "default": "en",
+                "type": "string",
+                "enum": [
+                  "en",
+                  "hi"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "variant",
+              "lang"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
                 "const": "look"
               },
               "data": {

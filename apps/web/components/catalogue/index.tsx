@@ -19,7 +19,7 @@ import {
   type Run,
   type View,
 } from './common';
-import { Create, Detail, Edit } from './Editor';
+import { Create, Detail, Edit, type ProductDraft, type Write } from './Editor';
 import { PriceSettings } from './PriceSettings';
 import { Purchases } from './Purchase';
 import { Import, Ledger } from './Stock';
@@ -43,6 +43,33 @@ export function Catalogue({ org }: { org: string }) {
     }>({}),
     [creating, create] = useState(false);
   const url = '/api/me/catalogue/' + org;
+  // AI product page: a draft only; the trader saves it with Edit.
+  const write: Write = async (variant) => {
+    const hi = locale === 'hi';
+    try {
+      const r = (await accountRequest('/api/me/labels/' + org, 'POST', {
+        action: 'write',
+        variant,
+        lang: hi ? 'hi' : 'en',
+      })) as { copy: ProductDraft };
+      return r.copy;
+    } catch (e) {
+      const code = e instanceof AccountRequestError ? e.code : '';
+      if (code === 'AI_CONSENT_REQUIRED')
+        return hi
+          ? 'AI लेखन के लिए लेबल → सेटिंग में फ़ोटो पढ़ना चालू करें।'
+          : 'To use AI writing, turn on photo reading in Labels → Settings.';
+      if (code === 'PHOTO_REQUIRED')
+        return hi ? 'पहले फ़ोटो जोड़ें।' : 'Add a photo first.';
+      if (code === 'AI_ALLOWANCE_EXHAUSTED' || code === 'AI_DAILY_LIMIT')
+        return hi
+          ? 'आज या इस महीने की AI सीमा पूरी हो गई।'
+          : 'The AI allowance for today or this month is used up.';
+      return hi
+        ? 'इस बार AI नहीं लिख पाया। फिर कोशिश करें या खुद लिखें।'
+        : 'AI could not write this time. Try again, or write it yourself.';
+    }
+  };
   const lock = useRef(false),
     pending = useRef<{ hash: string; key: string } | null>(null),
     generation = useRef(0);
@@ -440,7 +467,13 @@ export function Catalogue({ org }: { org: string }) {
             </section>
             {item && (
               <aside tabIndex={-1} id="detail" key={item.id + item.version}>
-                <Detail item={item} v={v} run={run} done={() => open('')} />
+                <Detail
+                  item={item}
+                  v={v}
+                  run={run}
+                  done={() => open('')}
+                  write={write}
+                />
                 <Ledger product={item.product} url={url} v={v} />
               </aside>
             )}

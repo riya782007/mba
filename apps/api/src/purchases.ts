@@ -55,6 +55,7 @@ import {
   lookLabel,
   photos,
   resolveVisionOrder,
+  writeProduct,
 } from './vision';
 const fail = (code: string, status = 422): never => {
   throw new AccountProblem(status, code);
@@ -156,6 +157,8 @@ function allowed(s: Shop, x: LabelCommand) {
       return can.read;
     case 'look':
       return can.read && can.design;
+    case 'write':
+      return can.read;
     case 'printer':
     case 'rack':
     case 'supplierCode':
@@ -670,6 +673,7 @@ export class Purchases {
         return work(shop);
       });
     if (x.action === 'look') return lookLabel(x, run);
+    if (x.action === 'write') return writeProduct(x, run);
     const external = await photos(x, run, key.data, digest(JSON.stringify(x)));
     if (external) return external;
     return run(async (s) => {

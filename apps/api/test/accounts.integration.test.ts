@@ -14,6 +14,7 @@ import {
   ListWebAuthnCredentialsCommand,
   StartWebAuthnRegistrationCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   accountViewSchema,
   billingView,
@@ -2896,6 +2897,110 @@ describe('authenticated account API', () => {
         { status: 'failed:unreadable_reply', tokens: '33' },
         { status: 'ok', tokens: '210' },
       ]);
+
+      // AI product page: a draft for one catalogue item, from its photo.
+      vi.stubEnv('LABEL_PRIVATE_BUCKET', 'synthetic-private-bucket');
+      const stored = new Map<string, Uint8Array>();
+      const storage = vi
+        .spyOn(S3Client.prototype, 'send')
+        .mockImplementation(async (cmd: unknown) => {
+          const input = (cmd as { input: { Key: string; Body?: Uint8Array } })
+            .input;
+          if (cmd instanceof PutObjectCommand) {
+            stored.set(input.Key, input.Body ?? new Uint8Array());
+            return {};
+          }
+          const body = stored.get(input.Key);
+          return body
+            ? { Body: { transformToByteArray: async () => body } }
+            : {};
+        });
+      await request({ action: 'rack', code: 'A' });
+      const saved = (
+        await request({
+          action: 'save',
+          version: 1,
+          counter: 'Main',
+          input: {
+            supplier: 'Studio',
+            bill: 'W-1',
+            date: '2026-12-10',
+            rack: 'A',
+            tax: 0,
+            freight: 0,
+            lines: [
+              {
+                name: 'Choker',
+                article: 'KC-1',
+                colour: 'Green',
+                sr: '1',
+                quantity: 1,
+                unit: 'piece',
+                cost: 50000,
+                rate: 90000,
+              },
+            ],
+          },
+        })
+      ).json();
+      const placed = saved.lines[0] as { variant: string; version: number };
+      const write = { action: 'write', variant: placed.variant };
+      const before = outbound.mock.calls.length;
+      const noPhoto = await request(write);
+      expect(noPhoto.statusCode).toBe(422);
+      expect(noPhoto.json().code).toBe('PHOTO_REQUIRED');
+      expect(outbound.mock.calls.length).toBe(before);
+      const photo = await app.inject({
+        method: 'POST',
+        url: '/v1/me/catalogue/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload: {
+          action: 'photo',
+          variant: placed.variant,
+          version: placed.version,
+          data,
+        },
+      });
+      expect(photo.statusCode).toBe(200);
+      const copy = {
+        name: 'Green Kundan Choker',
+        description: 'A green kundan choker for weddings and festive evenings.',
+        category: 'Necklace Sets',
+        subcategory: 'Choker',
+        tags: ['kundan', 'green', 'bridal'],
+      };
+      outbound.mockResolvedValueOnce(
+        Response.json({
+          choices: [
+            {
+              message: { content: JSON.stringify(copy) },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { total_tokens: 150 },
+        }),
+      );
+      const drafted = await request(write);
+      expect(drafted.statusCode).toBe(200);
+      expect(drafted.json()).toEqual({
+        copy: { ...copy, tags: 'kundan, green, bridal' },
+      });
+      // The prompt carries the shop's own facts, and the photo went with it.
+      const sent = String(outbound.mock.calls.at(-1)?.[1]?.body ?? '');
+      expect(sent).toContain('Choker');
+      expect(sent).toContain('\\"colour\\":\\"green');
+      // Nothing was saved to the item: it is only a draft.
+      const item = await db.withTenant(
+        { orgId: shop, userId: actor.id },
+        async (tx) =>
+          (
+            await tx.execute(
+              sql`select p.name,p.details from variant v join product p on p.id=v.product_id where v.id=${placed.variant}`,
+            )
+          ).rows[0],
+      );
+      expect(item?.name).toBe('Choker');
+      storage.mockRestore();
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

@@ -14,6 +14,8 @@ import {
   labelLook,
   loadAiConfig,
   probe,
+  productCopy,
+  productCopyPrompt,
   readBill,
   type Vision,
 } from '@mba/ai';
@@ -23,6 +25,7 @@ import sharp from 'sharp';
 import { v7 } from 'uuid';
 
 import { finishAttempt, reserveAttempt } from './ai-meter';
+import { readCataloguePhoto } from './catalogue-media';
 export { paidAllowance } from './ai-meter';
 import { AccountProblem } from './errors';
 import type { Shop } from './purchases';
@@ -522,6 +525,103 @@ export async function lookLabel(
       if (why === 'blocked') return fail('AI_READER_UNREADABLE', 422);
       if (why !== 'unreadable_reply') break;
     }
+  }
+  return fail('AI_READER_UNREADABLE', 422);
+}
+
+/**
+ * AI product page: a draft title, description and search words for one
+ * catalogue item, from its photo and the details the shop typed. Same consent,
+ * allowance and metering as reading a bill; the trader edits before saving.
+ */
+export async function writeProduct(
+  x: Extract<LabelCommand, { action: 'write' }>,
+  run: Run,
+) {
+  const found = await run(async (s) => {
+    consent(s);
+    const readers = shopReaders(s);
+    if (!readers.length) return fail('AI_UNAVAILABLE');
+    const item = (
+      await s.tx.execute<{
+        name: string;
+        article: string | null;
+        colour: string | null;
+        size: string | null;
+        polish: string | null;
+        details: Record<string, string> | null;
+        photo: string | null;
+      }>(
+        sql`select p.name,p.article,v.colour,v.size,v.polish,p.details,v.photo from variant v join product p on p.id=v.product_id where v.id=${x.variant}`,
+      )
+    ).rows[0];
+    if (!item) return fail('NOT_FOUND', 404);
+    if (!item.photo) return fail('PHOTO_REQUIRED', 422);
+    return { readers: readers.slice(0, 2), item, org: s.org };
+  });
+  const image = await sharp(
+    await readCataloguePhoto(found.org, found.item.photo ?? ''),
+  )
+    .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 85 })
+    .toBuffer()
+    .catch(() => fail('INVALID_PHOTO', 422));
+  const d = found.item.details ?? {};
+  const prompt = productCopyPrompt(
+    {
+      name: found.item.name,
+      article: found.item.article ?? '',
+      colour: found.item.colour ?? '',
+      size: found.item.size ?? '',
+      polish: found.item.polish ?? '',
+      category: d.category ?? '',
+      subcategory: d.subcategory ?? '',
+      style: d.style ?? '',
+    },
+    x.lang,
+  );
+  const data = image.toString('base64');
+  const timeout = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000);
+  const deadline = AbortSignal.timeout(Math.min(60000, timeout * 2));
+  for (const provider of found.readers) {
+    const cfg = configuration(provider, found.readers);
+    if (!cfg || deadline.aborted) continue;
+    const signal = AbortSignal.any([deadline, AbortSignal.timeout(timeout)]);
+    const id = await run((s) => reserve(s, provider, cfg.model));
+    const start = Date.now();
+    let tokens = 0,
+      why = 'unknown',
+      copy: ReturnType<typeof productCopy.parse> | null = null;
+    try {
+      const result =
+        provider === 'bedrock'
+          ? await invokeBedrockVision({ imageBase64: data, prompt, signal })
+          : await invokeShopAi(provider, {
+              prompt,
+              images: [data],
+              signal,
+              maxTokens: 800,
+            });
+      tokens = result.tokens;
+      const parsed = productCopy.safeParse(parseAiJson(result.text));
+      copy = parsed.success ? parsed.data : null;
+      if (!copy) why = 'unreadable_reply';
+    } catch (error) {
+      if (error instanceof ProviderFailure) tokens = error.tokens;
+      why = signal.aborted ? 'timed_out' : failureReason(error);
+    }
+    await run(({ tx }) =>
+      finishAttempt(
+        tx,
+        id,
+        copy ? 'ok' : 'failed:' + why,
+        tokens,
+        start,
+        cfg.price,
+      ),
+    );
+    if (copy) return { copy };
+    if (why === 'blocked') break;
   }
   return fail('AI_READER_UNREADABLE', 422);
 }
