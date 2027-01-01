@@ -784,4 +784,6 @@ test('counter staff split colours on a bill without seeing supplier or prices', 
     ],
   });
   await expect(bills).toHaveCount(0);
+  // The staff list keeps polling; stop answering before the page closes.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
