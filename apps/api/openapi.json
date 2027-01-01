@@ -10383,6 +10383,464 @@
             "properties": {
               "action": {
                 "type": "string",
+                "const": "handoff"
+              },
+              "counter": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "supplier": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "bill": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "rack": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "lines": {
+                    "minItems": 1,
+                    "maxItems": 250,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "sr": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "article": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "supplierArticle": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "colour": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "piece",
+                            "packet",
+                            "dozen",
+                            "box"
+                          ]
+                        },
+                        "quantity": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99999
+                        },
+                        "pack": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 99999
+                        },
+                        "cost": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 999999999
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 999999999
+                        },
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 999999999
+                        },
+                        "stickers": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5000
+                        }
+                      },
+                      "required": [
+                        "sr",
+                        "name",
+                        "article",
+                        "colour",
+                        "unit",
+                        "quantity",
+                        "cost"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "tax": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999
+                  },
+                  "freight": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999
+                  },
+                  "photo": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "supplier",
+                  "bill",
+                  "date",
+                  "rack",
+                  "lines",
+                  "tax",
+                  "freight"
+                ],
+                "additionalProperties": false
+              },
+              "sheet": {
+                "type": "object",
+                "properties": {
+                  "printedQuantities": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "piece",
+                        "packet",
+                        "box",
+                        "dozen"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 999999999
+                    }
+                  },
+                  "expected": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 250
+                  },
+                  "supplier": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "bill": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "date": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "rack": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "tax": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "freight": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "total": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}]*$"
+                  },
+                  "photo": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "lines": {
+                    "minItems": 1,
+                    "maxItems": 250,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "sr": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "article": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "supplierArticle": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "colour": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "quantity": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "pack": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "cost": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "amount": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "rate": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "stickers": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "printed": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "printedAmount": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        }
+                      },
+                      "required": [
+                        "sr",
+                        "name",
+                        "article",
+                        "colour",
+                        "unit",
+                        "quantity",
+                        "pack",
+                        "cost",
+                        "amount",
+                        "rate",
+                        "stickers"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "supplier",
+                  "bill",
+                  "date",
+                  "rack",
+                  "tax",
+                  "freight",
+                  "total",
+                  "lines"
+                ],
+                "additionalProperties": false
+              },
+              "draft": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "action",
+              "counter",
+              "input"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "counting"
+              },
+              "counter": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\p{Cc}]*$"
+              }
+            },
+            "required": [
+              "action",
+              "counter"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "counted"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "counter": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "splits": {
+                "maxItems": 250,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "line": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 249
+                    },
+                    "colours": {
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "colour": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[^\\p{Cc}]*$"
+                          },
+                          "quantity": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 99999
+                          }
+                        },
+                        "required": [
+                          "colour",
+                          "quantity"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "line",
+                    "colours"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "action",
+              "id",
+              "version",
+              "counter",
+              "splits"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "takeBack"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "action",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
                 "const": "draft"
               },
               "id": {
