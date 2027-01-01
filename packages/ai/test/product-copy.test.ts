@@ -75,3 +75,30 @@ it('checks material claims in every returned field and expects Hindi copy in Hin
     ),
   ).toBe(true);
 });
+
+it('catches Hindi metal names, purity digits and tags across fields without blocking a colour', () => {
+  const good = productCopy.parse({
+    name: 'सुनहरे रंग के झुमके',
+    description: 'पत्ती के आकार की गोल्ड-टोन बालियाँ',
+    category: 'Earrings',
+    tags: ['leaf'],
+  });
+  expect(safeProductDraft(good, 'hi')).toBe(true);
+  for (const name of [
+    '९२५ सिल्वर बाली',
+    '२२K गोल्ड नेकलेस',
+    'डायमंड की अंगूठी',
+    'असली गोल्ड की चेन',
+    'बालियाँ ९१६',
+    'Leaf earrings २',
+  ]) {
+    expect(safeProductDraft({ ...good, name }, 'hi')).toBe(false);
+  }
+  // A description starting with "tone" must not make a separate "gold" claim safe.
+  expect(
+    safeProductDraft(
+      { ...good, name: 'Real gold', description: 'Tone down the look' },
+      'en',
+    ),
+  ).toBe(false);
+});

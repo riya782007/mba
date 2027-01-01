@@ -65,23 +65,23 @@ export type ProductCopy = z.infer<typeof productCopy>;
 // such as "gold" in the input is not permission to invent a gold purity.
 export function safeProductDraft(copy: ProductCopy, lang: 'en' | 'hi') {
   const words = Object.values(copy)
-    .join(' ')
+    .join('|')
     .normalize('NFKC')
+    .replace(/[०-९]/gu, (digit) => String(digit.charCodeAt(0) - 0x966))
     .replace(/[\p{Cf}]/gu, '')
     .toLowerCase();
-  const descriptive = words.replace(
-    /\b(?:gold|silver)[\s-]*(?:tone[d]?|colou?red|finish)\b/gu,
-    '',
-  );
+  const descriptive = words
+    .replace(/(?:गोल्ड|सिल्वर)[\s-]*टोन/gu, '')
+    .replace(/\b(?:gold|silver)[\s-]*(?:tone[d]?|colou?red|finish)\b/gu, '');
   if (
-    /\b(?:gold|silver|sterling|diamonds?|platinum|hallmark\w*|certif\w*|bis|karats?|carats?|purity|925|916|999)\b|\d+(?:\.\d+)?\s*(?:kt?|ct|g|gm|grams?|karats?|carats?|ग्राम|कैरेट)\b|सोना|सोने|चांदी|चाँदी|हीर[ाे]|प्लैटिनम|हॉलमार्क|शुद्ध|प्रमाणित|कैरेट|ग्राम|₹/iu.test(
+    /\b(?:gold|silver|sterling|diamonds?|platinum|hallmark\w*|certif\w*|bis|karats?|carats?|purity|925|916|999)\b|\d+(?:\.\d+)?\s*(?:kt?|ct|g|gm|grams?|karats?|carats?|ग्राम|कैरेट)\b|सोना|सोने|गोल्ड(?!न)|सिल्वर|चांदी|चाँदी|हीर[ाे]|डायमंड|डायमण्ड|प्लैटिनम|हॉलमार्क|बीआईएस|शुद्ध|प्रमाणित|कैरेट|ग्राम|₹/iu.test(
       descriptive,
     )
   )
     return false;
   return (
     lang !== 'hi' ||
-    [copy.name, copy.description].every((v) => /\p{Script=Devanagari}/u.test(v))
+    [copy.name, copy.description].every((v) => /[अ-हक़-य़]/u.test(v))
   );
 }
 
