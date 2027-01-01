@@ -26,3 +26,25 @@ For 47 pieces packed in sixes, expect seven labels of six and one of five. A bla
 To divide a mixed line into designs, select one article and choose **Split into designs**. The worksheet splits at packet boundaries, suffixes the codes and keeps the same purchase value. Review each generated code against existing stock. Check the updated line count. Reconcile any original short reading before splitting.
 
 For a completed batch, use **Print queue → Reprint from saved bill** and check the row and count. This queues the saved label data and leaves stock unchanged. For an interrupted batch, count only usable labels since the last confirmation and choose **Reprint remaining**. Check each counter separately.
+
+## Three codes that look alike
+
+Rungnna's labels carry three different codes. Newvora keeps them apart:
+
+| Code                         | What it is                                                                                           | Where it comes from                                                               | Used for                                                                                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Article (reference) code** | The supplier's design number, e.g. `1069`                                                            | The bill, read or typed in the worksheet                                          | Filling a blank name from that supplier's history (**Use article codes**), and telling designs apart when splitting                        |
+| **Cost code**                | The purchase cost written in the shop's own letter word, with the packet size at the end (`…X12PCS`) | The owner's cost-code word in Shop rules; sealed and never shown in full to staff | Printed on the sticker so only the shop can read its cost. The packet ending follows the label's own quantity                              |
+| **Old-software QR**          | The full QR of a sticker printed by the earlier software (seven `~` fields)                          | Scanning a working old sticker                                                    | Billing reads it as it is. **Quick label → Copy old QR** reprints it exactly; a damaged or partial QR can still be billed but never copied |
+
+Do not type a cost code or an old QR into the article column. They are read from the shop settings and the scanner.
+
+## Still to check in a shop
+
+These pass the browser tests with sample data but need real stock before rollout:
+
+- Print and scan one label per printer and roll size after any preview adjustment.
+- Split designs on real mixed lines and compare each new code with existing stock.
+- Bill a few old-software stickers, including worn ones, and copy one that still scans.
+- Read the cost code on a printed sticker with the owner's word.
+- Read photos of real supplier bills. The browser tests use a simulated reader reply.
