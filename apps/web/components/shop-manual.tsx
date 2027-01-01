@@ -79,6 +79,14 @@ const chapters: Record<Topic, Chapter[]> = {
           'तालिका में खाली नाम के लिए एक नाम या आर्टिकल कोड चुनें। सुझाए नाम और लागत पर बढ़त जाँचकर लागू करें। सिर्फ़ खाली खाने भरेंगे। विवरण में सप्लायर का मिलान देखें।',
         ],
         [
+          'Long bill or a PDF from WhatsApp? Pick all its photos together, or the PDF (up to 8 pages). Each page is read and the rows are joined in page order; a line repeated where photos overlap is kept once. Each page counts as one reading.',
+          'लंबा बिल या WhatsApp की PDF? उसकी सारी फ़ोटो एक साथ चुनें, या PDF (8 पेज तक)। हर पेज पढ़ा जाता है और लाइनें पेज के क्रम में जुड़ती हैं; फ़ोटो के जोड़ पर दोहराई लाइन एक बार रहती है। हर पेज एक रीडिंग गिना जाता है।',
+        ],
+        [
+          'Some goods need two tags, one inside the pack and one outside. In the print queue choose Tags per piece: 2. Each sticker prints twice in a row; stock and counts do not change. If paper jams, count sets of two.',
+          'कुछ माल पर दो टैग लगते हैं, एक पैक के अंदर एक बाहर। प्रिंट कतार में हर पीस पर टैग: 2 चुनें। हर स्टिकर लगातार दो बार छपेगा; स्टॉक और गिनती नहीं बदलती। कागज़ अटके तो दो-दो के सेट गिनें।',
+        ],
+        [
           'With the Stock plan, 📷 on a purchase row adds a photo of that piece. It goes to the piece in your catalogue when you save the bill. Drafts do not keep photos.',
           'स्टॉक प्लान में, खरीद की पंक्ति पर 📷 से उस पीस की फ़ोटो जोड़ें। बिल सेव करने पर वह कैटलॉग में उसी पीस पर लग जाती है। ड्राफ़्ट में फ़ोटो नहीं रहतीं।',
         ],

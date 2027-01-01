@@ -41,6 +41,7 @@ import { ManualLink } from '../manual-link';
 import { ThemeToggle } from '../theme-toggle';
 import { BatchProof, QueueAlignment, Reprint } from './batch-tools';
 import { BillCrop } from './bill-crop';
+import { isPdf, joinPages, pageFile, pdfPages } from './bill-pages';
 import { type LabelDestination, labelHref } from './destination';
 import { LabelStudio } from './label-studio';
 import { LabelTwin } from './label-twin';
@@ -95,6 +96,8 @@ export function Workspace({
       practice ? sampleDemoBill('DEMO') : fresh(),
     ),
     [photo, show] = useState(''),
+    // Pages 2… of a multi-page or PDF bill; page 1 is `photo`.
+    [pages, setPages] = useState<string[]>([]),
     [kept, retain] = useState(false),
     [expected, count] = useState(practice ? '4' : ''),
     [bulk, paste] = useState(''),
@@ -151,6 +154,25 @@ export function Workspace({
   );
   // Recent matches are immediate. Look up older articles only for the open
   // row, and ignore late responses if the supplier, colour or shop changes.
+  // Tags per piece (Rungnna): some goods carry one tag inside the pack and one
+  // outside. Each sticker prints that many times in a row; the server still
+  // counts stickers, so stock and resume counts do not change.
+  const [tags, setTags] = useState<1 | 2 | 3>(() => {
+    try {
+      const n = Number(localStorage.getItem('mba.tagsEach.' + org));
+      return n === 2 || n === 3 ? n : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const chooseTags = (n: 1 | 2 | 3) => {
+    setTags(n);
+    try {
+      localStorage.setItem('mba.tagsEach.' + org, String(n));
+    } catch {
+      // Private browsing: the choice lasts for this visit.
+    }
+  };
   // The owner's channels for listing a bill's items, remembered on this device.
   const [listOn, setListOn] = useState<{ retail: boolean; trade: boolean }>(
     () => {
@@ -504,7 +526,13 @@ export function Workspace({
       );
     const jobs = expandJobs(job.snapshot)
       .slice(answer.from, answer.to)
-      .map((j, i) => ({ ...j, copies: 1, labelIndex: answer.from + i }));
+      .flatMap((j, i) =>
+        Array.from({ length: tags }, () => ({
+          ...j,
+          copies: 1,
+          labelIndex: answer.from + i,
+        })),
+      );
     const printCfg = layout(shop, answer.profile);
     const transport = printCfg.transport ?? printCfg.output ?? 'browser';
     try {
@@ -531,6 +559,7 @@ export function Workspace({
   }
   const reset = () => {
     stage(undefined);
+    setPages([]);
     showProof(false);
     showSheet(false);
     expand(false);
@@ -745,7 +774,35 @@ export function Workspace({
                                   expected: Number(expected),
                                 },
                           );
-                          const bill = fromRead(response, ref, data.rack);
+                          let bill = fromRead(response, ref, data.rack);
+                          // Further pages of the same bill are read as they
+                          // are (not kept) and joined in page order.
+                          let pageLines = z
+                            .object({ lineCount: z.number().nullish() })
+                            .parse(response).lineCount;
+                          if (pages.length) {
+                            const read = [bill];
+                            for (const [i, page] of pages.entries()) {
+                              say(
+                                bi(
+                                  `Reading page ${i + 2} of ${pages.length + 1}…`,
+                                  `पेज ${i + 2} / ${pages.length + 1} पढ़ रहे हैं…`,
+                                ),
+                              );
+                              const more = await api({
+                                action: 'read',
+                                data: page.split(',')[1] ?? '',
+                                expected: 0,
+                              });
+                              read.push(fromRead(more, undefined, data.rack));
+                              const n = z
+                                .object({ lineCount: z.number().nullish() })
+                                .parse(more).lineCount;
+                              pageLines =
+                                pageLines && n ? pageLines + n : undefined;
+                            }
+                            bill = joinPages(read) ?? bill;
+                          }
                           // Keep headers typed before the first reading if the
                           // photo omits them. A fresh reading of a different
                           // document must never inherit a previous bill number.
@@ -771,9 +828,7 @@ export function Workspace({
                             (l) => checkRow(l, state.margin).bad.size > 0,
                           );
                           selectRow(Math.max(0, first));
-                          const { lineCount } = z
-                            .object({ lineCount: z.number().nullish() })
-                            .parse(response);
+                          const lineCount = pageLines;
                           if (
                             lineCount &&
                             lineCount <= 250 &&
@@ -831,22 +886,86 @@ export function Workspace({
                     {t('upload')}
                     <input
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
                       onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f)
+                        const files = [...(e.target.files ?? [])];
+                        e.target.value = '';
+                        if (files.length)
                           void work(async () => {
-                            const src = await compress(f);
-                            stage({ file: f, original: src });
+                            // Photos in the order picked; a PDF gives one
+                            // picture per page (at most 8 pages a bill).
+                            const all: string[] = [];
+                            let cut = false;
+                            for (const f of files) {
+                              if (isPdf(f)) {
+                                const pdf = await pdfPages(f);
+                                all.push(...pdf.pages);
+                                cut ||= pdf.total > pdf.pages.length;
+                              } else all.push(await compress(f));
+                            }
+                            const [src, ...rest] = all.slice(0, 8);
+                            if (!src) return;
+                            cut ||= all.length > 8;
+                            const first = files[0];
+                            stage({
+                              file:
+                                first && !isPdf(first)
+                                  ? first
+                                  : await pageFile(src, 'page-1.jpg'),
+                              original: src,
+                            });
                             show(src);
+                            setPages(rest);
                             playSfx('tap');
                             retain(false);
                             edit((prev) => ({ ...prev, photo: undefined }));
                             book(undefined);
+                            if (rest.length || cut)
+                              say(
+                                bi(
+                                  `${rest.length + 1} pages ready.${cut ? ' Only the first 8 pages are read.' : ''} Check each page before reading.`,
+                                  `${rest.length + 1} पेज तैयार।${cut ? ' सिर्फ़ पहले 8 पेज पढ़े जाएँगे।' : ''} पढ़ने से पहले हर पेज जाँचें।`,
+                                ),
+                              );
                           });
                       }}
                     />
                   </label>
+                  <small className="upload-hint">
+                    {bi(
+                      'Long bill? Pick all its photos together, or its PDF (up to 8 pages).',
+                      'लंबा बिल? उसकी सारी फ़ोटो एक साथ चुनें, या उसकी PDF (8 पेज तक)।',
+                    )}
+                  </small>
+                  {pages.length > 0 && (
+                    <ol
+                      className="bill-pages"
+                      aria-label={bi('Bill pages', 'बिल के पेज')}
+                    >
+                      <li>
+                        <img src={photo} alt="" />
+                        <span>1</span>
+                      </li>
+                      {pages.map((p, i) => (
+                        <li key={i}>
+                          <img src={p} alt="" />
+                          <span>{i + 2}</span>
+                          <button
+                            type="button"
+                            aria-label={
+                              bi('Remove page ', 'पेज हटाएँ ') + (i + 2)
+                            }
+                            onClick={() =>
+                              setPages(pages.filter((_, j) => j !== i))
+                            }
+                          >
+                            ×
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
 
                   {photo && (
                     <>
@@ -2020,6 +2139,37 @@ export function Workspace({
                   )}
                 </p>
               )}
+            {state.jobs.length > 0 && (
+              <div
+                className="tags-each"
+                role="group"
+                aria-label={bi('Tags per piece', 'हर पीस पर टैग')}
+              >
+                <span>{bi('Tags per piece', 'हर पीस पर टैग')}</span>
+                {([1, 2, 3] as const).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={tags === n}
+                    onClick={() => chooseTags(n)}
+                  >
+                    {n === 1
+                      ? '1'
+                      : n === 2
+                        ? bi('2 · inside + outside', '2 · अंदर + बाहर')
+                        : '3'}
+                  </button>
+                ))}
+                {tags > 1 && (
+                  <small>
+                    {bi(
+                      `Each sticker prints ${tags} times in a row. Stock and counts do not change.`,
+                      `हर स्टिकर लगातार ${tags} बार छपेगा। स्टॉक और गिनती नहीं बदलती।`,
+                    )}
+                  </small>
+                )}
+              </div>
+            )}
             {state.jobs.map((job) => (
               <section
                 className="batch"
@@ -2034,6 +2184,13 @@ export function Workspace({
                   )}
                   <h3>
                     {job.snapshot[0]?.p.item} · {job.total} {t('stickers')}
+                    {tags > 1 &&
+                      ' × ' +
+                        tags +
+                        ' = ' +
+                        job.total * tags +
+                        ' ' +
+                        bi('labels', 'लेबल')}
                   </h3>
                   <p>
                     {t(job.state)} · {job.confirmed} / {job.total}
@@ -2044,6 +2201,14 @@ export function Workspace({
                         {job.confirmed + 1}–{job.sent} / {job.total}
                       </b>
                       <p>{t('warn')}</p>
+                      {tags > 1 && (
+                        <p>
+                          {bi(
+                            `Each sticker came out ${tags} times: count sets of ${tags}, not single labels.`,
+                            `हर स्टिकर ${tags} बार निकला: एक-एक लेबल नहीं, ${tags} के सेट गिनें।`,
+                          )}
+                        </p>
+                      )}
                     </>
                   )}
                   <div className="flexLine">

@@ -287,7 +287,12 @@ test('review a coded bill in one worksheet and book only once', async ({
         document.body.appendChild = function <T extends Node>(child: T) {
           const n = append(child);
           if (n instanceof HTMLIFrameElement && n.contentWindow)
-            n.contentWindow.print = () => {};
+            n.contentWindow.print = () => {
+              const w = window as unknown as { printed?: number[] };
+              (w.printed ??= []).push(
+                n.contentDocument?.querySelectorAll('.lbl').length ?? -1,
+              );
+            };
           return n;
         };
       }
@@ -311,6 +316,33 @@ test('review a coded bill in one worksheet and book only once', async ({
   await expect(page.locator('.batch h3').first()).toHaveText(
     'Stud · 5 Stickers',
   );
+  // Two tags per piece: each sticker prints twice in a row; counts stay 5.
+  await button('2 · inside + outside').click();
+  await expect(page.locator('.batch h3').first()).toHaveText(
+    'Stud · 5 Stickers × 2 = 10 labels',
+  );
+  const before = await page.evaluate(
+    () => (window as unknown as { printed?: number[] }).printed?.length ?? 0,
+  );
+  await page
+    .locator('.batch')
+    .first()
+    .getByRole('button', { name: /^Print/ })
+    .first()
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { printed?: number[] }).printed ?? [],
+      ),
+    )
+    .toHaveLength(before + 1);
+  const printed = await page.evaluate(
+    () => (window as unknown as { printed?: number[] }).printed ?? [],
+  );
+  expect(printed.at(-1)).toBe(10);
+  await expect(page.locator('.batch p').first()).toContainText('/ 5');
+  await button('1').click();
   expect(saves).toBe(1);
 });
 
@@ -376,4 +408,100 @@ test('Hindi manual entry and design splitting never need the photo reader', asyn
   expect(
     actions.filter((x) => ['read', 'upload', 'save', 'claim'].includes(x)),
   ).toEqual([]);
+});
+
+/** A small real PDF with `pages` pages, each with a dark bar to draw. */
+function samplePdf(pages: number) {
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ')}] /Count ${pages} >>`,
+  ];
+  for (let i = 0; i < pages; i++) {
+    const content = `0.1 0.2 0.3 rg ${60 + i * 40} 600 360 70 re f`;
+    objs.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + i * 2} 0 R >>`,
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    );
+  }
+  let out = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out +=
+    `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` +
+    offsets.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') +
+    `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(out, 'latin1');
+}
+
+test('reads a two-page PDF bill and joins its pages in order', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await signIn(page);
+  const shop = randomUUID();
+  const pageLines = [
+    [
+      { sr: '1', article: 'K1', quantity: 2, cost: 5000, amount: 10000 },
+      { sr: '2', article: 'K2', quantity: 3, cost: 4000, amount: 12000 },
+    ],
+    [
+      // The second page repeats the last line of the first.
+      { sr: '2', article: 'K2', quantity: 3, cost: 4000, amount: 12000 },
+      { sr: '3', article: 'K3', quantity: 1, cost: 9000, amount: 9000 },
+    ],
+  ];
+  const reads: { id?: string; data?: string }[] = [];
+  await page.route('**/api/me/labels/' + shop, async (route) => {
+    const request = route.request().postDataJSON() as {
+      action: string;
+      id?: string;
+      data?: string;
+    };
+    if (request.action === 'upload')
+      return route.fulfill({
+        status: 503,
+        json: { code: 'STORAGE_UNAVAILABLE' },
+      });
+    if (request.action === 'read') {
+      const n = reads.push(request);
+      return route.fulfill({
+        json: {
+          lines: (pageLines[n - 1] ?? []).map((l) => ({ ...l, unit: 'piece' })),
+          ...(n === 1
+            ? { supplier: 'Sharma Arts', bill: 'P-7', date: '2026-12-30' }
+            : { total: 31000 }),
+        },
+      });
+    }
+    return route.continue();
+  });
+  await page.goto('/en/labels?shop=' + shop + '&tab=settings');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const input = (name: string) => page.getByLabel(name, { exact: true });
+  await input('Rack code').fill('A1', { timeout: 40000 });
+  page.setDefaultTimeout(10000);
+  await button('Add rack').click();
+  await input('Read bills from photos').check();
+  await button('Save shop settings').click();
+  await button('Purchase').click();
+  await page.locator('label.upload input[type=file]').setInputFiles({
+    name: 'bill.pdf',
+    mimeType: 'application/pdf',
+    buffer: samplePdf(2),
+  });
+  await expect(page.getByText(/2 pages ready/)).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('.bill-pages li')).toHaveCount(2);
+  await button('Read bill photo').click();
+  await expect(input('Article · 3')).toHaveValue('K3', { timeout: 30000 });
+  expect(reads).toHaveLength(2);
+  // Both pages were sent as pictures; only page 1 could have been stored.
+  expect(reads.every((r) => (r.data ?? '').length > 1000)).toBe(true);
+  await expect(input('Supplier')).toHaveValue('Sharma Arts');
+  await expect(input('Bill number')).toHaveValue('P-7');
+  await expect(page.locator('.sheet-entry')).toHaveCount(3);
 });

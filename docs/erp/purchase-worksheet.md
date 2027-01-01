@@ -5,7 +5,7 @@ Use **Labels → Purchase** for a new inward bill. If the receipt is already in 
 ## At the counter
 
 1. Choose a rack. Confirm the supplier, bill number and date. Enter the number of merchandise rows, excluding headings, taxes and totals.
-2. Use a photo only with permission. **Crop photo** trims the background on the device. Keep the column headings, first and last row, and total visible. Check the frame before using **Read bill photo**. Only reading sends the picture for processing.
+2. A long bill can be several photos picked together, or its PDF (up to 8 pages): each page is read and the rows joined in page order, a line repeated where photos overlap kept once; each page counts as one reading. Use a photo only with permission. **Crop photo** trims the background on the device. Keep the column headings, first and last row, and total visible. Check the frame before using **Read bill photo**. Only reading sends the picture for processing.
 3. **Worksheet** puts common columns beside the photo. **All columns** also shows the paper serial, colour and unit. Use **Details** on one row for supplier matches, pack suggestions or a missing field. A row with only a design code can still have a correct amount.
 4. For the same item on several lines, tick those rows or type their displayed positions, e.g. `1–3, 5`. A range uses the first column, even if the supplier repeats a serial. Enter a shared name or preview **Use article codes**. The latter offers a recent, unambiguous name from that supplier when available, otherwise the code. Check the suggestions before applying.
 5. **Markup** is a whole percentage of cost for this edit. For ₹9.45 per piece, 50% gives ₹14.175, rounded up to ₹14.20. The shop rule rounds up to ₹0.20 below ₹20 and ₹2 at or above ₹20. Prices already typed are retained. **Apply** fills blanks only. It does not change the shop default. Use **Undo** before the next edit if needed.
@@ -51,3 +51,5 @@ These pass the browser tests with sample data but need real stock before rollout
 - Bill a few old-software stickers, including worn ones, and copy one that still scans.
 - Read the cost code on a printed sticker with the owner's word.
 - Read photos of real supplier bills. The browser tests use a simulated reader reply.
+
+**Two tags per piece.** In the print queue, **Tags per piece: 2** (or 3) prints each sticker that many times in a row, for one tag inside the pack and one outside. The server still counts stickers, so stock, totals and resume after a jam are unchanged; count sets, not single labels.
