@@ -83,6 +83,10 @@ const chapters: Record<Topic, Chapter[]> = {
           'स्टॉक प्लान में, खरीद की पंक्ति पर 📷 से उस पीस की फ़ोटो जोड़ें। बिल सेव करने पर वह कैटलॉग में उसी पीस पर लग जाती है। ड्राफ़्ट में फ़ोटो नहीं रहतीं।',
         ],
         [
+          "Owner with a website: tick Shop website or Trade portal above Save, and the bill's items are listed there as it saves. Items already online stay online. The shop website shows items with a selling price and stock; the trade portal also needs a trade price and a photo.",
+          'वेबसाइट वाले मालिक: सेव के ऊपर शॉप वेबसाइट या ट्रेड पोर्टल चुनें, बिल सेव होते ही आइटम वहाँ लिस्ट हो जाते हैं। जो आइटम पहले से ऑनलाइन हैं वे बने रहते हैं। शॉप वेबसाइट पर बिक्री दाम और स्टॉक वाले आइटम दिखते हैं; ट्रेड पोर्टल पर ट्रेड दाम और फ़ोटो भी चाहिए।',
+        ],
+        [
           'Supplier writes rates his own way (×5, or 10% less)? Open Bill costing, fill Multiply and Less %, then Apply. The bill rate is kept: "Put the bill\'s costs back" undoes it. The owner can save it for that supplier, so the next bill fills it.',
           'सप्लायर दाम अपने तरीके से लिखता है (×5 या 10% कम)? बिल लागत खोलें, गुणा और कम % भरें, फिर लागू करें। बिल का दाम बचा रहता है: “बिल की लागत वापस” से पहले जैसा हो जाता है। मालिक इसे उस सप्लायर के लिए सहेज सकते हैं, अगला बिल अपने आप भरेगा।',
         ],

@@ -845,19 +845,34 @@ describe('authenticated account API', () => {
     expect(placed.lines).toEqual(
       ['Ring', 'Stud'].map((name) => {
         const row = before.find((r) => (r.p as { name: string }).name === name);
-        const v = row?.v as { id: string; version: number };
-        return { variant: v.id, version: v.version };
+        const v = row?.v as {
+          id: string;
+          version: number;
+          product_id: string;
+        };
+        return { variant: v.id, version: v.version, product: v.product_id };
       }),
     );
     const labelView = { action: 'view', counter: 'Main' };
-    expect((await call(labelView, randomUUID(), 'labels')).photos).toBe(true);
+    const ownerView = await call(labelView, randomUUID(), 'labels');
+    expect(ownerView.photos).toBe(true);
+    // Website plan but no website yet: the owner is sent to set it up.
+    expect(ownerView.online).toEqual({
+      ready: false,
+      retail: false,
+      trade: false,
+      auto: false,
+    });
     await db.withTenant(scope, async (tx) => {
       await tx.execute(
         sql`update shop_entitlement set revoked_at=now() where feature<>'ai_labels'`,
       );
     });
     // Without the Stock plan there is no catalogue to hold photos.
-    expect((await call(labelView, randomUUID(), 'labels')).photos).toBe(false);
+    const bare = await call(labelView, randomUUID(), 'labels');
+    expect(bare.photos).toBe(false);
+    // No website plan: nothing to list on.
+    expect(bare.online).toBeUndefined();
     expect((await send(view)).statusCode).toBe(402);
     await db.withTenant(scope, async (tx) => {
       await tx.execute(
@@ -10004,6 +10019,15 @@ describe('authenticated account API', () => {
         retail: true,
         trade: false,
       });
+      // Listing from a purchase only adds channels; it never unlists.
+      await manage({
+        action: 'publish',
+        products: [product],
+        retail: false,
+        trade: false,
+        keep: true,
+      });
+      expect((await visit('pearl-house.example.in')).items).toHaveLength(1);
       // Vercel was down at sign-up, so the daily job adds the address later.
       expect(added).toEqual([]);
       await db.withTenant(

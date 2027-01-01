@@ -155,6 +155,8 @@ export type State = {
   coded?: boolean;
   /** This person may add catalogue photos from purchase rows. */
   photos?: boolean;
+  /** Owner only: channels where a bill's items can be listed from Purchase. */
+  online?: { ready: boolean; retail: boolean; trade: boolean; auto: boolean };
   reader?: 'off' | 'consent' | 'configured';
   device: { profile: Profile; version: number; verified: boolean };
   racks: { code: string }[];
@@ -330,7 +332,15 @@ export const confirmed = z.object({
   stickers: z.number(),
   // Where each bill row landed in the catalogue, in row order.
   lines: z
-    .array(z.object({ variant: z.string(), version: z.number() }).nullable())
+    .array(
+      z
+        .object({
+          variant: z.string(),
+          version: z.number(),
+          product: z.string().optional(),
+        })
+        .nullable(),
+    )
     .optional(),
 });
 const val = z.number().nullish(),

@@ -151,6 +151,28 @@ export function Workspace({
   );
   // Recent matches are immediate. Look up older articles only for the open
   // row, and ignore late responses if the supplier, colour or shop changes.
+  // The owner's channels for listing a bill's items, remembered on this device.
+  const [listOn, setListOn] = useState<{ retail: boolean; trade: boolean }>(
+    () => {
+      try {
+        return {
+          retail: false,
+          trade: false,
+          ...JSON.parse(localStorage.getItem('mba.listOnline.' + org) ?? '{}'),
+        };
+      } catch {
+        return { retail: false, trade: false };
+      }
+    },
+  );
+  const chooseListing = (v: { retail: boolean; trade: boolean }) => {
+    setListOn(v);
+    try {
+      localStorage.setItem('mba.listOnline.' + org, JSON.stringify(v));
+    } catch {
+      // Private browsing: the choice lasts for this visit.
+    }
+  };
   const [catalogue, setCatalogue] = useState<{
     key: string;
     stock: State['stock'];
@@ -391,6 +413,64 @@ export function Workspace({
       }
     }
     return count;
+  }
+  /** Lists the saved bill's items on the chosen channels, never unlisting anything. */
+  async function listOnline(
+    placed: ({ product?: string } | null)[] | undefined,
+  ) {
+    const o = state?.online;
+    const retail = !!o?.retail && !o.auto && listOn.retail;
+    const trade = !!o?.trade && listOn.trade;
+    if (!o?.ready || (!retail && !trade)) return '';
+    const rows = data.lines
+      .map((l, i) => ({ l, product: placed?.[i]?.product }))
+      .filter((x): x is { l: Row; product: string } => !!x.product);
+    const products = [...new Set(rows.map((x) => x.product))];
+    if (!products.length) return '';
+    try {
+      for (let i = 0; i < products.length; i += 250)
+        await accountRequest('/api/me/website/' + org, 'POST', {
+          action: 'publish',
+          products: products.slice(i, i + 250),
+          retail,
+          trade,
+          keep: true,
+        });
+    } catch {
+      return bi(
+        'Bill saved, but the items could not be listed online. List them from Website → Products.',
+        'बिल सेव, पर आइटम ऑनलाइन नहीं जुड़े। वेबसाइट → प्रोडक्ट से जोड़ें।',
+      );
+    }
+    // Items show once they can be sold there: a selling price for the shop
+    // website; a trade price and a photo for the trade portal.
+    const unpriced = new Set(
+      rows.filter((x) => !(Number(x.l.rate) > 0)).map((x) => x.product),
+    ).size;
+    const where = [
+      retail ? bi('shop website', 'शॉप वेबसाइट') : '',
+      trade ? bi('trade portal', 'ट्रेड पोर्टल') : '',
+    ]
+      .filter(Boolean)
+      .join(bi(' and ', ' और '));
+    return [
+      bi(
+        `${products.length === 1 ? '1 item' : products.length + ' items'} listed on your ${where}.`,
+        `${products.length} आइटम आपकी ${where} पर लिस्ट।`,
+      ),
+      retail && unpriced
+        ? bi(
+            ` ${unpriced} will show once they have a selling price.`,
+            ` ${unpriced} बिक्री दाम डालने पर दिखेंगे।`,
+          )
+        : '',
+      trade
+        ? bi(
+            ' The trade portal shows items that have a trade price and a photo.',
+            ' ट्रेड पोर्टल पर वही आइटम दिखते हैं जिनका ट्रेड दाम और फ़ोटो हो।',
+          )
+        : '',
+    ].join('');
   }
   const act = async (input: LabelCommand) => {
     await api(input);
@@ -1648,6 +1728,76 @@ export function Workspace({
                   )}
                 </small>
               )}
+              {!demo && can.save && state.online && (
+                <fieldset className="list-online">
+                  <legend>
+                    {bi(
+                      'After saving, put these items online',
+                      'सेव के बाद ये आइटम ऑनलाइन डालें',
+                    )}
+                  </legend>
+                  {!state.online.ready ? (
+                    <small>
+                      {bi(
+                        'Your website is not set up yet. ',
+                        'आपकी वेबसाइट अभी सेट नहीं है। ',
+                      )}
+                      <a href={'/' + locale + '/website?shop=' + org}>
+                        {bi('Set it up →', 'सेट करें →')}
+                      </a>
+                    </small>
+                  ) : (
+                    <>
+                      {state.online.retail &&
+                        (state.online.auto ? (
+                          <small>
+                            {bi(
+                              'Shop website: new items go on it by themselves.',
+                              'शॉप वेबसाइट: नए आइटम अपने-आप जुड़ते हैं।',
+                            )}
+                          </small>
+                        ) : (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={listOn.retail}
+                              onChange={(e) =>
+                                chooseListing({
+                                  ...listOn,
+                                  retail: e.target.checked,
+                                })
+                              }
+                            />
+                            {bi('Shop website', 'शॉप वेबसाइट')}
+                          </label>
+                        ))}
+                      {state.online.trade && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={listOn.trade}
+                            onChange={(e) =>
+                              chooseListing({
+                                ...listOn,
+                                trade: e.target.checked,
+                              })
+                            }
+                          />
+                          {bi('Trade portal', 'ट्रेड पोर्टल')}
+                        </label>
+                      )}
+                      {!state.online.retail && !state.online.trade && (
+                        <small>
+                          {bi(
+                            'Switch on your shop website or trade portal in Website settings to list from here.',
+                            'यहाँ से लिस्ट करने के लिए वेबसाइट सेटिंग में शॉप वेबसाइट या ट्रेड पोर्टल चालू करें।',
+                          )}
+                        </small>
+                      )}
+                    </>
+                  )}
+                </fieldset>
+              )}
               <div className="flexLine purchase-actions">
                 <div className="purchase-check">
                   {hasData && issues.length ? (
@@ -1757,6 +1907,7 @@ export function Workspace({
                           );
                           book(saved);
                           const added = await attachPhotos(saved.lines);
+                          const listed = await listOnline(saved.lines);
                           playSfx('success');
                           resume(undefined);
                           await refresh();
@@ -1768,17 +1919,25 @@ export function Workspace({
                                 stickers: saved.stickers,
                               }),
                             );
-                          if (added.tried)
+                          const photoNote = !added.tried
+                            ? ''
+                            : added.failed
+                              ? bi(
+                                  `Bill saved. ${added.done} of ${added.tried} photos added to the catalogue; add the rest from Catalogue.`,
+                                  `बिल सेव। ${added.tried} में से ${added.done} फ़ोटो कैटलॉग में जुड़ीं; बाकी कैटलॉग से जोड़ें।`,
+                                )
+                              : bi(
+                                  `Bill saved. ${added.done === 1 ? '1 photo' : added.done + ' photos'} added to the catalogue.`,
+                                  `बिल सेव। ${added.done} फ़ोटो कैटलॉग में जुड़ीं।`,
+                                );
+                          if (photoNote || listed)
                             say(
-                              added.failed
-                                ? bi(
-                                    `Bill saved. ${added.done} of ${added.tried} photos added to the catalogue; add the rest from Catalogue.`,
-                                    `बिल सेव। ${added.tried} में से ${added.done} फ़ोटो कैटलॉग में जुड़ीं; बाकी कैटलॉग से जोड़ें।`,
-                                  )
-                                : bi(
-                                    `Bill saved. ${added.done === 1 ? '1 photo' : added.done + ' photos'} added to the catalogue.`,
-                                    `बिल सेव। ${added.done} फ़ोटो कैटलॉग में जुड़ीं।`,
-                                  ),
+                              [
+                                photoNote || bi('Bill saved.', 'बिल सेव।'),
+                                listed,
+                              ]
+                                .filter(Boolean)
+                                .join(' '),
                             );
                         })
                       }

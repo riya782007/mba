@@ -229,6 +229,7 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     terms: can.read || can.save ? (config.terms ?? {}) : {},
     // A photo per purchase row goes to the catalogue, so only for those who may edit it.
     photos: can.save && (await catalogueEditor(s)),
+    ...(can.owner ? { online: await onlineChannels(s) } : {}),
     ...(can.read
       ? {
           reader: !active.length
@@ -254,6 +255,32 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     jobs,
     draft,
     device: { ...printer, verified },
+  };
+}
+/**
+ * Where the owner can list a bill's items straight from Purchase: each channel
+ * the shop's plan includes and its website has switched on. auto: new items
+ * already go on the shop website by themselves.
+ */
+async function onlineChannels(s: Shop) {
+  const plan = new Set(
+    (
+      await s.tx.execute<{ feature: string }>(
+        sql`select feature from shop_entitlement where feature in ('website_retail','website_trade') and revoked_at is null and starts_at<=now() and ends_at>now()`,
+      )
+    ).rows.map((r) => r.feature),
+  );
+  if (!plan.size) return undefined;
+  const site = (
+    await s.tx.execute<{ retail: boolean; trade: boolean; auto: boolean }>(
+      sql`select retail,trade,coalesce((theme->>'autoList')::boolean,false) auto from website`,
+    )
+  ).rows[0];
+  return {
+    ready: !!site,
+    retail: !!site?.retail && plan.has('website_retail'),
+    trade: !!site?.trade && plan.has('website_trade'),
+    auto: !!site?.auto,
   };
 }
 /** The shop has the Stock plan and this person may edit catalogue items. */
@@ -337,8 +364,9 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
             line: string;
             variant: string;
             version: number;
+            product: string;
           }>(
-            sql`select l.id::text line,v.id::text variant,v.version from purchase_line l join variant v on v.id=l.variant_id where l.purchase_id=${id}`,
+            sql`select l.id::text line,v.id::text variant,v.version,v.product_id::text product from purchase_line l join variant v on v.id=l.variant_id where l.purchase_id=${id}`,
           )
         ).rows
       : [];
@@ -347,7 +375,13 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
       ...(receipt as object),
       lines: lines.map((l) => {
         const p = at.get(l.id);
-        return p ? { variant: p.variant, version: Number(p.version) } : null;
+        return p
+          ? {
+              variant: p.variant,
+              version: Number(p.version),
+              product: p.product,
+            }
+          : null;
       }),
     };
   } catch (err) {

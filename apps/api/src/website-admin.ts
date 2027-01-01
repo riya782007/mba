@@ -215,7 +215,11 @@ export async function administer(
           for (const p of new Set(x.products)) {
             const r =
               await tx.execute(sql`insert into website_listing(id,org_id,product_id,retail,trade,created_by) select ${v7()},${org},id,${x.retail},${x.trade},${user} from product where id=${p}
- on conflict(org_id,product_id) do update set retail=excluded.retail,trade=excluded.trade,updated_by=${user},updated_at=now(),version=website_listing.version+1`);
+ on conflict(org_id,product_id) do update set ${
+   x.keep
+     ? sql`retail=website_listing.retail or excluded.retail,trade=website_listing.trade or excluded.trade`
+     : sql`retail=excluded.retail,trade=excluded.trade`
+ },updated_by=${user},updated_at=now(),version=website_listing.version+1`);
             if (!r.rowCount) return fail('NOT_FOUND', 404);
           }
           return { ok: true };

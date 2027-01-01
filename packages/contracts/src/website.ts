@@ -249,6 +249,8 @@ export const websiteCommand = z.discriminatedUnion('action', [
     products: selection,
     retail: z.boolean(),
     trade: z.boolean(),
+    // Only switch channels on, never off (listing straight from a purchase).
+    keep: z.boolean().optional(),
   }),
   z.strictObject({ action: z.literal('domain'), host: hostName, channel }),
   z.strictObject({

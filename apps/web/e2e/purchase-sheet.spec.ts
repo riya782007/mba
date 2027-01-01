@@ -50,7 +50,29 @@ test('review a coded bill in one worksheet and book only once', async ({
     }
     if (request.action === 'save') saves++;
     if (request.action === 'printer') printerWrites++;
+    if (request.action === 'view') {
+      // This shop's website has both channels on (the API test covers the real check).
+      const res = await route.fetch();
+      const json = await res.json();
+      return route.fulfill({
+        response: res,
+        json: {
+          ...json,
+          online: { ready: true, retail: true, trade: true, auto: false },
+        },
+      });
+    }
     return route.continue();
+  });
+  const published: {
+    products: string[];
+    retail: boolean;
+    trade: boolean;
+    keep?: boolean;
+  }[] = [];
+  await page.route('**/api/me/website/' + shop, async (route) => {
+    published.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/en/labels?shop=' + shop + '&tab=settings');
   const button = (name: string) =>
@@ -239,11 +261,21 @@ test('review a coded bill in one worksheet and book only once', async ({
   expect(saves).toBe(0);
   expect(printerWrites).toBe(0);
   expect(reads).toBe(1);
+  const online = page.locator('.list-online');
+  await online.getByLabel('Shop website').check();
+  await online.getByLabel('Trade portal').check();
   await save.click();
   await expect(
-    page.getByText('Bill saved. 1 photo added to the catalogue.'),
+    page.getByText(
+      /Bill saved\. 1 photo added to the catalogue\. \d+ items listed on your shop website and trade portal\./,
+    ),
   ).toBeVisible({ timeout: 20000 });
   expect(saves).toBe(1);
+  expect(published).toHaveLength(1);
+  expect(published[0]).toMatchObject({ retail: true, trade: true, keep: true });
+  expect(new Set(published[0]?.products).size).toBe(
+    published[0]?.products.length,
+  );
   await page.evaluate(() => {
     const orig = document.createElement.bind(document);
     document.createElement = (

@@ -2318,3 +2318,24 @@
   color: var(--warn);
   cursor: pointer;
 }
+/* List a bill's items online from Purchase (Rungnna), owner only. */
+.list-online {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: center;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.list-online legend {
+  padding: 0 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.list-online label {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+}
