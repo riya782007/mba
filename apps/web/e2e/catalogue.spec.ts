@@ -227,3 +227,50 @@ test('AI writes a product page draft that the trader checks and saves', async ({
     page.locator('.tile').filter({ hasText: 'Ivory Pearl Drop Earrings' }),
   ).toBeVisible({ timeout: 20000 });
 });
+
+test('records a purchase like the paper bill, with totals that follow every keystroke', async ({
+  page,
+}, info) => {
+  await fixture(page);
+  await page
+    .getByRole('button', { name: 'Purchases', exact: true })
+    .first()
+    .click();
+  const form = page.locator('form.pur-form');
+  await expect(form).toBeVisible();
+  await form.getByLabel('Supplier', { exact: true }).fill('Best Art Jewellery');
+  await form.getByLabel('Bill number', { exact: true }).fill('BA-77');
+  await form.getByLabel('Invoice date', { exact: true }).fill('2027-01-01');
+  // A scanner sends Enter: it searches, and picks the only match, without posting.
+  const search = form.getByLabel('Name, SKU or alias · 1');
+  await search.fill('Pearl drops');
+  await search.press('Enter');
+  await expect(form.getByLabel('SKU · 1')).not.toHaveValue('', {
+    timeout: 15000,
+  });
+  await form.getByLabel('Packs · 1').fill('3');
+  await form.getByLabel('Cost per pack (₹) · 1').fill('120');
+  await expect(form.locator('.pur-total').first()).toContainText('₹360');
+  await form.getByRole('button', { name: '+ Add line' }).click();
+  await expect(form.locator('.pur-line')).toHaveCount(2);
+  await form.getByRole('button', { name: 'Remove line 2' }).click();
+  await expect(form.locator('.pur-line')).toHaveCount(1);
+  await form.getByLabel('Input GST (₹)', { exact: true }).fill('18');
+  const summary = form.locator('.pur-summary');
+  await expect(summary).toContainText('₹360');
+  await expect(summary).toContainText('₹378');
+  await page.screenshot({
+    path: info.outputPath('purchase.png'),
+    fullPage: true,
+  });
+  await form.locator('.pur-summary input[type=checkbox]').check();
+  await form.locator('.pur-summary button.primary').click();
+  await expect(
+    page.locator('.pur-doc').filter({ hasText: 'Best Art Jewellery' }),
+  ).toContainText('BA-77', { timeout: 20000 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

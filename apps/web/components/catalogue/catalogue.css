@@ -524,3 +524,293 @@
   margin: 0;
   color: var(--accent);
 }
+
+/* Record purchase, laid out like the paper bill (1 Jan): three numbered
+   steps, one row per bill line, number boxes sized for numbers, and the
+   running totals pinned beside Post so the trader tallies as they type. */
+.cat .pur-form {
+  display: grid;
+  gap: 1.25em;
+}
+.cat .pur-step {
+  display: grid;
+  gap: 0.75em;
+  padding-top: 1em;
+  border-top: 1px solid var(--line);
+}
+.cat .pur-step:first-of-type {
+  border-top: 0;
+  padding-top: 0.25em;
+}
+.cat .pur-step h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5em;
+  margin: 0;
+  font-size: 1em;
+}
+.cat .pur-step h3 > span {
+  display: inline-grid;
+  place-items: center;
+  width: 1.6em;
+  height: 1.6em;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  color: var(--accent);
+  font-size: 0.85em;
+}
+.cat .pur-step h3 small {
+  flex-basis: 100%;
+  font-weight: 400;
+  color: var(--muted);
+}
+.cat .pur-head {
+  display: grid;
+  grid-template-columns: minmax(14em, 2fr) minmax(9em, 1fr) 11.5em;
+  gap: 0.75em;
+}
+.cat .pur-lines {
+  display: grid;
+  gap: 0.4em;
+}
+.cat .pur-cols,
+.cat .pur-line {
+  display: grid;
+  grid-template-columns:
+    2rem minmax(16rem, 2.6fr) minmax(8rem, 1fr) 5.5rem 5.5rem 8rem 7rem
+    2.2rem;
+  gap: 0.6rem;
+  align-items: end;
+}
+.cat .pur-cols {
+  padding: 0 calc(0.6rem + 1px);
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--muted);
+}
+.cat .pur-cols span:nth-child(n + 4):nth-child(-n + 7) {
+  text-align: right;
+}
+.cat .pur-line {
+  margin: 0;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6em;
+  background: var(--card);
+}
+.cat .pur-line:focus-within {
+  border-color: var(--accent);
+}
+.cat .pur-no {
+  align-self: center;
+  padding: 0;
+  font-weight: 650;
+  color: var(--muted);
+}
+.cat .pur-item {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5em;
+  min-width: 0;
+}
+.cat .pur-line label {
+  display: grid;
+  gap: 0.2em;
+  min-width: 0;
+}
+.cat .pur-line .pur-label {
+  font-size: 0.78em;
+  color: var(--muted);
+}
+.cat .pur-line > .pur-num .pur-label,
+.cat .pur-line > .pur-total .pur-label,
+.cat .pur-line > .pur-rack label {
+  font-size: 0;
+}
+.cat .pur-search {
+  display: flex;
+  gap: 0.3em;
+}
+.cat .pur-search input {
+  flex: 1;
+  min-width: 0;
+}
+.cat .pur-search button {
+  padding-inline: 0.7em;
+}
+.cat .pur-line select,
+.cat .pur-line input {
+  width: 100%;
+  min-width: 0;
+}
+.cat .pur-num input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cat .pur-total {
+  display: grid;
+  align-self: center;
+  text-align: right;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cat .pur-remove {
+  align-self: center;
+  padding: 0.3em 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 1.2em;
+}
+.cat .pur-remove:not(:disabled):hover {
+  color: var(--warn);
+}
+.cat .pur-add {
+  justify-self: start;
+  border-style: dashed;
+}
+.cat .pur-charges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9em, 11em));
+  gap: 0.75em;
+}
+.cat .pur-charges input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cat .pur-summary {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75em 1.5em;
+  margin: 0 -1em -1em;
+  padding: 0.8em 1em;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: 0 -6px 14px color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.cat .pur-summary dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1.5em;
+  margin: 0;
+  margin-right: auto;
+}
+.cat .pur-summary dl div {
+  display: grid;
+}
+.cat .pur-summary dt {
+  font-size: 0.78em;
+  color: var(--muted);
+}
+.cat .pur-summary dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cat .pur-summary .owed dd {
+  color: var(--warn);
+  font-size: 1.15em;
+}
+.cat .pur-summary .settled dd {
+  color: var(--ok);
+  font-size: 1.15em;
+}
+.cat .pur-verify {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 22em;
+  font-size: 0.85em;
+}
+.cat .pur-doc {
+  display: grid;
+  grid-template-columns: minmax(8em, 1.4fr) minmax(8em, 1fr) auto;
+  gap: 1em;
+  align-items: baseline;
+}
+.cat .pur-doc > span:nth-child(2) {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.cat .pur-doc .owed {
+  color: var(--warn);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cat .pur-doc .settled {
+  color: var(--ok);
+}
+.cat .pur-doc .void {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+@media (max-width: 900px) {
+  .cat .pur-head {
+    grid-template-columns: 1fr 1fr;
+  }
+  .cat .pur-head label:first-child {
+    grid-column: 1 / -1;
+  }
+  .cat .pur-cols {
+    display: none;
+  }
+  .cat .pur-line {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    position: relative;
+    padding-top: 1.9em;
+  }
+  .cat .pur-no {
+    position: absolute;
+    top: 0.45em;
+    left: 0.7em;
+  }
+  .cat .pur-remove {
+    position: absolute;
+    top: 0.1em;
+    right: 0.4em;
+  }
+  .cat .pur-item,
+  .cat .pur-rack {
+    grid-column: 1 / -1;
+  }
+  .cat .pur-item {
+    grid-template-columns: 1fr;
+  }
+  .cat .pur-line > .pur-num .pur-label,
+  .cat .pur-line > .pur-total .pur-label,
+  .cat .pur-line > .pur-rack label {
+    font-size: 0.78em;
+  }
+  .cat .pur-total {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    padding-top: 0.3em;
+    border-top: 1px dashed var(--line);
+  }
+  .cat .pur-doc {
+    grid-template-columns: 1fr auto;
+  }
+  .cat .pur-doc > span:nth-child(2) {
+    grid-row: 2;
+  }
+}
+.cat .pur-line > .pur-rack select {
+  font-size: 1rem;
+}
+
+.cat .pur-summary button.primary {
+  width: auto;
+  min-width: 12em;
+}
+.cat .pur-box[open] {
+  padding-bottom: 0;
+}
+.cat .pur-line > .pur-rack label {
+  gap: 0;
+}
