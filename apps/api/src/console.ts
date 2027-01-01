@@ -392,10 +392,15 @@ export class PlanJobs {
           await tx.execute(
             sql`select pg_advisory_xact_lock(hashtextextended(${platform}::uuid::text,421))`,
           );
-          const result = await tx.execute(
-            sql`select 1 from usage_event where metric='ai_health' and provider=${provider} and created_at>=date_trunc('day',now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' limit 1`,
-          );
-          if (result.rows.length) return null;
+          // Once a day, except that a failed check may be run again by hand
+          // (Vercel → Cron Jobs → Run): at most 3 a day, 10 minutes apart, and
+          // never after one passed, so a repeated delivery cannot spend twice.
+          const today = (
+            await tx.execute<{ n: number; ok: boolean; recent: boolean }>(
+              sql`select count(*)::int n,coalesce(bool_or(a.status='health:ok'),false) ok,coalesce(bool_or(u.created_at>now()-interval '10 minutes'),false) recent from usage_event u left join ai_call a on a.id=u.id where u.metric='ai_health' and u.provider=${provider} and u.created_at>=date_trunc('day',now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'`,
+            )
+          ).rows[0];
+          if (today && (today.ok || today.recent || today.n >= 3)) return null;
           return startAttempt(
             tx,
             platform,
