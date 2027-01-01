@@ -510,17 +510,19 @@ export function Website({ org, api }: { org: string; api: string }) {
               : (s?.name ?? t('Set up your website', 'वेबसाइट बनाएँ'))}
           </h1>
         </div>
-        {free && (
-          <a target="_blank" rel="noreferrer" href={'https://' + free}>
-            {free} ↗
-          </a>
-        )}
+        <div className="headline-links">
+          {free && (
+            <a target="_blank" rel="noreferrer" href={'https://' + free}>
+              {free} ↗
+            </a>
+          )}
+          {!support && settings === 'settings' && (
+            <ManualLink shop={org} topic="website_retail" />
+          )}
+        </div>
       </div>
       {!support && (
         <>
-          {settings === 'settings' && (
-            <ManualLink shop={org} topic="website_retail" />
-          )}
           <ExpertHelp topic="website" compact={!!data?.active.length} />
         </>
       )}

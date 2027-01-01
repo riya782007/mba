@@ -254,3 +254,35 @@
     gap: 0.4em;
   }
 }
+
+/* ---- Polish pass (Jan 2027): same places, tidier. ---- */
+@media screen {
+  /* The site address and the manual sit with the page title, not alone
+     between the title and the help banner. */
+  .studio .headline-links {
+    display: flex;
+    align-items: center;
+    gap: 0.65em;
+    flex-wrap: wrap;
+  }
+  /* Tick boxes keep a little air between the box and its words. */
+  .studio label:has(> input:is([type='checkbox'], [type='radio'])) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
+    margin-right: 1.25em;
+  }
+  .studio label > input:is([type='checkbox'], [type='radio']) {
+    width: 1.1em;
+    height: 1.1em;
+    margin: 0;
+    flex: 0 0 auto;
+  }
+  /* Card headings use the working type, not a squeezed display face. */
+  .studio .box h2 {
+    font-family: 'DM Sans Variable', system-ui, sans-serif;
+    font-size: 1.2em;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+}

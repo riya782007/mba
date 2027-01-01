@@ -880,3 +880,41 @@
     flex: 1 1 10rem;
   }
 }
+
+/* ---- Polish pass (Jan 2027): same places, easier to read. ---- */
+@media screen and (min-width: 901px) {
+  /* The side menu scrolls on short screens; a soft fade at its foot shows
+     that more screens sit below instead of cutting one in half. */
+  .erpShell > nav.erpSide {
+    mask-image: linear-gradient(
+      to bottom,
+      #000 calc(100% - 2.5rem),
+      transparent
+    );
+  }
+}
+@media screen {
+  /* Tick boxes never touch their words. Only a side margin changes, so
+     rows keep their height and tap spacing. */
+  .erpShell
+    .erpMain
+    label
+    > input:is([type='checkbox'], [type='radio']):first-child {
+    margin-right: 0.5rem;
+    vertical-align: -0.15em;
+  }
+}
+@media screen and (min-width: 901px) {
+  /* Wide single-column forms (loyalty points, cost sheet, opening stock):
+     a field only needs to be as wide as what goes in it, so the eye does not
+     travel across the whole screen to read a number. */
+  .erpShell
+    .erpMain
+    .nejCard.erpImport
+    :is(form, fieldset)
+    > label:has(
+      > :is(input:not([type='checkbox'], [type='radio'], [type='file']), select)
+    ) {
+    max-width: 34rem;
+  }
+}

@@ -814,3 +814,24 @@
 .cat .pur-line > .pur-rack label {
   gap: 0;
 }
+
+/* ---- Polish pass (Jan 2027): same places, consistent widths. ---- */
+@media screen {
+  /* Import stock lines up with the Migrate panel below it. */
+  .pos.cat .stock-import {
+    max-width: none;
+  }
+  /* "No matching records" spans the grid instead of a thumbnail-sized box. */
+  .cat .cards > .empty {
+    grid-column: 1 / -1;
+  }
+  /* Every control in a purchase line has the same height, so the row reads
+     as one straight line. */
+  .cat .pur-line :is(input, select) {
+    height: 2.6rem;
+    min-height: 2.6rem;
+  }
+  .cat .pur-line .pur-item button {
+    min-height: 2.6rem;
+  }
+}

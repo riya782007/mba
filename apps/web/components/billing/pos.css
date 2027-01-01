@@ -1933,3 +1933,42 @@
   flex-wrap: wrap;
   gap: 0 0.5em;
 }
+
+/* ---- Polish pass (Jan 2027): same places, calmer layout. ---- */
+@media screen {
+  /* A lone card (Khata for walk-in, a form without its side panel) uses
+     the full width like every other tab instead of sitting at two thirds. */
+  .pos .work:not(:has(> :nth-child(2))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media screen and (max-width: 760px) {
+  /* Document types stay on one line and scroll sideways if needed, so
+     Open return never drops to a row of its own. */
+  .pos .seg[data-kind] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    justify-content: flex-start;
+  }
+  .pos .seg[data-kind]::-webkit-scrollbar {
+    display: none;
+  }
+  .pos .seg[data-kind] > * {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  /* Register header: title and Export CSV share one row. */
+  .pos .register > .bar {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .pos .register > .bar h1 {
+    font-size: 1.35em;
+    white-space: nowrap;
+  }
+  /* Type takes its own row; From and To sit together. */
+  .pos .register .fields:has(select) label:nth-child(2) {
+    grid-column: 1/-1;
+  }
+}
