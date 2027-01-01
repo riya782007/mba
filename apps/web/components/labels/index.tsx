@@ -166,6 +166,9 @@ export function Workspace({
       return 1;
     }
   });
+  // The tag multiplier can change after stopping. Remember the original
+  // size for this session. After reload ask for sets without guessing the size.
+  const [sentTags, recordTags] = useState<Record<string, number>>({});
   const chooseTags = (n: 1 | 2 | 3) => {
     setTags(n);
     try {
@@ -516,8 +519,18 @@ export function Workspace({
             ? counts.missingPrice +
               ' ' +
               (wholesale
-                ? bi('need trade prices', 'को थोक भाव चाहिए')
-                : bi('need selling prices', 'को बिक्री भाव चाहिए'))
+                ? bi(
+                    counts.missingPrice === 1
+                      ? 'needs a trade price'
+                      : 'need trade prices',
+                    'को थोक भाव चाहिए',
+                  )
+                : bi(
+                    counts.missingPrice === 1
+                      ? 'needs a selling price'
+                      : 'need selling prices',
+                    'को बिक्री भाव चाहिए',
+                  ))
             : '',
           counts.hiddenOrEmpty
             ? counts.hiddenOrEmpty +
@@ -528,7 +541,9 @@ export function Workspace({
             ? counts.missingPhoto +
               ' ' +
               bi(
-                'need photos for the trade sheet',
+                counts.missingPhoto === 1
+                  ? 'needs a photo for the trade sheet'
+                  : 'need photos for the trade sheet',
                 'को थोक सूची के लिए फ़ोटो चाहिए',
               )
             : '',
@@ -583,6 +598,7 @@ export function Workspace({
           printerVersion: device.version,
         }),
       );
+    recordTags((prev) => ({ ...prev, [job.id]: tags }));
     const jobs = expandJobs(job.snapshot)
       .slice(answer.from, answer.to)
       .flatMap((j, i) =>
@@ -2265,6 +2281,7 @@ export function Workspace({
                     key={n}
                     type="button"
                     aria-pressed={tags === n}
+                    disabled={state.jobs.some((j) => j.state === 'sending')}
                     onClick={() => chooseTags(n)}
                   >
                     {n === 1
@@ -2299,6 +2316,7 @@ export function Workspace({
                   <h3>
                     {job.snapshot[0]?.p.item} · {job.total} {t('stickers')}
                     {tags > 1 &&
+                      job.state === 'ready' &&
                       ' × ' +
                         tags +
                         ' = ' +
@@ -2318,8 +2336,8 @@ export function Workspace({
                       {tags > 1 && (
                         <p>
                           {bi(
-                            `Each sticker came out ${tags} times: count sets of ${tags}, not single labels.`,
-                            `हर स्टिकर ${tags} बार निकला: एक-एक लेबल नहीं, ${tags} के सेट गिनें।`,
+                            `Check for complete sets of ${tags} before confirming. Stop the job if any are missing.`,
+                            `पुष्टि से पहले ${tags} के पूरे सेट गिनें। कोई कम है तो काम रोकें।`,
                           )}
                         </p>
                       )}
@@ -2363,7 +2381,7 @@ export function Workspace({
                       </button>
                     ) : (
                       <Reprint
-                        tags={tags}
+                        tags={sentTags[job.id]}
                         job={job}
                         onQueue={(recovered, rowStart) =>
                           void work(() =>

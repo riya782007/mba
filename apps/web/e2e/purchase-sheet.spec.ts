@@ -368,7 +368,20 @@ test('review a coded bill in one worksheet and book only once', async ({
   );
   expect(printed.at(-1)).toBe(10);
   await expect(page.locator('.batch p').first()).toContainText('/ 5');
+  await expect(button('Confirm printed')).toBeEnabled();
+  await expect(button('1')).toBeDisabled();
+  await expect(page.locator('.batch h3').last()).toHaveText(
+    'Stud · 70 Stickers',
+  );
+  await button('Stop job').click();
+  const stopped = page.locator('.batch').first();
+  const complete = stopped.getByLabel(/Complete sets of 2/);
+  await complete.fill('२');
   await page.screenshot({ path: info.outputPath('twotags.png'), scale: 'css' });
+  await stopped.getByRole('button', { name: 'Reprint remaining (3)' }).click();
+  await expect(page.locator('.batch h3').first()).toHaveText(
+    'Stud · 3 Stickers × 2 = 6 labels',
+  );
   await button('1').click();
   expect(saves).toBe(1);
 });
@@ -534,7 +547,7 @@ test('reads a two-page PDF bill and joins its pages in order', async ({
   await expect(page.getByText(/2 pages ready/)).toBeVisible({ timeout: 30000 });
   await expect(page.locator('.bill-pages li')).toHaveCount(2);
   await button('View page 2').click();
-  await expect(page.locator('.photo-viewer img')).toHaveAttribute(
+  await expect(page.locator('dialog.photo-viewer[open] img')).toHaveAttribute(
     'src',
     (await page
       .locator('.bill-pages li')
@@ -542,7 +555,10 @@ test('reads a two-page PDF bill and joins its pages in order', async ({
       .locator('img')
       .getAttribute('src')) ?? '',
   );
-  await button('Close').click();
+  await page
+    .locator('dialog.photo-viewer[open]')
+    .getByRole('button', { name: 'Close' })
+    .click();
   await input('Expected lines').fill('3');
   await button('Read bill photo').click();
   await expect(input('Article · 3')).toHaveValue('K3', { timeout: 30000 });

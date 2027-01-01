@@ -89,7 +89,7 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
-Codex is testing and refining purchase costing, row photos, channel listing, product copy, multi-page input and repeated tags on `fix/purchase-pilot-checks` from 6cdcbe9. No migration.
+Codex refined purchase costing, row photos, channel listing, product copy, multi-page input and print recovery in [#141](https://github.com/riya782007/mba/pull/141) from 6cdcbe9. No migration. An authorized pilot is still needed for the real AI provider, photo storage, public storefront, printer and scanner.
 
 Codex added the [purchase worksheet](../erp/purchase-worksheet.md), article-only review, batch tools, local cropping, sticker layout preview and saved-row reprint in `feat/purchase-review-grid` on top of reader fixes #138. No migration or live AI calls. Test on physical stock before rollout.
 
