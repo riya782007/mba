@@ -872,6 +872,13 @@ describe('authenticated account API', () => {
     // Without the Stock plan there is no catalogue to hold photos.
     const bare = await call(labelView, randomUUID(), 'labels');
     expect(bare.photos).toBe(false);
+    const denied = await send(
+      { action: 'write', variant: randomUUID() },
+      randomUUID(),
+      'labels',
+    );
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().code).toBe('FORBIDDEN');
     // No website plan: nothing to list on.
     expect(bare.online).toBeUndefined();
     expect((await send(view)).statusCode).toBe(402);
@@ -3000,6 +3007,24 @@ describe('authenticated account API', () => {
           ).rows[0],
       );
       expect(item?.name).toBe('Choker');
+      const attempts = outbound.mock.calls.length;
+      outbound.mockResolvedValueOnce(
+        Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({ ...copy, tags: ['22k gold'] }),
+              },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { total_tokens: 80 },
+        }),
+      );
+      const blocked = await request(write);
+      expect(blocked.statusCode).toBe(422);
+      expect(blocked.json().code).toBe('AI_READER_UNREADABLE');
+      expect(outbound.mock.calls.length).toBe(attempts + 1);
       storage.mockRestore();
     } finally {
       vi.unstubAllGlobals();
@@ -3192,10 +3217,13 @@ describe('authenticated account API', () => {
        select gen_random_uuid(),${shop.orgId},'CAT'||lpad(n::text,5,'0'),
          case when n=5001 then 'नीला Cotton' else 'Basic Tee' end,'6109'
        from generate_series(1,5001) n`);
-      for (let i = 0; i <= 5000; i += 500)
+      // Bound setup writes to 1,000 SKUs per query on small CI workers.
+      // Still exercise the full 50,010-item search with normal timeouts.
+      const stylesPerBatch = 100;
+      for (let i = 0; i <= 5000; i += stylesPerBatch)
         await tx.execute(sql`insert into erp_item(id,org_id,style_id,size,colour,sku,barcode,mrp,rsp,wsp)
          select gen_random_uuid(),org_id,id,n::text,'Blue',code||'-'||n,'BC%'||code||'-'||n,10000,9000,8000
-         from (select * from erp_style order by code limit 500 offset ${i}) s cross join generate_series(1,10) n`);
+         from (select * from erp_style order by code limit ${stylesPerBatch} offset ${i}) s cross join generate_series(1,10) n`);
     });
     const run = (who: typeof shop, q: string, page = 0) =>
       db.withTenant(who, async (tx) => {
@@ -10111,6 +10139,41 @@ describe('authenticated account API', () => {
       // The trader can still hide one product.
       const product = (await manage({ action: 'view' }, 'catalogue')).items[0]
         .product;
+      // A first trade listing on an auto-listed shop must not hide retail.
+      const tradeOnly = {
+        action: 'publish',
+        products: [product],
+        retail: false,
+        trade: true,
+        keep: true,
+      };
+      await manage(tradeOnly, 'website', 402);
+      const merchant = accountViewSchema.parse(
+        (await bootstrap(headers)).json(),
+      );
+      await db.withTenant({ orgId: shop, userId: merchant.id }, (tx) =>
+        tx.execute(
+          sql`insert into shop_entitlement(org_id,id,feature,source,ends_at,note) values(${shop},${randomUUID()},'website_trade','grant',now()+interval '1 day','Preview trial')`,
+        ),
+      );
+      await manage(tradeOnly, 'website', 409);
+      await manage({
+        action: 'settings',
+        version: first.settings.version,
+        settings: {
+          ...first.settings,
+          version: undefined,
+          revision: undefined,
+          trade: true,
+        },
+      });
+      const tradeStatus = await manage(tradeOnly);
+      expect(tradeStatus.listing.trade).toMatchObject({
+        ready: 0,
+        missingPrice: 1,
+        hiddenOrEmpty: 0,
+      });
+      expect((await visit('pearl-house.example.in')).items).toHaveLength(1);
       await manage({
         action: 'publish',
         products: [product],
@@ -10118,20 +10181,16 @@ describe('authenticated account API', () => {
         trade: false,
       });
       expect((await visit('pearl-house.example.in')).items).toHaveLength(0);
-      await manage({
-        action: 'publish',
-        products: [product],
-        retail: true,
-        trade: false,
+      await manage(tradeOnly);
+      expect((await visit('pearl-house.example.in')).items).toHaveLength(0);
+      const status = await manage({ ...tradeOnly, retail: true, trade: false });
+      expect(status.listing).toMatchObject({
+        preview: true,
+        retail: { ready: 1, missingPrice: 0, hiddenOrEmpty: 0 },
       });
-      // Listing from a purchase only adds channels; it never unlists.
-      await manage({
-        action: 'publish',
-        products: [product],
-        retail: false,
-        trade: false,
-        keep: true,
-      });
+      expect((await manage({ action: 'view' })).designs).toContainEqual(
+        expect.objectContaining({ id: product, retail: true, trade: true }),
+      );
       expect((await visit('pearl-house.example.in')).items).toHaveLength(1);
       // Vercel was down at sign-up, so the daily job adds the address later.
       expect(added).toEqual([]);
@@ -11268,10 +11327,14 @@ describe('authenticated account API', () => {
     ['expired', { exp: now() - 15 }],
     ['missing expiry', { exp: undefined }],
     ['old authentication', { auth_time: now() - 30 * 24 * 3600 - 1 }],
-    ['future authentication', { auth_time: now() + 120 }],
+    // Construct this claim when the test runs. The preceding integration tests
+    // may take longer than two minutes on a busy runner.
+    ['future authentication', () => ({ auth_time: now() + 120 })],
     ['missing scope', { scope: 'openid email' }],
   ] as const)('rejects %s before contacting Cognito', async (_name, claims) => {
-    const res = await bootstrap(bearer(identity.sub, claims));
+    const res = await bootstrap(
+      bearer(identity.sub, typeof claims === 'function' ? claims() : claims),
+    );
     expect(res.statusCode).toBe(401);
     expect(res.json()).toMatchObject({ code: 'UNAUTHENTICATED' });
     expect(calls).toEqual([]);

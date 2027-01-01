@@ -46,3 +46,73 @@ describe('multi-page bills', () => {
     ).toHaveLength(3);
   });
 });
+
+it('removes only one matching boundary, not later entries, other colours or packs', () => {
+  const a = row('1', 'K1'),
+    b = { ...row('2', 'K2'), colour: 'Gold', pack: '2' };
+  const other = { ...b, colour: 'Black' },
+    box = { ...b, pack: '4' };
+  const bill = joinPages([
+    { ...fresh(), lines: [a, b] },
+    { ...fresh(), lines: [b, b, other, box, a] },
+  ]);
+  expect(bill?.lines).toEqual([a, b, b, other, box, a]);
+  expect(
+    joinPages([
+      { ...fresh(), lines: [b] },
+      { ...fresh(), lines: [other] },
+    ])?.lines,
+  ).toHaveLength(2);
+  expect(
+    joinPages([
+      { ...fresh(), lines: [b] },
+      { ...fresh(), lines: [box] },
+    ])?.lines,
+  ).toHaveLength(2);
+});
+it('keeps ambiguous unnumbered repeats and uses the final printed quantity check', () => {
+  const a = row('', 'A');
+  const bill = joinPages([
+    { ...fresh(), lines: [a], printedQuantities: { piece: 2 } },
+    { ...fresh(), lines: [a], printedQuantities: { piece: 4 } },
+  ]);
+  expect(bill?.lines).toHaveLength(2);
+  expect(bill?.printedQuantities?.piece).toBe(4);
+});
+
+it('does not merge conflicting bill numbers, suppliers or dates, or truncate long bills', () => {
+  const d = {
+    ...fresh(),
+    bill: 'A/01',
+    date: '2027-01-01',
+    supplier: 'Test supplier',
+    lines: [row('1', 'A')],
+  };
+  for (const change of [
+    { bill: 'A/02' },
+    { supplier: 'Other supplier' },
+    { date: '2027-01-02' },
+  ]) {
+    expect(() => joinPages([d, { ...d, ...change }])).toThrow(
+      'DIFFERENT_BILLS',
+    );
+  }
+  expect(() =>
+    joinPages([
+      d,
+      { ...d, lines: Array.from({ length: 250 }, () => row('', 'B')) },
+    ]),
+  ).toThrow('TOO_MANY_ROWS');
+});
+it('keeps real rows around an exact multi-line overlap even with Hindi serials', () => {
+  const a = row('1', 'A'),
+    b = row('2', 'B'),
+    c = row('3', 'C'),
+    d = row('4', 'D');
+  expect(
+    joinPages([
+      { ...fresh(), lines: [a, b, c] },
+      { ...fresh(), lines: [{ ...b, sr: '२' }, c, d] },
+    ])?.lines,
+  ).toEqual([a, b, c, d]);
+});

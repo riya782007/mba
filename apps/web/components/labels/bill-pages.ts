@@ -4,6 +4,8 @@
  * on the device as a picture and read like a photo; the pages' rows are then
  * joined in order. Nothing leaves the device until the trader reads the bill.
  */
+import { normalize, numericDigits } from '@mba/labels';
+
 import type { Draft, Row } from './model';
 
 export const isPdf = (f: File) =>
@@ -31,7 +33,8 @@ export async function pdfPages(file: File, max = 8) {
   }).promise;
   try {
     const out: string[] = [];
-    for (let n = 1; n <= Math.min(doc.numPages, max); n++) {
+    if (doc.numPages > max) throw new Error('TOO_MANY_PAGES');
+    for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
       const base = page.getViewport({ scale: 1 });
       const scale = Math.min(3, 1600 / Math.max(base.width, base.height));
@@ -61,37 +64,60 @@ export async function pageFile(src: string, name: string) {
   return new File([bytes], name, { type: 'image/jpeg' });
 }
 
-const rowKey = (r: Row) =>
-  [r.sr, r.article, r.name, r.quantity, r.cost, r.amount]
-    .map((v) =>
-      String(v ?? '')
-        .trim()
-        .toUpperCase(),
-    )
-    .join('|');
+// Only trim an exact, numbered suffix/prefix at a page boundary. A supplier
+// can legitimately repeat the same design in two colours or several packets.
+function rowKey(r: Row) {
+  if (
+    !r.sr.trim() ||
+    !(r.name.trim() || r.article.trim()) ||
+    !r.quantity.trim() ||
+    !r.cost.trim()
+  )
+    return;
+  return JSON.stringify(
+    [
+      r.sr,
+      r.article,
+      r.name,
+      r.colour,
+      r.unit,
+      r.quantity,
+      r.pack,
+      r.cost,
+      r.amount,
+      r.rate,
+      r.stickers,
+    ].map((v) => numericDigits(normalize(v))),
+  );
+}
+function overlap(left: Row[], right: Row[]) {
+  const a = left.map(rowKey),
+    b = right.map(rowKey);
+  for (let size = Math.min(a.length, b.length); size > 0; size--) {
+    if (a.slice(-size).every((k, i) => k !== undefined && k === b[i]))
+      return size;
+  }
+  return 0;
+}
 
-/**
- * One bill from the readings of its pages, in page order: the header from
- * the first page that has it, money totals from the last page that has them
- * (they print at the end), and every row once. A row repeated where two
- * photos overlap is kept once.
- */
+/** The first page supplies the header, the final page the totals. */
 export function joinPages(pages: Draft[]): Draft | undefined {
   const [first] = pages;
   if (!first) return undefined;
+  for (const key of ['supplier', 'bill', 'date'] as const) {
+    const values = new Set(
+      pages.map((p) => numericDigits(normalize(p[key]))).filter(Boolean),
+    );
+    if (values.size > 1) throw new Error('DIFFERENT_BILLS');
+  }
   const pick = <K extends keyof Draft>(k: K, last = false) =>
     (last ? [...pages].reverse() : pages).find((p) => p[k])?.[k] ?? first[k];
   const lines: Row[] = [];
   for (const [i, page] of pages.entries()) {
-    const previous = new Set(
-      (i > 0 ? (pages[i - 1]?.lines ?? []) : []).map(rowKey),
+    lines.push(
+      ...page.lines.slice(overlap(pages[i - 1]?.lines ?? [], page.lines)),
     );
-    for (const row of page.lines)
-      if (!(
-        previous.has(rowKey(row)) &&
-        lines.some((l) => rowKey(l) === rowKey(row))
-      ))
-        lines.push(row);
+    if (lines.length > 250) throw new Error('TOO_MANY_ROWS');
   }
   return {
     ...first,
@@ -101,6 +127,7 @@ export function joinPages(pages: Draft[]): Draft | undefined {
     tax: pick('tax', true),
     freight: pick('freight', true),
     total: pick('total', true),
+    printedQuantities: pages.at(-1)?.printedQuantities,
     lines,
   };
 }

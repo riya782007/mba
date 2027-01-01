@@ -65,6 +65,7 @@ type Props = {
   saveTerms?: (c: Costing) => Promise<void>;
   /** Show a photo button per row; photos go to the catalogue on save. */
   photos?: boolean;
+  processPhoto: (task: () => Promise<void>) => Promise<void>;
 };
 
 /** A row photo as a JPEG data URL small enough for the catalogue (≤ ~540 KB). */
@@ -74,7 +75,16 @@ async function rowPhoto(file: File) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !canvas.width || !canvas.height)
+      throw new Error('INVALID_PHOTO');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  } finally {
+    bitmap.close();
+  }
   for (const q of [0.82, 0.7, 0.55, 0.4]) {
     const url = canvas.toDataURL('image/jpeg', q);
     if (url.length - url.indexOf(',') - 1 <= 740000) return url;
@@ -95,6 +105,7 @@ export function PurchaseSheet({
   terms,
   saveTerms,
   photos,
+  processPhoto,
 }: Props) {
   const t = useTranslations('labels'),
     hi = useLocale() === 'hi';
@@ -720,22 +731,24 @@ export function PurchaseSheet({
                           const file = e.target.files?.[0];
                           e.target.value = '';
                           if (!file) return;
-                          try {
-                            const photo = await rowPhoto(file);
-                            update(
-                              lines.map((l, j) =>
-                                j === i ? { ...l, photo } : l,
-                              ),
-                            );
-                            warn('');
-                          } catch {
-                            warn(
-                              bi(
-                                'That photo could not be used. Try another.',
-                                'वह फ़ोटो नहीं लगी। दूसरी आज़माएँ।',
-                              ),
-                            );
-                          }
+                          await processPhoto(async () => {
+                            try {
+                              const photo = await rowPhoto(file);
+                              update(
+                                lines.map((l, j) =>
+                                  j === i ? { ...l, photo } : l,
+                                ),
+                              );
+                              warn('');
+                            } catch {
+                              warn(
+                                bi(
+                                  'That photo could not be used. Try another.',
+                                  'वह फ़ोटो नहीं लगी। दूसरी आज़माएँ।',
+                                ),
+                              );
+                            }
+                          });
                         }}
                       />
                       {line.photo ? (
@@ -877,12 +890,15 @@ function BillCosting({
     [busy, wait] = useState(false);
   // A supplier's saved terms fill the boxes when that supplier is chosen.
   useEffect(() => {
-    setMult(terms && terms.mult !== 1 ? String(+terms.mult.toFixed(4)) : '');
+    setMult(terms && terms.mult !== 1 ? String(terms.mult) : '');
     setLess(terms?.less ? String(terms.less) : '');
   }, [supplier, terms]);
   useEffect(() => say(''), [supplier]);
-  const num = (v: string, fallback: number) =>
-    v.trim() ? Number(numericDigits(v).replace(/[^0-9.]/g, '')) : fallback;
+  const num = (v: string, fallback: number) => {
+    const entry = numericDigits(v.trim());
+    if (!entry) return fallback;
+    return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(entry) ? Number(entry) : Number.NaN;
+  };
   const c = costing(num(mult, 1), num(less, 0));
   const costed = lines.filter((r) => r.printed !== undefined).length;
   // Opens by itself for a supplier with terms or a costed bill; otherwise it
@@ -891,8 +907,21 @@ function BillCosting({
   useEffect(() => {
     if (terms || costed > 0) setOpen(true);
   }, [terms, costed]);
+  const rounding = lines.findIndex(
+    (r) =>
+      r.printed !== undefined &&
+      !!r.amount &&
+      !!goods(r) &&
+      Number(numericDigits(r.amount)) !== Number(rupees(goods(r))),
+  );
+  const roundedLine = lines[rounding];
   const odd = oddRates(lines);
-  const sample = lines.find((r) => Number(r.printed ?? r.cost) > 0);
+  const sample = lines.find(
+    (r, i) =>
+      (!selected.size || selected.has(i)) &&
+      Number(numericDigits(r.printed ?? r.cost)) > 0,
+  );
+  const example = sample && c ? costRows([sample], c).next[0]?.cost : undefined;
   const scope = selected.size || lines.length;
   const saved =
     !!terms && !!c && terms.mult === c.mult && terms.less === c.less;
@@ -1004,23 +1033,22 @@ function BillCosting({
         <p className="sheet-hint" role="status">
           {bi('e.g. printed ₹', 'जैसे छपा ₹')}
           {sample.printed ?? sample.cost}
-          {c.mult !== 1 ? ' × ' + +c.mult.toFixed(4) : ''}
-          {c.less ? ' − ' + c.less + '%' : ''} ={' '}
-          <b>
-            ₹
-            {(
-              (Number(sample.printed ?? sample.cost) *
-                c.mult *
-                (100 - c.less)) /
-              100
-            ).toFixed(2)}
-          </b>{' '}
+          {c.mult !== 1 ? ' × ' + c.mult : ''}
+          {c.less ? ' − ' + c.less + '%' : ''} = <b>₹{example}</b>{' '}
           {bi('cost', 'लागत')}
         </p>
       ) : null}
       {note && (
         <p className="sheet-hint" role="status">
           {note}
+        </p>
+      )}
+      {roundedLine && (
+        <p role="alert">
+          {bi(
+            `Row ${rounding + 1} · Rounded unit cost gives ₹${rupees(goods(roundedLine))}. Check the line total against the supplier bill before saving.`,
+            `पंक्ति ${rounding + 1} · राउंड की हुई लागत का जोड़ ₹${rupees(goods(roundedLine))} है। सेव करने से पहले बिल से मिलाएँ।`,
+          )}
         </p>
       )}
       {odd.length > 0 && (

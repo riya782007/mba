@@ -51,7 +51,7 @@ export async function settings(tx: Tx) {
       }
     : null;
 }
-export async function live(tx: Tx, variants?: string[]) {
+export async function live(tx: Tx, variants?: string[], products?: string[]) {
   return rows<Item>(
     tx,
     sql`select v.id variant,p.id product,v.sku,p.name,v.colour,coalesce(p.details->>'category','') category,
@@ -64,7 +64,7 @@ export async function live(tx: Tx, variants?: string[]) {
  from variant v join product p on v.product_id=p.id left join website_listing l on l.product_id=p.id
  cross join (select coalesce((theme->>'autoList')::boolean,false) auto from website) w
  left join billing_settings b on b.org_id=v.org_id where p.visible and (coalesce(l.retail,w.auto) or coalesce(l.trade,false))
- ${variants ? sql`and v.id=any(${sql.param(variants)}::uuid[])` : sql``} order by p.created_at desc,v.sku`,
+ ${variants ? sql`and v.id=any(${sql.param(variants)}::uuid[])` : sql``} ${products ? sql`and p.id=any(${sql.param(products)}::uuid[])` : sql``} order by p.created_at desc,v.sku`,
   );
 }
 const resident = new Map<

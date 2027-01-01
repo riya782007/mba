@@ -2403,3 +2403,19 @@
   color: var(--muted);
   font-size: 0.82rem;
 }
+
+.bill-pages .page-open {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.bill-pages .page-open:focus-visible {
+  outline-offset: -3px;
+}
+.bill-pages .page-open + button {
+  min-height: 1.7rem;
+  min-width: 1.7rem;
+}

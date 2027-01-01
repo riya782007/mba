@@ -121,6 +121,7 @@ export function Workspace({
     [sound, sounds] = useState(false),
     [reading, readStatus] = useState(false),
     [error, showError] = useState(false),
+    [pageNumber, viewPage] = useState(0),
     [zoom, resize] = useState(1);
   const viewer = useRef<HTMLDialogElement>(null);
   const shopStatus = useRef<HTMLParagraphElement>(null);
@@ -291,6 +292,29 @@ export function Workspace({
         AI_DAILY_LIMIT: 'aiDay',
         AI_CONSENT_REQUIRED: 'aiConsent',
       };
+      const problem: Record<string, string> = {
+        DIFFERENT_BILLS: bi(
+          'The supplier, bill number or date differs between pages. Select pages of one bill or enter the rows manually.',
+          'अलग पेज पर सप्लायर, बिल नंबर या तारीख मेल नहीं खाती। एक ही बिल के पेज चुनें या हाथ से भरें।',
+        ),
+        TOO_MANY_PAGES: bi(
+          'Choose up to 8 pages. For longer bills, paste the rows from Excel. No pages were added.',
+          'अधिकतम 8 पेज चुनें। लंबे बिल के लिए Excel से पंक्तियाँ पेस्ट करें। कोई पेज नहीं जुड़ा।',
+        ),
+        TOO_MANY_ROWS: bi(
+          'More than 250 rows. Check the page selection before entering the bill.',
+          '250 से अधिक पंक्तियाँ। बिल दर्ज करने से पहले पेज जाँचें।',
+        ),
+        PDF_TOO_LARGE: bi('Choose a PDF under 20 MB.', '20 MB से छोटी PDF चुनें।'),
+        PDF_UNREADABLE: bi(
+          'Cannot open this PDF. Try clear photos or paste rows from Excel.',
+          'PDF नहीं खुली। साफ़ फ़ोटो चुनें या Excel से पंक्तियाँ पेस्ट करें।',
+        ),
+      };
+      if (problem[code]) {
+        say(problem[code]);
+        return;
+      }
       if (
         code === 'AI_CONSENT_REQUIRED' &&
         state?.can.owner &&
@@ -449,50 +473,85 @@ export function Workspace({
       .filter((x): x is { l: Row; product: string } => !!x.product);
     const products = [...new Set(rows.map((x) => x.product))];
     if (!products.length) return '';
+    const stats = z.object({
+      ready: z.number(),
+      missingPrice: z.number(),
+      hiddenOrEmpty: z.number(),
+      missingPhoto: z.number(),
+    });
+    const response = z.object({
+      listing: z
+        .object({
+          preview: z.boolean(),
+          retail: stats.optional(),
+          trade: stats.optional(),
+        })
+        .optional(),
+    });
     try {
-      for (let i = 0; i < products.length; i += 250)
+      // A purchase contains at most 250 rows, the publish limit.
+      const result = response.parse(
         await accountRequest('/api/me/website/' + org, 'POST', {
           action: 'publish',
-          products: products.slice(i, i + 250),
+          products,
           retail,
           trade,
           keep: true,
-        });
+        }),
+      );
+      const status = result.listing;
+      if (!status)
+        return bi(
+          'Listing request saved. Check Website → Products for availability.',
+          'लिस्टिंग अनुरोध सहेजा। उपलब्धता के लिए वेबसाइट → प्रोडक्ट देखें।',
+        );
+      const describe = (
+        label: string,
+        counts: z.infer<typeof stats>,
+        wholesale = false,
+      ) =>
+        [
+          `${label} · ${counts.ready}/${products.length} ${bi('ready', 'तैयार')}`,
+          counts.missingPrice
+            ? counts.missingPrice +
+              ' ' +
+              (wholesale
+                ? bi('need trade prices', 'को थोक भाव चाहिए')
+                : bi('need selling prices', 'को बिक्री भाव चाहिए'))
+            : '',
+          counts.hiddenOrEmpty
+            ? counts.hiddenOrEmpty +
+              ' ' +
+              bi('hidden or out of stock', 'छिपे हैं या स्टॉक नहीं है')
+            : '',
+          wholesale && counts.missingPhoto
+            ? counts.missingPhoto +
+              ' ' +
+              bi(
+                'need photos for the trade sheet',
+                'को थोक सूची के लिए फ़ोटो चाहिए',
+              )
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+      return [
+        status.preview ? bi('Website preview', 'वेबसाइट पूर्वावलोकन') : '',
+        status.retail
+          ? describe(bi('Shop website', 'शॉप वेबसाइट'), status.retail)
+          : '',
+        status.trade
+          ? describe(bi('Trade portal', 'ट्रेड पोर्टल'), status.trade, true)
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' / ');
     } catch {
       return bi(
         'Bill saved, but the items could not be listed online. List them from Website → Products.',
         'बिल सेव, पर आइटम ऑनलाइन नहीं जुड़े। वेबसाइट → प्रोडक्ट से जोड़ें।',
       );
     }
-    // Items show once they can be sold there: a selling price for the shop
-    // website; a trade price and a photo for the trade portal.
-    const unpriced = new Set(
-      rows.filter((x) => !(Number(x.l.rate) > 0)).map((x) => x.product),
-    ).size;
-    const where = [
-      retail ? bi('shop website', 'शॉप वेबसाइट') : '',
-      trade ? bi('trade portal', 'ट्रेड पोर्टल') : '',
-    ]
-      .filter(Boolean)
-      .join(bi(' and ', ' और '));
-    return [
-      bi(
-        `${products.length === 1 ? '1 item' : products.length + ' items'} listed on your ${where}.`,
-        `${products.length} आइटम आपकी ${where} पर लिस्ट।`,
-      ),
-      retail && unpriced
-        ? bi(
-            ` ${unpriced} will show once they have a selling price.`,
-            ` ${unpriced} बिक्री दाम डालने पर दिखेंगे।`,
-          )
-        : '',
-      trade
-        ? bi(
-            ' The trade portal shows items that have a trade price and a photo.',
-            ' ट्रेड पोर्टल पर वही आइटम दिखते हैं जिनका ट्रेड दाम और फ़ोटो हो।',
-          )
-        : '',
-    ].join('');
   }
   const act = async (input: LabelCommand) => {
     await api(input);
@@ -766,12 +825,12 @@ export function Workspace({
                               ? {
                                   action: 'read',
                                   id: ref,
-                                  expected: Number(expected),
+                                  expected: pages.length ? 0 : Number(expected),
                                 }
                               : {
                                   action: 'read',
                                   data: raw,
-                                  expected: Number(expected),
+                                  expected: pages.length ? 0 : Number(expected),
                                 },
                           );
                           let bill = fromRead(response, ref, data.rack);
@@ -802,6 +861,13 @@ export function Workspace({
                                 pageLines && n ? pageLines + n : undefined;
                             }
                             bill = joinPages(read) ?? bill;
+                            // Reader counts are per page. Subtract the same overlap
+                            // from the expected count so a valid bill can be saved.
+                            const removed =
+                              read.reduce((sum, d) => sum + d.lines.length, 0) -
+                              bill.lines.length;
+                            if (pageLines)
+                              pageLines = Math.max(0, pageLines - removed);
                           }
                           // Keep headers typed before the first reading if the
                           // photo omits them. A fresh reading of a different
@@ -896,17 +962,32 @@ export function Workspace({
                             // Photos in the order picked; a PDF gives one
                             // picture per page (at most 8 pages a bill).
                             const all: string[] = [];
-                            let cut = false;
+                            if (files.length > 8)
+                              throw new Error('TOO_MANY_PAGES');
                             for (const f of files) {
+                              if (all.length >= 8)
+                                throw new Error('TOO_MANY_PAGES');
                               if (isPdf(f)) {
-                                const pdf = await pdfPages(f);
+                                const pdf = await pdfPages(
+                                  f,
+                                  8 - all.length,
+                                ).catch((err: unknown) => {
+                                  if (
+                                    err instanceof Error &&
+                                    [
+                                      'TOO_MANY_PAGES',
+                                      'PDF_TOO_LARGE',
+                                    ].includes(err.message)
+                                  )
+                                    throw err;
+                                  throw new Error('PDF_UNREADABLE');
+                                });
                                 all.push(...pdf.pages);
-                                cut ||= pdf.total > pdf.pages.length;
                               } else all.push(await compress(f));
                             }
-                            const [src, ...rest] = all.slice(0, 8);
+                            const [src, ...rest] = all;
                             if (!src) return;
-                            cut ||= all.length > 8;
+
                             const first = files[0];
                             stage({
                               file:
@@ -921,11 +1002,11 @@ export function Workspace({
                             retain(false);
                             edit((prev) => ({ ...prev, photo: undefined }));
                             book(undefined);
-                            if (rest.length || cut)
+                            if (rest.length)
                               say(
                                 bi(
-                                  `${rest.length + 1} pages ready.${cut ? ' Only the first 8 pages are read.' : ''} Check each page before reading.`,
-                                  `${rest.length + 1} पेज तैयार।${cut ? ' सिर्फ़ पहले 8 पेज पढ़े जाएँगे।' : ''} पढ़ने से पहले हर पेज जाँचें।`,
+                                  `${rest.length + 1} pages ready. Check the order. Only page 1 can be kept.`,
+                                  `${rest.length + 1} पेज तैयार। क्रम जाँचें। केवल पहला पेज सहेजा जा सकता है।`,
                                 ),
                               );
                           });
@@ -939,32 +1020,62 @@ export function Workspace({
                     )}
                   </small>
                   {pages.length > 0 && (
-                    <ol
-                      className="bill-pages"
-                      aria-label={bi('Bill pages', 'बिल के पेज')}
-                    >
-                      <li>
-                        <img src={photo} alt="" />
-                        <span>1</span>
-                      </li>
-                      {pages.map((p, i) => (
-                        <li key={i}>
-                          <img src={p} alt="" />
-                          <span>{i + 2}</span>
+                    <>
+                      <small className="upload-hint">
+                        {bi(
+                          `Review ${pages.length + 1} pages · One reading per page. Only page 1 can be kept.`,
+                          `${pages.length + 1} पेज जाँचें · हर पेज अलग पढ़ा जाएगा। केवल पहला पेज सहेजा जा सकता है।`,
+                        )}
+                      </small>
+                      <ol
+                        className="bill-pages"
+                        aria-label={bi('Bill pages', 'बिल के पेज')}
+                      >
+                        <li>
                           <button
                             type="button"
-                            aria-label={
-                              bi('Remove page ', 'पेज हटाएँ ') + (i + 2)
-                            }
-                            onClick={() =>
-                              setPages(pages.filter((_, j) => j !== i))
-                            }
+                            className="page-open"
+                            aria-label={bi('View page 1', 'पेज देखें 1')}
+                            onClick={() => {
+                              viewPage(0);
+                              resize(1);
+                              viewer.current?.showModal();
+                            }}
                           >
-                            ×
+                            <img src={photo} alt="" />
+                            <span>1</span>
                           </button>
                         </li>
-                      ))}
-                    </ol>
+                        {pages.map((p, i) => (
+                          <li key={i}>
+                            <button
+                              type="button"
+                              className="page-open"
+                              aria-label={bi('View page ', 'पेज देखें ') + (i + 2)}
+                              onClick={() => {
+                                viewPage(i + 1);
+                                resize(1);
+                                viewer.current?.showModal();
+                              }}
+                            >
+                              <img src={p} alt="" />
+                              <span>{i + 2}</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={
+                                bi('Remove page ', 'पेज हटाएँ ') + (i + 2)
+                              }
+                              onClick={() =>
+                                setPages(pages.filter((_, j) => j !== i))
+                              }
+                            >
+                              ×
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+                    </>
                   )}
 
                   {photo && (
@@ -974,6 +1085,7 @@ export function Workspace({
                           className="zoom-photo"
                           type="button"
                           onClick={() => {
+                            viewPage(0);
                             resize(1);
                             viewer.current?.showModal();
                           }}
@@ -1022,7 +1134,7 @@ export function Workspace({
                         </div>
                         <div className="photo-scroll">
                           <img
-                            src={photo}
+                            src={pages[pageNumber - 1] ?? photo}
                             alt={t('photo')}
                             referrerPolicy="no-referrer"
                             style={{ width: zoom * 100 + '%' }}
@@ -1106,6 +1218,7 @@ export function Workspace({
                       renew((r) => r + 1);
                       selectRow(0);
                       stage(undefined);
+                      setPages([]);
                       show('');
                       retain(false);
                       count(rows ? String(rows) : '');
@@ -1404,6 +1517,7 @@ export function Workspace({
                       : undefined
                   }
                   photos={!demo && !!state.photos}
+                  processPhoto={work}
                 />
               ) : (
                 <div className="review-list">
@@ -2163,8 +2277,8 @@ export function Workspace({
                 {tags > 1 && (
                   <small>
                     {bi(
-                      `Each sticker prints ${tags} times in a row. Stock and counts do not change.`,
-                      `हर स्टिकर लगातार ${tags} बार छपेगा। स्टॉक और गिनती नहीं बदलती।`,
+                      `Count complete sets of ${tags} after a jam. Discard a partial set and reprint it. Stock stays unchanged.`,
+                      `पेपर अटके तो ${tags} के पूरे सेट गिनें। अधूरा सेट अलग करके फिर छापें। स्टॉक नहीं बदलेगा।`,
                     )}
                   </small>
                 )}
@@ -2249,6 +2363,7 @@ export function Workspace({
                       </button>
                     ) : (
                       <Reprint
+                        tags={tags}
                         job={job}
                         onQueue={(recovered, rowStart) =>
                           void work(() =>

@@ -202,8 +202,16 @@ test('AI writes a product page draft that the trader checks and saves', async ({
   if ((await open.getAttribute('open')) === null)
     await open.locator('summary').click();
   await expect(write).toBeEnabled();
+  await open.locator('input[name=subcategory]').fill('Owner edit');
+  const scanner = open.locator('.sticker-codes input:not([type=hidden])');
+  await scanner.fill('LEGACY-019430');
+  await scanner.press('Enter');
   await write.click();
+  await expect(open.locator('input[name=subcategory]')).toHaveValue(
+    'Owner edit',
+  );
   await expect(detail.getByText(/AI draft below/)).toBeVisible();
+  await expect(open.locator('[name=aliases]')).toHaveValue(/LEGACY-019430/);
   expect(asked[0]).toMatchObject({ action: 'write', lang: 'en' });
   const form = open.locator('form');
   await expect(form.locator('input[name=name]')).toHaveValue(

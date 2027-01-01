@@ -29,10 +29,25 @@ export function fromDivisor(divisor: number, less: number) {
 
 export const isPlain = (c: Costing) => c.mult === 1 && c.less === 0;
 
+// Convert entered decimals to integer fractions before multiplying. Otherwise
+// values such as 25 paise × 0.58 become 14.499999999999998 instead of 14.5.
+function fraction(n: number) {
+  const [digits = '', power = '0'] = String(n).split('e');
+  const places = (digits.split('.')[1]?.length ?? 0) - Number(power);
+  return [
+    BigInt(digits.replace('.', '')) * 10n ** BigInt(Math.max(0, -places)),
+    10n ** BigInt(Math.max(0, places)),
+  ] as const;
+}
+
 /** Cost in paise from the printed rate in paise, rounded to the nearest paisa. */
 export function costFromPrinted(printed: number, c: Costing): number {
   if (!Number.isSafeInteger(printed) || printed <= 0) return printed;
-  return Math.round((printed * c.mult * (100 - c.less)) / 100);
+  const [m, md] = fraction(c.mult);
+  const [l, ld] = fraction(c.less);
+  const divisor = md * ld * 100n;
+  const numerator = BigInt(printed) * m * (100n * ld - l);
+  return Number((numerator + divisor / 2n) / divisor);
 }
 
 /** Rows whose selling price is more than ten times the cost: usually a misread cost. */

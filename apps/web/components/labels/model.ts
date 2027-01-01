@@ -191,11 +191,15 @@ export const money = (value: string) =>
     : undefined;
 export const rupees = (value?: number | null) =>
   value == null ? '' : (value / 100).toFixed(2);
-function parseRow({ photo, ...l }: Row) {
-  // The photo goes to the catalogue after saving, never in the bill.
-  void photo;
+function parseRow(l: Row) {
+  // Only send purchase fields. Costing originals belong to the editable draft,
+  // and a product photo is uploaded separately after the purchase succeeds.
   return {
-    ...l,
+    sr: l.sr,
+    name: l.name,
+    article: l.article,
+    colour: l.colour,
+    unit: l.unit,
     quantity: Number(readCount(l.quantity)),
     pack: l.pack ? Number(readPacketSize(l.pack)) : undefined,
     cost: money(l.cost),

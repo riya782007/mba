@@ -156,6 +156,9 @@ export function Edit({
     hi = useLocale() === 'hi';
   const bi = (en: string, h: string) => (hi ? h : en);
   const [draft, setDraft] = useState<ProductDraft>();
+  // Remount generated fields only. Never reset a shop's scanned aliases or
+  // overwrite manual changes made before or during a writing request.
+  const [edited, markEdited] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -203,8 +206,8 @@ export function Edit({
               <small>
                 {item.photo
                   ? bi(
-                      'Writes a title, a one-line description and search words from the photo and these details.',
-                      'फ़ोटो और इन जानकारियों से नाम, एक लाइन का विवरण और खोज शब्द लिखता है।',
+                      'Uses your AI allowance. Keeps your edits and scanned codes.',
+                      'AI कोटा लगेगा। आपके बदलाव और स्कैन किए कोड सुरक्षित रहेंगे।',
                     )
                   : bi('Add a photo first.', 'पहले फ़ोटो जोड़ें।')}
               </small>
@@ -212,7 +215,16 @@ export function Edit({
             </div>
           )}
           <form
-            key={draft ? JSON.stringify(draft) : 'saved'}
+            onInput={(e) => {
+              const el = e.target;
+              if (
+                el instanceof HTMLInputElement &&
+                ['name', ...tags].includes(el.name)
+              ) {
+                const { name, value } = el;
+                markEdited((prev) => ({ ...prev, [name]: value }));
+              }
+            }}
             onSubmit={(e) => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
@@ -231,7 +243,11 @@ export function Edit({
           >
             {single && (
               <div className="fields">
-                <Field name="name" value={draft?.name || item.name} />
+                <Field
+                  key={draft?.name}
+                  name="name"
+                  value={edited.name ?? (draft?.name || item.name)}
+                />
                 <StickerCodes value={item.aliases} read={stickerCode} />
               </div>
             )}
@@ -241,19 +257,20 @@ export function Edit({
                 <Field
                   name={k}
                   value={
-                    (draft &&
+                    edited[k] ??
+                    ((draft &&
                       (k === 'style'
                         ? draft.description
                         : draft[k as 'category' | 'subcategory' | 'tags'])) ||
-                    item.details[k] ||
-                    ''
+                      item.details[k] ||
+                      '')
                   }
-                  key={k}
+                  key={k + JSON.stringify(draft)}
                   optional
                 />
               ))}
             </div>
-            <button>{t('save')}</button>
+            <button disabled={busy}>{t('save')}</button>
           </form>
         </details>
       )}

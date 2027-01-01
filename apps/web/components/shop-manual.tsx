@@ -79,20 +79,20 @@ const chapters: Record<Topic, Chapter[]> = {
           'तालिका में खाली नाम के लिए एक नाम या आर्टिकल कोड चुनें। सुझाए नाम और लागत पर बढ़त जाँचकर लागू करें। सिर्फ़ खाली खाने भरेंगे। विवरण में सप्लायर का मिलान देखें।',
         ],
         [
-          'Long bill or a PDF from WhatsApp? Pick all its photos together, or the PDF (up to 8 pages). Each page is read and the rows are joined in page order; a line repeated where photos overlap is kept once. Each page counts as one reading.',
-          'लंबा बिल या WhatsApp की PDF? उसकी सारी फ़ोटो एक साथ चुनें, या PDF (8 पेज तक)। हर पेज पढ़ा जाता है और लाइनें पेज के क्रम में जुड़ती हैं; फ़ोटो के जोड़ पर दोहराई लाइन एक बार रहती है। हर पेज एक रीडिंग गिना जाता है।',
+          'Choose up to eight pages of one bill. Open any thumbnail to check it. Only page one can be kept. Matching numbered rows at the join are counted once. Check unnumbered repeats. Each page uses the reader and retries can use extra allowance.',
+          'एक ही बिल के अधिकतम आठ पेज चुनें। पेज पर दबाकर जाँचें। सिर्फ़ पहला पेज सहेजा जा सकता है। जोड़ पर एक जैसी नंबर वाली पंक्ति एक बार गिनी जाती है। बिना नंबर की दोहराई पंक्तियाँ जाँचें। हर पेज और दोबारा कोशिश में AI कोटा लगता है।',
         ],
         [
-          'Some goods need two tags, one inside the pack and one outside. In the print queue choose Tags per piece: 2. Each sticker prints twice in a row; stock and counts do not change. If paper jams, count sets of two.',
-          'कुछ माल पर दो टैग लगते हैं, एक पैक के अंदर एक बाहर। प्रिंट कतार में हर पीस पर टैग: 2 चुनें। हर स्टिकर लगातार दो बार छपेगा; स्टॉक और गिनती नहीं बदलती। कागज़ अटके तो दो-दो के सेट गिनें।',
+          'For an inside and outside tag, choose 2 in Print queue. After a jam, count only complete pairs. Remove the loose tag and reprint the incomplete set. Stock stays unchanged.',
+          'अंदर और बाहर के लिए प्रिंट कतार में 2 टैग चुनें। कागज़ अटके तो सिर्फ़ पूरे जोड़े गिनें। अकेला टैग हटाकर अधूरा जोड़ा फिर छापें। स्टॉक नहीं बदलेगा।',
         ],
         [
           'With the Stock plan, 📷 on a purchase row adds a photo of that piece. It goes to the piece in your catalogue when you save the bill. Drafts do not keep photos.',
           'स्टॉक प्लान में, खरीद की पंक्ति पर 📷 से उस पीस की फ़ोटो जोड़ें। बिल सेव करने पर वह कैटलॉग में उसी पीस पर लग जाती है। ड्राफ़्ट में फ़ोटो नहीं रहतीं।',
         ],
         [
-          "Owner with a website: tick Shop website or Trade portal above Save, and the bill's items are listed there as it saves. Items already online stay online. The shop website shows items with a selling price and stock; the trade portal also needs a trade price and a photo.",
-          'वेबसाइट वाले मालिक: सेव के ऊपर शॉप वेबसाइट या ट्रेड पोर्टल चुनें, बिल सेव होते ही आइटम वहाँ लिस्ट हो जाते हैं। जो आइटम पहले से ऑनलाइन हैं वे बने रहते हैं। शॉप वेबसाइट पर बिक्री दाम और स्टॉक वाले आइटम दिखते हैं; ट्रेड पोर्टल पर ट्रेड दाम और फ़ोटो भी चाहिए।',
+          'Choose the website or trade portal before saving. Check the counts for available stock and missing prices. Add a photo for the trade sheet. Preview mode does not confirm a public listing.',
+          'सेव से पहले शॉप वेबसाइट या ट्रेड पोर्टल चुनें। उपलब्ध स्टॉक और छूटे हुए दाम की गिनती देखें। थोक सूची के लिए फ़ोटो लगाएँ। पूर्वावलोकन में दिखने से सार्वजनिक लिस्टिंग की पुष्टि नहीं होती।',
         ],
         [
           'Supplier writes rates his own way (×5, or 10% less)? Open Bill costing, fill Multiply and Less %, then Apply. The bill rate is kept: "Put the bill\'s costs back" undoes it. The owner can save it for that supplier, so the next bill fills it.',
@@ -246,8 +246,8 @@ const chapters: Record<Topic, Chapter[]> = {
           'कैटलॉग में फ़ोटो वाला आइटम खोलें, डिज़ाइन बदलें खोलें और ✨ AI से लिखें चुनें। यह फ़ोटो और आपकी जानकारी से नाम, एक लाइन का विवरण और खोज शब्द लिखता है। इसके लिए लेबल → सेटिंग में फ़ोटो पढ़ना चालू हो, और यह आपकी AI सीमा में गिना जाता है।',
         ],
         [
-          'Check every word: it never claims real gold, silver or purity unless your details say so, but you know the piece best. Change anything, then Save. Nothing changes until you save.',
-          'हर शब्द जाँचें: जब तक आपकी जानकारी में न हो यह असली सोना, चाँदी या शुद्धता नहीं लिखता, पर पीस आप सबसे अच्छा जानते हैं। जो चाहें बदलें, फिर सेव करें। सेव करने तक कुछ नहीं बदलता।',
+          'Review the draft before saving. Verify composition, weight and purity from your own records. If a draft is blocked, type the details yourself. Your edits and scanned codes stay in the form.',
+          'सेव से पहले ड्राफ़्ट जाँचें। धातु, वज़न और शुद्धता अपने रिकॉर्ड से मिलाएँ। ड्राफ़्ट रुक जाए तो खुद लिखें। आपके बदलाव और स्कैन किए कोड फ़ॉर्म में रहते हैं।',
         ],
       ],
     },

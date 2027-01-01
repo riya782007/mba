@@ -10,11 +10,12 @@ import { autoSite } from './website-auto';
 import {
   first,
   isPreviewMode,
+  live,
   lock,
   rows,
   settings,
 } from './website-catalogue';
-import { seal, sign } from './website-core';
+import { project, seal, sign } from './website-core';
 import { manageDomain, registerManaged, retireHost } from './website-domains';
 import { decide, inbox } from './website-orders';
 import {
@@ -211,18 +212,51 @@ export async function administer(
             sql`insert into website_key(id,org_id,key_version,encrypted_credentials,created_by) values(${id},${org},1,${seal(JSON.stringify(x.merchant), org + id)},${user})`,
           );
           return { id };
-        case 'publish':
+        case 'publish': {
+          // A trade-only purchase must preserve retail listings inherited from
+          // autoList. A previous explicit opt-out still takes precedence.
+          if (x.keep && ((x.retail && !s?.retail) || (x.trade && !s?.trade)))
+            return fail('CHANNEL_DISABLED', 409);
+          const defaultRetail = x.retail || !!(x.keep && s?.autoList);
           for (const p of new Set(x.products)) {
             const r =
-              await tx.execute(sql`insert into website_listing(id,org_id,product_id,retail,trade,created_by) select ${v7()},${org},id,${x.retail},${x.trade},${user} from product where id=${p}
+              await tx.execute(sql`insert into website_listing(id,org_id,product_id,retail,trade,created_by) select ${v7()},${org},id,${defaultRetail},${x.trade},${user} from product where id=${p}
  on conflict(org_id,product_id) do update set ${
    x.keep
-     ? sql`retail=website_listing.retail or excluded.retail,trade=website_listing.trade or excluded.trade`
+     ? sql`retail=website_listing.retail or ${x.retail},trade=website_listing.trade or excluded.trade`
      : sql`retail=excluded.retail,trade=excluded.trade`
  },updated_by=${user},updated_at=now(),version=website_listing.version+1`);
             if (!r.rowCount) return fail('NOT_FOUND', 404);
           }
-          return { ok: true };
+          if (!x.keep || (!x.retail && !x.trade)) return { ok: true };
+          // Use the same stock, visibility and pricing rules as the storefront,
+          // including shop overrides. Count designs, not colour variants.
+          const items = await live(tx, undefined, x.products);
+          const count = (channel: 'retail' | 'trade') => {
+            const offered = items.filter((i) => project(i, channel));
+            const designs = new Set(offered.map((i) => i.product));
+            const withPhoto = new Set(
+              offered.filter((i) => i.photo).map((i) => i.product),
+            );
+            const available = new Set(
+              items.filter((i) => i.available > 0).map((i) => i.product),
+            );
+            return {
+              ready: designs.size,
+              missingPrice: available.size - designs.size,
+              hiddenOrEmpty: new Set(x.products).size - available.size,
+              missingPhoto: designs.size - withPhoto.size,
+            };
+          };
+          return {
+            ok: true,
+            listing: {
+              preview: await isPreviewMode(tx),
+              ...(x.retail ? { retail: count('retail') } : {}),
+              ...(x.trade ? { trade: count('trade') } : {}),
+            },
+          };
+        }
         case 'accept':
         case 'reject':
           return decide(tx, org, user, x.id, x.action === 'accept');

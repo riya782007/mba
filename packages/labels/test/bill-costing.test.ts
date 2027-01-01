@@ -42,3 +42,8 @@ describe('bill costing', () => {
     ).toEqual([1]);
   });
 });
+
+it('rounds exact half-paise ties upwards even for decimal supplier terms', () => {
+  expect(costFromPrinted(25, { mult: 0.58, less: 0 })).toBe(15);
+  expect(costFromPrinted(100, { mult: 1, less: 12.5 })).toBe(88);
+});
