@@ -2546,3 +2546,91 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ---- Polish pass (Jan 2027): nothing moves, it just reads easier. ---- */
+@media screen {
+  /* Setup nudge sits inside its own field instead of wrapping alone. */
+  .labels .field-with-link {
+    position: relative;
+    min-width: 0;
+  }
+  .labels .field-with-link > .field-link {
+    position: absolute;
+    top: -0.15rem;
+    right: 0;
+    min-height: 0;
+    padding: 0.1rem 0.2rem;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  /* Remove-line: a compact square at the end of the row, not a wide ghost. */
+  .labels .row-editor .billGrid > button[aria-label] {
+    justify-self: end;
+    width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
+    font-size: 1.35rem;
+    line-height: 1;
+    color: var(--muted);
+  }
+  .labels .row-editor .billGrid > button[aria-label]:disabled {
+    visibility: hidden;
+  }
+  /* Field labels never wrap mid-phrase into a ragged row. */
+  .labels .row-editor .billGrid > label {
+    line-height: 1.2;
+  }
+  /* Empty print queue: says what to do next. */
+  .labels .queue-empty {
+    display: grid;
+    justify-items: start;
+    gap: 0.35rem;
+    margin: 1rem 0;
+    padding: 1.25rem 1.35rem;
+    border: 1px dashed var(--line);
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--surface) 40%, transparent);
+  }
+  .labels .queue-empty p {
+    margin: 0;
+    font-weight: 650;
+    color: var(--foreground);
+  }
+  .labels .queue-empty small {
+    color: var(--muted);
+  }
+  .labels .queue-empty button {
+    margin-top: 0.5rem;
+  }
+}
+/* Phones: the save bar is two quiet buttons over one full-width save,
+   not three buttons stacked over the form. */
+@media screen and (max-width: 760px) {
+  .labels .purchase-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+    padding: 0.55rem 0;
+  }
+  .labels .purchase-actions > .purchase-check {
+    grid-column: 1 / -1;
+  }
+  .labels .purchase-actions > button {
+    white-space: normal;
+    line-height: 1.2;
+    min-height: 42px;
+  }
+  .labels .purchase-actions > button.strong {
+    grid-column: 1 / -1;
+    min-height: 48px;
+    font-size: 1rem;
+  }
+  .labels .purchase-actions > button:nth-last-child(2):nth-child(2) {
+    grid-column: 1 / -1;
+  }
+}

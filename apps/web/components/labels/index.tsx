@@ -1387,34 +1387,38 @@ export function Workspace({
                     />
                   ))}
                 </datalist>
-                <label>
-                  {t('rack')}
-                  <select
-                    disabled={demo}
-                    value={data.rack}
-                    onChange={(e) => edit({ ...data, rack: e.target.value })}
-                  >
-                    <option value="">{t('select')}</option>
-                    {demo ? (
-                      <option value="DEMO">DEMO</option>
-                    ) : (
-                      state.racks.map((r) => (
-                        <option key={r.code}>{r.code}</option>
-                      ))
-                    )}
-                  </select>
-                </label>
+                <div className="field-with-link">
+                  <label>
+                    {t('rack')}
+                    <select
+                      disabled={demo}
+                      value={data.rack}
+                      onChange={(e) => edit({ ...data, rack: e.target.value })}
+                    >
+                      <option value="">{t('select')}</option>
+                      {demo ? (
+                        <option value="DEMO">DEMO</option>
+                      ) : (
+                        state.racks.map((r) => (
+                          <option key={r.code}>{r.code}</option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                  {!demo && !state.racks.length && can.design && (
+                    <button
+                      type="button"
+                      className="field-link"
+                      onClick={() => {
+                        go('settings');
+                        jumpTo('rack-code');
+                      }}
+                    >
+                      {t('addRack')} →
+                    </button>
+                  )}
+                </div>
               </div>
-              {!demo && !state.racks.length && can.design && (
-                <button
-                  onClick={() => {
-                    go('settings');
-                    jumpTo('rack-code');
-                  }}
-                >
-                  {t('addRack')}
-                </button>
-              )}
               <div className="match-strip">
                 {data.supplier.trim() &&
                   state.suppliers
@@ -2444,7 +2448,22 @@ export function Workspace({
               </p>
             )}
             {receipt && <p className="labelStatus">{t('result', receipt)}</p>}
-            {!state.jobs.length && <p>{t('empty')}</p>}
+            {!state.jobs.length && (
+              <div className="queue-empty">
+                <p>{t('empty')}</p>
+                <small>
+                  {bi(
+                    'Stickers appear here after you save a purchase or a quick label.',
+                    'खरीद या जल्दी लेबल सेव करने के बाद स्टिकर यहाँ दिखेंगे।',
+                  )}
+                </small>
+                {enabled.purchase && (
+                  <button onClick={() => go('purchase')}>
+                    {bi('Go to Purchase', 'खरीद पर जाएँ')}
+                  </button>
+                )}
+              </div>
+            )}
             {start.job &&
               start.counter === counter &&
               !state.jobs.some((j) => j.id === start.job) && (
