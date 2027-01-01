@@ -8,6 +8,8 @@ import {
   AiError,
   type Attempt,
   billDraft,
+  colourCount,
+  colourCountPrompt,
   createVercelAwsCredentials,
   invokeBedrockVision,
   LABEL_LOOK_PROMPT,
@@ -627,6 +629,80 @@ export async function writeProduct(
       ),
     );
     if (copy) return { copy };
+    if (why === 'blocked') break;
+  }
+  return fail('AI_READER_UNREADABLE', 422);
+}
+
+/**
+ * Colour split from a photo: a suggested count per colour of one design.
+ * Same consent, allowance and metering as reading a bill; nothing is saved.
+ */
+export async function countColours(
+  x: Extract<LabelCommand, { action: 'colours' }>,
+  run: Run,
+) {
+  const readers = await run(async (s) => {
+    consent(s);
+    const r = shopReaders(s);
+    if (!r.length) return fail('AI_UNAVAILABLE');
+    return r.slice(0, 2);
+  });
+  const image = await sharp(Buffer.from(x.data, 'base64'))
+    .rotate()
+    .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 85 })
+    .toBuffer()
+    .catch(() => fail('INVALID_PHOTO', 422));
+  const data = image.toString('base64');
+  const prompt = colourCountPrompt(x.expected);
+  const timeout = boundedMs(process.env.AI_PROVIDER_TIMEOUT_MS, 25000);
+  const deadline = AbortSignal.timeout(Math.min(60000, timeout * 2));
+  for (const provider of readers) {
+    const cfg = configuration(provider, readers);
+    if (!cfg || deadline.aborted) continue;
+    const signal = AbortSignal.any([deadline, AbortSignal.timeout(timeout)]);
+    const id = await run((s) => reserve(s, provider, cfg.model));
+    const start = Date.now();
+    let tokens = 0,
+      why = 'unknown',
+      counted: ReturnType<typeof colourCount.parse> | null = null;
+    try {
+      const result =
+        provider === 'bedrock'
+          ? await invokeBedrockVision({ imageBase64: data, prompt, signal })
+          : await invokeShopAi(provider, {
+              prompt,
+              images: [data],
+              signal,
+              maxTokens: 500,
+            });
+      tokens = result.tokens;
+      const parsed = colourCount.safeParse(parseAiJson(result.text));
+      counted = parsed.success ? parsed.data : null;
+      if (!counted) why = 'unreadable_reply';
+    } catch (error) {
+      if (error instanceof ProviderFailure) tokens = error.tokens;
+      why = signal.aborted ? 'timed_out' : failureReason(error);
+    }
+    await run(({ tx }) =>
+      finishAttempt(
+        tx,
+        id,
+        counted ? 'ok' : 'failed:' + why,
+        tokens,
+        start,
+        cfg.price,
+      ),
+    );
+    if (counted) {
+      const total = counted.colours.reduce((a, c) => a + c.count, 0);
+      return {
+        ...counted,
+        total,
+        unsure: counted.unsure || (!!x.expected && total !== x.expected),
+      };
+    }
     if (why === 'blocked') break;
   }
   return fail('AI_READER_UNREADABLE', 422);

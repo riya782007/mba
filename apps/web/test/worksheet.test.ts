@@ -13,10 +13,12 @@ import {
   missingSerials,
   oddRates,
   packetPlan,
+  parseColours,
   pastedRows,
   positions,
   proposal,
   quickPurchaseLine,
+  splitColours,
   splitLine,
 } from '../components/labels/worksheet';
 const coded = {
@@ -259,4 +261,59 @@ it('never copies a design photograph to a second product on split', () => {
   const split = splitLine([{ ...coded, photo: 'only-first' }], 0, 2);
   expect(split?.[0]?.photo).toBe('only-first');
   expect(split?.[1]?.photo).toBeUndefined();
+});
+
+describe('colour split (Yogendra: 2 green, 4 maroon)', () => {
+  it('reads colour counts in English, Hindi and either order', () => {
+    expect(parseColours('green 2, maroon 4')).toEqual([
+      { colour: 'green', quantity: 2 },
+      { colour: 'maroon', quantity: 4 },
+    ]);
+    expect(parseColours('हरा २ मैरून ४')).toEqual([
+      { colour: 'green', quantity: 2 },
+      { colour: 'maroon', quantity: 4 },
+    ]);
+    expect(parseColours('2 green + 4 rani pink')).toEqual([
+      { colour: 'green', quantity: 2 },
+      { colour: 'rani pink', quantity: 4 },
+    ]);
+    expect(parseColours('green-2; green 1')).toEqual([
+      { colour: 'green', quantity: 3 },
+    ]);
+    expect(parseColours('green')).toBeUndefined();
+    expect(parseColours('2 3')).toBeUndefined();
+  });
+
+  it('splits one bill row into colour rows that still add up', () => {
+    const row = {
+      ...empty,
+      sr: '4',
+      article: 'BS-1000',
+      name: 'Kundan set',
+      quantity: '6',
+      unit: 'piece',
+      pack: '1',
+      cost: '250',
+      amount: '1500',
+      rate: '599',
+    };
+    const out = splitColours([row], 0, [
+      { colour: 'green', quantity: 2 },
+      { colour: 'maroon', quantity: 4 },
+    ]);
+    expect(Array.isArray(out)).toBe(true);
+    const rows = out as (typeof row)[];
+    expect(
+      rows.map((r) => [r.colour, r.quantity, r.amount, r.article]),
+    ).toEqual([
+      ['green', '2', '500.00', 'BS-1000'],
+      ['maroon', '4', '1000.00', 'BS-1000'],
+    ]);
+    expect(
+      splitColours([row], 0, [
+        { colour: 'green', quantity: 2 },
+        { colour: 'maroon', quantity: 3 },
+      ]),
+    ).toEqual({ billed: 6, counted: 5 });
+  });
 });

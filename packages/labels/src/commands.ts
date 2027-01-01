@@ -332,6 +332,12 @@ export const labelCommand = z.discriminatedUnion('action', [
   // device already decoded from it. The AI reads the printed text and layout.
   // AI product page: a draft title, description and search words for one
   // catalogue item, from its photo and details. Nothing is saved here.
+  // A suggested count per colour from a photo of the goods (never saved).
+  z.strictObject({
+    ...action('colours'),
+    data: z.base64().max(950000),
+    expected: z.int().min(1).max(99999).optional(),
+  }),
   z.strictObject({
     ...action('write'),
     variant: id,

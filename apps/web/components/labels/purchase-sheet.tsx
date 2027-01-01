@@ -18,10 +18,12 @@ import {
   missingSerials,
   oddRates,
   packetPlan,
+  parseColours,
   pastedRows,
   positions,
   proposal,
   quickPurchaseLine,
+  splitColours,
   splitLine,
 } from './worksheet';
 
@@ -66,6 +68,11 @@ type Props = {
   /** Show a photo button per row; photos go to the catalogue on save. */
   photos?: boolean;
   processPhoto: (task: () => Promise<void>) => Promise<void>;
+  /** AI: a suggested count per colour from a photo of the goods. */
+  countColours?: (
+    data: string,
+    expected?: number,
+  ) => Promise<{ text: string; unsure: boolean } | string>;
 };
 
 /** A row photo as a JPEG data URL small enough for the catalogue (≤ ~540 KB). */
@@ -106,6 +113,7 @@ export function PurchaseSheet({
   saveTerms,
   photos,
   processPhoto,
+  countColours,
 }: Props) {
   const t = useTranslations('labels'),
     hi = useLocale() === 'hi';
@@ -116,9 +124,10 @@ export function PurchaseSheet({
     [selected, select] = useState<Set<number>>(new Set()),
     [range, setRange] = useState(''),
     [bulk, setBulk] = useState<
-      'pack' | 'copies' | 'colour' | 'unit' | 'rate' | 'split'
+      'pack' | 'copies' | 'colour' | 'unit' | 'rate' | 'split' | 'colours'
     >('pack'),
     [value, setValue] = useState(''),
+    [counting, setCounting] = useState(false),
     [error, warn] = useState(''),
     [previous, remember] = useState<{
       before: Row[];
@@ -187,6 +196,25 @@ export function PurchaseSheet({
   function apply() {
     const v = numericDigits(value).trim(),
       n = Number(v);
+    if (bulk === 'colours') {
+      const index = selected.size === 1 ? ([...selected][0] ?? -1) : -1;
+      const parts = parseColours(value);
+      const split =
+        parts && index >= 0 ? splitColours(lines, index, parts) : undefined;
+      if (!split || !Array.isArray(split))
+        return warn(
+          split && !Array.isArray(split)
+            ? bi(
+                `The colours add up to ${split.counted}, the bill row has ${split.billed}. Check the counts.`,
+                `रंगों का जोड़ ${split.counted} है, बिल की पंक्ति में ${split.billed}। गिनती जाँचें।`,
+              )
+            : bi(
+                'Select one row, then type colours with counts, like "green 2, maroon 4".',
+                'एक पंक्ति चुनें, फिर रंग और गिनती लिखें, जैसे "हरा 2, मैरून 4"।',
+              ),
+        );
+      return commit(split, true);
+    }
     if (bulk === 'split') {
       const split =
         selected.size === 1 && /^\d+$/.test(v)
@@ -388,14 +416,24 @@ export function PurchaseSheet({
               }}
             >
               {(
-                ['pack', 'copies', 'colour', 'unit', 'rate', 'split'] as const
+                [
+                  'pack',
+                  'copies',
+                  'colour',
+                  'colours',
+                  'unit',
+                  'rate',
+                  'split',
+                ] as const
               ).map((k) => (
                 <option key={k} value={k}>
                   {k === 'copies'
                     ? bi('Labels per packet (0–5)', 'हर पैकेट के लेबल (0–5)')
                     : k === 'split'
                       ? bi('Split into designs', 'डिज़ाइन में बाँटें')
-                      : t(k)}
+                      : k === 'colours'
+                        ? bi('Split by colour', 'रंग से बाँटें')
+                        : t(k)}
                 </option>
               ))}
             </select>
@@ -415,12 +453,106 @@ export function PurchaseSheet({
             ) : (
               <input
                 aria-label={bi('New value', 'नया मान')}
-                maxLength={80}
-                placeholder={bi('Value', 'मान')}
+                maxLength={bulk === 'colours' ? 200 : 80}
+                placeholder={
+                  bulk === 'colours'
+                    ? bi('green 2, maroon 4', 'हरा 2, मैरून 4')
+                    : bi('Value', 'मान')
+                }
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
               />
             )}
+            {bulk === 'colours' && countColours && (
+              <label className="colour-photo">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  aria-label={bi(
+                    'Count colours from a photo of the goods',
+                    'माल की फ़ोटो से रंग गिनें',
+                  )}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    const row =
+                      selected.size === 1
+                        ? lines[[...selected][0] ?? -1]
+                        : undefined;
+                    if (!row)
+                      return warn(
+                        bi('Select the bill row first.', 'पहले बिल की पंक्ति चुनें।'),
+                      );
+                    setCounting(true);
+                    warn('');
+                    try {
+                      const photo = await rowPhoto(file);
+                      const billed = Number(numericDigits(row.quantity));
+                      const r = await countColours(
+                        photo.slice(photo.indexOf(',') + 1),
+                        billed > 0 ? billed : undefined,
+                      );
+                      if (typeof r === 'string') warn(r);
+                      else {
+                        setValue(r.text);
+                        if (r.unsure)
+                          warn(
+                            bi(
+                              'AI is not sure about these counts. Count the pieces and correct them before applying.',
+                              'AI को इस गिनती पर भरोसा नहीं। पीस गिनें और लागू करने से पहले ठीक करें।',
+                            ),
+                          );
+                      }
+                    } catch {
+                      warn(
+                        bi('That photo could not be used.', 'वह फ़ोटो नहीं लगी।'),
+                      );
+                    } finally {
+                      setCounting(false);
+                    }
+                  }}
+                />
+                {counting
+                  ? bi('Counting…', 'गिन रहे हैं…')
+                  : bi('📷 Count from photo', '📷 फ़ोटो से गिनें')}
+              </label>
+            )}
+            {bulk === 'colours' &&
+              value &&
+              (() => {
+                const parts = parseColours(value);
+                const row =
+                  selected.size === 1
+                    ? lines[[...selected][0] ?? -1]
+                    : undefined;
+                const billed = row ? Number(numericDigits(row.quantity)) : 0;
+                const counted = parts?.reduce((a, p) => a + p.quantity, 0) ?? 0;
+                return (
+                  <small
+                    className={
+                      parts && row && counted === billed
+                        ? 'colour-ok'
+                        : 'colour-wait'
+                    }
+                    role="status"
+                  >
+                    {!parts
+                      ? bi(
+                          'Colour and count, like green 2',
+                          'रंग और गिनती, जैसे हरा 2',
+                        )
+                      : !row
+                        ? bi('Select the bill row first', 'पहले बिल की पंक्ति चुनें')
+                        : parts
+                            .map((p) => p.colour + ' ' + p.quantity)
+                            .join(' · ') +
+                          ` = ${counted} / ${billed}` +
+                          (counted === billed ? ' ✓' : '')}
+                  </small>
+                );
+              })()}
             <button type="button" disabled={!value} onClick={apply}>
               {bi('Apply to', 'लागू करें')} {scope}
             </button>

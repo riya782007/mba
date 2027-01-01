@@ -3025,6 +3025,42 @@ describe('authenticated account API', () => {
       expect(blocked.statusCode).toBe(422);
       expect(blocked.json().code).toBe('AI_READER_UNREADABLE');
       expect(outbound.mock.calls.length).toBe(attempts + 1);
+
+      // Colour split from a photo of the goods: a suggestion, checked
+      // against the bill quantity, never saved.
+      outbound.mockResolvedValueOnce(
+        Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  colours: [
+                    { colour: 'Green', count: 2 },
+                    { colour: 'maroon', count: '3' },
+                  ],
+                  unsure: false,
+                }),
+              },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { total_tokens: 90 },
+        }),
+      );
+      const counted = await request({ action: 'colours', data, expected: 6 });
+      expect(counted.statusCode).toBe(200);
+      expect(counted.json()).toEqual({
+        colours: [
+          { colour: 'green', count: 2 },
+          { colour: 'maroon', count: 3 },
+        ],
+        total: 5,
+        // 5 seen against 6 billed: the trader must check.
+        unsure: true,
+      });
+      expect(String(outbound.mock.calls.at(-1)?.[1]?.body ?? '')).toContain(
+        'The bill says 6 pieces',
+      );
       storage.mockRestore();
     } finally {
       vi.unstubAllGlobals();

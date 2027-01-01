@@ -95,6 +95,10 @@ const chapters: Record<Topic, Chapter[]> = {
           'सेव से पहले शॉप वेबसाइट या ट्रेड पोर्टल चुनें। उपलब्ध स्टॉक और छूटे हुए दाम की गिनती देखें। थोक सूची के लिए फ़ोटो लगाएँ। पूर्वावलोकन में दिखने से सार्वजनिक लिस्टिंग की पुष्टि नहीं होती।',
         ],
         [
+          'Bill gives one quantity but the goods came in colours? Tick the row, choose Split by colour and type "green 2, maroon 4" (Hindi works: हरा 2, मैरून 4). The counts must add up to the bill; each colour gets its own label and barcode. With photo reading on, 📷 Count from photo suggests the counts from a photo of the pieces laid out; check them before applying.',
+          'बिल में एक गिनती है पर माल रंगों में आया? पंक्ति चुनें, रंग से बाँटें चुनें और "हरा 2, मैरून 4" लिखें। गिनती बिल से मिलनी चाहिए; हर रंग का अपना लेबल और बारकोड बनेगा। फ़ोटो पढ़ना चालू हो तो 📷 फ़ोटो से गिनें, फैलाकर रखे पीस की फ़ोटो से गिनती सुझाता है; लागू करने से पहले जाँचें।',
+        ],
+        [
           'Supplier writes rates his own way (×5, or 10% less)? Open Bill costing, fill Multiply and Less %, then Apply. The bill rate is kept: "Put the bill\'s costs back" undoes it. The owner can save it for that supplier, so the next bill fills it.',
           'सप्लायर दाम अपने तरीके से लिखता है (×5 या 10% कम)? बिल लागत खोलें, गुणा और कम % भरें, फिर लागू करें। बिल का दाम बचा रहता है: “बिल की लागत वापस” से पहले जैसा हो जाता है। मालिक इसे उस सप्लायर के लिए सहेज सकते हैं, अगला बिल अपने आप भरेगा।',
         ],

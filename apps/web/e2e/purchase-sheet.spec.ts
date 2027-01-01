@@ -436,6 +436,29 @@ test('Hindi manual entry and design splitting never need the photo reader', asyn
   await page.getByText('पंक्तियाँ पेस्ट करें', { exact: true }).click();
   await expect(page.locator('#purchase-2-article')).toHaveValue('0005');
   await expect(page.locator('.sheet-foot')).toContainText('₹3216.00');
+  // Yogendra: the bill says 6, the goods came as 2 green and 4 maroon.
+  for (const box of await page.locator('.sheet-no input').all())
+    await box.uncheck();
+  await page.locator('.sheet-no input').nth(2).check();
+  if (!(await page.locator('.sheet-edit select').first().isVisible()))
+    await page.getByText('एक साथ बदलें', { exact: true }).click();
+  await page.locator('.sheet-edit select').first().selectOption('colours');
+  const colours = page.getByLabel('नया मान');
+  await colours.fill('हरा २, मैरून ३');
+  await expect(page.locator('.colour-wait')).toContainText('= 5 / 6');
+  await page.getByRole('button', { name: 'लागू करें 1', exact: true }).click();
+  await expect(page.getByText(/रंगों का जोड़ 5 है, बिल की पंक्ति में 6/)).toBeVisible();
+  await colours.fill('हरा २, मैरून ४');
+  await expect(page.locator('.colour-ok')).toContainText(
+    'green 2 · maroon 4 = 6 / 6 ✓',
+  );
+  await page.getByRole('button', { name: 'लागू करें 1', exact: true }).click();
+  await expect(page.locator('.sheet-entry')).toHaveCount(4);
+  await expect(page.locator('#purchase-2-quantity')).toHaveValue('2');
+  await expect(page.locator('#purchase-3-quantity')).toHaveValue('4');
+  await expect(page.locator('#purchase-3-article')).toHaveValue('0005');
+  // The bill total does not change.
+  await expect(page.locator('.sheet-foot')).toContainText('₹3216.00');
   await page
     .locator('.sheet-switch')
     .evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 65));

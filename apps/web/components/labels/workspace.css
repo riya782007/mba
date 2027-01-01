@@ -2419,3 +2419,26 @@
   min-height: 1.7rem;
   min-width: 1.7rem;
 }
+.colour-ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+.colour-wait {
+  color: var(--warn);
+}
+.colour-photo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.7rem;
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.colour-photo input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}

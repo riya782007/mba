@@ -227,6 +227,132 @@ export function splitLine(lines: Row[], index: number, count: number) {
   return [...lines.slice(0, index), ...created, ...lines.slice(index + 1)];
 }
 
+// Yogendra (1 Jan): bills give one quantity, the goods come in colours.
+// Hindi and common shop words for colours, saved in English so labels,
+// search and the catalogue agree whichever language was typed.
+const COLOUR_WORDS: Record<string, string> = {
+  हरा: 'green',
+  हरी: 'green',
+  हरे: 'green',
+  लाल: 'red',
+  मैरून: 'maroon',
+  मरून: 'maroon',
+  नीला: 'blue',
+  नीली: 'blue',
+  नीले: 'blue',
+  पीला: 'yellow',
+  पीली: 'yellow',
+  काला: 'black',
+  काली: 'black',
+  सफेद: 'white',
+  सफ़ेद: 'white',
+  गुलाबी: 'pink',
+  रानी: 'rani pink',
+  सुनहरा: 'golden',
+  सुनहरी: 'golden',
+  गोल्डन: 'golden',
+  चांदी: 'silver',
+  चाँदी: 'silver',
+  सिल्वर: 'silver',
+  बैंगनी: 'purple',
+  जामुनी: 'purple',
+  नारंगी: 'orange',
+  संतरी: 'orange',
+  भूरा: 'brown',
+  फिरोज़ी: 'firozi',
+  फिरोजी: 'firozi',
+  पीच: 'peach',
+  क्रीम: 'cream',
+  मल्टी: 'multi',
+  मोती: 'pearl',
+  ऑक्सीडाइज़्ड: 'oxidised',
+  रोज़: 'rose gold',
+  कॉपर: 'copper',
+  तांबा: 'copper',
+  मेहरून: 'maroon',
+};
+
+export type ColourPart = { colour: string; quantity: number };
+
+/** "green 2, maroon 4", "2 green 4 maroon" or "हरा 2 मैरून 4" as colour counts. */
+export function parseColours(text: string): ColourPart[] | undefined {
+  const flat = numericDigits(text)
+    .replace(/[,;+&/]|\band\b|\bऔर\b/gi, ' ')
+    .replace(/\s*[:=x×-]\s*(?=\d)/g, ' ')
+    .trim();
+  if (!flat) return;
+  const tokens = flat.split(/\s+/);
+  const parts: ColourPart[] = [];
+  const add = (name: string, n: number) => {
+    const key = name.trim().toLowerCase();
+    const colour = COLOUR_WORDS[name.trim()] ?? key;
+    if (!colour || !Number.isSafeInteger(n) || n < 1) return false;
+    const same = parts.find((p) => p.colour === colour);
+    if (same) same.quantity += n;
+    else parts.push({ colour: colour.slice(0, 40), quantity: n });
+    return true;
+  };
+  const isNumber = (t: string) => /^\d+$/.test(t);
+  // Either "green 2 maroon 4" or "2 green 4 maroon", not a mix.
+  const numberFirst = isNumber(tokens[0] ?? '');
+  let words: string[] = [];
+  let count: number | undefined;
+  for (const t of tokens) {
+    if (isNumber(t)) {
+      if (numberFirst) {
+        if (count !== undefined && !add(words.join(' '), count)) return;
+        if (count !== undefined && !words.length) return;
+        count = Number(t);
+        words = [];
+      } else {
+        if (!words.length || !add(words.join(' '), Number(t))) return;
+        words = [];
+      }
+    } else words.push(t);
+  }
+  if (numberFirst) {
+    if (count === undefined || !words.length || !add(words.join(' '), count))
+      return;
+    words = [];
+  }
+  if (words.length || parts.length < 1) return;
+  return parts;
+}
+
+/**
+ * One bill row as one row per colour: same article, item and cost per unit;
+ * each colour becomes its own catalogue variant with its own barcode. The
+ * counts are in the row's unit and must add up to the billed quantity.
+ */
+export function splitColours(lines: Row[], index: number, parts: ColourPart[]) {
+  const line = lines[index];
+  if (!line || !parts.length || lines.length + parts.length - 1 > 250) return;
+  const billed = Number(readCount(line.quantity));
+  const counted = parts.reduce((a, p) => a + p.quantity, 0);
+  if (!Number.isSafeInteger(billed) || billed < 1 || counted !== billed)
+    return { billed, counted };
+  if (new Set(parts.map((p) => normalize(p.colour))).size !== parts.length)
+    return;
+  const created = parts.map((p, i) => {
+    const item: Row = {
+      ...line,
+      colour: p.colour,
+      quantity: String(p.quantity),
+      // Labels follow packs again for each colour, unless the row printed none.
+      stickers:
+        Number(numericDigits(line.stickers)) === 0 && line.stickers ? '0' : '',
+    };
+    if (i > 0) delete item.photo;
+    if (line.amount) item.amount = rupees(goods(item));
+    if (item.printed !== undefined && line.printedAmount !== undefined) {
+      const printed = money(item.printed);
+      item.printedAmount = printed ? rupees(p.quantity * printed) : undefined;
+    }
+    return item;
+  });
+  return [...lines.slice(0, index), ...created, ...lines.slice(index + 1)];
+}
+
 export function missingSerials(lines: Row[]) {
   const serials = lines.map((l) => numericDigits(l.sr.trim()));
   if (serials.some((s) => !/^\d{1,3}$/.test(s))) return [];

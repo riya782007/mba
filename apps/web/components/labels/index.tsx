@@ -1533,6 +1533,42 @@ export function Workspace({
                       : undefined
                   }
                   photos={!demo && !!state.photos}
+                  countColours={
+                    !demo && can.read && config?.consent
+                      ? async (data, expected) => {
+                          try {
+                            const r = z
+                              .object({
+                                colours: z.array(
+                                  z.object({
+                                    colour: z.string(),
+                                    count: z.number(),
+                                  }),
+                                ),
+                                unsure: z.boolean(),
+                              })
+                              .parse(
+                                await api({
+                                  action: 'colours',
+                                  data,
+                                  ...(expected ? { expected } : {}),
+                                }),
+                              );
+                            return {
+                              text: r.colours
+                                .map((c) => c.colour + ' ' + c.count)
+                                .join(', '),
+                              unsure: r.unsure,
+                            };
+                          } catch {
+                            return bi(
+                              'AI could not count this photo. Type the colours and counts.',
+                              'AI इस फ़ोटो से नहीं गिन पाया। रंग और गिनती लिखें।',
+                            );
+                          }
+                        }
+                      : undefined
+                  }
                   processPhoto={work}
                 />
               ) : (

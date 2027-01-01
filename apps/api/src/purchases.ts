@@ -52,6 +52,7 @@ import { assertFeature } from './plans';
 import { audit, type Context, platformId, trial } from './shop';
 import {
   availableReaders,
+  countColours,
   lookLabel,
   photos,
   resolveVisionOrder,
@@ -158,6 +159,7 @@ function allowed(s: Shop, x: LabelCommand) {
     case 'look':
       return can.read && can.design;
     case 'write':
+    case 'colours':
       return can.read;
     case 'printer':
     case 'rack':
@@ -678,6 +680,7 @@ export class Purchases {
       });
     if (x.action === 'look') return lookLabel(x, run);
     if (x.action === 'write') return writeProduct(x, run);
+    if (x.action === 'colours') return countColours(x, run);
     const external = await photos(x, run, key.data, digest(JSON.stringify(x)));
     if (external) return external;
     return run(async (s) => {

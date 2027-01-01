@@ -33,3 +33,4 @@ export * from './purchase';
 
 export * from './brief';
 export * from './product-copy';
+export * from './colour-count';
