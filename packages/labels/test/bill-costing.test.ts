@@ -21,7 +21,7 @@ describe('bill costing', () => {
     const c = fromDivisor(1.2, 0);
     expect(c).toBeDefined();
     // ₹120 printed ÷ 1.2 = ₹100
-    expect(costFromPrinted(12000, c!)).toBe(10000);
+    expect(c && costFromPrinted(12000, c)).toBe(10000);
     expect(fromDivisor(0, 5)).toBeUndefined();
   });
 

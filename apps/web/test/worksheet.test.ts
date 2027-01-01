@@ -7,17 +7,17 @@ import {
   summary,
 } from '../components/labels/model';
 import {
+  billCosts,
+  costRows,
   goods,
   missingSerials,
+  oddRates,
   packetPlan,
   pastedRows,
   positions,
   proposal,
   quickPurchaseLine,
   splitLine,
-  billCosts,
-  costRows,
-  oddRates,
 } from '../components/labels/worksheet';
 const coded = {
   ...empty,
