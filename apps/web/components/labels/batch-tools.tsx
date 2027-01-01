@@ -88,9 +88,11 @@ export function BatchProof({ job, cfg }: { job: Batch; cfg: LabelCfg }) {
 
 export function Reprint({
   job,
+  tags,
   onQueue,
 }: {
   job: Batch;
+  tags?: number;
   onQueue: (recovered?: number, rowStart?: number) => void;
 }) {
   const hi = useLocale() === 'hi',
@@ -127,7 +129,18 @@ export function Reprint({
             : 'Check the stopped run. How many printed correctly from the start?'}
           <span>
             {job.confirmed + 1}–{job.sent} ·{' '}
-            {hi ? 'सही स्टिकर' : 'Usable stickers'} (0–{pending})
+            {tags === undefined
+              ? hi
+                ? 'पूरे सेट (एक टैग हो तो सही स्टिकर)'
+                : 'Complete sets from the stopped run (one tag per set for single labels)'
+              : tags > 1
+                ? hi
+                  ? `${tags} वाले पूरे सेट`
+                  : `Complete sets of ${tags}`
+                : hi
+                  ? 'सही स्टिकर'
+                  : 'Usable stickers'}{' '}
+            (0–{pending})
           </span>
           <input
             inputMode="numeric"

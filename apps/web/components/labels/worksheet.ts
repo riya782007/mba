@@ -212,6 +212,8 @@ export function splitLine(lines: Row[], index: number, count: number) {
         ? String(Number(numericDigits(line.stickers)) === 0 ? 0 : n)
         : '',
     };
+    // The photograph is of one design. Do not publish it against every split SKU.
+    if (i > 0) delete item.photo;
     if (line.amount) item.amount = rupees(goods(item));
     // A split line's printed total no longer matches its quantity.
     if (item.printed !== undefined && line.printedAmount !== undefined) {

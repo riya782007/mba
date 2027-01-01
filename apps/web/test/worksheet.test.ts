@@ -230,3 +230,33 @@ describe('bill costing on worksheet rows', () => {
     ).toEqual([2]);
   });
 });
+
+it('books costed rows without draft fields and rejects a real mismatch', () => {
+  const [line] = costRows(
+    [{ ...coded, name: 'Stud', rate: '90.00', photo: 'local-only' }],
+    { mult: 2, less: 10 },
+  ).next;
+  if (!line) throw new Error('missing row');
+  const draft = {
+    ...sampleDemoBill('A1'),
+    lines: [line],
+    tax: '0',
+    freight: '0',
+    total: '510.30',
+  };
+  const result = summary(draft, null);
+  expect(result?.input?.lines[0]).toMatchObject({ cost: 1701, amount: 51030 });
+  expect(result?.mismatch).toBe(false);
+  expect(JSON.stringify(result?.input)).not.toMatch(/printed|local-only/);
+  expect(summary({ ...draft, total: '510.31' }, null)?.mismatch).toBe(true);
+  expect(billCosts([line]).next[0]).toMatchObject({
+    cost: '9.45',
+    amount: '283.50',
+  });
+});
+
+it('never copies a design photograph to a second product on split', () => {
+  const split = splitLine([{ ...coded, photo: 'only-first' }], 0, 2);
+  expect(split?.[0]?.photo).toBe('only-first');
+  expect(split?.[1]?.photo).toBeUndefined();
+});

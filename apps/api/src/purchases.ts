@@ -669,7 +669,11 @@ export class Purchases {
           { tx, user, platform: platformId(), request: req.id },
           org,
         );
-        if (!allowed(shop, x)) return fail('FORBIDDEN', 403);
+        if (
+          !allowed(shop, x) ||
+          (x.action === 'write' && !(await catalogueEditor(shop)))
+        )
+          return fail('FORBIDDEN', 403);
         return work(shop);
       });
     if (x.action === 'look') return lookLabel(x, run);

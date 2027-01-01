@@ -72,7 +72,26 @@ test('review a coded bill in one worksheet and book only once', async ({
   }[] = [];
   await page.route('**/api/me/website/' + shop, async (route) => {
     published.push(route.request().postDataJSON());
-    return route.fulfill({ json: { ok: true } });
+    return route.fulfill({
+      json: {
+        ok: true,
+        listing: {
+          preview: true,
+          retail: {
+            ready: 6,
+            missingPrice: 0,
+            hiddenOrEmpty: 0,
+            missingPhoto: 5,
+          },
+          trade: {
+            ready: 2,
+            missingPrice: 4,
+            hiddenOrEmpty: 0,
+            missingPhoto: 1,
+          },
+        },
+      },
+    });
   });
   await page.goto('/en/labels?shop=' + shop + '&tab=settings');
   const button = (name: string) =>
@@ -158,6 +177,8 @@ test('review a coded bill in one worksheet and book only once', async ({
   // Bill costing: this supplier writes rates to be doubled. It works from the
   // printed rate, keeps typed selling prices, and puts the bill back exactly.
   await page.locator('summary', { hasText: 'Bill costing' }).click();
+  await input('Multiply ×').fill('-2');
+  await expect(button('Apply to 6')).toBeDisabled();
   await input('Multiply ×').fill('2');
   await expect(page.getByText(/printed ₹6\.65 × 2 = ₹13\.30/)).toBeVisible();
   await button('Apply to 6').click();
@@ -169,7 +190,11 @@ test('review a coded bill in one worksheet and book only once', async ({
   await expect(input('Sell per piece ₹ · 2')).toHaveValue('14.20');
   await button('Apply to 6').click();
   await expect(input('Cost per unit ₹ · 2')).toHaveValue('18.90');
+  await expect(save).toBeDisabled();
+  await input('Bill total ₹').fill('1575.50');
+  await expect(save).toBeEnabled();
   await button("Put the bill's costs back").click();
+  await input('Bill total ₹').fill('787.75');
   await expect(input('Cost per unit ₹ · 2')).toHaveValue('9.45');
   await expect(input('Line total ₹ · 2')).toHaveValue('283.50');
   await button('Save for this supplier').click();
@@ -267,9 +292,10 @@ test('review a coded bill in one worksheet and book only once', async ({
   await save.click();
   await expect(
     page.getByText(
-      /Bill saved\. 1 photo added to the catalogue\. \d+ items listed on your shop website and trade portal\./,
+      /Bill saved\. 1 photo added to the catalogue\. Website preview .*Shop website · 6\/6 ready .*Trade portal · 2\/6 ready · 4 need trade prices/,
     ),
   ).toBeVisible({ timeout: 20000 });
+  await page.screenshot({ path: info.outputPath('listing.png'), scale: 'css' });
   expect(saves).toBe(1);
   expect(published).toHaveLength(1);
   expect(published[0]).toMatchObject({ retail: true, trade: true, keep: true });
@@ -342,6 +368,20 @@ test('review a coded bill in one worksheet and book only once', async ({
   );
   expect(printed.at(-1)).toBe(10);
   await expect(page.locator('.batch p').first()).toContainText('/ 5');
+  await expect(button('Confirm printed')).toBeEnabled();
+  await expect(button('1')).toBeDisabled();
+  await expect(page.locator('.batch h3').last()).toHaveText(
+    'Stud · 70 Stickers',
+  );
+  await button('Stop job').click();
+  const stopped = page.locator('.batch').first();
+  const complete = stopped.getByLabel(/Complete sets of 2/);
+  await complete.fill('२');
+  await page.screenshot({ path: info.outputPath('twotags.png'), scale: 'css' });
+  await stopped.getByRole('button', { name: 'Reprint remaining (3)' }).click();
+  await expect(page.locator('.batch h3').first()).toHaveText(
+    'Stud · 3 Stickers × 2 = 6 labels',
+  );
   await button('1').click();
   expect(saves).toBe(1);
 });
@@ -439,7 +479,7 @@ function samplePdf(pages: number) {
 
 test('reads a two-page PDF bill and joins its pages in order', async ({
   page,
-}) => {
+}, info) => {
   test.setTimeout(120000);
   await signIn(page);
   const shop = randomUUID();
@@ -470,6 +510,7 @@ test('reads a two-page PDF bill and joins its pages in order', async ({
       const n = reads.push(request);
       return route.fulfill({
         json: {
+          lineCount: 2,
           lines: (pageLines[n - 1] ?? []).map((l) => ({ ...l, unit: 'piece' })),
           ...(n === 1
             ? { supplier: 'Sharma Arts', bill: 'P-7', date: '2026-12-30' }
@@ -490,12 +531,35 @@ test('reads a two-page PDF bill and joins its pages in order', async ({
   await button('Save shop settings').click();
   await button('Purchase').click();
   await page.locator('label.upload input[type=file]').setInputFiles({
+    name: 'long.pdf',
+    mimeType: 'application/pdf',
+    buffer: samplePdf(9),
+  });
+  await expect(page.getByText(/Choose up to 8 pages/)).toBeVisible({
+    timeout: 30000,
+  });
+  expect(reads).toHaveLength(0);
+  await page.locator('label.upload input[type=file]').setInputFiles({
     name: 'bill.pdf',
     mimeType: 'application/pdf',
     buffer: samplePdf(2),
   });
   await expect(page.getByText(/2 pages ready/)).toBeVisible({ timeout: 30000 });
   await expect(page.locator('.bill-pages li')).toHaveCount(2);
+  await button('View page 2').click();
+  await expect(page.locator('dialog.photo-viewer[open] img')).toHaveAttribute(
+    'src',
+    (await page
+      .locator('.bill-pages li')
+      .last()
+      .locator('img')
+      .getAttribute('src')) ?? '',
+  );
+  await page
+    .locator('dialog.photo-viewer[open]')
+    .getByRole('button', { name: 'Close' })
+    .click();
+  await input('Expected lines').fill('3');
   await button('Read bill photo').click();
   await expect(input('Article · 3')).toHaveValue('K3', { timeout: 30000 });
   expect(reads).toHaveLength(2);
@@ -504,4 +568,6 @@ test('reads a two-page PDF bill and joins its pages in order', async ({
   await expect(input('Supplier')).toHaveValue('Sharma Arts');
   await expect(input('Bill number')).toHaveValue('P-7');
   await expect(page.locator('.sheet-entry')).toHaveCount(3);
+  await expect(input('Expected lines')).toHaveValue('3');
+  await page.screenshot({ path: info.outputPath('pages.png'), scale: 'css' });
 });

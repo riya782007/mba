@@ -17,6 +17,7 @@ import {
   productCopy,
   productCopyPrompt,
   readBill,
+  safeProductDraft,
   type Vision,
 } from '@mba/ai';
 import type { LabelCommand } from '@mba/labels';
@@ -604,8 +605,13 @@ export async function writeProduct(
             });
       tokens = result.tokens;
       const parsed = productCopy.safeParse(parseAiJson(result.text));
-      copy = parsed.success ? parsed.data : null;
-      if (!copy) why = 'unreadable_reply';
+      if (parsed.success && !safeProductDraft(parsed.data, x.lang)) {
+        // Do not spend another attempt on an unsupported claim.
+        why = 'blocked';
+      } else {
+        copy = parsed.success ? parsed.data : null;
+        if (!copy) why = 'unreadable_reply';
+      }
     } catch (error) {
       if (error instanceof ProviderFailure) tokens = error.tokens;
       why = signal.aborted ? 'timed_out' : failureReason(error);
