@@ -12,6 +12,9 @@ export const row = z.strictObject({
   sr: text,
   name,
   article: text,
+  // The supplier's own number when the shop prints its own code in article;
+  // a repeat purchase of that number finds the same item (Yogendra, 1 Jan).
+  supplierArticle: text.optional(),
   colour: text,
   unit: z.enum(['piece', 'packet', 'dozen', 'box']),
   quantity: qty,

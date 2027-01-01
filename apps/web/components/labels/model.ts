@@ -32,6 +32,8 @@ export type Row = Record<(typeof fields)[number], string> & {
   // The bill's printed cost and total while bill costing is applied.
   printed?: string;
   printedAmount?: string;
+  /** The supplier's own number when the article column holds the shop's code. */
+  supplierArticle?: string;
   /** A photo of this piece for the catalogue, kept on this device until the bill is saved. */
   photo?: string;
 };
@@ -155,6 +157,8 @@ export type State = {
   coded?: boolean;
   /** This person may add catalogue photos from purchase rows. */
   photos?: boolean;
+  /** Own codes: item codes by item name (for people who may save bills). */
+  itemCodes?: Record<string, string>;
   /** Owner only: channels where a bill's items can be listed from Purchase. */
   online?: { ready: boolean; retail: boolean; trade: boolean; auto: boolean };
   reader?: 'off' | 'consent' | 'configured';

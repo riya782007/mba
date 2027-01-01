@@ -594,3 +594,55 @@ test('reads a two-page PDF bill and joins its pages in order', async ({
   await expect(input('Expected lines')).toHaveValue('3');
   await page.screenshot({ path: info.outputPath('pages.png'), scale: 'css' });
 });
+
+test('our codes: supplier code + item code + number, editable and undoable', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await signIn(page);
+  const shop = randomUUID();
+  await page.goto('/en/labels?shop=' + shop + '&tab=settings');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const input = (name: string) => page.getByLabel(name, { exact: true });
+  await input('Rack code').fill('A1', { timeout: 40000 });
+  page.setDefaultTimeout(10000);
+  await button('Add rack').click();
+  await button('Purchase').click();
+  await input('Supplier').fill('Best Art Jewellery');
+  await page.getByRole('button', { name: 'Worksheet', exact: true }).click();
+  await page.getByText('Edit in bulk', { exact: true }).click();
+  await page.getByText('Paste lines', { exact: true }).click();
+  await page
+    .getByLabel('Paste from Excel')
+    .fill(
+      'Kundan Necklace\t1000\t6\t100\t600\nEthnic Earrings\t77\t4\t50\t200',
+    );
+  await page.locator('.sheet-edit select').last().selectOption('piece');
+  await page.getByRole('button', { name: 'Append 2', exact: true }).click();
+  await expect(page.locator('#purchase-1-article')).toHaveValue('77');
+  const box = page.locator('details.own-codes');
+  await box.locator('summary').click();
+  await expect(box.getByLabel('Supplier code', { exact: true })).toHaveValue(
+    'BA',
+  );
+  await box.getByLabel('Supplier code', { exact: true }).fill('BS');
+  await expect(box.getByLabel('Item code for Kundan Necklace')).toHaveValue(
+    'KN',
+  );
+  await expect(box.getByLabel('Item code for Ethnic Earrings')).toHaveValue(
+    'EE',
+  );
+  await expect(box.getByText('BSKN001', { exact: true })).toBeVisible();
+  await box.getByRole('button', { name: 'Fill our codes' }).click();
+  await expect(page.locator('#purchase-0-article')).toHaveValue('BSKN001');
+  await expect(page.locator('#purchase-1-article')).toHaveValue('BSEE001');
+  await expect(box.getByText('2 rows now carry your codes.')).toBeVisible();
+  // The bill total is untouched; the supplier's numbers come back on request.
+  await expect(page.locator('.sheet-foot')).toContainText('₹800.00');
+  await box
+    .getByRole('button', { name: "Put the supplier's numbers back" })
+    .click();
+  await expect(page.locator('#purchase-0-article')).toHaveValue('1000');
+  await expect(page.locator('#purchase-1-article')).toHaveValue('77');
+});

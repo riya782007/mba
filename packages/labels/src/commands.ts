@@ -39,6 +39,12 @@ export const settings = z.strictObject({
   // The owner's labels write the cost in rupees (₹125 → 3 letters) or, by
   // default, in paise (₹125 → 5 letters), learned in "Copy my label".
   codeIn: z.enum(['paise', 'rupees']).optional(),
+  // The shop's own article codes: supplier code + item code + number, e.g.
+  // BS + KN + 001 (Yogendra). Item codes by item name, set once by the owner.
+  itemCodes: z
+    .record(z.string().min(1).max(80), z.string().regex(/^[A-Z0-9]{1,4}$/))
+    .refine((t) => Object.keys(t).length <= 500)
+    .optional(),
   // What "Copy my label" learned, so reopening shows it instead of asking again.
   copied: z
     .strictObject({
@@ -294,6 +300,7 @@ export const draftPayload = z.strictObject({
         sr: text,
         name: text,
         article: text,
+        supplierArticle: text.optional(),
         colour: text,
         unit: text,
         quantity: text,
@@ -332,6 +339,14 @@ export const labelCommand = z.discriminatedUnion('action', [
   // device already decoded from it. The AI reads the printed text and layout.
   // AI product page: a draft title, description and search words for one
   // catalogue item, from its photo and details. Nothing is saved here.
+  // Own codes: codes already given to the supplier's numbers, and the next
+  // free number for each code prefix.
+  z.strictObject({
+    ...action('codes'),
+    supplier: name,
+    articles: z.array(name).max(250),
+    prefixes: z.array(z.string().regex(/^[A-Z0-9]{1,12}$/)).max(250),
+  }),
   // A suggested count per colour from a photo of the goods (never saved).
   z.strictObject({
     ...action('colours'),

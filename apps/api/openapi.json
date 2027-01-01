@@ -9647,6 +9647,18 @@
                       "rupees"
                     ]
                   },
+                  "itemCodes": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "pattern": "^[A-Z0-9]{1,4}$"
+                    }
+                  },
                   "copied": {
                     "type": "object",
                     "properties": {
@@ -10014,6 +10026,46 @@
             "properties": {
               "action": {
                 "type": "string",
+                "const": "codes"
+              },
+              "supplier": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[^\\p{Cc}]*$"
+              },
+              "articles": {
+                "maxItems": 250,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\p{Cc}]*$"
+                }
+              },
+              "prefixes": {
+                "maxItems": 250,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Z0-9]{1,12}$"
+                }
+              }
+            },
+            "required": [
+              "action",
+              "supplier",
+              "articles",
+              "prefixes"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
                 "const": "colours"
               },
               "data": {
@@ -10209,6 +10261,11 @@
                           "pattern": "^[^\\p{Cc}]*$"
                         },
                         "article": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "supplierArticle": {
                           "type": "string",
                           "maxLength": 80,
                           "pattern": "^[^\\p{Cc}]*$"
@@ -10421,6 +10478,11 @@
                           "pattern": "^[^\\p{Cc}]*$"
                         },
                         "article": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "supplierArticle": {
                           "type": "string",
                           "maxLength": 80,
                           "pattern": "^[^\\p{Cc}]*$"

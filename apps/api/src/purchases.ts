@@ -161,6 +161,8 @@ function allowed(s: Shop, x: LabelCommand) {
     case 'write':
     case 'colours':
       return can.read;
+    case 'codes':
+      return can.save;
     case 'printer':
     case 'rack':
     case 'supplierCode':
@@ -232,6 +234,7 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     shop: name,
     margin: can.read || can.save ? config.margin : null,
     terms: can.read || can.save ? (config.terms ?? {}) : {},
+    itemCodes: can.save ? (config.itemCodes ?? {}) : {},
     // A photo per purchase row goes to the catalogue, so only for those who may edit it.
     photos: can.save && (await catalogueEditor(s)),
     ...(can.owner ? { online: await onlineChannels(s) } : {}),
@@ -297,6 +300,35 @@ async function catalogueEditor(s: Shop) {
     )
   ).rows.length;
 }
+/** Codes already given to a supplier's numbers, by normalized supplier number. */
+async function knownCodes(s: Shop, supplier: string, articles: string[]) {
+  const keys = [...new Set(articles.map((a) => 'explicit:' + normalize(a)))];
+  if (!keys.length) return new Map<string, string>();
+  const rows = (
+    await s.tx.execute<{ key: string; article: string }>(
+      sql`select p.identity_key key,p.article from product p join supplier u on u.id=p.supplier_id and u.org_id=p.org_id where u.identity_key=${normalize(supplier)} and p.identity_key=any(${sql.param(keys)}::text[])`,
+    )
+  ).rows;
+  return new Map(rows.map((r) => [r.key.slice('explicit:'.length), r.article]));
+}
+/**
+ * Own codes (Yogendra): which of this bill's supplier numbers already have a
+ * code, and the next free number after the highest code for each prefix in
+ * the whole catalogue, so a code is never given twice.
+ */
+async function codes(s: Shop, x: Extract<LabelCommand, { action: 'codes' }>) {
+  const known = await knownCodes(s, x.supplier, x.articles);
+  const next: Record<string, number> = {};
+  for (const prefix of new Set(x.prefixes)) {
+    const top = (
+      await s.tx.execute<{ n: number }>(
+        sql`select coalesce(max((regexp_match(upper(article),'^'||${prefix}||'([0-9]{1,6})$'))[1]::int),0)::int n from product where upper(article) like ${prefix + '%'}`,
+      )
+    ).rows[0];
+    next[prefix] = (top?.n ?? 0) + 1;
+  }
+  return { known: Object.fromEntries(known), next };
+}
 async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
   if (x.version !== s.version) return conflict();
   let checked;
@@ -316,9 +348,10 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
       ...l,
       nameKey,
       colourKey,
-      identity: l.article
-        ? 'explicit:' + normalize(l.article)
-        : JSON.stringify([nameKey, colourKey, l.cost]),
+      identity:
+        l.supplierArticle || l.article
+          ? 'explicit:' + normalize(l.supplierArticle || l.article)
+          : JSON.stringify([nameKey, colourKey, l.cost]),
       original: {
         ...x.input.lines[i],
         allocation: l.allocation,
@@ -335,6 +368,18 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
       sku: sku(),
     };
   });
+  // A supplier number bought before keeps the code already printed for it,
+  // whatever code the draft proposed, so shelves and scanners stay right.
+  const known = await knownCodes(
+    s,
+    supplier,
+    lines.flatMap((l) => (l.supplierArticle ? [l.supplierArticle] : [])),
+  );
+  for (const l of lines)
+    if (l.supplierArticle) {
+      const kept = known.get(normalize(l.supplierArticle));
+      if (kept) l.article = kept;
+    }
   const payload = {
     ...x.input,
     ...checked,
@@ -686,6 +731,7 @@ export class Purchases {
     return run(async (s) => {
       const { tx } = s;
       if (x.action === 'view') return view(s, x);
+      if (x.action === 'codes') return codes(s, x);
       if (x.action === 'supplierArticle') {
         // Same two indexed identities as purchase approval. One recent rack
         // per variant, including an old SKU no longer in the stock preview.

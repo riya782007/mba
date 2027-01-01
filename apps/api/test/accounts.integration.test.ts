@@ -769,6 +769,117 @@ describe('authenticated account API', () => {
       ).statusCode,
     ).toBe(200);
   }, 30000);
+  it('own codes: numbers run on, a repeat supplier number keeps its code, suppliers never clash', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const headers = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(headers)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const call = async (payload: Record<string, unknown>) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+      expect(r.statusCode, r.body.slice(0, 200)).toBe(200);
+      return r.json();
+    };
+    await call({ action: 'rack', code: 'A' });
+    let version = 0;
+    const buy = async (
+      supplier: string,
+      bill: string,
+      lines: { article: string; supplierArticle?: string; colour?: string }[],
+    ) => {
+      const r = await call({
+        action: 'save',
+        version,
+        counter: 'Main',
+        input: {
+          supplier,
+          bill,
+          date: '2027-01-01',
+          rack: 'A',
+          tax: 0,
+          freight: 0,
+          lines: lines.map((l, i) => ({
+            name: 'Kundan Necklace',
+            colour: l.colour ?? '',
+            sr: String(i + 1),
+            quantity: 2,
+            unit: 'piece',
+            cost: 10000,
+            rate: 25000,
+            article: l.article,
+            ...(l.supplierArticle !== undefined
+              ? { supplierArticle: l.supplierArticle }
+              : {}),
+          })),
+        },
+      });
+      version = (await call({ action: 'view', counter: 'Main' })).version;
+      return r;
+    };
+    // First bill from Best Art: supplier number 1000 in two colours as BSKN001.
+    await buy('Best Art Jewellery', 'BA-1', [
+      { article: 'BSKN001', supplierArticle: '1000', colour: 'green' },
+      { article: 'BSKN001', supplierArticle: '1000', colour: 'maroon' },
+    ]);
+    const looked = await call({
+      action: 'codes',
+      supplier: 'Best Art Jewellery',
+      articles: ['1000', '2000'],
+      prefixes: ['BSKN', 'BSEE'],
+    });
+    expect(looked).toEqual({
+      known: { '1000': 'BSKN001' },
+      next: { BSKN: 2, BSEE: 1 },
+    });
+    // Another supplier also writes 1000: a separate item with its own code.
+    await buy('Sharma Arts', 'SH-9', [
+      { article: 'SHKN001', supplierArticle: '1000' },
+    ]);
+    // Best Art sends 1000 again; a draft proposing a new code still gets the old one.
+    await buy('Best Art Jewellery', 'BA-2', [
+      { article: 'BSKN007', supplierArticle: '1000', colour: 'green' },
+    ]);
+    const items = await db.withTenant(
+      { orgId: shop, userId: actor.id },
+      async (tx) =>
+        (
+          await tx.execute(
+            sql`select u.name supplier,p.article,v.colour,sum(s.pieces)::int pieces from product p join supplier u on u.id=p.supplier_id join variant v on v.product_id=p.id join stock s on s.variant_id=v.id group by u.name,p.article,v.colour order by u.name,v.colour`,
+          )
+        ).rows,
+    );
+    expect(items).toEqual([
+      {
+        supplier: 'Best Art Jewellery',
+        article: 'BSKN001',
+        colour: 'green',
+        pieces: 4,
+      },
+      {
+        supplier: 'Best Art Jewellery',
+        article: 'BSKN001',
+        colour: 'maroon',
+        pieces: 2,
+      },
+      { supplier: 'Sharma Arts', article: 'SHKN001', colour: '', pieces: 2 },
+    ]);
+    // Item codes are saved with the shop settings and shown to bill savers.
+    const before = await call({ action: 'view', counter: 'Main' });
+    await call({
+      action: 'settings',
+      version: before.version,
+      config: { ...before.config, itemCodes: { 'kundan necklace': 'KN' } },
+    });
+    expect((await call({ action: 'view', counter: 'Main' })).itemCodes).toEqual(
+      { 'kundan necklace': 'KN' },
+    );
+  });
   it('P3 labels-only unlock and revocation retain every original row', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;

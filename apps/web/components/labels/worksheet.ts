@@ -353,6 +353,141 @@ export function splitColours(lines: Row[], index: number, parts: ColourPart[]) {
   return [...lines.slice(0, index), ...created, ...lines.slice(index + 1)];
 }
 
+// Own codes (Yogendra, 1 Jan): supplier code + item code + running number,
+// e.g. Best Art (BS) + Kundan Necklace (KN) + 001 = BSKN001.
+const FILLER = new Set([
+  'jewellery',
+  'jewelry',
+  'jewellers',
+  'jewelers',
+  'jewels',
+  'gems',
+  'traders',
+  'trading',
+  'enterprises',
+  'enterprise',
+  'company',
+  'co',
+  'pvt',
+  'private',
+  'ltd',
+  'limited',
+  'llp',
+  'and',
+  'the',
+  'of',
+  'imitation',
+  'fashion',
+  'collection',
+  'collections',
+  'store',
+  'stores',
+  'shop',
+  'house',
+  'india',
+  'creations',
+  'industries',
+  'exports',
+  'international',
+  'sons',
+  'brothers',
+]);
+const initials = (text: string, fallback: number) => {
+  const words = text
+    .normalize('NFKD')
+    .replace(/[^A-Za-z0-9 ]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const useful = words.filter((w) => !FILLER.has(w.toLowerCase()));
+  const list = useful.length ? useful : words;
+  if (!list.length) return '';
+  if (list.length === 1)
+    return (list[0] ?? '').slice(0, fallback).toUpperCase();
+  return list
+    .slice(0, 3)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+};
+/** A supplier code suggestion: Best Art Jewellery → BA. Empty for non-Latin names. */
+export const suggestSupplierCode = (supplier: string) => initials(supplier, 2);
+/** An item code suggestion: Kundan Necklace → KN, Earrings → EA. */
+export const suggestItemCode = (item: string) => initials(item, 2);
+
+export type OwnCodes = {
+  supplier: string;
+  /** Item code by normalized item name. */
+  items: Record<string, string>;
+  /** Codes already given to the supplier's numbers (normalized). */
+  known: Record<string, string>;
+  /** Next free number for each prefix. */
+  next: Record<string, number>;
+  digits?: number;
+};
+
+/** The prefix each row's new code would use, for the lookup. */
+export function ownPrefixes(
+  lines: Row[],
+  supplier: string,
+  items: Record<string, string>,
+) {
+  return [
+    ...new Set(
+      lines.flatMap((l) => {
+        const item = items[normalize(l.name)];
+        return supplier && item ? [supplier + item] : [];
+      }),
+    ),
+  ];
+}
+
+/**
+ * Puts the shop's own codes in the article column and keeps the supplier's
+ * number with each row. A number bought before keeps its code; rows of one
+ * supplier number (colours of one design) share one code; other rows each get
+ * the next number. Rows whose item has no code are left as they are.
+ */
+export function applyOwnCodes(lines: Row[], c: OwnCodes) {
+  const digits = c.digits ?? 3;
+  const next = { ...c.next };
+  const given = new Map<string, string>();
+  const missing = new Set<string>();
+  let changed = 0;
+  const out = lines.map((l) => {
+    const theirs = (l.supplierArticle ?? l.article).trim();
+    const item = c.items[normalize(l.name)];
+    const key = theirs
+      ? 'a:' + normalize(theirs)
+      : 'n:' + normalize(l.name) + '|' + l.cost.trim();
+    let code = theirs ? c.known[normalize(theirs)] : undefined;
+    code ??= given.get(key);
+    if (!code) {
+      if (!c.supplier || !item) {
+        if (l.name.trim()) missing.add(l.name.trim());
+        return l;
+      }
+      const prefix = c.supplier + item;
+      const n = next[prefix] ?? 1;
+      next[prefix] = n + 1;
+      code = prefix + String(n).padStart(digits, '0');
+    }
+    given.set(key, code);
+    if (l.article === code && l.supplierArticle !== undefined) return l;
+    changed++;
+    return { ...l, article: code, supplierArticle: theirs };
+  });
+  return { lines: out, changed, missing: [...missing] };
+}
+
+/** Puts the supplier's numbers back in the article column. */
+export function supplierNumbers(lines: Row[]) {
+  return lines.map((l) => {
+    if (l.supplierArticle === undefined) return l;
+    const { supplierArticle, ...rest } = l;
+    return { ...rest, article: supplierArticle };
+  });
+}
+
 export function missingSerials(lines: Row[]) {
   const serials = lines.map((l) => numericDigits(l.sr.trim()));
   if (serials.some((s) => !/^\d{1,3}$/.test(s))) return [];

@@ -1533,6 +1533,56 @@ export function Workspace({
                       : undefined
                   }
                   photos={!demo && !!state.photos}
+                  ownCodes={
+                    demo || !can.save
+                      ? undefined
+                      : {
+                          supplierCode: state.suppliers.find(
+                            (x) =>
+                              normalize(x.name) === normalize(data.supplier),
+                          )?.code,
+                          itemCodes: state.itemCodes ?? {},
+                          lookup: async (supplier, articles, prefixes) =>
+                            z
+                              .object({
+                                known: z.record(z.string(), z.string()),
+                                next: z.record(z.string(), z.number()),
+                              })
+                              .parse(
+                                await api({
+                                  action: 'codes',
+                                  supplier,
+                                  articles,
+                                  prefixes,
+                                }),
+                              ),
+                          save:
+                            can.owner && config
+                              ? async (supplierCode, itemCodes) => {
+                                  await act({
+                                    action: 'settings',
+                                    version,
+                                    config: settings.parse({
+                                      ...config,
+                                      itemCodes,
+                                    }),
+                                  });
+                                  const known = state.suppliers.find(
+                                    (x) =>
+                                      normalize(x.name) ===
+                                      normalize(data.supplier),
+                                  );
+                                  if (!known) throw new Error('NEW_SUPPLIER');
+                                  if (known.code !== supplierCode)
+                                    await act({
+                                      action: 'supplierCode',
+                                      supplier: known.name,
+                                      code: supplierCode,
+                                    });
+                                }
+                              : undefined,
+                        }
+                  }
                   countColours={
                     !demo && can.read && config?.consent
                       ? async (data, expected) => {

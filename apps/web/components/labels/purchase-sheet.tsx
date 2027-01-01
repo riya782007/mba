@@ -1,4 +1,10 @@
-import { type Costing, costing, isPlain, numericDigits } from '@mba/labels';
+import {
+  type Costing,
+  costing,
+  isPlain,
+  normalize,
+  numericDigits,
+} from '@mba/labels';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -12,11 +18,13 @@ import {
   type State,
 } from './model';
 import {
+  applyOwnCodes,
   billCosts,
   costRows,
   goods,
   missingSerials,
   oddRates,
+  ownPrefixes,
   packetPlan,
   parseColours,
   pastedRows,
@@ -25,6 +33,9 @@ import {
   quickPurchaseLine,
   splitColours,
   splitLine,
+  suggestItemCode,
+  suggestSupplierCode,
+  supplierNumbers,
 } from './worksheet';
 
 const units = ['piece', 'packet', 'box', 'dozen'] as const;
@@ -68,6 +79,8 @@ type Props = {
   /** Show a photo button per row; photos go to the catalogue on save. */
   photos?: boolean;
   processPhoto: (task: () => Promise<void>) => Promise<void>;
+  /** The shop's own article codes (supplier code + item code + number). */
+  ownCodes?: OwnCodesProps;
   /** AI: a suggested count per colour from a photo of the goods. */
   countColours?: (
     data: string,
@@ -114,6 +127,7 @@ export function PurchaseSheet({
   photos,
   processPhoto,
   countColours,
+  ownCodes,
 }: Props) {
   const t = useTranslations('labels'),
     hi = useLocale() === 'hi';
@@ -377,6 +391,15 @@ export function PurchaseSheet({
         commit={commit}
         bi={bi}
       />
+      {ownCodes && (
+        <OwnCodesBox
+          lines={lines}
+          supplier={supplier}
+          commit={commit}
+          bi={bi}
+          {...ownCodes}
+        />
+      )}
       <div className="sheet-bar">
         <label>
           <input
@@ -1193,6 +1216,226 @@ function BillCosting({
           )}
         </p>
       )}
+    </details>
+  );
+}
+
+export type OwnCodesProps = {
+  /** The supplier's saved short code, if any. */
+  supplierCode?: string;
+  /** Item codes saved by the owner, by normalized item name. */
+  itemCodes: Record<string, string>;
+  lookup: (
+    supplier: string,
+    articles: string[],
+    prefixes: string[],
+  ) => Promise<{ known: Record<string, string>; next: Record<string, number> }>;
+  /** Owner: remember the supplier code and item codes for the next bills. */
+  save?: (
+    supplierCode: string,
+    itemCodes: Record<string, string>,
+  ) => Promise<void>;
+};
+
+/**
+ * Own codes (Yogendra): BS + KN + 001. Codes are suggested from the names,
+ * every one is editable, and a supplier number bought before keeps its code.
+ */
+function OwnCodesBox({
+  lines,
+  supplier,
+  commit,
+  bi,
+  supplierCode,
+  itemCodes,
+  lookup,
+  save,
+}: OwnCodesProps & {
+  lines: Row[];
+  supplier: string;
+  commit: (next: Row[]) => void;
+  bi: (en: string, hi: string) => string;
+}) {
+  const names = [
+    ...new Map(
+      lines
+        .filter((l) => l.name.trim())
+        .map((l) => [normalize(l.name), l.name.trim()] as const),
+    ),
+  ];
+  const [code, setCode] = useState(''),
+    [items, setItems] = useState<Record<string, string>>({}),
+    [note, say] = useState(''),
+    [busy, wait] = useState(false),
+    [open, setOpen] = useState(
+      lines.some((l) => l.supplierArticle !== undefined),
+    );
+  useEffect(() => {
+    setCode(supplierCode || suggestSupplierCode(supplier));
+    say('');
+  }, [supplier, supplierCode]);
+  const itemCode = (key: string, label: string) =>
+    items[key] ?? itemCodes[key] ?? suggestItemCode(label);
+  const clean = (v: string, max: number) =>
+    v
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, max);
+  const filled = Object.fromEntries(
+    names
+      .map(([key, label]) => [key, itemCode(key, label)] as const)
+      .filter(([, v]) => v),
+  );
+  const coded = lines.filter((l) => l.supplierArticle !== undefined).length;
+  const first = names[0];
+  const sample = code + ((first && filled[first[0]]) || 'KN') + '001';
+  return (
+    <details
+      className="bill-costing own-codes"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>
+        {bi('Our codes', 'अपने कोड')}
+        <small>
+          {' · '}
+          {bi(
+            'supplier code + item code + number',
+            'विक्रेता कोड + आइटम कोड + नंबर',
+          )}
+        </small>
+      </summary>
+      <div className="own-codes-grid">
+        <label>
+          {bi('Supplier code', 'विक्रेता कोड')}
+          <input
+            value={code}
+            maxLength={6}
+            autoCapitalize="characters"
+            placeholder="BS"
+            onChange={(e) => setCode(clean(e.target.value, 6))}
+          />
+        </label>
+        {names.map(([key, label]) => (
+          <label key={key}>
+            <span>{label}</span>
+            <input
+              value={itemCode(key, label)}
+              maxLength={4}
+              autoCapitalize="characters"
+              placeholder="KN"
+              aria-label={bi('Item code for ', 'आइटम कोड: ') + label}
+              onChange={(e) =>
+                setItems({ ...items, [key]: clean(e.target.value, 4) })
+              }
+            />
+          </label>
+        ))}
+      </div>
+      <p className="bill-costing-status">
+        {bi('Example: ', 'उदाहरण: ')}
+        <b>{sample}</b>
+        {bi(
+          ". A number this supplier sent before keeps its old code. The supplier's own number stays with the row.",
+          '। इस विक्रेता का पहले आया नंबर अपना पुराना कोड रखेगा। विक्रेता का नंबर पंक्ति के साथ रहता है।',
+        )}
+      </p>
+      <div className="flexLine">
+        <button
+          type="button"
+          className="strong"
+          disabled={busy || !code || !supplier.trim() || !names.length}
+          onClick={async () => {
+            wait(true);
+            say('');
+            try {
+              const articles = [
+                ...new Set(
+                  lines
+                    .map((l) => (l.supplierArticle ?? l.article).trim())
+                    .filter(Boolean),
+                ),
+              ];
+              const { known, next } = await lookup(
+                supplier,
+                articles,
+                ownPrefixes(lines, code, filled),
+              );
+              const r = applyOwnCodes(lines, {
+                supplier: code,
+                items: filled,
+                known,
+                next,
+              });
+              if (r.changed) commit(r.lines);
+              say(
+                (r.changed
+                  ? bi(
+                      `${r.changed} rows now carry your codes.`,
+                      `${r.changed} पंक्तियों पर आपके कोड लगे।`,
+                    )
+                  : bi('Nothing to change.', 'बदलने को कुछ नहीं।')) +
+                  (r.missing.length
+                    ? bi(' Give an item code for: ', ' इनका आइटम कोड दें: ') +
+                      r.missing.join(', ')
+                    : ''),
+              );
+            } catch {
+              say(
+                bi(
+                  'Could not check earlier codes. Try again.',
+                  'पुराने कोड जाँच नहीं पाए। फिर कोशिश करें।',
+                ),
+              );
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          {bi('Fill our codes', 'अपने कोड भरें')}
+        </button>
+        {coded > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              commit(supplierNumbers(lines));
+              say('');
+            }}
+          >
+            {bi("Put the supplier's numbers back", 'विक्रेता के नंबर वापस')}
+          </button>
+        )}
+        {save && (
+          <button
+            type="button"
+            disabled={busy || !code}
+            onClick={async () => {
+              wait(true);
+              try {
+                await save(code, { ...itemCodes, ...filled });
+                say(
+                  bi(
+                    'Saved. The next bill fills these codes.',
+                    'सेव हुआ। अगले बिल में ये कोड अपने-आप भरेंगे।',
+                  ),
+                );
+              } catch {
+                say(
+                  bi(
+                    'Not saved. Each supplier needs its own code, and a new supplier is known after its first saved bill.',
+                    'सेव नहीं हुआ। हर विक्रेता का कोड अलग हो, और नया विक्रेता पहला बिल सेव होने के बाद जुड़ता है।',
+                  ),
+                );
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            {bi('Remember these codes', 'ये कोड याद रखें')}
+          </button>
+        )}
+      </div>
+      {note && <p role="status">{note}</p>}
     </details>
   );
 }

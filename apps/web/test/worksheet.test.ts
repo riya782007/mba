@@ -7,11 +7,13 @@ import {
   summary,
 } from '../components/labels/model';
 import {
+  applyOwnCodes,
   billCosts,
   costRows,
   goods,
   missingSerials,
   oddRates,
+  ownPrefixes,
   packetPlan,
   parseColours,
   pastedRows,
@@ -20,6 +22,9 @@ import {
   quickPurchaseLine,
   splitColours,
   splitLine,
+  suggestItemCode,
+  suggestSupplierCode,
+  supplierNumbers,
 } from '../components/labels/worksheet';
 const coded = {
   ...empty,
@@ -315,5 +320,69 @@ describe('colour split (Yogendra: 2 green, 4 maroon)', () => {
         { colour: 'maroon', quantity: 3 },
       ]),
     ).toEqual({ billed: 6, counted: 5 });
+  });
+});
+
+describe('own codes (Yogendra: BS + KN + 001)', () => {
+  it('suggests codes from names, skipping filler words', () => {
+    expect(suggestSupplierCode('Best Art Jewellery')).toBe('BA');
+    expect(suggestSupplierCode('Sharma Imitation Jewellers Pvt Ltd')).toBe(
+      'SH',
+    );
+    expect(suggestItemCode('Kundan Necklace')).toBe('KN');
+    expect(suggestItemCode('Ethnic Earrings')).toBe('EE');
+    expect(suggestItemCode('Tikka')).toBe('TI');
+    expect(suggestItemCode('टीका')).toBe('');
+  });
+
+  it('numbers new codes, reuses old ones and shares one code across colours', () => {
+    const row = (article: string, name: string, colour = '') => ({
+      ...empty,
+      article,
+      name,
+      colour,
+      quantity: '2',
+      cost: '100',
+      unit: 'piece',
+    });
+    const lines = [
+      row('1000', 'Kundan Necklace', 'green'),
+      row('1000', 'Kundan Necklace', 'maroon'),
+      row('2000', 'Kundan Necklace'),
+      row('77', 'Ethnic Earrings'),
+      row('5', 'टीका'),
+    ];
+    const items = { 'kundan necklace': 'KN', 'ethnic earrings': 'EE' };
+    expect(ownPrefixes(lines, 'BS', items)).toEqual(['BSKN', 'BSEE']);
+    const r = applyOwnCodes(lines, {
+      supplier: 'BS',
+      items,
+      known: { '77': 'BSEE004' },
+      next: { BSKN: 12, BSEE: 5 },
+    });
+    expect(r.lines.map((l) => [l.article, l.supplierArticle])).toEqual([
+      ['BSKN012', '1000'],
+      ['BSKN012', '1000'],
+      ['BSKN013', '2000'],
+      ['BSEE004', '77'],
+      ['5', undefined],
+    ]);
+    expect(r.missing).toEqual(['टीका']);
+    // Applying again changes nothing; putting numbers back restores the bill.
+    expect(
+      applyOwnCodes(r.lines, {
+        supplier: 'BS',
+        items,
+        known: { '1000': 'BSKN012', '2000': 'BSKN013', '77': 'BSEE004' },
+        next: { BSKN: 14, BSEE: 5 },
+      }).changed,
+    ).toBe(0);
+    expect(supplierNumbers(r.lines).map((l) => l.article)).toEqual([
+      '1000',
+      '1000',
+      '2000',
+      '77',
+      '5',
+    ]);
   });
 });

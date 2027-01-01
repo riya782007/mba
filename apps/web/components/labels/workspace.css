@@ -2442,3 +2442,31 @@
   opacity: 0;
   cursor: pointer;
 }
+/* Our codes (BS + KN + 001): short boxes for short codes. */
+.own-codes summary small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.own-codes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.6rem;
+  max-width: 48rem;
+  margin: 0.6rem 0;
+}
+.own-codes-grid label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+}
+.own-codes-grid label span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.own-codes-grid input {
+  width: 6.5rem;
+  font-family: ui-monospace, Menlo, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
