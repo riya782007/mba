@@ -1164,6 +1164,21 @@ export function Workspace({
                     expand(false);
                     goTo(i, k);
                   }}
+                  terms={demo ? undefined : state.terms?.[supplierName]}
+                  saveTerms={
+                    !demo && can.owner && config
+                      ? async (c) => {
+                          await act({
+                            action: 'settings',
+                            version,
+                            config: settings.parse({
+                              ...config,
+                              terms: { ...config.terms, [supplierName]: c },
+                            }),
+                          });
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 <div className="review-list">

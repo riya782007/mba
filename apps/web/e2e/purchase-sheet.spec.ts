@@ -133,6 +133,28 @@ test('review a coded bill in one worksheet and book only once', async ({
   await button('Apply').click();
   await expect(input('Sell per piece ₹ · 2')).toHaveValue('14.20');
   await expect(save).toBeEnabled();
+  // Bill costing: this supplier writes rates to be doubled. It works from the
+  // printed rate, keeps typed selling prices, and puts the bill back exactly.
+  await page.locator('summary', { hasText: 'Bill costing' }).click();
+  await input('Multiply ×').fill('2');
+  await expect(page.getByText(/printed ₹6\.65 × 2 = ₹13\.30/)).toBeVisible();
+  await button('Apply to 6').click();
+  await expect(input('Cost per unit ₹ · 2')).toHaveValue('18.90');
+  await expect(input('Line total ₹ · 2')).toHaveValue('567.00');
+  await expect(
+    page.getByText(/Selling prices typed earlier stay/),
+  ).toBeVisible();
+  await expect(input('Sell per piece ₹ · 2')).toHaveValue('14.20');
+  await button('Apply to 6').click();
+  await expect(input('Cost per unit ₹ · 2')).toHaveValue('18.90');
+  await button("Put the bill's costs back").click();
+  await expect(input('Cost per unit ₹ · 2')).toHaveValue('9.45');
+  await expect(input('Line total ₹ · 2')).toHaveValue('283.50');
+  await button('Save for this supplier').click();
+  await expect(page.getByText(/Saved for Sample supplier/)).toBeVisible();
+  await expect(input('Multiply ×')).toHaveValue('2');
+  await expect(input('Cost per unit ₹ · 2')).toHaveValue('9.45');
+  await expect(save).toBeEnabled();
   await page
     .locator('.sheet-switch')
     .evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 65));

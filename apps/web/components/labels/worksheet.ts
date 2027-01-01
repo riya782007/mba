@@ -1,8 +1,11 @@
 import {
+  costFromPrinted,
+  type Costing,
   normalize,
   numericDigits,
   readCount,
   readPacketSize,
+  suspiciousRates,
 } from '@mba/labels';
 
 import {
@@ -210,6 +213,13 @@ export function splitLine(lines: Row[], index: number, count: number) {
         : '',
     };
     if (line.amount) item.amount = rupees(goods(item));
+    // A split line's printed total no longer matches its quantity.
+    if (item.printed !== undefined && line.printedAmount !== undefined) {
+      const printed = money(item.printed);
+      item.printedAmount = printed
+        ? rupees(Number(readCount(item.quantity)) * printed)
+        : undefined;
+    }
     created.push(item);
   }
   return [...lines.slice(0, index), ...created, ...lines.slice(index + 1)];
@@ -268,4 +278,71 @@ export function quickPurchaseLine(text: string, previous?: Row) {
   const total = goods(line);
   if (total === undefined) return;
   return { line, carried, total, stickers: n };
+}
+
+const paise = (v: string) => {
+  try {
+    const n = money(v);
+    return n && n > 0 ? n : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/* Bill costing: cost = printed rate × multiply, less %. Works from the
+   printed figures every time, so changing the terms never compounds and a
+   second press changes nothing. Untouched rows keep their cost. */
+export function costRows(
+  lines: Row[],
+  c: Costing,
+  selected: Set<number> = new Set(),
+) {
+  let changed = 0,
+    priced = 0;
+  const next = lines.map((r, i) => {
+    if (selected.size && !selected.has(i)) return r;
+    const printed = r.printed ?? r.cost,
+      base = paise(printed);
+    if (!base) return r;
+    const cost = rupees(costFromPrinted(base, c)),
+      printedAmount = r.printedAmount ?? r.amount,
+      total = paise(printedAmount),
+      amount =
+        total === undefined ? r.amount : rupees(costFromPrinted(total, c));
+    if (cost === r.cost && amount === r.amount && r.printed !== undefined)
+      return r;
+    changed++;
+    if (r.rate.trim()) priced++;
+    return {
+      ...r,
+      cost,
+      amount,
+      printed,
+      ...(printedAmount ? { printedAmount } : {}),
+    };
+  });
+  return { next, changed, priced };
+}
+
+/** Puts the bill's own costs and totals back on every costed row. */
+export function billCosts(lines: Row[]) {
+  let changed = 0;
+  const next = lines.map((r) => {
+    if (r.printed === undefined) return r;
+    changed++;
+    const { printed, printedAmount, ...rest } = r;
+    return {
+      ...rest,
+      cost: printed,
+      amount: printedAmount ?? rest.amount,
+    };
+  });
+  return { next, changed };
+}
+
+/** Bill positions (1-based) whose selling price is over 10× the cost. */
+export function oddRates(lines: Row[]) {
+  return suspiciousRates(
+    lines.map((r) => ({ cost: paise(r.cost), rate: paise(r.rate) })),
+  ).map((i) => i + 1);
 }

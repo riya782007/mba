@@ -2534,13 +2534,26 @@ describe('authenticated account API', () => {
       consent: false,
       paidLimit: 0,
       grants: { viewer: ['labels.print', 'purchases.ai_save'] },
+      terms: { 'sharma arts': { mult: 0.5, less: 10 } },
     };
+    expect(
+      (
+        await request(headers, {
+          action: 'settings',
+          config: { ...config, terms: { x: { mult: 2, less: 95 } } },
+          version: 0,
+        })
+      ).statusCode,
+    ).toBe(400);
     const setup = { action: 'settings', key: 'ABCDEFGHIJ', config, version: 0 };
     expect((await request(headers, setup)).statusCode).toBe(200);
     expect((await request(headers, setup)).statusCode).toBe(409);
     expect((await request(headers, { action: 'probe' })).statusCode).toBe(403);
     const view = { action: 'view', counter: 'Main' };
-    expect((await request(headers, view)).body).not.toContain(setup.key);
+    const own = await request(headers, view);
+    expect(own.body).not.toContain(setup.key);
+    // The owner's supplier terms reach everyone who may see costs.
+    expect(own.json().terms).toEqual(config.terms);
     identity = {
       ...identity,
       sub: randomUUID(),
@@ -2558,6 +2571,8 @@ describe('authenticated account API', () => {
       owner: false,
       read: false,
     });
+    // Costs are hidden from this role, so are the supplier terms.
+    expect(page.json().terms).toEqual({});
     expect(page.json().config).toBeUndefined();
     for (const op of [
       setup,

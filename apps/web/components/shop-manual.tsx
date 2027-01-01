@@ -75,6 +75,10 @@ const chapters: Record<Topic, Chapter[]> = {
           'तालिका में खाली नाम के लिए एक नाम या आर्टिकल कोड चुनें। सुझाए नाम और लागत पर बढ़त जाँचकर लागू करें। सिर्फ़ खाली खाने भरेंगे। विवरण में सप्लायर का मिलान देखें।',
         ],
         [
+          'Supplier writes rates his own way (×5, or 10% less)? Open Bill costing, fill Multiply and Less %, then Apply. The bill rate is kept: "Put the bill\'s costs back" undoes it. The owner can save it for that supplier, so the next bill fills it.',
+          'सप्लायर दाम अपने तरीके से लिखता है (×5 या 10% कम)? बिल लागत खोलें, गुणा और कम % भरें, फिर लागू करें। बिल का दाम बचा रहता है: “बिल की लागत वापस” से पहले जैसा हो जाता है। मालिक इसे उस सप्लायर के लिए सहेज सकते हैं, अगला बिल अपने आप भरेगा।',
+        ],
+        [
           'Enter moves down. Ctrl+D copies the cell above. Select row positions (1–3, 5) to change packs or copies together. To split designs, select one article and check the new codes, row count and total before saving.',
           'Enter से नीचे जाएँ। Ctrl+D से ऊपर का खाना कॉपी करें। पैक या लेबल बदलने के लिए पंक्तियाँ (1–3, 5) चुनें। डिज़ाइन बाँटने के लिए एक आर्टिकल चुनें और कोड, गिनती और जोड़ जाँचें।',
         ],

@@ -1,4 +1,4 @@
-import { numericDigits } from '@mba/labels';
+import { type Costing, costing, isPlain, numericDigits } from '@mba/labels';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -12,8 +12,11 @@ import {
   type State,
 } from './model';
 import {
+  billCosts,
+  costRows,
   goods,
   missingSerials,
+  oddRates,
   packetPlan,
   pastedRows,
   positions,
@@ -57,6 +60,9 @@ type Props = {
   wide: boolean;
   expand: (v: boolean) => void;
   details: (i: number, key: keyof Row) => void;
+  // The supplier's saved terms, and the owner's way to save new ones.
+  terms?: Costing;
+  saveTerms?: (c: Costing) => Promise<void>;
 };
 export function PurchaseSheet({
   lines,
@@ -69,6 +75,8 @@ export function PurchaseSheet({
   wide,
   expand,
   details,
+  terms,
+  saveTerms,
 }: Props) {
   const t = useTranslations('labels'),
     hi = useLocale() === 'hi';
@@ -303,6 +311,15 @@ export function PurchaseSheet({
           {percent && bi(' Rounded per piece.', ' प्रति पीस राउंड करके।')}
         </p>
       ) : null}
+      <BillCosting
+        lines={lines}
+        selected={selected}
+        supplier={supplier}
+        terms={terms}
+        saveTerms={saveTerms}
+        commit={commit}
+        bi={bi}
+      />
       <div className="sheet-bar">
         <label>
           <input
@@ -747,5 +764,191 @@ export function PurchaseSheet({
         </small>
       </div>
     </div>
+  );
+}
+
+/* Rungnna's "Bill costing" and vendor terms: this supplier's way of writing
+   rates. Cost = printed rate × multiply, less %. The printed rate stays on the
+   row, so changing the terms recalculates from the bill and Undo is exact. */
+function BillCosting({
+  lines,
+  selected,
+  supplier,
+  terms,
+  saveTerms,
+  commit,
+  bi,
+}: {
+  lines: Row[];
+  selected: Set<number>;
+  supplier: string;
+  terms?: Costing;
+  saveTerms?: (c: Costing) => Promise<void>;
+  commit: (next: Row[]) => void;
+  bi: (en: string, hi: string) => string;
+}) {
+  const [mult, setMult] = useState(''),
+    [less, setLess] = useState(''),
+    [note, say] = useState(''),
+    [busy, wait] = useState(false);
+  // A supplier's saved terms fill the boxes when that supplier is chosen.
+  useEffect(() => {
+    setMult(terms && terms.mult !== 1 ? String(+terms.mult.toFixed(4)) : '');
+    setLess(terms?.less ? String(terms.less) : '');
+  }, [supplier, terms]);
+  useEffect(() => say(''), [supplier]);
+  const num = (v: string, fallback: number) =>
+    v.trim() ? Number(numericDigits(v).replace(/[^0-9.]/g, '')) : fallback;
+  const c = costing(num(mult, 1), num(less, 0));
+  const costed = lines.filter((r) => r.printed !== undefined).length;
+  // Opens by itself for a supplier with terms or a costed bill; otherwise it
+  // stays as the trader left it.
+  const [open, setOpen] = useState(!!terms || costed > 0);
+  useEffect(() => {
+    if (terms || costed > 0) setOpen(true);
+  }, [terms, costed]);
+  const odd = oddRates(lines);
+  const sample = lines.find((r) => Number(r.printed ?? r.cost) > 0);
+  const scope = selected.size || lines.length;
+  const saved =
+    !!terms && !!c && terms.mult === c.mult && terms.less === c.less;
+  function apply() {
+    if (!c) return;
+    const r = costRows(lines, c, selected);
+    if (!r.changed) return say(bi('No costs changed.', 'कोई लागत नहीं बदली।'));
+    commit(r.next);
+    say(
+      r.priced
+        ? bi(
+            'Selling prices typed earlier stay. Use Markup or Sell ₹ to price again.',
+            'पहले भरे बिक्री दाम वही रहेंगे। दोबारा दाम के लिए बढ़त या बिक्री ₹ बदलें।',
+          )
+        : '',
+    );
+  }
+  return (
+    <details
+      className="bill-costing"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>
+        {bi('Bill costing', 'बिल लागत')}
+        <span className="sheet-hint">
+          {' '}
+          {bi(
+            "· this supplier's way of writing rates",
+            '· इस सप्लायर का दाम लिखने का तरीका',
+          )}
+          {costed > 0 &&
+            ' · ' + costed + ' ' + bi('rows costed', 'पंक्तियों पर लागू')}
+        </span>
+      </summary>
+      <div className="sheet-tools">
+        <label>
+          {bi('Multiply ×', 'गुणा ×')}
+          <input
+            inputMode="decimal"
+            placeholder="1"
+            value={mult}
+            maxLength={8}
+            aria-invalid={!c}
+            onChange={(e) => setMult(e.target.value)}
+          />
+        </label>
+        <label>
+          {bi('Less %', 'कम %')}
+          <input
+            inputMode="decimal"
+            placeholder="0"
+            value={less}
+            maxLength={5}
+            aria-invalid={!c}
+            onChange={(e) => setLess(e.target.value)}
+          />
+        </label>
+        <button
+          className="strong"
+          type="button"
+          disabled={!c || (isPlain(c) && !costed)}
+          onClick={apply}
+        >
+          {bi('Apply to', 'लागू करें')} {scope}
+        </button>
+        {costed > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              commit(billCosts(lines).next);
+              say('');
+            }}
+          >
+            {bi("Put the bill's costs back", 'बिल की लागत वापस')}
+          </button>
+        )}
+        {saveTerms && supplier.trim() && c && !saved && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              wait(true);
+              try {
+                await saveTerms(c);
+                say(
+                  bi(
+                    'Saved for ' + supplier.trim() + '. Next bill fills these.',
+                    supplier.trim() + ' के लिए सहेजा। अगला बिल ये भरेगा।',
+                  ),
+                );
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            {bi('Save for this supplier', 'इस सप्लायर के लिए सहेजें')}
+          </button>
+        )}
+      </div>
+      {!c ? (
+        <p role="alert">
+          {bi(
+            'Multiply must be above 0 and up to 1000. Less must be 0–90%.',
+            'गुणा 0 से ज़्यादा और 1000 तक, कम 0–90% हो।',
+          )}
+        </p>
+      ) : sample && !isPlain(c) ? (
+        <p className="sheet-hint" role="status">
+          {bi('e.g. printed ₹', 'जैसे छपा ₹')}
+          {sample.printed ?? sample.cost}
+          {c.mult !== 1 ? ' × ' + +c.mult.toFixed(4) : ''}
+          {c.less ? ' − ' + c.less + '%' : ''} ={' '}
+          <b>
+            ₹
+            {(
+              (Number(sample.printed ?? sample.cost) *
+                c.mult *
+                (100 - c.less)) /
+              100
+            ).toFixed(2)}
+          </b>{' '}
+          {bi('cost', 'लागत')}
+        </p>
+      ) : null}
+      {note && (
+        <p className="sheet-hint" role="status">
+          {note}
+        </p>
+      )}
+      {odd.length > 0 && (
+        <p role="alert">
+          {bi('Check rows ', 'पंक्तियाँ जाँचें: ')}
+          {odd.join(', ')}
+          {bi(
+            ': the selling price is over 10× the cost. A cost may be misread.',
+            ' — बिक्री दाम लागत के 10 गुना से ज़्यादा है। लागत ग़लत पढ़ी हो सकती है।',
+          )}
+        </p>
+      )}
+    </details>
   );
 }

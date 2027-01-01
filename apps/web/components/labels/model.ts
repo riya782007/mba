@@ -28,7 +28,11 @@ export const fields = [
   'rate',
   'stickers',
 ] as const;
-export type Row = Record<(typeof fields)[number], string>;
+export type Row = Record<(typeof fields)[number], string> & {
+  // The bill's printed cost and total while bill costing is applied.
+  printed?: string;
+  printedAmount?: string;
+};
 export const empty: Row = {
   sr: '',
   name: '',
@@ -149,6 +153,7 @@ export type State = {
   device: { profile: Profile; version: number; verified: boolean };
   racks: { code: string }[];
   margin: number | null;
+  terms?: Record<string, { mult: number; less: number }>;
   suppliers: {
     name: string;
     defaults: Record<string, number>;

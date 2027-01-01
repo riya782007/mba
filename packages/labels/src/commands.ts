@@ -24,6 +24,18 @@ export const settings = z.strictObject({
   externalProcessing: z.boolean().optional(),
   paidLimit: z.int().min(0).max(100000),
   grants: z.partialRecord(z.enum(roles), z.array(z.enum(actions)).max(5)),
+  // Each supplier's way of writing rates, set by the owner (Rungnna's vendor
+  // terms): cost = printed rate × mult, less %. Keyed by normalized name.
+  terms: z
+    .record(
+      z.string().min(1).max(120),
+      z.strictObject({
+        mult: z.number().positive().max(1000),
+        less: z.number().min(0).max(90),
+      }),
+    )
+    .refine((t) => Object.keys(t).length <= 500)
+    .optional(),
 });
 export type Settings = z.infer<typeof settings>;
 export const standard: Settings = {
@@ -270,6 +282,9 @@ export const draftPayload = z.strictObject({
         amount: text,
         rate: text,
         stickers: text,
+        // The bill's own figures while bill costing is applied, for Undo.
+        printed: text.optional(),
+        printedAmount: text.optional(),
       }),
     )
     .min(1)

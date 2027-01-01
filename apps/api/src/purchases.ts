@@ -226,6 +226,7 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     can,
     shop: name,
     margin: can.read || can.save ? config.margin : null,
+    terms: can.read || can.save ? (config.terms ?? {}) : {},
     ...(can.read
       ? {
           reader: !active.length

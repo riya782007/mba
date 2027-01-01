@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   checkRow,
@@ -15,6 +15,9 @@ import {
   proposal,
   quickPurchaseLine,
   splitLine,
+  billCosts,
+  costRows,
+  oddRates,
 } from '../components/labels/worksheet';
 const coded = {
   ...empty,
@@ -175,4 +178,55 @@ it('parses paper shorthand as per-piece cost and previews carried names, includi
     'TIKA 2 1.111',
   ])
     expect(quickPurchaseLine(value)).toBeUndefined();
+});
+
+describe('bill costing on worksheet rows', () => {
+  const row = (cost: string, quantity: string, amount = '', rate = '') => ({
+    ...empty,
+    article: 'A1',
+    quantity,
+    cost,
+    amount,
+    rate,
+  });
+
+  it('costs from the printed rate, keeps it, and never compounds', () => {
+    const lines = [row('9.45', '30', '283.50'), row('10', '2')];
+    const once = costRows(lines, { mult: 5, less: 10 });
+    expect(once.changed).toBe(2);
+    expect(once.next[0]).toMatchObject({
+      cost: '42.53',
+      amount: '1275.75',
+      printed: '9.45',
+      printedAmount: '283.50',
+    });
+    // Pressing again with the same terms changes nothing.
+    expect(costRows(once.next, { mult: 5, less: 10 }).changed).toBe(0);
+    // New terms recalculate from the bill, not from the costed figure.
+    expect(costRows(once.next, { mult: 2, less: 0 }).next[1]?.cost).toBe(
+      '20.00',
+    );
+  });
+
+  it('only touches selected rows and counts rows that already had a price', () => {
+    const lines = [row('10', '1', '', '14'), row('10', '1')];
+    const r = costRows(lines, { mult: 2, less: 0 }, new Set([0]));
+    expect(r.next[0]?.cost).toBe('20.00');
+    expect(r.next[1]).toBe(lines[1]);
+    expect(r.priced).toBe(1);
+  });
+
+  it("puts the bill's figures back exactly", () => {
+    const lines = [row('9.45', '30', '283.50')];
+    const costed = costRows(lines, { mult: 5, less: 10 }).next;
+    const back = billCosts(costed);
+    expect(back.changed).toBe(1);
+    expect(back.next[0]).toEqual(lines[0]);
+  });
+
+  it('flags a selling price over ten times the cost', () => {
+    expect(
+      oddRates([row('9.45', '1', '', '14.20'), row('1', '1', '', '14')]),
+    ).toEqual([2]);
+  });
 });

@@ -9608,6 +9608,34 @@
                         ]
                       }
                     }
+                  },
+                  "terms": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "mult": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000
+                        },
+                        "less": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 90
+                        }
+                      },
+                      "required": [
+                        "mult",
+                        "less"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "required": [
@@ -10317,6 +10345,16 @@
                           "pattern": "^[^\\p{Cc}]*$"
                         },
                         "stickers": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "printed": {
+                          "type": "string",
+                          "maxLength": 80,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        "printedAmount": {
                           "type": "string",
                           "maxLength": 80,
                           "pattern": "^[^\\p{Cc}]*$"
