@@ -4,6 +4,7 @@ import './workspace.css';
 import {
   actions,
   buildDirectPrintJob,
+  draftPayload,
   expandJobs,
   type Job,
   type LabelCommand,
@@ -42,6 +43,7 @@ import { ThemeToggle } from '../theme-toggle';
 import { BatchProof, QueueAlignment, Reprint } from './batch-tools';
 import { BillCrop } from './bill-crop';
 import { isPdf, joinPages, pageFile, pdfPages } from './bill-pages';
+import { BillsToCount } from './counting';
 import { type LabelDestination, labelHref } from './destination';
 import { LabelStudio } from './label-studio';
 import { LabelTwin } from './label-twin';
@@ -50,6 +52,7 @@ import {
   checkRow,
   compress,
   confirmed,
+  type Draft,
   empty,
   fields,
   fresh,
@@ -101,7 +104,8 @@ export function Workspace({
     [kept, retain] = useState(false),
     [expected, count] = useState(practice ? '4' : ''),
     [bulk, paste] = useState(''),
-    [draft, resume] = useState<{ id: string; version: number }>();
+    [draft, resume] = useState<{ id: string; version: number }>(),
+    [handoffs, sent] = useState(0);
   const [printers, found] = useState<string[]>([]),
     [print, spool] = useState<{
       cfg: ReturnType<typeof layout>;
@@ -264,6 +268,34 @@ export function Workspace({
       })
       .catch(() => say(t('locked')));
   }, [refresh, t]);
+  // Open a saved worksheet: a resumed draft, or a bill taken back from the
+  // counter (no draft id, so saving it starts a fresh draft).
+  function restore(
+    payload: Draft & { expected?: number },
+    d?: { id: string; version: number },
+  ) {
+    resume(d);
+    const { expected: rows, ...saved } = payload;
+    edit(saved);
+    showSheet(saved.lines.length > 1);
+    expand(false);
+    renew((r) => r + 1);
+    selectRow(0);
+    stage(undefined);
+    setPages([]);
+    show('');
+    retain(false);
+    count(rows ? String(rows) : '');
+    book(undefined);
+    if (payload.photo)
+      void work(async () => {
+        const ref = z
+          .object({ url: z.url(), keep: z.boolean() })
+          .parse(await api({ action: 'photo', id: payload.photo ?? '' }));
+        retain(ref.keep);
+        show(ref.url);
+      });
+  }
   async function work(fn: () => Promise<void>, inShopForm = false) {
     if (busy) return;
     setShopFeedback(inShopForm);
@@ -1225,38 +1257,38 @@ export function Workspace({
                 <button
                   onClick={() => {
                     const d = state.draft;
-                    if (d) {
-                      resume(d);
-                      const { expected: rows, ...saved } = d.payload;
-                      edit(saved);
-                      showSheet(saved.lines.length > 1);
-                      expand(false);
-                      renew((r) => r + 1);
-                      selectRow(0);
-                      stage(undefined);
-                      setPages([]);
-                      show('');
-                      retain(false);
-                      count(rows ? String(rows) : '');
-                      book(undefined);
-                      if (d.payload.photo)
-                        void work(async () => {
-                          const ref = z
-                            .object({ url: z.url(), keep: z.boolean() })
-                            .parse(
-                              await api({
-                                action: 'photo',
-                                id: d.payload.photo ?? '',
-                              }),
-                            );
-                          retain(ref.keep);
-                          show(ref.url);
-                        });
-                    }
+                    if (d) restore(d.payload, d);
                   }}
                 >
                   {t('resume')}
                 </button>
+              )}
+              {!demo && can.save && (
+                <BillsToCount
+                  owner
+                  api={api}
+                  counter={counter}
+                  version={version}
+                  bi={bi}
+                  busy={busy}
+                  refreshKey={handoffs}
+                  onCounted={() => undefined}
+                  onTakenBack={(back) => {
+                    const sheet = (back as { sheet?: unknown }).sheet;
+                    const parsed = draftPayload.safeParse(sheet);
+                    if (parsed.success)
+                      restore(
+                        parsed.data as unknown as Draft & { expected?: number },
+                      );
+                    else
+                      say(
+                        bi(
+                          'Bill taken back from the counter. Its worksheet was not kept; read the bill again.',
+                          'बिल काउंटर से वापस लिया। वर्कशीट नहीं रखी थी; बिल फिर से पढ़ें।',
+                        ),
+                      );
+                  }}
+                />
               )}
               {state.stock.length > 0 && (
                 <section className="stock-list">
@@ -2217,68 +2249,115 @@ export function Workspace({
                   </button>
                 ) : (
                   can.save && (
-                    <button
-                      className="strong"
-                      disabled={
-                        (sheet && pendingPrices) ||
-                        !review?.input ||
-                        review.mismatch ||
-                        review.stickers > 5000 ||
-                        (Number(expected) > 0 &&
-                          Number(expected) !== data.lines.length)
-                      }
-                      onClick={() =>
-                        void work(async () => {
-                          if (!review?.input) return;
-                          const saved = confirmed.parse(
-                            await api({
-                              action: 'save',
-                              counter,
-                              version,
-                              input: review.input,
-                              draft: draft?.id,
-                              draftVersion: draft?.version,
-                            }),
-                          );
-                          book(saved);
-                          const added = await attachPhotos(saved.lines);
-                          const listed = await listOnline(saved.lines);
-                          playSfx('success');
-                          resume(undefined);
-                          await refresh();
-                          if (can.print && saved.stickers) go('queue');
-                          else
-                            say(
-                              t('result', {
-                                pieces: saved.pieces,
-                                stickers: saved.stickers,
+                    <>
+                      {!demo && state.online && (
+                        <button
+                          title={bi(
+                            'Staff count and print without seeing the supplier or prices',
+                            'स्टाफ सप्लायर या दाम देखे बिना गिनकर प्रिंट करेगा',
+                          )}
+                          disabled={
+                            (sheet && pendingPrices) ||
+                            !review?.input ||
+                            review.mismatch ||
+                            review.stickers > 5000
+                          }
+                          onClick={() =>
+                            void work(async () => {
+                              if (!review?.input) return;
+                              await api({
+                                action: 'handoff',
+                                counter,
+                                input: review.input,
+                                ...(draft ? { draft: draft.id } : {}),
+                                sheet: draftPayload.parse({
+                                  ...data,
+                                  ...(Number(expected) > 0
+                                    ? { expected: Number(expected) }
+                                    : {}),
+                                }),
+                              });
+                              playSfx('success');
+                              sent((n) => n + 1);
+                              reset();
+                              say(
+                                bi(
+                                  `Sent to ${counter}. Staff there will see it under Print queue → Bills to count, with items and quantities only.`,
+                                  `${counter} पर भेजा। वहाँ स्टाफ को प्रिंट कतार → गिनने के बिल में केवल आइटम और मात्रा दिखेगी।`,
+                                ),
+                              );
+                            })
+                          }
+                        >
+                          {bi(
+                            'Send to counter for counting',
+                            'गिनती के लिए काउंटर भेजें',
+                          )}
+                        </button>
+                      )}
+                      <button
+                        className="strong"
+                        disabled={
+                          (sheet && pendingPrices) ||
+                          !review?.input ||
+                          review.mismatch ||
+                          review.stickers > 5000 ||
+                          (Number(expected) > 0 &&
+                            Number(expected) !== data.lines.length)
+                        }
+                        onClick={() =>
+                          void work(async () => {
+                            if (!review?.input) return;
+                            const saved = confirmed.parse(
+                              await api({
+                                action: 'save',
+                                counter,
+                                version,
+                                input: review.input,
+                                draft: draft?.id,
+                                draftVersion: draft?.version,
                               }),
                             );
-                          const photoNote = !added.tried
-                            ? ''
-                            : added.failed
-                              ? bi(
-                                  `Bill saved. ${added.done} of ${added.tried} photos added to the catalogue; add the rest from Catalogue.`,
-                                  `बिल सेव। ${added.tried} में से ${added.done} फ़ोटो कैटलॉग में जुड़ीं; बाकी कैटलॉग से जोड़ें।`,
-                                )
-                              : bi(
-                                  `Bill saved. ${added.done === 1 ? '1 photo' : added.done + ' photos'} added to the catalogue.`,
-                                  `बिल सेव। ${added.done} फ़ोटो कैटलॉग में जुड़ीं।`,
-                                );
-                          if (photoNote || listed)
-                            say(
-                              [
-                                photoNote || bi('Bill saved.', 'बिल सेव।'),
-                                listed,
-                              ]
-                                .filter(Boolean)
-                                .join(' '),
-                            );
-                        })
-                      }
-                    >
-                      {t(can.print ? 'save' : 'only')}
-                    </button>
+                            book(saved);
+                            const added = await attachPhotos(saved.lines);
+                            const listed = await listOnline(saved.lines);
+                            playSfx('success');
+                            resume(undefined);
+                            await refresh();
+                            if (can.print && saved.stickers) go('queue');
+                            else
+                              say(
+                                t('result', {
+                                  pieces: saved.pieces,
+                                  stickers: saved.stickers,
+                                }),
+                              );
+                            const photoNote = !added.tried
+                              ? ''
+                              : added.failed
+                                ? bi(
+                                    `Bill saved. ${added.done} of ${added.tried} photos added to the catalogue; add the rest from Catalogue.`,
+                                    `बिल सेव। ${added.tried} में से ${added.done} फ़ोटो कैटलॉग में जुड़ीं; बाकी कैटलॉग से जोड़ें।`,
+                                  )
+                                : bi(
+                                    `Bill saved. ${added.done === 1 ? '1 photo' : added.done + ' photos'} added to the catalogue.`,
+                                    `बिल सेव। ${added.done} फ़ोटो कैटलॉग में जुड़ीं।`,
+                                  );
+                            if (photoNote || listed)
+                              say(
+                                [
+                                  photoNote || bi('Bill saved.', 'बिल सेव।'),
+                                  listed,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' '),
+                              );
+                          })
+                        }
+                      >
+                        {t(can.print ? 'save' : 'only')}
+                      </button>
+                    </>
                   )
                 )}
               </div>
@@ -2288,6 +2367,27 @@ export function Workspace({
         {tab === 'queue' && can.print && (
           <div className="single">
             <h1>{t('queue')}</h1>
+            {!demo && !can.save && (
+              <BillsToCount
+                api={api}
+                counter={counter}
+                version={version}
+                bi={bi}
+                busy={busy}
+                onCounted={(done) =>
+                  void work(async () => {
+                    playSfx('success');
+                    await refresh();
+                    say(
+                      t('result', {
+                        pieces: done.pieces,
+                        stickers: done.stickers,
+                      }),
+                    );
+                  })
+                }
+              />
+            )}
             <div className="print-route">
               <strong>
                 {counter} · {cfg.symbology?.toUpperCase()} · {cfg.w} × {cfg.h}{' '}

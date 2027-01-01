@@ -103,6 +103,10 @@ const chapters: Record<Topic, Chapter[]> = {
           'बिल में एक गिनती है पर माल रंगों में आया? पंक्ति चुनें, रंग से बाँटें चुनें और "हरा 2, मैरून 4" लिखें। गिनती बिल से मिलनी चाहिए; हर रंग का अपना लेबल और बारकोड बनेगा। फ़ोटो पढ़ना चालू हो तो 📷 फ़ोटो से गिनें, फैलाकर रखे पीस की फ़ोटो से गिनती सुझाता है; लागू करने से पहले जाँचें।',
         ],
         [
+          'Staff should print but not see bills? In Settings → Staff permissions tick only Print for their role. Enter the bill yourself (from your phone too), then tap Send to counter for counting. At that counter they see Bills to count under Print queue: item names, codes and quantities only, never the supplier, bill or prices. They write colours if a line came mixed and tap Counted – save & print; stock and labels use your prices. Waiting bills show under Purchase; Take back to edit reopens one.',
+          'स्टाफ प्रिंट करे पर बिल न देखे? सेटिंग्स → कर्मचारी अनुमतियाँ में उनकी भूमिका के लिए केवल प्रिंट चुनें। बिल आप खुद भरें (फ़ोन से भी), फिर गिनती के लिए काउंटर भेजें दबाएँ। उस काउंटर पर प्रिंट कतार में गिनने के बिल दिखेंगे: केवल आइटम, कोड और मात्रा, सप्लायर, बिल या दाम कभी नहीं। लाइन में रंग मिले हों तो रंग लिखें और गिनती पूरी – सेव और प्रिंट दबाएँ; स्टॉक और लेबल आपके दाम से बनते हैं। बाकी बिल खरीद में दिखते हैं; बदलने के लिए वापस लें से खुल जाता है।',
+        ],
+        [
           'Supplier writes rates his own way (×5, or 10% less)? Open Bill costing, fill Multiply and Less %, then Apply. The bill rate is kept: "Put the bill\'s costs back" undoes it. The owner can save it for that supplier, so the next bill fills it.',
           'सप्लायर दाम अपने तरीके से लिखता है (×5 या 10% कम)? बिल लागत खोलें, गुणा और कम % भरें, फिर लागू करें। बिल का दाम बचा रहता है: “बिल की लागत वापस” से पहले जैसा हो जाता है। मालिक इसे उस सप्लायर के लिए सहेज सकते हैं, अगला बिल अपने आप भरेगा।',
         ],

@@ -769,6 +769,174 @@ describe('authenticated account API', () => {
       ).statusCode,
     ).toBe(200);
   }, 30000);
+  it('staff count colours and print a bill the owner priced, without seeing the bill', async () => {
+    const platform = await postgres.seedOrganization(),
+      shop = (await postgres.seedOrganization()).orgId;
+    vi.stubEnv('NEWVORA_ORG_ID', platform.orgId);
+    const owner = bearer(identity.sub),
+      actor = accountViewSchema.parse((await bootstrap(owner)).json());
+    await postgres.addShopMember(shop, actor.id, 'owner');
+    const send = (
+      headers: Record<string, string>,
+      payload: Record<string, unknown>,
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/me/labels/' + shop,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const call = async (
+      headers: Record<string, string>,
+      payload: Record<string, unknown>,
+    ) => {
+      const r = await send(headers, payload);
+      expect(r.statusCode, r.body.slice(0, 200)).toBe(200);
+      return r.json();
+    };
+    await call(owner, { action: 'rack', code: 'A' });
+    const shopView = await call(owner, { action: 'view', counter: 'Main' });
+    // Counter staff may print labels, nothing else: no costs, no bills.
+    await call(owner, {
+      action: 'settings',
+      version: shopView.version,
+      config: { ...shopView.config, grants: { member: ['labels.print'] } },
+    });
+    const bill = {
+      supplier: 'Best Art Jewellery',
+      bill: 'BA-9',
+      date: '2027-01-01',
+      rack: 'A',
+      tax: 0,
+      freight: 0,
+      lines: [
+        {
+          sr: '1',
+          name: 'Kundan Necklace',
+          article: 'BSKN001',
+          supplierArticle: '1000',
+          colour: '',
+          unit: 'piece',
+          quantity: 6,
+          cost: 25000,
+          rate: 59900,
+          amount: 150000,
+        },
+        {
+          sr: '2',
+          name: 'Ethnic Earrings',
+          article: 'BSEE001',
+          colour: 'red',
+          unit: 'piece',
+          quantity: 2,
+          cost: 9000,
+          rate: 19900,
+        },
+      ],
+    };
+    const { id } = await call(owner, {
+      action: 'handoff',
+      counter: 'Main',
+      input: bill,
+    });
+    // The owner's own draft is not replaced by the bill waiting at the counter.
+    expect(
+      (await call(owner, { action: 'view', counter: 'Main' })).draft,
+    ).toBeFalsy();
+    identity = {
+      ...identity,
+      sub: randomUUID(),
+      email: randomUUID() + '@example.invalid',
+    };
+    const staff = bearer(identity.sub),
+      employee = accountViewSchema.parse((await bootstrap(staff)).json());
+    await postgres.addShopMember(shop, employee.id, 'member');
+    // Staff cannot price, save or send bills themselves.
+    expect(
+      (await send(staff, { action: 'handoff', counter: 'Main', input: bill }))
+        .statusCode,
+    ).toBe(403);
+    const waiting = await call(staff, { action: 'counting', counter: 'Main' });
+    expect(waiting.bills).toHaveLength(1);
+    const seen = JSON.stringify(waiting);
+    for (const secret of [
+      'Best Art',
+      'BA-9',
+      '25000',
+      '59900',
+      '150000',
+      '1000',
+      'cost',
+      'rate',
+      'amount',
+    ])
+      expect(seen).not.toContain(secret);
+    expect(waiting.bills[0].lines[0]).toMatchObject({
+      line: 0,
+      name: 'Kundan Necklace',
+      article: 'BSKN001',
+      quantity: 6,
+    });
+    const staffView = await call(staff, { action: 'view', counter: 'Main' });
+    const count = (colours: { colour: string; quantity: number }[]) =>
+      send(staff, {
+        action: 'counted',
+        id,
+        version: staffView.version,
+        counter: 'Main',
+        splits: [{ line: 0, colours }],
+      });
+    const wrong = await count([
+      { colour: 'green', quantity: 2 },
+      { colour: 'maroon', quantity: 3 },
+    ]);
+    expect(wrong.statusCode).toBe(422);
+    expect(wrong.json().code).toBe('COUNT_MISMATCH');
+    const done = await count([
+      { colour: 'green', quantity: 2 },
+      { colour: 'maroon', quantity: 4 },
+    ]);
+    expect(done.statusCode, done.body).toBe(200);
+    // Only what to print comes back, no money.
+    expect(done.json()).toEqual({ pieces: 8, stickers: 8 });
+    expect(
+      (await call(staff, { action: 'counting', counter: 'Main' })).bills,
+    ).toEqual([]);
+    const stock = await db.withTenant(
+      { orgId: shop, userId: actor.id },
+      async (tx) =>
+        (
+          await tx.execute(
+            sql`select p.article,v.colour,v.cost_paise::int cost,sum(s.pieces)::int pieces from product p join variant v on v.product_id=p.id join stock s on s.variant_id=v.id group by p.article,v.colour,v.cost_paise order by p.article,v.colour`,
+          )
+        ).rows,
+    );
+    expect(stock).toEqual([
+      { article: 'BSEE001', colour: 'red', cost: 9000, pieces: 2 },
+      { article: 'BSKN001', colour: 'green', cost: 25000, pieces: 2 },
+      { article: 'BSKN001', colour: 'maroon', cost: 25000, pieces: 4 },
+    ]);
+    const jobs = (await call(staff, { action: 'view', counter: 'Main' })).jobs;
+    expect(jobs[0].total).toBe(8);
+    // A second counting of the same bill is refused.
+    expect((await count([{ colour: 'green', quantity: 6 }])).statusCode).toBe(
+      404,
+    );
+    // The owner can take a waiting bill back to change it.
+    const again = await call(owner, {
+      action: 'handoff',
+      counter: 'Main',
+      input: { ...bill, bill: 'BA-10' },
+    });
+    const back = await call(owner, { action: 'takeBack', id: again.id });
+    expect(back.input.bill).toBe('BA-10');
+    expect(
+      (await call(staff, { action: 'counting', counter: 'Main' })).bills,
+    ).toEqual([]);
+    expect(
+      (await send(staff, { action: 'takeBack', id: again.id })).statusCode,
+    ).toBe(403);
+  });
   it('own codes: numbers run on, a repeat supplier number keeps its code, suppliers never clash', async () => {
     const platform = await postgres.seedOrganization(),
       shop = (await postgres.seedOrganization()).orgId;

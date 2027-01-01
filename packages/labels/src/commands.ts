@@ -382,6 +382,41 @@ export const labelCommand = z.discriminatedUnion('action', [
     draft: id.optional(),
     draftVersion: version.optional(),
   }),
+  // Staff counting (Yogendra): the owner sends a priced bill to the counter;
+  // staff see items and quantities only, split colours and save & print.
+  z.strictObject({
+    ...action('handoff'),
+    counter,
+    input: purchase,
+    // The owner's worksheet as typed, so Take back reopens it unchanged.
+    sheet: draftPayload.optional(),
+    // The owner's open draft of this bill: it becomes the handoff.
+    draft: id.optional(),
+  }),
+  z.strictObject({ ...action('counting'), counter }),
+  z.strictObject({
+    ...action('counted'),
+    id,
+    version,
+    counter,
+    splits: z
+      .array(
+        z.strictObject({
+          line: z.int().min(0).max(249),
+          colours: z
+            .array(
+              z.strictObject({
+                colour: name.max(40),
+                quantity: z.int().min(1).max(99999),
+              }),
+            )
+            .min(1)
+            .max(20),
+        }),
+      )
+      .max(250),
+  }),
+  z.strictObject({ ...action('takeBack'), id }),
   z.strictObject({
     ...action('draft'),
     id: id.optional(),

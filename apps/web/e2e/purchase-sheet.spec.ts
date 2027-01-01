@@ -646,3 +646,142 @@ test('our codes: supplier code + item code + number, editable and undoable', asy
   await expect(page.locator('#purchase-0-article')).toHaveValue('1000');
   await expect(page.locator('#purchase-1-article')).toHaveValue('77');
 });
+
+test('owner sends a priced bill to the counter and can take it back unchanged', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await signIn(page);
+  const shop = randomUUID();
+  await page.goto('/en/labels?shop=' + shop + '&tab=settings');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const input = (name: string) => page.getByLabel(name, { exact: true });
+  await input('Rack code').fill('A1', { timeout: 40000 });
+  page.setDefaultTimeout(10000);
+  await button('Add rack').click();
+  await button('Purchase').click();
+  await input('Supplier').fill('Best Art Jewellery');
+  await button('Worksheet').click();
+  await page.getByText('Edit in bulk', { exact: true }).click();
+  await page.getByText('Paste lines', { exact: true }).click();
+  await page
+    .getByLabel('Paste from Excel')
+    .fill(
+      'Kundan Necklace\t1000\t6\t100\t600\nEthnic Earrings\t77\t4\t50\t200',
+    );
+  await page.locator('.sheet-edit select').last().selectOption('piece');
+  await button('Append 2').click();
+  await input('Sell per piece ₹ · 1').fill('150');
+  await input('Sell per piece ₹ · 2').fill('90');
+  await input('Bill number').fill('BA-9');
+  await input('Bill date').fill('2027-01-01');
+  await page
+    .getByRole('combobox', { name: 'Rack', exact: true })
+    .selectOption('A1');
+  await input('Bill total ₹').fill('800');
+  const send = button('Send to counter for counting');
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByText(/Sent to .* Bills to count/)).toBeVisible();
+  // The worksheet is cleared and the bill waits at the counter.
+  const waiting = page.getByRole('region', { name: 'Bills to count' });
+  await expect(waiting).toContainText('Waiting at the counter');
+  await expect(waiting).toContainText('Kundan Necklace');
+  await expect(waiting).toContainText('10 pieces');
+  await expect(waiting).not.toContainText('Best Art');
+  await expect(waiting).not.toContainText('₹');
+  await expect(input('Supplier')).toHaveValue('');
+  await waiting.getByRole('button', { name: 'Take back to edit' }).click();
+  await expect(input('Supplier')).toHaveValue('Best Art Jewellery');
+  await expect(page.locator('#purchase-0-article')).toHaveValue('1000');
+  await expect(page.locator('#purchase-1-name')).toHaveValue('Ethnic Earrings');
+  await expect(waiting).toHaveCount(0);
+});
+
+test('counter staff split colours on a bill without seeing supplier or prices', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await signIn(page);
+  const shop = randomUUID();
+  const sent: Record<string, unknown>[] = [];
+  // Act as staff who may only print: the server decides this in real use.
+  await page.route('**/api/me/labels/' + shop, async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    if (body.action === 'counting')
+      return route.fulfill({
+        json: {
+          bills: [
+            {
+              id: randomUUID(),
+              at: new Date().toISOString(),
+              lines: [
+                {
+                  line: 0,
+                  name: 'Kundan Necklace',
+                  article: 'BSKN001',
+                  colour: '',
+                  quantity: 6,
+                  unit: 'piece',
+                },
+                {
+                  line: 1,
+                  name: 'Ethnic Earrings',
+                  article: 'BSEE001',
+                  colour: 'red',
+                  quantity: 2,
+                  unit: 'piece',
+                },
+              ],
+            },
+          ],
+        },
+      });
+    if (body.action === 'counted') {
+      sent.push(body);
+      return route.fulfill({ json: { pieces: 8, stickers: 8 } });
+    }
+    const response = await route.fetch();
+    const json = (await response.json()) as Record<string, unknown>;
+    if (body.action === 'view')
+      json.can = {
+        owner: false,
+        read: false,
+        save: false,
+        print: true,
+        design: false,
+      };
+    return route.fulfill({ response, json });
+  });
+  await page.goto('/en/labels?shop=' + shop + '&tab=queue');
+  const bills = page.getByRole('region', { name: 'Bills to count' });
+  await expect(bills).toContainText('Kundan Necklace', { timeout: 40000 });
+  page.setDefaultTimeout(10000);
+  await expect(bills).toContainText('8 pieces');
+  await expect(bills).not.toContainText('₹');
+  const done = bills.getByRole('button', { name: 'Counted – save & print' });
+  const necklace = bills.getByLabel('Colours for Kundan Necklace');
+  await necklace.fill('green 2, maroon 3');
+  await expect(bills).toContainText('green 2 · maroon 3 = 5 / 6');
+  await expect(done).toBeDisabled();
+  await necklace.fill('2 green 4 rani pink');
+  await expect(bills).toContainText('= 6 / 6 ✓');
+  await expect(done).toBeEnabled();
+  await done.click();
+  await expect(page.getByText(/8 pieces/).last()).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    action: 'counted',
+    splits: [
+      {
+        line: 0,
+        colours: [
+          { colour: 'green', quantity: 2 },
+          { colour: 'rani pink', quantity: 4 },
+        ],
+      },
+    ],
+  });
+  await expect(bills).toHaveCount(0);
+});

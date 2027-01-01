@@ -16,9 +16,11 @@ import {
   permissions,
   printerSig,
   profile,
+  type PurchaseInput,
   purchasePrintRows,
   runBatches,
   settings,
+  splitByColour,
   standard,
   validateLabelBitmapJob,
   validateLabelGeometry,
@@ -162,7 +164,12 @@ function allowed(s: Shop, x: LabelCommand) {
     case 'colours':
       return can.read;
     case 'codes':
+    case 'handoff':
+    case 'takeBack':
       return can.save;
+    case 'counting':
+    case 'counted':
+      return can.print;
     case 'printer':
     case 'rack':
     case 'supplierCode':
@@ -221,7 +228,7 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
   const draft = can.read
     ? (
         await tx.execute(
-          sql`select id,version,payload from purchase_draft where created_by=${user} and not closed order by updated_at desc limit 1`,
+          sql`select id,version,payload from purchase_draft where created_by=${user} and not closed and not payload ? 'handoff' order by updated_at desc limit 1`,
         )
       ).rows[0]
     : undefined;
@@ -299,6 +306,93 @@ async function catalogueEditor(s: Shop) {
         and (${s.role}='owner' or exists(select 1 from catalogue_settings c where (c.config->'grants'->${s.role}) ? 'read' and (c.config->'grants'->${s.role}) ? 'edit'))`,
     )
   ).rows.length;
+}
+type Handoff = {
+  handoff: { state: string; counter: string; at: string };
+  input: PurchaseInput;
+};
+/**
+ * Bills waiting to be counted at this counter: items and quantities only.
+ * No supplier, bill number, cost, amount or price reaches the counter staff.
+ */
+async function counting(s: Shop, counter: string) {
+  const rows = (
+    await s.tx.execute<{ id: string; payload: Handoff }>(
+      sql`select id,payload from purchase_draft where payload ? 'handoff' and payload->'handoff'->>'state'='waiting' and payload->'handoff'->>'counter'=${counter} and not closed order by created_at limit 20`,
+    )
+  ).rows;
+  return {
+    bills: rows.map((r) => ({
+      id: r.id,
+      at: r.payload.handoff.at,
+      lines: r.payload.input.lines.map((l, line) => ({
+        line,
+        name: l.name,
+        article: l.article,
+        colour: l.colour,
+        quantity: l.quantity,
+        unit: l.unit,
+        ...(l.pack ? { pack: l.pack } : {}),
+      })),
+    })),
+  };
+}
+/**
+ * Staff finished counting: their colour split is applied to the owner's
+ * priced bill, which is then saved and queued for printing at this counter.
+ * Staff can change colours and counts within a line, never prices.
+ */
+async function counted(
+  s: Shop,
+  x: Extract<LabelCommand, { action: 'counted' }>,
+) {
+  const row = (
+    await s.tx.execute<{ payload: Handoff; sender: string }>(
+      sql`select payload,created_by::text sender from purchase_draft where id=${x.id} and payload ? 'handoff' and payload->'handoff'->>'state'='waiting' and not closed for update`,
+    )
+  ).rows[0];
+  if (!row || row.payload.handoff.counter !== x.counter)
+    return fail('NOT_FOUND', 404);
+  const input = row.payload.input;
+  const bySplit = new Map(x.splits.map((p) => [p.line, p.colours]));
+  if (bySplit.size !== x.splits.length) return fail('INVALID_INPUT');
+  const lines: PurchaseInput['lines'] = [];
+  for (const [i, l] of input.lines.entries()) {
+    const colours = bySplit.get(i);
+    if (!colours) {
+      lines.push(l);
+      continue;
+    }
+    const split = splitByColour(l, colours);
+    if (!split) return fail('COUNT_MISMATCH');
+    lines.push(...split);
+  }
+  if ([...bySplit.keys()].some((i) => i >= input.lines.length))
+    return fail('INVALID_INPUT');
+  if (lines.length > 250) return fail('BATCH_TOO_LARGE');
+  // The purchase is the owner's: they priced and sent this exact bill. It is
+  // recorded as theirs (the database still checks they may save bills), with
+  // the counting staff member kept on the handoff and in the audit log.
+  await s.tx.execute(sql`select set_config('app.user_id',${row.sender},true)`);
+  let receipt: { pieces?: number; stickers?: number };
+  try {
+    receipt = (await save(
+      { ...s, user: row.sender },
+      {
+        action: 'save',
+        version: x.version,
+        counter: x.counter,
+        input: { ...input, lines },
+      },
+    )) as { pieces?: number; stickers?: number };
+  } finally {
+    await s.tx.execute(sql`select set_config('app.user_id',${s.user},true)`);
+  }
+  await s.tx.execute(
+    sql`update purchase_draft set payload=jsonb_set(jsonb_set(payload,'{handoff,state}','"counted"'),'{handoff,countedBy}',to_jsonb(${s.user}::text)),version=version+1,updated_at=now(),updated_by=${s.user} where id=${x.id}`,
+  );
+  // The receipt carries money; the counter only needs what to print.
+  return { pieces: receipt.pieces ?? 0, stickers: receipt.stickers ?? 0 };
 }
 /** Codes already given to a supplier's numbers, by normalized supplier number. */
 async function knownCodes(s: Shop, supplier: string, articles: string[]) {
@@ -496,6 +590,47 @@ async function local(s: Shop, x: LabelCommand) {
         sql`insert into rack(id,org_id,created_by,code)values(${v7()},${org},${user},${x.code}) on conflict do nothing`,
       );
       break;
+    case 'handoff': {
+      // The bill must be right before staff count it; it is checked again on save.
+      try {
+        if (billCheck(x.input, s.config.margin).mismatch)
+          return fail('BILL_MISMATCH');
+      } catch (e) {
+        return fail(e instanceof RangeError ? e.message : 'INVALID_INPUT');
+      }
+      const payload = JSON.stringify({
+        handoff: {
+          state: 'waiting',
+          counter: x.counter,
+          at: new Date().toISOString(),
+        },
+        input: x.input,
+        ...(x.sheet ? { sheet: x.sheet } : {}),
+      });
+      // The owner's open draft becomes the handoff, so it stops showing as a
+      // bill to resume.
+      if (x.draft) {
+        const taken = await tx.execute(
+          sql`update purchase_draft set payload=${payload}::jsonb,version=version+1,updated_at=now(),updated_by=${user} where id=${x.draft} and created_by=${user} and not (payload ? 'handoff') and not closed returning id`,
+        );
+        if (taken.rows.length) return { id: x.draft };
+      }
+      const id = v7();
+      await tx.execute(
+        sql`insert into purchase_draft(id,org_id,created_by,payload,closed)values(${id},${org},${user},${payload}::jsonb,false)`,
+      );
+      return { id };
+    }
+    case 'takeBack': {
+      const r = await tx.execute(
+        sql`update purchase_draft set payload=jsonb_set(payload,'{handoff,state}','"taken back"'),version=version+1,updated_at=now(),updated_by=${user} where id=${x.id} and created_by=${user} and payload->'handoff'->>'state'='waiting' and not closed returning payload->'input' as input,payload->'sheet' as sheet`,
+      );
+      const row = r.rows[0] as { input?: unknown; sheet?: unknown } | undefined;
+      if (!row?.input) return fail('NOT_FOUND', 404);
+      return { input: row.input, ...(row.sheet ? { sheet: row.sheet } : {}) };
+    }
+    case 'counted':
+      return counted(s, x);
     case 'supplierCode': {
       const key = normalize(x.supplier);
       if (
@@ -732,6 +867,7 @@ export class Purchases {
       const { tx } = s;
       if (x.action === 'view') return view(s, x);
       if (x.action === 'codes') return codes(s, x);
+      if (x.action === 'counting') return counting(s, x.counter);
       if (x.action === 'supplierArticle') {
         // Same two indexed identities as purchase approval. One recent rack
         // per variant, including an old SKU no longer in the stock preview.

@@ -186,7 +186,8 @@ test('keyboard review keeps exact suggestions optional and points to unresolved 
   page.on('request', (req) => {
     if (req.url().includes('/api/me/labels/') && req.method() === 'POST') {
       const action = (req.postDataJSON() as { action: string }).action;
-      if (action !== 'view') writes.push(action);
+      // `counting` only lists bills waiting at the counter; it writes nothing.
+      if (action !== 'view' && action !== 'counting') writes.push(action);
     }
   });
   await page.getByRole('button', { name: /Load sample bill/ }).click();

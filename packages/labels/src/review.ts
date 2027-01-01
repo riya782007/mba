@@ -110,3 +110,30 @@ export function applyDefaults(rows: Line[], defaults: Record<string, number>) {
           : undefined),
   }));
 }
+
+/**
+ * Staff counting (Yogendra): one priced bill line as one line per colour,
+ * counted at the counter. Counts must add up to the billed quantity, so the
+ * bill total never changes; cost and price stay the owner's.
+ */
+export function splitByColour(
+  line: Line,
+  colours: { colour: string; quantity: number }[],
+): Line[] | undefined {
+  const sum = colours.reduce((n, c) => n + c.quantity, 0);
+  const keys = colours.map((c) => normalize(c.colour));
+  if (
+    !colours.length ||
+    sum !== line.quantity ||
+    keys.some((k) => !k) ||
+    new Set(keys).size !== keys.length
+  )
+    return undefined;
+  return colours.map((c) => ({
+    ...line,
+    colour: c.colour.trim(),
+    quantity: c.quantity,
+    ...(line.amount !== undefined ? { amount: line.cost * c.quantity } : {}),
+    ...(line.stickers === 0 ? { stickers: 0 } : { stickers: undefined }),
+  }));
+}

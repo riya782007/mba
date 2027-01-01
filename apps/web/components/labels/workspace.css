@@ -2470,3 +2470,79 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+/* Counting at the counter: big, calm rows a staff member can fill while
+   unpacking. Item on the left, the billed count in a fixed column, the
+   colour split beside it. Money never appears here. */
+.counting {
+  margin-bottom: 1.25rem;
+}
+.counting .count-bill {
+  border: 1px solid var(--line, #d9d4c7);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+  margin-top: 0.75rem;
+}
+.counting .count-bill header {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+.counting .count-lines {
+  list-style: decimal;
+  margin: 0;
+  padding-left: 1.5rem;
+}
+.counting .count-lines li {
+  display: grid;
+  grid-template-columns: minmax(10rem, 2fr) 6rem minmax(14rem, 3fr);
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line, #eee8da);
+}
+.counting .count-lines li:first-child {
+  border-top: 0;
+}
+.counting .count-item {
+  display: flex;
+  flex-direction: column;
+}
+.counting .count-item small {
+  color: var(--muted, #6b6457);
+}
+.counting .count-qty {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+.counting .count-split {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.counting .count-split input {
+  font-size: 1rem;
+  min-height: 2.5rem;
+}
+.counting .count-split input[aria-invalid='true'] {
+  border-color: #b3261e;
+}
+.counting .count-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+}
+.counting .count-actions button {
+  width: auto;
+}
+@media (max-width: 720px) {
+  .counting .count-lines li {
+    grid-template-columns: 1fr auto;
+  }
+  .counting .count-split {
+    grid-column: 1 / -1;
+  }
+}
