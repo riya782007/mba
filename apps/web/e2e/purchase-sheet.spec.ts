@@ -27,6 +27,7 @@ test('review a coded bill in one worksheet and book only once', async ({
   await signIn(page);
   const shop = randomUUID();
   let reads = 0,
+    printerWrites = 0,
     saves = 0;
   await page.route('**/api/me/labels/' + shop, async (route) => {
     const request = route.request().postDataJSON() as { action: string };
@@ -48,6 +49,7 @@ test('review a coded bill in one worksheet and book only once', async ({
       });
     }
     if (request.action === 'save') saves++;
+    if (request.action === 'printer') printerWrites++;
     return route.continue();
   });
   await page.goto('/en/labels?shop=' + shop + '&tab=settings');
@@ -170,7 +172,7 @@ test('review a coded bill in one worksheet and book only once', async ({
   await preview.click();
   await page.getByRole('combobox', { name: 'Preview row' }).selectOption('1');
   const proof = page.locator('.purchase-proof');
-  await expect(proof.locator('.lbl svg')).toHaveCount(1);
+  await expect(proof.locator('.lbl > svg')).toHaveCount(1);
   await expect(proof.locator('.proof b')).toHaveText(/6 pieces/i);
   await proof.getByRole('button', { name: 'Colour', exact: true }).click();
   await expect(
@@ -187,6 +189,7 @@ test('review a coded bill in one worksheet and book only once', async ({
   await proof.getByRole('button', { name: 'Undo adjustments' }).click();
   await preview.click();
   expect(saves).toBe(0);
+  expect(printerWrites).toBe(0);
   expect(reads).toBe(1);
   await save.click();
   await expect(
