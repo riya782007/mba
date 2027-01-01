@@ -149,6 +149,8 @@ export type State = {
   shop: string;
   config?: Settings;
   renewConsent?: boolean;
+  /** The owner saved a cost-code word (owner only). */
+  coded?: boolean;
   reader?: 'off' | 'consent' | 'configured';
   device: { profile: Profile; version: number; verified: boolean };
   racks: { code: string }[];

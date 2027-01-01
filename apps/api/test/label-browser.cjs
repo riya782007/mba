@@ -20,6 +20,10 @@ async function start() {
   const db = createDatabase(postgres.appUrl);
   process.env.NEWVORA_ORG_ID = (await postgres.seedOrganization()).orgId;
   Object.assign(process.env, {
+    // A fresh throwaway key per test run, so cost-code words can be sealed.
+    LABEL_CODE_MASTER_KEY:
+      process.env.LABEL_CODE_MASTER_KEY ||
+      require('node:crypto').randomBytes(32).toString('base64'),
     STOREFRONT_BASE_DOMAIN: 'localhost',
     STOREFRONT_SERVICE_SECRET: 'loopback-only-storefront-test-service',
     WEBSITE_ENCRYPTION_KEY: require('node:crypto')
@@ -51,6 +55,14 @@ async function start() {
             { role: 'article', text: 'PD-24' },
             { role: 'rate', text: '₹115' },
             { role: 'cost_code', text: 'MKT' },
+          ],
+          others: [
+            [
+              { role: 'shop', text: 'Silver Studio' },
+              { role: 'article', text: 'ER-7' },
+              { role: 'rate', text: '₹90' },
+              { role: 'cost_code', text: 'AE' },
+            ],
           ],
           currency: '₹',
           shopName: 'Silver Studio',

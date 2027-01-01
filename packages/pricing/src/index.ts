@@ -46,6 +46,17 @@ export function encodeCost(paise: number, key: string) {
     .padStart(3, '0')
     .replace(/\d/g, (d) => key.charAt(Number(d)));
 }
+/** The cost printed on a label: in paise, or in whole rupees when the shop's old labels did that. */
+export function encodeLabelCost(
+  paise: number,
+  key: string,
+  unit: 'paise' | 'rupees' = 'paise',
+) {
+  return encodeCost(
+    unit === 'rupees' ? Math.max(1, Math.round(check(paise) / 100)) : paise,
+    key,
+  );
+}
 export function decodeCost(code: string, key: string) {
   validateKey(key);
   if (!/^[A-Z]{3,9}$/.test(code) || [...code].some((c) => !key.includes(c)))

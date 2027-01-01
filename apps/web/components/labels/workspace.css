@@ -2171,3 +2171,104 @@
     color: var(--accent-ink);
   }
 }
+/* Copy my label, learned (1 Jan): what is still open, the cost-code lesson
+   and what was remembered. */
+.twin-todo {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.8rem;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.twin-todo li {
+  color: var(--warn);
+}
+.twin-todo li.on {
+  color: var(--ok);
+}
+.twin-fixed {
+  align-self: center;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  color: var(--ok);
+}
+.label-twin .twin-sample {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.35rem 0;
+}
+.label-twin .twin-sample code {
+  min-width: 4.5rem;
+  letter-spacing: 0.15em;
+}
+.label-twin .twin-sample input {
+  width: 7rem;
+  flex: 0 0 auto;
+}
+.label-twin .twin-sample .twin-letters {
+  width: 6rem;
+  font-family: ui-monospace, Menlo, monospace;
+  letter-spacing: 0.15em;
+}
+.twin-key {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 2.6rem));
+  gap: 0.3rem;
+  margin: 0.6rem 0;
+}
+.twin-key label {
+  display: grid;
+  gap: 0.15rem;
+  text-align: center;
+  font-size: 0.8rem;
+}
+.twin-key input {
+  width: 100%;
+  padding: 0.3rem 0;
+  text-align: center;
+  font-family: ui-monospace, Menlo, monospace;
+  text-transform: uppercase;
+}
+.twin-key label.known input {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.twin-whole {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+.twin-memory {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.twin-memory p {
+  margin: 0;
+}
+.twin-add {
+  position: relative;
+  cursor: pointer;
+}
+.twin-add input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+@media (max-width: 520px) {
+  .twin-key {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

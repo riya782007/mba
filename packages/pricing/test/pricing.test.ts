@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { allocation, decodeCost, encodeCost, price } from '../src';
+import {
+  allocation,
+  decodeCost,
+  encodeCost,
+  encodeLabelCost,
+  price,
+} from '../src';
 describe('confirmed purchase rules', () => {
   it.each([
     [23400, 12, 124, 4400],
@@ -26,4 +32,11 @@ describe('confirmed purchase rules', () => {
   );
   it('rejects ambiguous keys', () =>
     expect(() => encodeCost(1, 'AAAAABBBBB')).toThrow());
+  it('prints rupees when the shop learned its old labels wrote rupees', () => {
+    const key = 'EBLACKHORS';
+    expect(encodeLabelCost(12500, key)).toBe('BLKEE');
+    expect(encodeLabelCost(12500, key, 'rupees')).toBe('BLK');
+    expect(encodeLabelCost(12549, key, 'rupees')).toBe('BLK');
+    expect(encodeLabelCost(40, key, 'rupees')).toBe('EEB');
+  });
 });

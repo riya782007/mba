@@ -2059,6 +2059,7 @@ export function Workspace({
               openPurchase={() => go('purchase')}
               openRules={() => jumpTo('shop-rules')}
               rules={config ? { config, version } : undefined}
+              coded={state.coded}
             />
             <LabelStudio
               shop={shop}

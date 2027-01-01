@@ -26,3 +26,4 @@ export * from './commands';
 export * from './counts';
 export { qrSvg } from './qr';
 export * from './bill-costing';
+export * from './label-learn';

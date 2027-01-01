@@ -2545,7 +2545,30 @@ describe('authenticated account API', () => {
         })
       ).statusCode,
     ).toBe(400);
-    const setup = { action: 'settings', key: 'ABCDEFGHIJ', config, version: 0 };
+    const setup = {
+      action: 'settings',
+      key: 'ABCDEFGHIJ',
+      config: {
+        ...config,
+        codeIn: 'rupees',
+        copied: {
+          at: '2027-01-01T06:30:00.000Z',
+          labels: 2,
+          lines: [
+            { role: 'shop', text: 'Silver Studio', fixed: true, keep: true },
+          ],
+        },
+      },
+      version: 0,
+    };
+    expect(
+      (
+        await request(headers, {
+          ...setup,
+          config: { ...setup.config, codeIn: 'dollars' },
+        })
+      ).statusCode,
+    ).toBe(400);
     expect((await request(headers, setup)).statusCode).toBe(200);
     expect((await request(headers, setup)).statusCode).toBe(409);
     expect((await request(headers, { action: 'probe' })).statusCode).toBe(403);
@@ -2554,6 +2577,10 @@ describe('authenticated account API', () => {
     expect(own.body).not.toContain(setup.key);
     // The owner's supplier terms reach everyone who may see costs.
     expect(own.json().terms).toEqual(config.terms);
+    expect(own.json()).toMatchObject({
+      coded: true,
+      config: { codeIn: 'rupees', copied: { labels: 2 } },
+    });
     identity = {
       ...identity,
       sub: randomUUID(),
@@ -2754,6 +2781,12 @@ describe('authenticated account API', () => {
         { role: 'cost_code', text: 'ABX' },
         { role: 'made-up', text: 'Sale' },
       ],
+      others: [
+        [
+          { role: 'article', text: 'KN-2042' },
+          { role: 'cost_code', text: 'ABE' },
+        ],
+      ],
       currency: '₹',
       shopName: null,
     };
@@ -2811,6 +2844,12 @@ describe('authenticated account API', () => {
             { role: 'rate', text: '₹36,000' },
             { role: 'cost_code', text: 'ABX' },
             { role: 'other', text: 'Sale' },
+          ],
+          others: [
+            [
+              { role: 'article', text: 'KN-2042' },
+              { role: 'cost_code', text: 'ABE' },
+            ],
           ],
         },
         codes: ['KN-2041|36000'],

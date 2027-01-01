@@ -24,7 +24,7 @@ import {
   validateLabelGeometry,
   validateLabelPrint,
 } from '@mba/labels';
-import { encodeCost } from '@mba/pricing';
+import { encodeLabelCost } from '@mba/pricing';
 import {
   Body,
   Controller,
@@ -281,7 +281,9 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
         allocation: l.allocation,
         calculated: l.calculated,
       },
-      costCode: codeKey ? encodeCost(l.unitCost, codeKey) : '',
+      costCode: codeKey
+        ? encodeLabelCost(l.unitCost, codeKey, s.config.codeIn)
+        : '',
       id: v7(),
       variantId: v7(),
       productId: v7(),

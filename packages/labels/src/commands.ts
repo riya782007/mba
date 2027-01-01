@@ -36,6 +36,26 @@ export const settings = z.strictObject({
     )
     .refine((t) => Object.keys(t).length <= 500)
     .optional(),
+  // The owner's labels write the cost in rupees (₹125 → 3 letters) or, by
+  // default, in paise (₹125 → 5 letters), learned in "Copy my label".
+  codeIn: z.enum(['paise', 'rupees']).optional(),
+  // What "Copy my label" learned, so reopening shows it instead of asking again.
+  copied: z
+    .strictObject({
+      at: z.iso.datetime(),
+      labels: z.int().min(1).max(20),
+      lines: z
+        .array(
+          z.strictObject({
+            role: z.string().min(1).max(20),
+            text: z.string().max(60),
+            fixed: z.boolean(),
+            keep: z.boolean(),
+          }),
+        )
+        .max(20),
+    })
+    .optional(),
 });
 export type Settings = z.infer<typeof settings>;
 export const standard: Settings = {

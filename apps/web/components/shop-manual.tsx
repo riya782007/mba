@@ -26,8 +26,12 @@ const chapters: Record<Topic, Chapter[]> = {
           'लेबल → सेटिंग → मेरा लेबल कॉपी करें → शुरू करें। अपने अभी के एक लेबल की साफ़ फ़ोटो लें। Newvora उस पर छपी बातें पढ़ता है; सेव दबाने तक कुछ सेव नहीं होता।',
         ],
         [
-          'Check each line it found, measure one label with a ruler for width and height, and type your cost-code word if your label carries one. Only you see the word.',
-          'मिली हर लाइन जाँचें, चौड़ाई-ऊँचाई के लिए एक लेबल रूलर से नापें, और लेबल पर कॉस्ट कोड हो तो अपना कोड शब्द भरें। यह शब्द सिर्फ़ आप देखते हैं।',
+          'Photograph two or three labels together, or add more photos: lines the same on every label are marked, the rest change per piece. The checklist at the top shows only what is still open. Size starts from your current label design: check it against one label with a ruler.',
+          'दो-तीन लेबल एक साथ फ़ोटो करें, या और फ़ोटो जोड़ें: जो लाइन हर लेबल पर एक जैसी है वह चिह्नित होती है, बाकी हर पीस पर बदलती है। ऊपर की सूची सिर्फ़ बाकी बातें दिखाती है। साइज़ आपके अभी के लेबल डिज़ाइन से शुरू होता है: रूलर से एक लेबल मिलाएँ।',
+        ],
+        [
+          'Cost code: type what each labelled piece cost you. Newvora works out your letters, and whether your code counts rupees or paise, and asks only for the letters it has not seen. Or type the whole word, letters for 1 2 3 4 5 6 7 8 9 0. Only you see it. Newvora remembers your answers for next time.',
+          'कॉस्ट कोड: हर लेबल वाले पीस की लागत लिखें। Newvora आपके अक्षर निकालता है, और यह भी कि कोड रुपये में है या पैसे में, और सिर्फ़ न दिखे अक्षर पूछता है। या पूरा शब्द लिखें, 1 2 3 4 5 6 7 8 9 0 के अक्षर। सिर्फ़ आप देखते हैं। Newvora अगली बार के लिए जवाब याद रखता है।',
         ],
         [
           'Scan two or three old labels with your scanner on that screen. Billing then reads your existing stock as it is, so you do not have to re-label it.',

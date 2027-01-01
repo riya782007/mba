@@ -1,9 +1,12 @@
 'use client';
 
 import {
+  keyFromOneToZero,
   type LabelCommand,
   LabelView,
   layout,
+  learnCostCode,
+  mergeLabelReads,
   PRESETS,
   type Profile,
   PROFILE_PRESET_KEYS,
@@ -44,6 +47,8 @@ type LabelLook = {
   aspect: number | null;
   code: 'qr' | 'code128' | 'ean13' | 'other' | 'none';
   fields: { role: LabelRole; text: string }[];
+  /** The other labels in the same photo. */
+  others?: { role: LabelRole; text: string }[][];
   currency: string | null;
 };
 
@@ -55,7 +60,50 @@ type Detector = new (o?: { formats: string[] }) => {
 type ShowKey = (typeof PROFILE_SHOW_FIELD_KEYS)[number];
 type Code = 'qr' | 'code128' | 'ean13';
 type Shape = 'rect' | 'rat-tail' | 'dumbbell';
-type Row = { role: LabelRole; text: string; keep: boolean };
+type Row = {
+  role: LabelRole;
+  text: string;
+  keep: boolean;
+  /** Printed the same on every label read. */
+  fixed?: boolean;
+  /** Each label's value, for the cost-code lesson. */
+  values?: string[];
+};
+type Read = { role: LabelRole; text: string }[];
+type Memory = NonNullable<Settings['copied']>;
+const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
+const isRole = (r: string): r is LabelRole =>
+  r in
+  {
+    shop: 1,
+    item: 1,
+    article: 1,
+    code: 1,
+    rate: 1,
+    mrp: 1,
+    size: 1,
+    colour: 1,
+    weight: 1,
+    purity: 1,
+    qty: 1,
+    cost_code: 1,
+    other: 1,
+  };
+
+/** One row per kind of value across every label read, keeping earlier choices. */
+function fromReads(reads: Read[], prev: Row[]): Row[] {
+  return mergeLabelReads(reads).map((m) => {
+    const role = isRole(m.role) ? m.role : 'other';
+    const had = prev.find((r) => r.role === role && r.text === m.text);
+    return {
+      role,
+      text: m.text,
+      keep: had ? had.keep : role !== 'other' || m.fixed,
+      fixed: m.fixed,
+      values: m.values,
+    };
+  });
+}
 
 const SHOW: Partial<Record<LabelRole, ShowKey>> = {
   shop: 'shop',
@@ -168,6 +216,7 @@ export function LabelTwin({
   openPurchase,
   openRules,
   rules,
+  coded,
 }: {
   hi: boolean;
   org: string;
@@ -186,6 +235,8 @@ export function LabelTwin({
   openRules: () => void;
   /** Shop rules, to store the owner's cost-code word with them. */
   rules?: { config: Settings; version: number };
+  /** The owner already saved a cost-code word. */
+  coded?: boolean;
 }) {
   const t = (en: string, h: string) => (hi ? h : en);
   const [step, setStep] = useState<'photo' | 'check' | 'done'>('photo');
@@ -198,11 +249,29 @@ export function LabelTwin({
   const [codes, setCodes] = useState<string[]>([]);
   const [typed, setTyped] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
-  const [shape, setShape] = useState<Shape>('rect');
+  // Start from the label design in use, so the trader only changes what differs.
+  const current = useMemo(() => {
+    try {
+      return layout(shop, profile);
+    } catch {
+      return undefined;
+    }
+    // Only the first render: later edits are the trader's own.
+  }, []);
+  const [shape, setShape] = useState<Shape>(profile.shape ?? 'rect');
   const [code, setCode] = useState<Code>(profile.symbology ?? 'qr');
-  const [w, setW] = useState('');
-  const [h, setH] = useState('');
-  const [across, setAcross] = useState('1');
+  const [w, setW] = useState(current ? String(current.w) : '');
+  const [h, setH] = useState(current ? String(current.h) : '');
+  const [across, setAcross] = useState(
+    String(Math.min(4, Math.max(1, current?.cols ?? 1))),
+  );
+  const [reads, setReads] = useState<Read[]>([]);
+  const [noCode, setNoCode] = useState(false);
+  const [costs, setCosts] = useState<string[]>([]);
+  const [extra, setExtra] = useState<{ letters: string; cost: string }[]>([]);
+  const [fill, setFill] = useState<Record<number, string>>({});
+  const [reteach, setReteach] = useState(false);
+  const memory: Memory | undefined = rules?.config.copied;
   const [currency, setCurrency] = useState(profile.cur ?? '₹');
   const [word, setWord] = useState('');
   const [map, setMap] = useState<(Field | '')[]>([]);
@@ -252,12 +321,14 @@ export function LabelTwin({
           setShape(look.shape);
           if (!seen.format && look.code !== 'none' && look.code !== 'other')
             setCode(look.code);
+          setNoCode(look.code === 'none' && !seen.codes.length);
           if (look.currency) setCurrency(look.currency);
-          next = look.fields.map((f) => ({
-            role: f.role,
-            text: f.text,
-            keep: f.role !== 'other',
-          }));
+          // Every label in this photo joins those read before it.
+          const all = [...reads, look.fields, ...(look.others ?? [])].filter(
+            (r) => r.some((f) => f.text.trim()),
+          );
+          setReads(all);
+          next = fromReads(all, rows);
           if (look.aspect)
             setHint(
               t(
@@ -274,6 +345,7 @@ export function LabelTwin({
           );
         }
       }
+      if (!next.length && rows.length) next = rows;
       if (!next.length)
         next = [
           { role: 'item', text: '', keep: true },
@@ -364,7 +436,10 @@ export function LabelTwin({
           size: pick('size'),
           purity: pick('purity'),
           gross_wt: pick('weight'),
-          cost_code: 'ABX',
+          cost_code:
+            pick('cost_code')
+              ?.toUpperCase()
+              .replace(/[^A-Z-]/g, '') || 'ABX',
         },
       };
     } catch {
@@ -374,7 +449,82 @@ export function LabelTwin({
 
   const wordOk =
     /^[A-Z]{10}$/.test(word) && new Set(word.split('')).size === 10;
-  const wantsCost = rows.some((r) => r.keep && r.role === 'cost_code');
+  const costRow = rows.find((r) => r.keep && r.role === 'cost_code');
+  const wantsCost = !!costRow;
+  const teaching = wantsCost && owner && (!coded || reteach);
+  // Codes read off the labels, each with the cost the trader types for it.
+  const codesRead = costRow
+    ? (costRow.values ?? [costRow.text]).filter((v) => v.trim())
+    : [];
+  const samples = [
+    ...codesRead.map((letters, i) => ({
+      letters,
+      cost: Number(digits(costs[i] ?? '')),
+    })),
+    ...extra.map((x) => ({ letters: x.letters, cost: Number(digits(x.cost)) })),
+  ].filter((x) => x.letters.trim() && x.cost > 0);
+  const lesson = useMemo(
+    () => learnCostCode(samples),
+    [JSON.stringify(samples)],
+  );
+  const typedKey = wordOk ? keyFromOneToZero(word) : '';
+  const wordClash =
+    !!typedKey &&
+    DIGITS.some((d) => lesson.letters[d] && lesson.letters[d] !== typedKey[d]);
+  const built = DIGITS.map((d) => lesson.letters[d] ?? fill[d] ?? '');
+  const builtKey = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    .map((d) => lesson.letters[d] ?? fill[d] ?? '')
+    .join('');
+  const key =
+    typedKey && !wordClash
+      ? typedKey
+      : /^[A-Z]{10}$/.test(builtKey) && new Set(builtKey).size === 10
+        ? builtKey
+        : '';
+  const known = built.filter(Boolean).length;
+  const filledTwice =
+    new Set(built.filter(Boolean)).size !== built.filter(Boolean).length;
+  const rupeeSample = samples.find((x) => Number.isInteger(x.cost));
+  // What the labels could not tell, so the trader answers only that.
+  const mapped =
+    learned.kind !== 'pattern' ||
+    !learned.columns.some((c, i) => !map[i] && new Set(c.values).size > 1);
+  const todo: [string, boolean][] = [
+    [
+      t('Label size: checked against one label', 'लेबल साइज़: एक लेबल से मिलाया'),
+      sizeOk,
+    ],
+    ...(noCode
+      ? []
+      : ([
+          [
+            t(
+              'Two or more labels scanned for billing',
+              'बिलिंग के लिए दो या ज़्यादा लेबल स्कैन',
+            ),
+            codes.length >= 2,
+          ],
+        ] as [string, boolean][])),
+    ...(learned.kind === 'pattern'
+      ? ([
+          [
+            t('What each part of the code holds', 'कोड का हर हिस्सा क्या है'),
+            mapped,
+          ],
+        ] as [string, boolean][])
+      : []),
+    ...(teaching
+      ? ([
+          [
+            t(
+              `Cost code letters: ${key ? 10 : known} of 10 known`,
+              `कॉस्ट कोड अक्षर: 10 में से ${key ? 10 : known} पता`,
+            ),
+            !!key,
+          ],
+        ] as [string, boolean][])
+      : []),
+  ];
 
   const saveAll = async () => {
     setBusy(true);
@@ -415,20 +565,53 @@ export function LabelTwin({
           );
         }
       }
-      if (wantsCost && owner && wordOk && rules) {
+      if (owner && rules) {
+        const useKey = teaching && !!key;
         try {
           await act({
             action: 'settings',
             version: rules.version,
-            config: rules.config,
-            key: word,
+            config: {
+              ...rules.config,
+              ...(useKey && lesson.unit && !typedKey
+                ? { codeIn: lesson.unit }
+                : {}),
+              copied: {
+                at: new Date().toISOString(),
+                labels: Math.min(
+                  20,
+                  Math.max(1, reads.length || memory?.labels || 1),
+                ),
+                lines: rows.slice(0, 20).map((r) => ({
+                  role: r.role,
+                  text: r.text.slice(0, 60),
+                  fixed: !!r.fixed,
+                  keep: r.keep,
+                })),
+              },
+            },
+            ...(useKey ? { key } : {}),
           });
-          done.push(t('Cost code word saved', 'कॉस्ट कोड शब्द सेव'));
+          if (useKey)
+            done.push(
+              lesson.unit === 'rupees' && !typedKey
+                ? t(
+                    'Cost code saved: labels write the cost in rupees, like yours',
+                    'कॉस्ट कोड सेव: लेबल पर कीमत आपकी तरह रुपये में',
+                  )
+                : t('Cost code saved', 'कॉस्ट कोड सेव'),
+            );
+          done.push(
+            t(
+              'Newvora remembers these answers for next time',
+              'Newvora ये जवाब अगली बार के लिए याद रखेगा',
+            ),
+          );
         } catch {
           done.push(
             t(
-              'Cost code word not saved: set it in Shop rules.',
-              'कॉस्ट कोड शब्द सेव नहीं हुआ: दुकान नियम में डालें।',
+              'Cost code and answers not saved: set the code in Shop rules.',
+              'कॉस्ट कोड और जवाब सेव नहीं हुए: कोड दुकान नियम में डालें।',
             ),
           );
         }
@@ -510,6 +693,40 @@ export function LabelTwin({
         </ol>
       </div>
 
+      {step === 'photo' && memory && (
+        <div className="twin-memory">
+          <p>
+            {t(
+              `Already learned from ${memory.labels} of your labels on ${new Date(memory.at).toLocaleDateString('en-IN')}: `,
+              `${new Date(memory.at).toLocaleDateString('en-IN')} को आपके ${memory.labels} लेबल से सीखा: `,
+            )}
+            {memory.lines
+              .filter((l) => l.keep)
+              .map((l) =>
+                isRole(l.role) ? ROLE_NAMES[l.role][hi ? 1 : 0] : l.role,
+              )
+              .join(', ')}
+          </p>
+          <button
+            type="button"
+            className="twin-secondary"
+            onClick={() => {
+              setRows(
+                memory.lines.map((l) => ({
+                  role: isRole(l.role) ? l.role : 'other',
+                  text: l.text,
+                  keep: l.keep,
+                  fixed: l.fixed,
+                  values: l.text ? [l.text] : [],
+                })),
+              );
+              setStep('check');
+            }}
+          >
+            {t('Check and change it', 'जाँचें और बदलें')}
+          </button>
+        </div>
+      )}
       {step === 'photo' && (
         <div className="twin-photo">
           <label className="twin-drop">
@@ -563,8 +780,26 @@ export function LabelTwin({
             <figcaption>{t('Your label', 'आपका लेबल')}</figcaption>
           </figure>
           <div className="twin-form">
+            <ul
+              className="twin-todo"
+              aria-label={t('Still to answer', 'अभी बाकी')}
+            >
+              {todo.map(([label, done]) => (
+                <li key={label} className={done ? 'on' : ''}>
+                  <span aria-hidden="true">{done ? '✓' : '○'}</span> {label}
+                </li>
+              ))}
+            </ul>
             <fieldset>
               <legend>{t('What is printed', 'क्या छपा है')}</legend>
+              {reads.length > 1 && (
+                <p className="twin-help ok">
+                  {t(
+                    `Read ${reads.length} labels. Lines the same on every label are marked; the rest change per piece.`,
+                    `${reads.length} लेबल पढ़े। जो लाइन हर लेबल पर एक जैसी है वह चिह्नित है; बाकी हर पीस पर बदलती है।`,
+                  )}
+                </p>
+              )}
               {rows.map((r, i) => (
                 <div key={i} className="twin-row">
                   <input
@@ -610,6 +845,11 @@ export function LabelTwin({
                       )
                     }
                   />
+                  {r.fixed && (
+                    <span className="twin-fixed">
+                      {t('Same on every label', 'हर लेबल पर एक जैसा')}
+                    </span>
+                  )}
                 </div>
               ))}
               <button
@@ -725,28 +965,196 @@ export function LabelTwin({
             </fieldset>
 
             {wantsCost && owner && (
-              <fieldset>
+              <fieldset className="twin-cost">
                 <legend>{t('Your cost code', 'आपका कॉस्ट कोड')}</legend>
-                <p className="twin-help">
-                  {t(
-                    'Type your 10-letter code word, one letter for each digit 1 2 3 4 5 6 7 8 9 0. Only you see it; new labels print the cost in your letters.',
-                    'अपना 10 अक्षर का कोड शब्द लिखें, अंक 1 2 3 4 5 6 7 8 9 0 के लिए एक-एक अक्षर। सिर्फ़ आप देखते हैं; नए लेबल पर कीमत आपके अक्षरों में छपेगी।',
-                  )}
-                </p>
-                <input
-                  className="twin-word"
-                  value={word}
-                  maxLength={10}
-                  autoComplete="off"
-                  aria-label={t('Cost code word', 'कॉस्ट कोड शब्द')}
-                  onChange={(e) =>
-                    setWord(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))
-                  }
-                />
-                {word && !wordOk && (
-                  <small className="twin-warn">
-                    {t('Use 10 different letters.', '10 अलग-अलग अक्षर लिखें।')}
-                  </small>
+                {!teaching ? (
+                  <p className="twin-help ok">
+                    {t(
+                      'Your cost code word is already saved. New labels print the cost in your letters.',
+                      'आपका कॉस्ट कोड शब्द पहले से सेव है। नए लेबल पर कीमत आपके अक्षरों में छपेगी।',
+                    )}{' '}
+                    <button
+                      type="button"
+                      className="twin-link"
+                      onClick={() => setReteach(true)}
+                    >
+                      {t('It changed: teach it again', 'बदल गया: फिर से सिखाएँ')}
+                    </button>
+                  </p>
+                ) : (
+                  <>
+                    <p className="twin-help">
+                      {t(
+                        'Type what each piece cost you. Newvora works out your letters from the codes; you type only the ones it has not seen. Only you see them.',
+                        'हर पीस की लागत लिखें। Newvora कोड से आपके अक्षर निकाल लेगा; जो नहीं दिखे सिर्फ़ वही लिखें। सिर्फ़ आप देखते हैं।',
+                      )}
+                    </p>
+                    {codesRead.map((letters, i) => (
+                      <label key={'c' + i} className="twin-sample">
+                        <code>{letters}</code>
+                        <span>{t('cost ₹', 'लागत ₹')}</span>
+                        <input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          aria-label={t(
+                            `Cost of ${letters}`,
+                            `${letters} की लागत`,
+                          )}
+                          value={costs[i] ?? ''}
+                          onChange={(e) => {
+                            const next = [...costs];
+                            next[i] = e.target.value;
+                            setCosts(next);
+                          }}
+                        />
+                      </label>
+                    ))}
+                    {extra.map((x, i) => (
+                      <div key={'x' + i} className="twin-sample">
+                        <input
+                          className="twin-letters"
+                          autoComplete="off"
+                          aria-label={t('Code letters', 'कोड के अक्षर')}
+                          value={x.letters}
+                          onChange={(e) =>
+                            setExtra(
+                              extra.map((y, j) =>
+                                j === i
+                                  ? {
+                                      ...y,
+                                      letters: e.target.value
+                                        .toUpperCase()
+                                        .replace(/[^A-Z-]/g, ''),
+                                    }
+                                  : y,
+                              ),
+                            )
+                          }
+                        />
+                        <span>{t('cost ₹', 'लागत ₹')}</span>
+                        <input
+                          inputMode="decimal"
+                          autoComplete="off"
+                          aria-label={t('Cost of this code', 'इस कोड की लागत')}
+                          value={x.cost}
+                          onChange={(e) =>
+                            setExtra(
+                              extra.map((y, j) =>
+                                j === i ? { ...y, cost: e.target.value } : y,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="twin-link"
+                      onClick={() =>
+                        setExtra([...extra, { letters: '', cost: '' }])
+                      }
+                    >
+                      + {t('Another code you know', 'एक और कोड जो आप जानते हैं')}
+                    </button>
+                    <div
+                      className="twin-key"
+                      role="group"
+                      aria-label={t('Letter for each digit', 'हर अंक का अक्षर')}
+                    >
+                      {DIGITS.map((d) => {
+                        const learnt = lesson.letters[d];
+                        return (
+                          <label key={d} className={learnt ? 'known' : ''}>
+                            <span>{d}</span>
+                            <input
+                              maxLength={1}
+                              autoComplete="off"
+                              aria-label={t(`Letter for ${d}`, `${d} का अक्षर`)}
+                              readOnly={!!learnt || !!typedKey}
+                              value={
+                                typedKey && !wordClash
+                                  ? (typedKey[d] ?? '')
+                                  : (learnt ?? fill[d] ?? '')
+                              }
+                              onChange={(e) =>
+                                setFill({
+                                  ...fill,
+                                  [d]: e.target.value
+                                    .toUpperCase()
+                                    .replace(/[^A-Z]/g, ''),
+                                })
+                              }
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {lesson.unit && samples.length > 0 && (
+                      <p className="twin-help ok">
+                        {lesson.unit === 'rupees'
+                          ? t(
+                              `Your code writes the cost in rupees${rupeeSample ? ` (₹${rupeeSample.cost} → ${rupeeSample.letters})` : ''}. New labels will too.`,
+                              `आपका कोड कीमत रुपये में लिखता है${rupeeSample ? ` (₹${rupeeSample.cost} → ${rupeeSample.letters})` : ''}। नए लेबल भी वैसे ही।`,
+                            )
+                          : t(
+                              'Your code writes the cost in paise (₹9.45 → 3 letters). New labels will too.',
+                              'आपका कोड कीमत पैसे में लिखता है (₹9.45 → 3 अक्षर)। नए लेबल भी वैसे ही।',
+                            )}
+                        {lesson.filler &&
+                          t(
+                            ' The last letter on your codes is extra and is left out.',
+                            ' आपके कोड का आख़िरी अक्षर फ़ालतू है, छोड़ दिया।',
+                          )}
+                      </p>
+                    )}
+                    {!key && known > 0 && lesson.missing.length > 0 && (
+                      <p className="twin-help">
+                        {t(
+                          `Still needed: the letters for ${lesson.missing.filter((d) => !fill[d]).join(', ')}. Type them, or add another code.`,
+                          `अभी चाहिए: ${lesson.missing.filter((d) => !fill[d]).join(', ')} के अक्षर। लिखें, या एक और कोड जोड़ें।`,
+                        )}
+                      </p>
+                    )}
+                    {(lesson.conflicts.length > 0 || filledTwice) && (
+                      <p className="twin-warn" role="alert">
+                        {t(
+                          'Two codes disagree, or a letter is used twice. Check the costs typed.',
+                          'दो कोड मेल नहीं खाते, या एक अक्षर दो बार है। लिखी लागत जाँचें।',
+                        )}
+                      </p>
+                    )}
+                    <label className="twin-whole">
+                      {t(
+                        'Know the whole word? Letters for 1 2 3 4 5 6 7 8 9 0',
+                        'पूरा शब्द पता है? 1 2 3 4 5 6 7 8 9 0 के अक्षर',
+                      )}
+                      <input
+                        className="twin-word"
+                        value={word}
+                        maxLength={10}
+                        autoComplete="off"
+                        aria-label={t('Cost code word', 'कॉस्ट कोड शब्द')}
+                        onChange={(e) =>
+                          setWord(
+                            e.target.value.toUpperCase().replace(/[^A-Z]/g, ''),
+                          )
+                        }
+                      />
+                    </label>
+                    {word && !wordOk && (
+                      <small className="twin-warn">
+                        {t('Use 10 different letters.', '10 अलग-अलग अक्षर लिखें।')}
+                      </small>
+                    )}
+                    {wordClash && (
+                      <small className="twin-warn" role="alert">
+                        {t(
+                          'This word does not match the codes on your labels.',
+                          'यह शब्द आपके लेबल के कोड से मेल नहीं खाता।',
+                        )}
+                      </small>
+                    )}
+                  </>
                 )}
               </fieldset>
             )}
@@ -862,18 +1270,32 @@ export function LabelTwin({
 
             {note && <p className="twin-note">{note}</p>}
             <div className="twin-actions">
-              <button
-                type="button"
-                className="twin-secondary"
-                onClick={() => setStep('photo')}
-              >
-                {t('Another photo', 'दूसरी फ़ोटो')}
-              </button>
+              <label className="twin-secondary twin-add">
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={busy}
+                  onChange={(e) => {
+                    void choose(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                {busy
+                  ? t('Reading…', 'पढ़ रहे हैं…')
+                  : t('Add another label photo', 'एक और लेबल की फ़ोटो')}
+              </label>
               <button
                 type="button"
                 className="twin-primary"
                 disabled={
-                  busy || !sizeOk || (wantsCost && owner && !!word && !wordOk)
+                  busy ||
+                  !sizeOk ||
+                  (teaching &&
+                    ((!!word && !wordOk) ||
+                      wordClash ||
+                      lesson.conflicts.length > 0 ||
+                      filledTwice))
                 }
                 onClick={() => void saveAll()}
               >
