@@ -172,8 +172,8 @@ test('review a coded bill in one worksheet and book only once', async ({
   await preview.click();
   await page.getByRole('combobox', { name: 'Preview row' }).selectOption('1');
   const proof = page.locator('.purchase-proof');
-  await expect(proof.locator('.lbl > svg')).toHaveCount(1);
-  await expect(proof.locator('.proof b')).toHaveText(/6 pieces/i);
+  await expect(proof.locator(':scope > .proof .lbl > svg')).toHaveCount(1);
+  await expect(proof.locator(':scope > .proof b')).toHaveText(/6 pieces/i);
   await proof.getByRole('button', { name: 'Colour', exact: true }).click();
   await expect(
     proof.getByRole('button', { name: 'Save fields for Main' }),
@@ -182,6 +182,7 @@ test('review a coded bill in one worksheet and book only once', async ({
   await proof.getByText(/Adjust alignment/).click();
   await proof.getByRole('button', { name: 'Left 0.5 mm', exact: true }).click();
   await expect(proof.getByText('X 2 mm', { exact: true })).toBeVisible();
+  await expect(proof.locator('.lbl')).toHaveCount(1);
   await page
     .locator('.sheet-switch')
     .evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 65));

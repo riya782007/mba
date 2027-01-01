@@ -174,11 +174,13 @@ export function Reprint({
 // Keep draft adjustments separate so a click on Print always uses the saved
 // profile. A saved change invalidates verification on the counter.
 export function QueueAlignment({
+  showProof = true,
   job,
   saved,
   shop,
   save,
 }: {
+  showProof?: boolean;
   job: Batch;
   saved: Profile;
   shop: string;
@@ -262,7 +264,7 @@ export function QueueAlignment({
       {warning ? (
         <p role="alert">{warning}</p>
       ) : (
-        <BatchProof job={job} cfg={cfg} />
+        showProof && <BatchProof job={job} cfg={cfg} />
       )}
       <div className="flexLine">
         <button type="button" disabled={!changed} onClick={() => set(saved)}>

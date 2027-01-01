@@ -187,6 +187,7 @@ export function PurchaseProof({
       ) : save && jobs.length > 0 && line ? (
         <QueueAlignment
           key={index}
+          showProof={false}
           saved={saved}
           shop={shop}
           save={save}
