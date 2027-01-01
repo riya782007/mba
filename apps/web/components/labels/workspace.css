@@ -1905,6 +1905,17 @@
       minmax(0, 0.7fr) repeat(3, minmax(0, 1fr)) repeat(2, minmax(0, 0.7fr))
       2.1rem;
   }
+  .labels .sheet-grid[data-photos='true'] .sheet-line {
+    grid-template-columns:
+      2.6rem minmax(0, 1.1fr) minmax(0, 1.65fr) minmax(0, 0.7fr)
+      repeat(3, minmax(0, 1fr)) repeat(2, minmax(0, 0.7fr)) 3.4rem 2.1rem;
+  }
+  .labels .sheet-grid[data-wide='true'][data-photos='true'] .sheet-line {
+    grid-template-columns:
+      2.75rem minmax(0, 0.65fr) minmax(0, 1.5fr) repeat(3, minmax(0, 1.07fr))
+      minmax(0, 0.7fr) repeat(3, minmax(0, 1fr)) repeat(2, minmax(0, 0.7fr))
+      3.4rem 2.1rem;
+  }
   .labels .sheet-head {
     background: var(--background);
     font-size: 0.78rem;
@@ -2271,4 +2282,39 @@
   .twin-key {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+}
+/* A photo per purchase row (Rungnna), attached to the catalogue on save. */
+.sheet-photo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.sheet-photo label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  overflow: hidden;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.sheet-photo input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sheet-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sheet-photo button {
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--warn);
+  cursor: pointer;
 }

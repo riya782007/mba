@@ -63,7 +63,24 @@ type Props = {
   // The supplier's saved terms, and the owner's way to save new ones.
   terms?: Costing;
   saveTerms?: (c: Costing) => Promise<void>;
+  /** Show a photo button per row; photos go to the catalogue on save. */
+  photos?: boolean;
 };
+
+/** A row photo as a JPEG data URL small enough for the catalogue (≤ ~540 KB). */
+async function rowPhoto(file: File) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  for (const q of [0.82, 0.7, 0.55, 0.4]) {
+    const url = canvas.toDataURL('image/jpeg', q);
+    if (url.length - url.indexOf(',') - 1 <= 740000) return url;
+  }
+  throw new Error('PHOTO_TOO_LARGE');
+}
 export function PurchaseSheet({
   lines,
   supplier,
@@ -77,6 +94,7 @@ export function PurchaseSheet({
   details,
   terms,
   saveTerms,
+  photos,
 }: Props) {
   const t = useTranslations('labels'),
     hi = useLocale() === 'hi';
@@ -551,12 +569,13 @@ export function PurchaseSheet({
           + {bi('Missing Sr.', 'छूटा क्रमांक')} {n}
         </button>
       ))}
-      <div className="sheet-grid" data-wide={wide}>
+      <div className="sheet-grid" data-wide={wide} data-photos={!!photos}>
         <div className="sheet-line sheet-head" aria-hidden="true">
           <span>#</span>
           {columns.map((k) => (
             <b key={k}>{titles[k]}</b>
           ))}
+          {photos && <span>{bi('Photo', 'फ़ोटो')}</span>}
           <span />
         </div>
         {lines.map((line, i) => {
@@ -687,6 +706,63 @@ export function PurchaseSheet({
                     </label>
                   );
                 })}
+                {photos && (
+                  <span className="sheet-photo">
+                    <label
+                      title={bi('Photo for the catalogue', 'कैटलॉग के लिए फ़ोटो')}
+                    >
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        aria-label={bi('Photo for row ', 'पंक्ति की फ़ोटो ') + row}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const photo = await rowPhoto(file);
+                            update(
+                              lines.map((l, j) =>
+                                j === i ? { ...l, photo } : l,
+                              ),
+                            );
+                            warn('');
+                          } catch {
+                            warn(
+                              bi(
+                                'That photo could not be used. Try another.',
+                                'वह फ़ोटो नहीं लगी। दूसरी आज़माएँ।',
+                              ),
+                            );
+                          }
+                        }}
+                      />
+                      {line.photo ? (
+                        <img src={line.photo} alt="" />
+                      ) : (
+                        <span aria-hidden="true">📷</span>
+                      )}
+                    </label>
+                    {line.photo && (
+                      <button
+                        type="button"
+                        aria-label={
+                          bi('Remove photo for row ', 'फ़ोटो हटाएँ, पंक्ति ') + row
+                        }
+                        onClick={() =>
+                          update(
+                            lines.map((l, j) =>
+                              j === i ? { ...l, photo: undefined } : l,
+                            ),
+                          )
+                        }
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                )}
                 <button
                   type="button"
                   className="sheet-open"
@@ -762,6 +838,14 @@ export function PurchaseSheet({
             'खाली = प्रति पैक एक लेबल · 0 छोड़ें',
           )}
         </small>
+        {photos && lines.some((l) => l.photo) && (
+          <small>
+            {bi(
+              `📷 ${lines.filter((l) => l.photo).length === 1 ? '1 photo goes' : lines.filter((l) => l.photo).length + ' photos go'} to the catalogue when you save the bill. Drafts do not keep photos.`,
+              `📷 ${lines.filter((l) => l.photo).length} फ़ोटो बिल सेव करने पर कैटलॉग में जाएँगी। ड्राफ़्ट में फ़ोटो नहीं रहतीं।`,
+            )}
+          </small>
+        )}
       </div>
     </div>
   );

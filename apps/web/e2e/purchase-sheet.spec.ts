@@ -211,13 +211,38 @@ test('review a coded bill in one worksheet and book only once', async ({
   await page.screenshot({ path: info.outputPath('proof.png'), scale: 'css' });
   await proof.getByRole('button', { name: 'Undo adjustments' }).click();
   await preview.click();
+  // A photo of row 2's piece goes to its catalogue item when the bill saves.
+  const jpeg = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 320;
+    c.height = 240;
+    const g = c.getContext('2d');
+    if (!g) throw new Error();
+    g.fillStyle = '#c9a227';
+    g.fillRect(0, 0, 320, 240);
+    return c.toDataURL('image/jpeg').split(',')[1] ?? '';
+  });
+  await page.getByLabel('Photo for row 2', { exact: true }).setInputFiles({
+    name: 'piece.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(jpeg, 'base64'),
+  });
+  await expect(page.locator('.sheet-photo img')).toHaveCount(1);
+  await expect(
+    page.getByText(/1 photo goes to the catalogue when you save the bill/),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
   expect(saves).toBe(0);
   expect(printerWrites).toBe(0);
   expect(reads).toBe(1);
   await save.click();
   await expect(
-    page.getByText('101 pieces · 70 stickers', { exact: true }),
-  ).toBeVisible();
+    page.getByText('Bill saved. 1 photo added to the catalogue.'),
+  ).toBeVisible({ timeout: 20000 });
   expect(saves).toBe(1);
   await page.evaluate(() => {
     const orig = document.createElement.bind(document);

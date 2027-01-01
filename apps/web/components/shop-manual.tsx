@@ -79,6 +79,10 @@ const chapters: Record<Topic, Chapter[]> = {
           'तालिका में खाली नाम के लिए एक नाम या आर्टिकल कोड चुनें। सुझाए नाम और लागत पर बढ़त जाँचकर लागू करें। सिर्फ़ खाली खाने भरेंगे। विवरण में सप्लायर का मिलान देखें।',
         ],
         [
+          'With the Stock plan, 📷 on a purchase row adds a photo of that piece. It goes to the piece in your catalogue when you save the bill. Drafts do not keep photos.',
+          'स्टॉक प्लान में, खरीद की पंक्ति पर 📷 से उस पीस की फ़ोटो जोड़ें। बिल सेव करने पर वह कैटलॉग में उसी पीस पर लग जाती है। ड्राफ़्ट में फ़ोटो नहीं रहतीं।',
+        ],
+        [
           'Supplier writes rates his own way (×5, or 10% less)? Open Bill costing, fill Multiply and Less %, then Apply. The bill rate is kept: "Put the bill\'s costs back" undoes it. The owner can save it for that supplier, so the next bill fills it.',
           'सप्लायर दाम अपने तरीके से लिखता है (×5 या 10% कम)? बिल लागत खोलें, गुणा और कम % भरें, फिर लागू करें। बिल का दाम बचा रहता है: “बिल की लागत वापस” से पहले जैसा हो जाता है। मालिक इसे उस सप्लायर के लिए सहेज सकते हैं, अगला बिल अपने आप भरेगा।',
         ],

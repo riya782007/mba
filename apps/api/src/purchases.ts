@@ -227,6 +227,8 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     shop: name,
     margin: can.read || can.save ? config.margin : null,
     terms: can.read || can.save ? (config.terms ?? {}) : {},
+    // A photo per purchase row goes to the catalogue, so only for those who may edit it.
+    photos: can.save && (await catalogueEditor(s)),
     ...(can.read
       ? {
           reader: !active.length
@@ -253,6 +255,15 @@ async function view(s: Shop, x: Extract<LabelCommand, { action: 'view' }>) {
     draft,
     device: { ...printer, verified },
   };
+}
+/** The shop has the Stock plan and this person may edit catalogue items. */
+async function catalogueEditor(s: Shop) {
+  return !!(
+    await s.tx.execute(
+      sql`select 1 from shop_entitlement e where e.feature='catalogue_stock' and e.revoked_at is null and e.starts_at<=now() and e.ends_at>now()
+        and (${s.role}='owner' or exists(select 1 from catalogue_settings c where (c.config->'grants'->${s.role}) ? 'read' and (c.config->'grants'->${s.role}) ? 'edit'))`,
+    )
+  ).rows.length;
 }
 async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
   if (x.version !== s.version) return conflict();
@@ -317,7 +328,28 @@ async function save(s: Shop, x: Extract<LabelCommand, { action: 'save' }>) {
     await s.tx.execute(
       sql`insert into usage_event(id,org_id,created_by,metric,units)values(${v7()},${s.org},${s.user},'stickers',${checked.stickers})`,
     );
-    return receipt;
+    // Where each bill row landed in the catalogue, in row order, so the
+    // worksheet can attach the photo taken for that row.
+    const id = (receipt as { id?: string } | undefined)?.id;
+    const placed = id
+      ? (
+          await s.tx.execute<{
+            line: string;
+            variant: string;
+            version: number;
+          }>(
+            sql`select l.id::text line,v.id::text variant,v.version from purchase_line l join variant v on v.id=l.variant_id where l.purchase_id=${id}`,
+          )
+        ).rows
+      : [];
+    const at = new Map(placed.map((p) => [p.line, p]));
+    return {
+      ...(receipt as object),
+      lines: lines.map((l) => {
+        const p = at.get(l.id);
+        return p ? { variant: p.variant, version: Number(p.version) } : null;
+      }),
+    };
   } catch (err) {
     const message =
       err instanceof Error && err.cause instanceof Error

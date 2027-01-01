@@ -801,7 +801,7 @@ describe('authenticated account API', () => {
     expect((await send(view)).statusCode).toBe(403);
     await postgres.addShopMember(shop, actor.id, 'owner');
     await call({ action: 'rack', code: 'A' }, randomUUID(), 'labels');
-    await call(
+    const placed = await call(
       {
         action: 'save',
         version: 0,
@@ -841,11 +841,23 @@ describe('authenticated account API', () => {
       );
     const before = await snapshot();
     expect(before).toHaveLength(2);
+    // Each bill row says which catalogue item it became, for its photo.
+    expect(placed.lines).toEqual(
+      ['Ring', 'Stud'].map((name) => {
+        const row = before.find((r) => (r.p as { name: string }).name === name);
+        const v = row?.v as { id: string; version: number };
+        return { variant: v.id, version: v.version };
+      }),
+    );
+    const labelView = { action: 'view', counter: 'Main' };
+    expect((await call(labelView, randomUUID(), 'labels')).photos).toBe(true);
     await db.withTenant(scope, async (tx) => {
       await tx.execute(
         sql`update shop_entitlement set revoked_at=now() where feature<>'ai_labels'`,
       );
     });
+    // Without the Stock plan there is no catalogue to hold photos.
+    expect((await call(labelView, randomUUID(), 'labels')).photos).toBe(false);
     expect((await send(view)).statusCode).toBe(402);
     await db.withTenant(scope, async (tx) => {
       await tx.execute(

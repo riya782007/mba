@@ -367,6 +367,31 @@ export function Workspace({
       void work(() => fn(f), e.currentTarget.id === 'shop-rules');
     };
   }
+  /** Sends each saved row's photo to the variant it landed on; one photo per variant. */
+  async function attachPhotos(
+    placed: ({ variant: string; version: number } | null)[] | undefined,
+  ) {
+    const count = { tried: 0, done: 0, failed: 0 };
+    const seen = new Set<string>();
+    for (const [i, l] of data.lines.entries()) {
+      const p = placed?.[i];
+      if (!l.photo || !p || seen.has(p.variant)) continue;
+      seen.add(p.variant);
+      count.tried++;
+      try {
+        await accountRequest('/api/me/catalogue/' + org, 'POST', {
+          action: 'photo',
+          variant: p.variant,
+          version: p.version,
+          data: l.photo.slice(l.photo.indexOf(',') + 1),
+        });
+        count.done++;
+      } catch {
+        count.failed++;
+      }
+    }
+    return count;
+  }
   const act = async (input: LabelCommand) => {
     await api(input);
     await refresh();
@@ -1179,6 +1204,7 @@ export function Workspace({
                         }
                       : undefined
                   }
+                  photos={!demo && !!state.photos}
                 />
               ) : (
                 <div className="review-list">
@@ -1663,7 +1689,15 @@ export function Workspace({
                               action: 'draft',
                               id: draft?.id,
                               version: draft?.version ?? 0,
-                              payload: { ...data, expected: Number(expected) },
+                              // Photos stay on this device until the bill is saved.
+                              payload: {
+                                ...data,
+                                lines: data.lines.map((l) => ({
+                                  ...l,
+                                  photo: undefined,
+                                })),
+                                expected: Number(expected),
+                              },
                             }),
                           ),
                         );
@@ -1722,11 +1756,30 @@ export function Workspace({
                             }),
                           );
                           book(saved);
+                          const added = await attachPhotos(saved.lines);
                           playSfx('success');
                           resume(undefined);
                           await refresh();
                           if (can.print && saved.stickers) go('queue');
-                          else say(t('result', saved));
+                          else
+                            say(
+                              t('result', {
+                                pieces: saved.pieces,
+                                stickers: saved.stickers,
+                              }),
+                            );
+                          if (added.tried)
+                            say(
+                              added.failed
+                                ? bi(
+                                    `Bill saved. ${added.done} of ${added.tried} photos added to the catalogue; add the rest from Catalogue.`,
+                                    `बिल सेव। ${added.tried} में से ${added.done} फ़ोटो कैटलॉग में जुड़ीं; बाकी कैटलॉग से जोड़ें।`,
+                                  )
+                                : bi(
+                                    `Bill saved. ${added.done === 1 ? '1 photo' : added.done + ' photos'} added to the catalogue.`,
+                                    `बिल सेव। ${added.done} फ़ोटो कैटलॉग में जुड़ीं।`,
+                                  ),
+                            );
                         })
                       }
                     >

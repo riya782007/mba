@@ -32,6 +32,8 @@ export type Row = Record<(typeof fields)[number], string> & {
   // The bill's printed cost and total while bill costing is applied.
   printed?: string;
   printedAmount?: string;
+  /** A photo of this piece for the catalogue, kept on this device until the bill is saved. */
+  photo?: string;
 };
 export const empty: Row = {
   sr: '',
@@ -151,6 +153,8 @@ export type State = {
   renewConsent?: boolean;
   /** The owner saved a cost-code word (owner only). */
   coded?: boolean;
+  /** This person may add catalogue photos from purchase rows. */
+  photos?: boolean;
   reader?: 'off' | 'consent' | 'configured';
   device: { profile: Profile; version: number; verified: boolean };
   racks: { code: string }[];
@@ -185,7 +189,9 @@ export const money = (value: string) =>
     : undefined;
 export const rupees = (value?: number | null) =>
   value == null ? '' : (value / 100).toFixed(2);
-function parseRow(l: Row) {
+function parseRow({ photo, ...l }: Row) {
+  // The photo goes to the catalogue after saving, never in the bill.
+  void photo;
   return {
     ...l,
     quantity: Number(readCount(l.quantity)),
@@ -319,7 +325,14 @@ export function summary(data: Draft, margin: number | null) {
   }
 }
 export const id = z.object({ id: z.uuid() });
-export const confirmed = z.object({ pieces: z.number(), stickers: z.number() });
+export const confirmed = z.object({
+  pieces: z.number(),
+  stickers: z.number(),
+  // Where each bill row landed in the catalogue, in row order.
+  lines: z
+    .array(z.object({ variant: z.string(), version: z.number() }).nullable())
+    .optional(),
+});
 const val = z.number().nullish(),
   word = z.string().nullish();
 export const readResult = z.object({
