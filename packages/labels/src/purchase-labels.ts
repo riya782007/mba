@@ -113,3 +113,28 @@ export function purchaseLabelJobs(
     );
   return jobs;
 }
+
+/** An odd last packet is a second run with the same paper line and SKU.
+ * Use stored runs, never rebuild a printed sticker from today's catalogue. */
+export function purchasePrintRows(snapshot: PurchaseLabelJob[]) {
+  const groups: { first: number; copies: number; runs: PurchaseLabelJob[] }[] =
+    [];
+  for (const [first, job] of snapshot.entries()) {
+    if (!job.line || job.tag || job.blank || job.bag || job.sourceQr) return [];
+    const previous = groups.at(-1);
+    const head = previous?.runs[0];
+    if (
+      previous &&
+      head &&
+      head.line === job.line &&
+      head.p.id === job.p.id &&
+      head.qtyOnLabel > job.qtyOnLabel &&
+      job.copies === 1 &&
+      previous.runs.length === 1
+    ) {
+      previous.runs.push(job);
+      previous.copies += job.copies;
+    } else groups.push({ first, copies: job.copies, runs: [job] });
+  }
+  return groups;
+}

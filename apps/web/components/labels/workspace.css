@@ -1750,3 +1750,424 @@
 .label-twin.twin-closed .twin-secondary {
   min-height: 40px;
 }
+
+/* The supplier's paper stays alongside the common columns. All columns
+   uses the whole desk. A narrow work area stacks each row into a card. */
+@media screen {
+  .labels .billSplit[data-expanded='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .labels .billSplit[data-expanded='true'] > aside {
+    display: none;
+  }
+  .labels .purchase-sheet {
+    container-type: inline-size;
+    font-variant-numeric: tabular-nums;
+    margin: 0.35rem 0 0.6rem;
+  }
+  .labels
+    :is(
+      .sheet-switch,
+      .sheet-tools,
+      .sheet-bar,
+      .sheet-foot,
+      .sheet-edit,
+      .sheet-meta
+    ) {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .labels .sheet-switch {
+    margin-top: 0.5rem;
+  }
+  .labels .sheet-switch small,
+  .labels .purchase-sheet small {
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+  .labels .sheet-tools {
+    background: var(--surface);
+    padding: 0.4rem 0.52rem;
+    border-radius: 9px;
+    gap: 0.35rem;
+    font-size: 0.83rem;
+  }
+  .labels .sheet-tools strong {
+    margin-right: 0.25rem;
+  }
+  .labels .sheet-tools input {
+    width: 8.6rem;
+    max-width: 100%;
+    background: var(--card);
+  }
+  .labels .sheet-tools input[inputmode='numeric'] {
+    width: 6.7rem;
+  }
+  .labels
+    :is(.purchase-sheet, .sheet-switch)
+    :is(input, button, select, summary) {
+    font-size: 0.84rem;
+    border-radius: 6px;
+    padding: 0.32rem 0.5rem;
+    min-height: 36px;
+    line-height: 1.2;
+  }
+  .labels :is(.sheet-tools, .sheet-switch) button[aria-pressed='true'] {
+    color: var(--accent-ink);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .labels .sheet-tools .sheet-expand,
+  .labels :is(.sheet-foot, .sheet-bar) small {
+    margin-left: auto;
+  }
+  .labels .sheet-bar {
+    margin: 0.4rem 0;
+    font-size: 0.8rem;
+  }
+  .labels .sheet-bar label,
+  .labels .sheet-line .sheet-no {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.28rem;
+    flex-direction: row;
+    cursor: pointer;
+    font-size: 0.81rem;
+    color: var(--foreground);
+  }
+  .labels .purchase-sheet input[type='checkbox'] {
+    accent-color: var(--accent);
+    width: 1rem;
+    height: 1rem;
+    min-height: 1rem;
+    margin: 0;
+  }
+  .labels .sheet-bar > input {
+    width: 5rem;
+  }
+  .labels .sheet-bar details {
+    padding: 0;
+    border: 0;
+    margin: 0;
+    max-width: 100%;
+    background: transparent;
+  }
+  .labels .sheet-bar summary {
+    line-height: 1.8;
+    white-space: normal;
+  }
+  .labels .sheet-bar details[open] {
+    width: 100%;
+    border-left: 3px solid var(--accent);
+    background: var(--background);
+    border-radius: 6px;
+  }
+  .labels .sheet-edit {
+    padding: 0.4rem;
+  }
+  .labels .sheet-edit small {
+    margin: 0;
+  }
+  .labels .sheet-edit input {
+    width: 6.5rem;
+  }
+  .labels .sheet-edit select {
+    width: auto;
+    max-width: 100%;
+  }
+  .labels .sheet-edit textarea {
+    width: 100%;
+    min-height: 4rem;
+    white-space: pre;
+    overflow: auto;
+    font-size: 0.85rem;
+  }
+  .labels .sheet-grid {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+  }
+  .labels .sheet-line {
+    display: grid;
+    align-items: center;
+    gap: 0.3rem;
+    grid-template-columns:
+      2.6rem minmax(0, 1.1fr) minmax(0, 1.65fr) minmax(0, 0.7fr)
+      repeat(3, minmax(0, 1fr)) repeat(2, minmax(0, 0.7fr)) 2.1rem;
+    padding: 0.18rem 0.3rem;
+  }
+  .labels .sheet-grid[data-wide='true'] .sheet-line {
+    grid-template-columns:
+      2.75rem minmax(0, 0.65fr) minmax(0, 1.5fr) repeat(3, minmax(0, 1.07fr))
+      minmax(0, 0.7fr) repeat(3, minmax(0, 1fr)) repeat(2, minmax(0, 0.7fr))
+      2.1rem;
+  }
+  .labels .sheet-head {
+    background: var(--background);
+    font-size: 0.78rem;
+    position: sticky;
+    top: 3.15rem;
+    z-index: 1;
+    color: var(--muted);
+    padding-block: 0.45rem;
+    border-radius: 8px 8px 0 0;
+  }
+  .labels .sheet-head b {
+    padding-left: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+  .labels .sheet-head > span {
+    text-align: center;
+  }
+  .labels .sheet-entry {
+    border-top: 1px solid var(--line);
+  }
+  .labels .sheet-entry:focus-within,
+  .labels .sheet-entry[data-picked='true'] {
+    background: var(--surface);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .labels .sheet-line .sheet-cell {
+    display: block;
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+  }
+  .labels .sheet-cell span {
+    display: none;
+  }
+  .labels .sheet-cell :is(input, select) {
+    width: 100%;
+    min-width: 0;
+    padding: 0.35rem;
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+    scroll-margin-block: 9rem;
+  }
+  .labels .sheet-cell :is(input, select)[aria-invalid='true'] {
+    background: var(--warn-soft);
+    border-color: var(--warn);
+  }
+  .labels .sheet-cell input::placeholder,
+  .labels .sheet-tools input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  .labels .sheet-cell input[data-preview='true']::placeholder {
+    color: var(--accent);
+    font-weight: 750;
+  }
+  .labels .sheet-cell input[inputmode='decimal'] {
+    text-align: right;
+  }
+  .labels .sheet-open {
+    padding: 0;
+    min-width: 2rem;
+    font-size: 1.25rem;
+    color: var(--accent);
+  }
+  .labels .sheet-meta {
+    font-size: 0.76rem;
+    gap: 0.5rem;
+    padding: 0.1rem 0.45rem 0.3rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .labels .sheet-meta b {
+    color: var(--danger);
+  }
+  .labels .sheet-meta button {
+    color: var(--warn);
+    background: var(--warn-soft);
+    min-height: 30px;
+  }
+  .labels .sheet-foot {
+    margin: 0.45rem 0;
+    font-size: 0.84rem;
+  }
+  @container (max-width: 690px) {
+    .labels .purchase-sheet .sheet-grid .sheet-line {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.32rem;
+      padding: 0.45rem;
+    }
+    .labels .purchase-sheet .sheet-grid .sheet-head {
+      display: none;
+    }
+    .labels .sheet-cell span {
+      display: block;
+      margin-bottom: 0.12rem;
+    }
+    .labels .purchase-sheet .sheet-grid .sheet-cell :is(input, select) {
+      font-size: 1rem;
+      min-height: 40px;
+    }
+    .labels .sheet-cell[data-field='name'] {
+      grid-column: span 2;
+    }
+    .labels .sheet-cell[data-field='article'] {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .labels .sheet-line .sheet-no {
+      justify-content: flex-start;
+      min-height: 40px;
+    }
+    .labels .sheet-bar small {
+      display: none;
+    }
+    .labels .sheet-bar summary,
+    .labels .purchase-sheet button {
+      min-height: 40px;
+    }
+    .labels .sheet-foot small,
+    .labels .sheet-tools .sheet-expand {
+      margin-left: 0;
+    }
+    .labels .sheet-entry {
+      padding: 0.22rem 0;
+    }
+  }
+}
+@media screen {
+  .labels .photo-tools {
+    display: flex;
+    gap: 0.45rem;
+  }
+  .labels .photo-tools > button {
+    flex: 1;
+    padding: 0.35rem;
+  }
+  .labels .photo-viewer.crop-bill {
+    width: min(94vw, 600px);
+    max-height: 92dvh;
+    overflow: auto;
+  }
+  .labels .crop-frame {
+    width: fit-content;
+    position: relative;
+    margin: auto;
+    overflow: hidden;
+  }
+  .labels .crop-frame img {
+    display: block;
+    max-height: 42dvh;
+    max-width: 100%;
+  }
+  .labels .crop-frame div {
+    position: absolute;
+    border: 2px solid #34ffce;
+    box-shadow: 0 0 0 100vmax #091721aa;
+  }
+  .labels .crop-sliders {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+    padding: 0.6rem 0;
+  }
+  .labels .crop-sliders input {
+    width: 100%;
+    min-height: 36px;
+    accent-color: var(--accent);
+    padding: 0;
+    cursor: pointer;
+  }
+  .labels .recover-batch select {
+    max-width: min(100%, 18rem);
+  }
+}
+@media screen {
+  .labels .sheet-edit input.quick-line {
+    flex: 1 1 12rem;
+  }
+}
+@media screen {
+  .labels .sheet-open .mobile-details {
+    display: none;
+  }
+  .labels .purchase-sheet .sheet-open {
+    font-size: 1.25rem;
+  }
+  @container (max-width:690px) {
+    .labels .sheet-open .mobile-details {
+      display: inline;
+      font-size: 0.88rem;
+    }
+    .labels .sheet-open span:first-child {
+      display: none;
+    }
+    .labels .sheet-grid .sheet-open {
+      grid-column: span 2;
+      align-self: end;
+      min-height: 40px;
+    }
+    .labels .sheet-tools {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    .labels .sheet-tools input,
+    :is(.labels) .sheet-tools input[inputmode='numeric'] {
+      width: 100%;
+    }
+    .labels .sheet-tools .sheet-expand {
+      grid-column: 1 / -1;
+    }
+    .labels .sheet-tools .sheet-expand:not(:only-child) {
+      justify-self: stretch;
+    }
+    .labels .sheet-bar {
+      column-gap: 0.55rem;
+    }
+    .labels .sheet-bar summary {
+      padding-inline: 0.12rem;
+    }
+  }
+}
+@media screen {
+  .labels .purchase-proof {
+    margin: 0.5rem 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--background);
+    padding: 0.6rem 0.75rem;
+    min-width: 0;
+  }
+  .labels .purchase-proof .flexLine {
+    gap: 0.36rem;
+    margin: 0.32rem 0;
+  }
+  .labels .purchase-proof :is(select, button) {
+    width: auto;
+    max-width: 100%;
+    min-height: 36px;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.86rem;
+    background: var(--card);
+  }
+  .labels .purchase-proof strong,
+  .labels .purchase-proof small {
+    font-size: 0.83rem;
+  }
+  .labels .purchase-proof .proof {
+    margin-block: 0.5rem;
+    display: flex;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .labels .purchase-proof .proof > div {
+    overflow: auto;
+    max-width: 100%;
+    padding: 0.32rem;
+  }
+  .labels .purchase-proof .proof b {
+    font-size: 0.83rem;
+  }
+  .labels .purchase-proof button[aria-pressed='true'],
+  .labels .sheet-switch button[aria-expanded='true'] {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+}

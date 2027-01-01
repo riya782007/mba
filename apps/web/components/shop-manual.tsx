@@ -59,8 +59,8 @@ const chapters: Record<Topic, Chapter[]> = {
       title: ['Check a purchase bill', 'खरीद बिल जाँचें'],
       steps: [
         [
-          'In Purchase, try a sample or enter the items by hand. Use a real photo only with permission.',
-          'खरीद में नमूना खोलें या आइटम हाथ से भरें। अनुमति होने पर ही असली फ़ोटो दें।',
+          'In Purchase, try a sample first. With permission, choose a photo and crop the background. Keep headings and totals in the frame.',
+          'खरीद में पहले नमूना देखें। अनुमति लेकर फ़ोटो चुनें। किनारे काटें पर शीर्षक और जोड़ रखें।',
         ],
         [
           'One photo can take several AI attempts. Each attempt counts, including retries. If the reader is unavailable, keep the bill open and type the details into Review items.',
@@ -69,6 +69,22 @@ const chapters: Record<Topic, Chapter[]> = {
         [
           'Match supplier, bill number, date, rack and row count. Compare quantities, pack sizes and totals with the original.',
           'सप्लायर, बिल नंबर, तारीख, रैक और पंक्तियाँ मिलाएँ। मात्रा, पैक साइज़ और जोड़ मूल बिल से जाँचें।',
+        ],
+        [
+          'In Worksheet, fill missing names with a common name or article codes. Check the suggested names and markup on cost, then Apply. Only blank cells change. In Details you can check supplier matches.',
+          'तालिका में खाली नाम के लिए एक नाम या आर्टिकल कोड चुनें। सुझाए नाम और लागत पर बढ़त जाँचकर लागू करें। सिर्फ़ खाली खाने भरेंगे। विवरण में सप्लायर का मिलान देखें।',
+        ],
+        [
+          'Enter moves down. Ctrl+D copies the cell above. Select row positions (1–3, 5) to change packs or copies together. To split designs, select one article and check the new codes, row count and total before saving.',
+          'Enter से नीचे जाएँ। Ctrl+D से ऊपर का खाना कॉपी करें। पैक या लेबल बदलने के लिए पंक्तियाँ (1–3, 5) चुनें। डिज़ाइन बाँटने के लिए एक आर्टिकल चुनें और कोड, गिनती और जोड़ जाँचें।',
+        ],
+        [
+          'Without a photo, use Worksheet → Paste lines. Copy item, article, quantity, cost and optional total from Excel, then select the unit. Check all rows before saving.',
+          'फ़ोटो के बिना तालिका → पंक्तियाँ पेस्ट करें। Excel से नाम, आर्टिकल, मात्रा, लागत और वैकल्पिक जोड़ कॉपी करें। इकाई चुनकर सब जाँचें।',
+        ],
+        [
+          'After a completed print, reprint one saved row from Print queue. An interrupted run needs the number of usable labels first. Never save the purchase twice.',
+          'प्रिंट पूरा होने पर कतार में एक पंक्ति फिर छापें। प्रिंट बीच में रुका हो तो पहले सही निकले लेबल गिनें। खरीद दोबारा सेव न करें।',
         ],
         [
           'Review skipped rows and duplicates before saving. Zero stickers skips printing that row.',

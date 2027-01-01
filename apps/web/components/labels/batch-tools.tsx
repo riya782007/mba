@@ -6,6 +6,7 @@ import {
   numericDigits,
   type Profile,
   profile,
+  purchasePrintRows,
   validateLabelBitmapJob,
   validateLabelPrint,
 } from '@mba/labels';
@@ -90,11 +91,14 @@ export function Reprint({
   onQueue,
 }: {
   job: Batch;
-  onQueue: (recovered?: number) => void;
+  onQueue: (recovered?: number, rowStart?: number) => void;
 }) {
   const hi = useLocale() === 'hi',
     t = useTranslations('labels');
   const [count, edit] = useState('');
+  const groups = job.state === 'done' ? purchasePrintRows(job.snapshot) : [];
+  const [part, choose] = useState('');
+  const chosen = groups.find((g) => String(g.first) === part);
   const stopped = job.state === 'stopped',
     pending = stopped ? job.sent - job.confirmed : 0;
   const valid =
@@ -102,6 +106,20 @@ export function Reprint({
   const left = stopped ? job.total - job.confirmed - Number(count) : job.total;
   return (
     <div className="recover-batch">
+      {groups.length > 1 && (
+        <label>
+          {hi ? 'फिर छापने के लिए पंक्ति' : 'Reprint from saved bill'}
+          <select value={part} onChange={(e) => choose(e.target.value)}>
+            <option value="">{hi ? 'सभी पंक्तियाँ' : 'All rows'}</option>
+            {groups.map((g) => (
+              <option key={g.first} value={g.first}>
+                {g.runs[0]?.line} · {g.runs[0]?.p.style || g.runs[0]?.p.item}{' '}
+                {g.runs[0]?.p.color} · {g.copies}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {pending > 0 && (
         <label>
           {hi
@@ -135,14 +153,18 @@ export function Reprint({
         <button
           type="button"
           disabled={!valid}
-          onClick={() => onQueue(pending ? Number(count) : undefined)}
+          onClick={() =>
+            onQueue(pending ? Number(count) : undefined, chosen?.first)
+          }
         >
-          {stopped && (pending || job.confirmed)
-            ? (hi ? 'बाकी फिर छापें' : 'Reprint remaining') +
-              (valid ? ' (' + left + ')' : '')
-            : stopped
-              ? t('reprint')
-              : (hi ? 'सभी फिर छापें' : 'Reprint all') + ' (' + left + ')'}
+          {chosen
+            ? (hi ? 'केवल यह पंक्ति' : 'Reprint row') + ' (' + chosen.copies + ')'
+            : stopped && (pending || job.confirmed)
+              ? (hi ? 'बाकी फिर छापें' : 'Reprint remaining') +
+                (valid ? ' (' + left + ')' : '')
+              : stopped
+                ? t('reprint')
+                : (hi ? 'सभी फिर छापें' : 'Reprint all') + ' (' + left + ')'}
         </button>
       )}
     </div>

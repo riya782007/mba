@@ -1,0 +1,296 @@
+import { randomUUID } from 'node:crypto';
+
+import { expect, test } from '@playwright/test';
+
+import { signIn } from './sign-in';
+
+const items = [
+  ['1040', 9, 665],
+  ['1069', 30, 945],
+  ['1082', 20, 930],
+  ['1121', 28, 625],
+  ['1185', 8, 405],
+  ['1186', 6, 850],
+] as const;
+const lines = items.map(([article, quantity, cost], i) => ({
+  sr: String(i + 1),
+  article,
+  quantity,
+  cost,
+  amount: quantity * cost,
+  unit: 'piece',
+}));
+test('review a coded bill in one worksheet and book only once', async ({
+  page,
+}, info) => {
+  test.setTimeout(120000);
+  await signIn(page);
+  const shop = randomUUID();
+  let reads = 0,
+    saves = 0;
+  await page.route('**/api/me/labels/' + shop, async (route) => {
+    const request = route.request().postDataJSON() as { action: string };
+    if (request.action === 'upload')
+      return route.fulfill({
+        status: 503,
+        json: { code: 'STORAGE_UNAVAILABLE' },
+      });
+    if (request.action === 'read') {
+      reads++;
+      return route.fulfill({
+        json: {
+          lines,
+          bill: 'T-01',
+          date: '2026-12-31',
+          lineCount: 6,
+          total: 78775,
+        },
+      });
+    }
+    if (request.action === 'save') saves++;
+    return route.continue();
+  });
+  await page.goto('/en/labels?shop=' + shop + '&tab=settings');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const input = (name: string) => page.getByLabel(name, { exact: true });
+  await input('Rack code').fill('A1', { timeout: 40000 });
+  page.setDefaultTimeout(8000);
+  await button('Add rack').click();
+  await input('Read bills from photos').check();
+  await button('Save shop settings').click();
+  await button('Purchase').click();
+  const img = await page.evaluate((rows) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1050;
+    canvas.height = 1120;
+    const c = canvas.getContext('2d');
+    if (!c) throw new Error();
+    c.fillStyle = '#d0c6b9';
+    c.fillRect(0, 0, 1050, 1120);
+    c.fillStyle = '#fffdf8';
+    c.fillRect(105, 60, 840, 1000);
+    c.fillStyle = '#233753';
+    c.font = 'bold 46px sans-serif';
+    c.fillText('Sample supplier', 147, 151);
+    c.font = '32px monospace';
+    c.fillText('T-01          31 Dec 2026', 147, 214);
+    c.fillText('Art.     Qty     Rate     Amount', 147, 315);
+    const price = (n: number) => (n / 100).toFixed(2);
+    rows.forEach((line, i) => {
+      c.fillStyle = '#b7b5ae';
+      c.fillRect(147, 343 + i * 85, 742, 2);
+      c.fillStyle = '#233753';
+      c.font = '35px monospace';
+      c.fillText(line.article, 147, 400 + i * 85);
+      c.fillText(String(line.quantity), 338, 400 + i * 85);
+      c.fillText(price(line.cost), 481, 400 + i * 85);
+      c.fillText(price(line.amount), 684, 400 + i * 85);
+    });
+    c.font = 'bold 40px sans-serif';
+    c.fillText('Total                    787.75', 147, 957);
+    return canvas.toDataURL().split(',')[1] ?? '';
+  }, lines);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'coded.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(img, 'base64'),
+  });
+  await button('Crop photo').click();
+  await input('Left').press('ArrowRight');
+  await button('Use photo').click();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await input('Expected lines').fill('6');
+  await input('Supplier').fill('Sample supplier');
+  await button('Read bill photo').click();
+  const second = input('Article · 2');
+  await expect(second).toHaveValue('1069');
+  await expect(input('Supplier')).toHaveValue('Sample supplier');
+  await expect(input('Line total ₹ · 2')).toHaveValue('283.50');
+  await page
+    .getByRole('combobox', { name: 'Rack', exact: true })
+    .selectOption('A1');
+  const save = button('Save purchase & print');
+  await expect(save).toBeDisabled();
+  await input('Quantity · 2').fill('31');
+  await expect(page.getByText(/292.95 ≠ ₹283.50/)).toBeVisible();
+  await input('Quantity · 2').fill('30');
+  await button('Use article codes').click();
+  await input('Markup on cost %').fill('50');
+  await expect(input('Sell per piece ₹ · 2')).toHaveAttribute(
+    'placeholder',
+    '14.20',
+  );
+  await expect(save).toBeDisabled();
+  await button('Apply').click();
+  await expect(input('Item · 2')).toHaveValue('1069');
+  await button('Undo').click();
+  await expect(input('Item · 2')).toHaveValue('');
+  await input('Common item name').fill('Stud');
+  await input('Markup on cost %').fill('50');
+  await button('Apply').click();
+  await expect(input('Sell per piece ₹ · 2')).toHaveValue('14.20');
+  await expect(save).toBeEnabled();
+  await page
+    .locator('.sheet-switch')
+    .evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 65));
+  await page.screenshot({ path: info.outputPath('grid.png'), scale: 'css' });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await button('All columns').click();
+  await input('Colour · 1').fill('Red');
+  await input('Colour · 1').press('Enter');
+  await expect(input('Colour · 2')).toBeFocused();
+  await input('Colour · 2').press('Control+d');
+  await expect(input('Colour · 2')).toHaveValue('Red');
+  await input('Row numbers').fill('1–3, 5');
+  await button('Select').click();
+  await expect(input('Select row 5')).toBeChecked();
+  await expect(input('Select row 4')).not.toBeChecked();
+  await page
+    .locator('.sheet-switch')
+    .evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 65));
+  await page.screenshot({ path: info.outputPath('wide.png'), scale: 'css' });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await button('Show photo').click();
+  await input('Stickers · 6').fill('0');
+  await input('Pieces per pack · 2').fill('6');
+  await expect(page.locator('.sheet-foot')).toContainText(
+    '101 Pieces · 70 Stickers',
+    { ignoreCase: true },
+  );
+  const preview = page.getByRole('button', { name: /^Sticker preview/ });
+  await preview.click();
+  await page.getByRole('combobox', { name: 'Preview row' }).selectOption('1');
+  const proof = page.locator('.purchase-proof');
+  await expect(proof.locator('.lbl svg')).toHaveCount(1);
+  await expect(proof.locator('.proof b')).toHaveText(/6 pieces/i);
+  await proof.getByRole('button', { name: 'Colour', exact: true }).click();
+  await expect(
+    proof.getByRole('button', { name: 'Save fields for Main' }),
+  ).toBeEnabled();
+  await proof.getByRole('button', { name: 'Discard preview' }).click();
+  await proof.getByText(/Adjust alignment/).click();
+  await proof.getByRole('button', { name: 'Left 0.5 mm', exact: true }).click();
+  await expect(proof.getByText('X 2 mm', { exact: true })).toBeVisible();
+  await page
+    .locator('.sheet-switch')
+    .evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 65));
+  await page.screenshot({ path: info.outputPath('proof.png'), scale: 'css' });
+  await proof.getByRole('button', { name: 'Undo adjustments' }).click();
+  await preview.click();
+  expect(saves).toBe(0);
+  expect(reads).toBe(1);
+  await save.click();
+  await expect(
+    page.getByText('101 pieces · 70 stickers', { exact: true }),
+  ).toBeVisible();
+  expect(saves).toBe(1);
+  await page.evaluate(() => {
+    const orig = document.createElement.bind(document);
+    document.createElement = (
+      ...args: Parameters<typeof document.createElement>
+    ) => {
+      const node = orig(...args);
+      if (node instanceof HTMLIFrameElement) {
+        const append = document.body.appendChild.bind(document.body);
+        document.body.appendChild = function <T extends Node>(child: T) {
+          const n = append(child);
+          if (n instanceof HTMLIFrameElement && n.contentWindow)
+            n.contentWindow.print = () => {};
+          return n;
+        };
+      }
+      return node;
+    };
+  });
+
+  await button('Print test row').click();
+  await button('Confirm printed').click();
+  const picker = page.getByRole('combobox', {
+    name: 'Reprint from saved bill',
+  });
+  for (let i = 0; i < 3; i++) {
+    await expect(picker.or(button('Print next batch'))).toBeVisible();
+    if (await picker.isVisible()) break;
+    await button('Print next batch').click();
+    await button('Confirm printed').click();
+  }
+  await picker.selectOption('1');
+  await button('Reprint row (5)').click();
+  await expect(page.locator('.batch h3').first()).toHaveText(
+    'Stud · 5 Stickers',
+  );
+  expect(saves).toBe(1);
+});
+
+test('Hindi manual entry and design splitting never need the photo reader', async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  await signIn(page);
+  const shop = randomUUID();
+  const actions: string[] = [];
+  await page.route('**/api/me/labels/' + shop, async (route) => {
+    const { action } = route.request().postDataJSON() as { action: string };
+    actions.push(action);
+    if (['read', 'upload', 'save', 'claim'].includes(action))
+      return route.abort();
+    await route.continue();
+  });
+  await page.goto('/hi/labels?shop=' + shop);
+  await page
+    .getByRole('button', { name: 'तालिका', exact: true })
+    .click({ timeout: 45000 });
+  page.setDefaultTimeout(8000);
+  await page.getByText('जल्दी भरें', { exact: true }).click();
+  const quick = page.getByLabel('बिल की पंक्ति लिखें');
+  await quick.fill('टीका 019430 ४ × १२ ५३');
+  await expect(page.locator('.sheet-edit [role=status]')).toContainText(
+    '48 × ₹53 = ₹2544.00',
+  );
+  await quick.press('Enter');
+  await quick.fill('019431 १२ ५१');
+  await quick.press('Enter');
+  await expect(page.locator('#purchase-1-name')).toHaveValue('टीका');
+  await expect(page.locator('#purchase-0-pack')).toHaveValue('12');
+  await page.getByText('जल्दी भरें', { exact: true }).click();
+  await page.locator('.sheet-no input').first().check();
+  await page.getByText('एक साथ बदलें', { exact: true }).click();
+  await page.locator('.sheet-edit select').first().selectOption('split');
+  await page.getByLabel('नया मान').fill('4');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'लागू करें 1', exact: true }).click();
+  await expect(page.locator('.sheet-entry')).toHaveCount(5);
+  await expect(page.locator('#purchase-3-article')).toHaveValue('019430-4');
+  await expect(page.locator('.sheet-foot')).toContainText('₹3156.00');
+  await page.getByRole('button', { name: 'वापस', exact: true }).click();
+  await expect(page.locator('.sheet-entry')).toHaveCount(2);
+  await page.getByText('एक साथ बदलें', { exact: true }).click();
+  await page.getByText('पंक्तियाँ पेस्ट करें', { exact: true }).click();
+  await page.getByLabel('Excel से पेस्ट करें').fill('सेट\t0005\t६\t१०\t६०');
+  await page.locator('.sheet-edit select').last().selectOption('piece');
+  await page.getByRole('button', { name: 'जोड़ें 1', exact: true }).click();
+  await page.getByText('पंक्तियाँ पेस्ट करें', { exact: true }).click();
+  await expect(page.locator('#purchase-2-article')).toHaveValue('0005');
+  await expect(page.locator('.sheet-foot')).toContainText('₹3216.00');
+  await page
+    .locator('.sheet-switch')
+    .evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 65));
+  await page.screenshot({ path: info.outputPath('hindi.png'), scale: 'css' });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(
+    actions.filter((x) => ['read', 'upload', 'save', 'claim'].includes(x)),
+  ).toEqual([]);
+});

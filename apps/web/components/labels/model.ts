@@ -378,7 +378,10 @@ export function fromRead(
     })),
   };
 }
-export async function compress(file: File) {
+export async function compress(
+  file: File,
+  edges = { left: 0, right: 0, top: 0, bottom: 0 },
+) {
   if (
     file.size > 15000000 ||
     !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
@@ -387,14 +390,27 @@ export async function compress(file: File) {
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement('canvas'),
-      scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-    canvas.width = bitmap.width * scale;
-    canvas.height = bitmap.height * scale;
+      width = (bitmap.width * (100 - edges.left - edges.right)) / 100,
+      height = (bitmap.height * (100 - edges.top - edges.bottom)) / 100,
+      scale = Math.min(1, 1600 / Math.max(width, height));
+    if (width < 1 || height < 1) throw new Error();
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error();
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(
+      bitmap,
+      (bitmap.width * edges.left) / 100,
+      (bitmap.height * edges.top) / 100,
+      width,
+      height,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
     for (const quality of [0.9, 0.78, 0.62, 0.46]) {
       const src = canvas.toDataURL('image/jpeg', quality);
       if (src.length < 950000) return src;

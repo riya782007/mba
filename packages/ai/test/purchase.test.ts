@@ -304,3 +304,33 @@ it('accepts numeric paper serials without stripping article or Hindi serial zero
     ['०२', '003'],
   ]);
 });
+
+it('keeps design-only bills usable and retains descriptions dropped during proofreading', async () => {
+  const code = {
+    sr: '02',
+    article: 1069,
+    unit: 'piece',
+    quantity: 30,
+    cost: 945,
+    amount: 28350,
+  };
+  const first = { ...line, sr: '01', article: '0010', colour: 'Red' };
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce({ lines: [first, code] })
+    .mockResolvedValueOnce({
+      lines: [
+        { ...first, name: null, colour: null },
+        { ...code, article: '1069', rate: 945 },
+      ],
+    });
+  const result = await readBill(photo, ['gemini'], invoke);
+  expect(result.lines[0]).toMatchObject({
+    name: 'Ring',
+    article: '0010',
+    colour: 'Red',
+  });
+  expect(result.lines[1]).toMatchObject({ ...code, article: '1069', name: '' });
+  expect(result.lines[1]?.rate).toBeUndefined();
+  expect(invoke).toHaveBeenCalledTimes(2);
+});

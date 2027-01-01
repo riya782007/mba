@@ -1,0 +1,28 @@
+# Purchase bill to stickers
+
+Use **Labels → Purchase** for a new inward bill. If the receipt is already in ERP, open that receipt and print its labels there. Recording it in Purchase as well would add stock twice.
+
+## At the counter
+
+1. Choose a rack. Confirm the supplier, bill number and date. Enter the number of merchandise rows, excluding headings, taxes and totals.
+2. Use a photo only with permission. **Crop photo** trims the background on the device. Keep the column headings, first and last row, and total visible. Check the frame before using **Read bill photo**. Only reading sends the picture for processing.
+3. **Worksheet** puts common columns beside the photo. **All columns** also shows the paper serial, colour and unit. Use **Details** on one row for supplier matches, pack suggestions or a missing field. A row with only a design code can still have a correct amount.
+4. For the same item on several lines, tick those rows or type their displayed positions, e.g. `1–3, 5`. A range uses the first column, even if the supplier repeats a serial. Enter a shared name or preview **Use article codes**. The latter offers a recent, unambiguous name from that supplier when available, otherwise the code. Check the suggestions before applying.
+5. **Markup** is a whole percentage of cost for this edit. For ₹9.45 per piece, 50% gives ₹14.175, rounded up to ₹14.20. The shop rule rounds up to ₹0.20 below ₹20 and ₹2 at or above ₹20. Prices already typed are retained. **Apply** fills blanks only. It does not change the shop default. Use **Undo** before the next edit if needed.
+6. **Edit in bulk** can replace values, including selling price. Check the selection first. With no selection, it applies to all rows. Confirm before replacing existing entries. Enter moves down, Shift+Enter moves up and Ctrl+D copies from the cell above.
+7. Open **Sticker preview** and choose a row. Verify the quantity printed on each pack and compare the sticker dimensions and DPI with the counter. The code is a sample. Staff with printer setup permission can preview fields and half-millimetre shifts. Save a profile change only after checking the counter name. Test the actual printed code after saving the bill.
+8. Check cost, selling price, GST, freight, totals and any highlighted differences. Save once. On a new printer, check one test row before approving the remaining labels.
+
+## When reading fails
+
+- **Quick entry** accepts `TIKA 019430 4x12 53`. Read the preview as 48 pieces at ₹53 each, four labels of 12, goods worth ₹2,544. Enter adds the row. A number-led next design can carry the previous name. Verify the preview. When the price is per box instead, choose Box in the worksheet and use the actual box count, pieces per box and box cost.
+- **Paste lines** accepts tab-separated rows copied from Excel without headings. Use item, article, quantity, cost per billed unit and an optional printed amount. Keep the separator for a blank item or article. Choose one billed unit for that paste. Paste again for a different unit. Valid lines append together, up to 250 total.
+- A missing paper serial offers a blank row. Compare the paper before inserting. Use the correct count for the reviewed lines. Never use made-up amounts to make a bill balance.
+
+## Pack and reprint checks
+
+For 47 pieces packed in sixes, expect seven labels of six and one of five. A blank sticker count follows the pack rule. Zero still receives stock but omits those labels. Use extra copies for full packs only. Choose one label per pack for an odd last packet, then reprint the saved row if needed.
+
+To divide a mixed line into designs, select one article and choose **Split into designs**. The worksheet splits at packet boundaries, suffixes the codes and keeps the same purchase value. Review each generated code against existing stock. Check the updated line count. Reconcile any original short reading before splitting.
+
+For a completed batch, use **Print queue → Reprint from saved bill** and check the row and count. This queues the saved label data and leaves stock unchanged. For an interrupted batch, count only usable labels since the last confirmation and choose **Reprint remaining**. Check each counter separately.

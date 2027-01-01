@@ -89,6 +89,8 @@ Codex unified role-aware shop links across the workspace and console on `fix/sho
 
 ## In progress
 
+Codex added the [purchase worksheet](../erp/purchase-worksheet.md), article-only review, batch tools, local cropping, sticker layout preview and saved-row reprint in `feat/purchase-review-grid` on top of reader fixes #138. No migration or live AI calls. Test on physical stock before rollout.
+
 Codex verified QR packets against printed artwork and checkout, added a usable width guard for printer rolls and stacked the thermal invoice header on `fix/scan-receipt-review`. No migration. Physical printer and scanner tests remain separate.
 
 Codex added shortcuts for stock and reports, customer consent filtering and CSV checks on `fix/shop-report-review`. No migration.
