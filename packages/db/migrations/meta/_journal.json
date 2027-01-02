@@ -330,6 +330,13 @@
       "when": 1800900000000,
       "tag": "0046_partial_stock_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1801000000000,
+      "tag": "0047_ai_daily_limits",
+      "breakpoints": true
     }
   ]
 }
